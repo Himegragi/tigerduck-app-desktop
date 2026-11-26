@@ -82,7 +82,7 @@ export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDi
         {error && <p className="school-login-error" role="alert">{messages[errorKeys[error]]}</p>}
         <div className="school-login-actions">
           <button type="button" className="school-button" onClick={onSkip ?? onClose} disabled={pending}>
-            {onSkip ? messages.onboarding_skip_for_now : messages.action_cancel}
+            {onSkip ? messages.desktop_school_skip_for_now : messages.action_cancel}
           </button>
           <button type="submit" className="school-button primary" disabled={pending}>
             {pending ? messages.browser_sign_in_working : messages.action_sign_in}

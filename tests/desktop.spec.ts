@@ -33,7 +33,7 @@ test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ pa
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "登入", exact: true }).click();
     await expect(login).toBeVisible();
-    await expect(login.getByRole("button", { name: "暫時跳過" })).toHaveCount(0);
+    await expect(login.getByRole("button", { name: "先跳過" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(login).toHaveCount(0);
   }
