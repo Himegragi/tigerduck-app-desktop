@@ -16,6 +16,7 @@ await Promise.all([
     target: "node24",
     external: ["electron"],
     define: { TIGERDUCK_TEST_BUILD: String(testBuild) },
+    minifySyntax: true,
   }),
   build({
     entryPoints: ["src/renderer/index.tsx"],
