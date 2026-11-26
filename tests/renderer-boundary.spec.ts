@@ -17,11 +17,13 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "getBulletinTaxonomy",
       "getCachedBulletin",
       "getCachedBulletinList",
+      "getCachedCalendar",
       "getLocalization",
       "getReadBulletinIds",
       "getSchoolStudentId",
       "listBulletins",
       "openBulletinSource",
+      "refreshCalendar",
       "setBulletinsRead",
       "signInToSchool",
     ]);

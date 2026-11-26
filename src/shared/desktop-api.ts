@@ -1,4 +1,5 @@
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
+import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { Localization } from "./localization.mjs";
 
 export const IPC_CHANNELS = {
@@ -14,6 +15,8 @@ export const IPC_CHANNELS = {
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getCachedCalendar: "calendar:cached",
+  refreshCalendar: "calendar:refresh",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -34,4 +37,6 @@ export interface DesktopApi {
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
+  refreshCalendar(): Promise<CalendarRefreshResult>;
 }

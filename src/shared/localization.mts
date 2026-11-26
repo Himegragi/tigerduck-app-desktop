@@ -1,6 +1,7 @@
 export const developmentLocale = "zh-Hant";
 
 export const translationKeys = [
+  "a11y_calendar_day",
   "action_cancel",
   "action_retry",
   "action_sign_in",
@@ -18,9 +19,19 @@ export const translationKeys = [
   "bulletin_show_unread_only_action",
   "bulletin_source_link_label",
   "bulletin_unread_dot_label",
+  "calendar_next_month",
+  "calendar_no_events_on_day",
+  "calendar_previous_month",
+  "calendar_semester_end",
+  "calendar_semester_start",
+  "calendar_source_holiday",
+  "calendar_source_school",
+  "calendar_source_semester",
+  "calendar_today",
   "class_table_sign_in_required_message",
   "common_not_signed_in",
   "desktop_action_refresh",
+  "desktop_action_refreshing",
   "desktop_bulletin_org_academic_affairs",
   "desktop_bulletin_org_bilingual_office",
   "desktop_bulletin_org_computer_center",
@@ -67,6 +78,7 @@ export const translationKeys = [
   "desktop_school_signed_in_as",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
+  "error_invalid_server_response",
   "error_network_unavailable",
   "error_sso_sign_in_failed",
   "feature_announcements",
@@ -92,6 +104,13 @@ export const translationKeys = [
   "sync_status_ok",
   "sync_status_syncing",
   "sync_status_title",
+  "weekday_fri_short",
+  "weekday_mon_short",
+  "weekday_sat_short",
+  "weekday_sun_short",
+  "weekday_thu_short",
+  "weekday_tue_short",
+  "weekday_wed_short",
 ] as const;
 
 export type TranslationKey = (typeof translationKeys)[number];
