@@ -6,15 +6,19 @@ import type { Localization } from "../shared/localization.mjs";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
+import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
+  const userData = app.getPath("userData");
   const bulletins = new BulletinClient(endpoints.backend);
-  const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
+  const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
+  const personalCaches = new PersonalCaches(userData);
   const school = new SchoolLogin(endpoints.school);
   const bulletinSources = new Map<number, string>();
+  let signingOut: Promise<void> | undefined;
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
@@ -79,6 +83,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
+    if (signingOut) return { ok: false, error: "school-unavailable" } as const;
     return school.signIn({ studentId, password });
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
@@ -87,6 +92,11 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
+    if (signingOut) return signingOut;
     school.clearSession();
+    signingOut = personalCaches.clear().finally(() => {
+      signingOut = undefined;
+    });
+    return signingOut;
   });
 }

@@ -30,7 +30,8 @@
     "desktop_school_sign_in_unavailable": "Училищната система е в поддръжка или връща неочакван отговор. Опитайте отново по-късно.",
     "desktop_school_signed_in_as": "Влезли сте като {studentId}",
     "desktop_settings_version_load_failed": "Версията не можа да се зареди",
-    "desktop_settings_version_loading": "Версията се зарежда…"
+    "desktop_settings_version_loading": "Версията се зарежда…",
+    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
   },
   "bn": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -63,7 +64,8 @@
     "desktop_school_sign_in_unavailable": "স্কুলের সিস্টেমে রক্ষণাবেক্ষণ চলছে অথবা অপ্রত্যাশিত উত্তর পাওয়া গেছে। পরে আবার চেষ্টা করুন।",
     "desktop_school_signed_in_as": "{studentId} হিসেবে সাইন ইন করা হয়েছে",
     "desktop_settings_version_load_failed": "সংস্করণ লোড করা যায়নি",
-    "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…"
+    "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…",
+    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
   },
   "ca": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -96,7 +98,8 @@
     "desktop_school_sign_in_unavailable": "El sistema de l’escola està en manteniment o ha retornat una resposta inesperada. Torna-ho a provar més tard.",
     "desktop_school_signed_in_as": "Sessió iniciada com a {studentId}",
     "desktop_settings_version_load_failed": "No s'ha pogut carregar la versió",
-    "desktop_settings_version_loading": "S'està carregant la versió…"
+    "desktop_settings_version_loading": "S'està carregant la versió…",
+    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
   },
   "cs": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -129,7 +132,8 @@
     "desktop_school_sign_in_unavailable": "Školní systém prochází údržbou nebo vrátil neočekávanou odpověď. Zkuste to znovu později.",
     "desktop_school_signed_in_as": "Přihlášeno jako {studentId}",
     "desktop_settings_version_load_failed": "Verzi se nepodařilo načíst",
-    "desktop_settings_version_loading": "Načítání verze…"
+    "desktop_settings_version_loading": "Načítání verze…",
+    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
   },
   "da": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -162,7 +166,8 @@
     "desktop_school_sign_in_unavailable": "Skolesystemet er under vedligeholdelse eller gav et uventet svar. Prøv igen senere.",
     "desktop_school_signed_in_as": "Logget ind som {studentId}",
     "desktop_settings_version_load_failed": "Versionen kunne ikke indlæses",
-    "desktop_settings_version_loading": "Indlæser version…"
+    "desktop_settings_version_loading": "Indlæser version…",
+    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
   },
   "de": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -195,7 +200,8 @@
     "desktop_school_sign_in_unavailable": "Das Schulsystem wird gewartet oder hat unerwartet geantwortet. Versuche es später erneut.",
     "desktop_school_signed_in_as": "Angemeldet als {studentId}",
     "desktop_settings_version_load_failed": "Die Version konnte nicht geladen werden",
-    "desktop_settings_version_loading": "Version wird geladen…"
+    "desktop_settings_version_loading": "Version wird geladen…",
+    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
   },
   "el": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -228,7 +234,8 @@
     "desktop_school_sign_in_unavailable": "Το σχολικό σύστημα βρίσκεται υπό συντήρηση ή έδωσε μη αναμενόμενη απάντηση. Δοκιμάστε ξανά αργότερα.",
     "desktop_school_signed_in_as": "Συνδεθήκατε ως {studentId}",
     "desktop_settings_version_load_failed": "Δεν ήταν δυνατή η φόρτωση της έκδοσης",
-    "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
+    "desktop_settings_version_loading": "Φόρτωση έκδοσης…",
+    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -261,7 +268,8 @@
     "desktop_school_sign_in_unavailable": "The school system is undergoing maintenance or returned an unexpected response. Please try again later.",
     "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
-    "desktop_settings_version_loading": "Loading version…"
+    "desktop_settings_version_loading": "Loading version…",
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "en-GB": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -294,7 +302,8 @@
     "desktop_school_sign_in_unavailable": "The school system is undergoing maintenance or returned an unexpected response. Please try again later.",
     "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
-    "desktop_settings_version_loading": "Loading version…"
+    "desktop_settings_version_loading": "Loading version…",
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "es": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -327,7 +336,8 @@
     "desktop_school_sign_in_unavailable": "El sistema de la universidad está en mantenimiento o devolvió una respuesta inesperada. Inténtalo de nuevo más tarde.",
     "desktop_school_signed_in_as": "Sesión iniciada como {studentId}",
     "desktop_settings_version_load_failed": "No se pudo cargar la versión",
-    "desktop_settings_version_loading": "Cargando la versión…"
+    "desktop_settings_version_loading": "Cargando la versión…",
+    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
   },
   "et": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -360,7 +370,8 @@
     "desktop_school_sign_in_unavailable": "Kooli süsteemis tehakse hooldust või see andis ootamatu vastuse. Proovi hiljem uuesti.",
     "desktop_school_signed_in_as": "Sisse logitud kasutajana {studentId}",
     "desktop_settings_version_load_failed": "Versiooni laadimine ebaõnnestus",
-    "desktop_settings_version_loading": "Versiooni laadimine…"
+    "desktop_settings_version_loading": "Versiooni laadimine…",
+    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
   },
   "fi": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -393,7 +404,8 @@
     "desktop_school_sign_in_unavailable": "Oppilaitoksen järjestelmä on huollossa tai palautti odottamattoman vastauksen. Yritä myöhemmin uudelleen.",
     "desktop_school_signed_in_as": "Kirjautuneena tunnuksella {studentId}",
     "desktop_settings_version_load_failed": "Version lataaminen epäonnistui",
-    "desktop_settings_version_loading": "Ladataan versiota…"
+    "desktop_settings_version_loading": "Ladataan versiota…",
+    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
   },
   "fil": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -426,7 +438,8 @@
     "desktop_school_sign_in_unavailable": "Kasalukuyang nasa maintenance ang sistema ng paaralan o nagbalik ito ng hindi inaasahang tugon. Subukan ulit mamaya.",
     "desktop_school_signed_in_as": "Naka-sign in bilang {studentId}",
     "desktop_settings_version_load_failed": "Hindi ma-load ang bersyon",
-    "desktop_settings_version_loading": "Nilo-load ang bersyon…"
+    "desktop_settings_version_loading": "Nilo-load ang bersyon…",
+    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
   },
   "fr": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -459,7 +472,8 @@
     "desktop_school_sign_in_unavailable": "Le système de l’établissement est en maintenance ou a renvoyé une réponse inattendue. Réessayez plus tard.",
     "desktop_school_signed_in_as": "Connecté avec l’identifiant {studentId}",
     "desktop_settings_version_load_failed": "Impossible de charger la version",
-    "desktop_settings_version_loading": "Chargement de la version…"
+    "desktop_settings_version_loading": "Chargement de la version…",
+    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
   },
   "gu": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -492,7 +506,8 @@
     "desktop_school_sign_in_unavailable": "શાળાની સિસ્ટમની જાળવણી ચાલી રહી છે અથવા તેનો જવાબ અનપેક્ષિત હતો. કૃપા કરીને પછી ફરી પ્રયાસ કરો.",
     "desktop_school_signed_in_as": "{studentId} તરીકે સાઇન ઇન કર્યું છે",
     "desktop_settings_version_load_failed": "સંસ્કરણ લોડ થઈ શક્યું નથી",
-    "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…"
+    "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…",
+    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
   },
   "hi": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -525,7 +540,8 @@
     "desktop_school_sign_in_unavailable": "शिक्षण संस्थान के सिस्टम का रखरखाव चल रहा है या उससे अनपेक्षित जवाब मिला है। कृपया बाद में फिर कोशिश करें।",
     "desktop_school_signed_in_as": "{studentId} के रूप में साइन इन किया है",
     "desktop_settings_version_load_failed": "संस्करण लोड नहीं हो सका",
-    "desktop_settings_version_loading": "संस्करण लोड हो रहा है…"
+    "desktop_settings_version_loading": "संस्करण लोड हो रहा है…",
+    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
   },
   "hr": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -558,7 +574,8 @@
     "desktop_school_sign_in_unavailable": "Školski sustav je u održavanju ili je vratio neočekivan odgovor. Pokušajte ponovno kasnije.",
     "desktop_school_signed_in_as": "Prijavljeni ste kao {studentId}",
     "desktop_settings_version_load_failed": "Verzija se nije mogla učitati",
-    "desktop_settings_version_loading": "Učitavanje verzije…"
+    "desktop_settings_version_loading": "Učitavanje verzije…",
+    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
   },
   "hu": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -591,7 +608,8 @@
     "desktop_school_sign_in_unavailable": "Az egyetemi rendszer karbantartás alatt áll, vagy váratlan választ adott. Próbálkozz később újra.",
     "desktop_school_signed_in_as": "Bejelentkezve ezzel az azonosítóval: {studentId}",
     "desktop_settings_version_load_failed": "Nem sikerült betölteni a verziót",
-    "desktop_settings_version_loading": "Verzió betöltése…"
+    "desktop_settings_version_loading": "Verzió betöltése…",
+    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
   },
   "id": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -624,7 +642,8 @@
     "desktop_school_sign_in_unavailable": "Sistem kampus sedang dalam pemeliharaan atau memberikan respons yang tidak terduga. Coba lagi nanti.",
     "desktop_school_signed_in_as": "Masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuat",
-    "desktop_settings_version_loading": "Memuat versi…"
+    "desktop_settings_version_loading": "Memuat versi…",
+    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
   },
   "is": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -657,7 +676,8 @@
     "desktop_school_sign_in_unavailable": "Skólakerfið er í viðhaldi eða skilaði óvæntu svari. Reyndu aftur síðar.",
     "desktop_school_signed_in_as": "Skráð inn sem {studentId}",
     "desktop_settings_version_load_failed": "Ekki tókst að sækja útgáfuna",
-    "desktop_settings_version_loading": "Sæki útgáfu…"
+    "desktop_settings_version_loading": "Sæki útgáfu…",
+    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
   },
   "it": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -690,7 +710,8 @@
     "desktop_school_sign_in_unavailable": "Il sistema dell’università è in manutenzione o ha restituito una risposta imprevista. Riprova più tardi.",
     "desktop_school_signed_in_as": "Accesso effettuato come {studentId}",
     "desktop_settings_version_load_failed": "Impossibile caricare la versione",
-    "desktop_settings_version_loading": "Caricamento della versione…"
+    "desktop_settings_version_loading": "Caricamento della versione…",
+    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
   },
   "ja": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -723,7 +744,8 @@
     "desktop_school_sign_in_unavailable": "学校のシステムがメンテナンス中か、予期しない応答を返しました。しばらくしてからもう一度お試しください。",
     "desktop_school_signed_in_as": "{studentId} でログイン中",
     "desktop_settings_version_load_failed": "バージョンを読み込めませんでした",
-    "desktop_settings_version_loading": "バージョンを読み込み中…"
+    "desktop_settings_version_loading": "バージョンを読み込み中…",
+    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
   },
   "kk": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -756,7 +778,8 @@
     "desktop_school_sign_in_unavailable": "Оқу орнының жүйесінде техникалық қызмет көрсетіліп жатыр немесе ол күтпеген жауап қайтарды. Кейінірек қайталап көріңіз.",
     "desktop_school_signed_in_as": "{studentId} ретінде кірдіңіз",
     "desktop_settings_version_load_failed": "Нұсқаны жүктеу мүмкін болмады",
-    "desktop_settings_version_loading": "Нұсқа жүктелуде…"
+    "desktop_settings_version_loading": "Нұсқа жүктелуде…",
+    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
   },
   "kn": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -789,7 +812,8 @@
     "desktop_school_sign_in_unavailable": "ಶಿಕ್ಷಣ ಸಂಸ್ಥೆಯ ವ್ಯವಸ್ಥೆಯಲ್ಲಿ ನಿರ್ವಹಣೆ ನಡೆಯುತ್ತಿದೆ ಅಥವಾ ಅನಿರೀಕ್ಷಿತ ಪ್ರತಿಕ್ರಿಯೆ ಬಂದಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "desktop_school_signed_in_as": "{studentId} ಆಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿದ್ದೀರಿ",
     "desktop_settings_version_load_failed": "ಆವೃತ್ತಿಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
-    "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"
+    "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
   },
   "ko": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -822,7 +846,8 @@
     "desktop_school_sign_in_unavailable": "학교 시스템이 점검 중이거나 예상치 못한 응답을 반환했습니다. 잠시 후 다시 시도해 주세요.",
     "desktop_school_signed_in_as": "{studentId}(으)로 로그인됨",
     "desktop_settings_version_load_failed": "버전을 불러올 수 없음",
-    "desktop_settings_version_loading": "버전 불러오는 중…"
+    "desktop_settings_version_loading": "버전 불러오는 중…",
+    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
   },
   "lt": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -855,7 +880,8 @@
     "desktop_school_sign_in_unavailable": "Vykdoma mokymo įstaigos sistemos priežiūra arba gautas netikėtas atsakymas. Bandykite dar kartą vėliau.",
     "desktop_school_signed_in_as": "Prisijungta kaip {studentId}",
     "desktop_settings_version_load_failed": "Nepavyko įkelti versijos",
-    "desktop_settings_version_loading": "Įkeliama versija…"
+    "desktop_settings_version_loading": "Įkeliama versija…",
+    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
   },
   "lv": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -888,7 +914,8 @@
     "desktop_school_sign_in_unavailable": "Izglītības iestādes sistēmā notiek apkope vai tā sniedza negaidītu atbildi. Vēlāk mēģiniet vēlreiz.",
     "desktop_school_signed_in_as": "Pierakstījāties kā {studentId}",
     "desktop_settings_version_load_failed": "Neizdevās ielādēt versiju",
-    "desktop_settings_version_loading": "Notiek versijas ielāde…"
+    "desktop_settings_version_loading": "Notiek versijas ielāde…",
+    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
   },
   "ml": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -921,7 +948,8 @@
     "desktop_school_sign_in_unavailable": "വിദ്യാഭ്യാസ സ്ഥാപനത്തിന്റെ സിസ്റ്റത്തിൽ അറ്റകുറ്റപ്പണി നടക്കുകയോ അപ്രതീക്ഷിത പ്രതികരണം ലഭിക്കുകയോ ചെയ്തു. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
     "desktop_school_signed_in_as": "{studentId} ആയി സൈൻ ഇൻ ചെയ്തു",
     "desktop_settings_version_load_failed": "പതിപ്പ് ലോഡ് ചെയ്യാനായില്ല",
-    "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…"
+    "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…",
+    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
   },
   "mr": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -954,7 +982,8 @@
     "desktop_school_sign_in_unavailable": "शैक्षणिक संस्थेच्या प्रणालीची देखभाल सुरू आहे किंवा अनपेक्षित प्रतिसाद मिळाला आहे. कृपया नंतर पुन्हा प्रयत्न करा.",
     "desktop_school_signed_in_as": "{studentId} म्हणून साइन इन केले आहे",
     "desktop_settings_version_load_failed": "आवृत्ती लोड करता आली नाही",
-    "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…"
+    "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…",
+    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
   },
   "ms": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -987,7 +1016,8 @@
     "desktop_school_sign_in_unavailable": "Sistem institusi sedang diselenggara atau memberikan respons yang tidak dijangka. Cuba lagi kemudian.",
     "desktop_school_signed_in_as": "Log masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuatkan",
-    "desktop_settings_version_loading": "Memuatkan versi…"
+    "desktop_settings_version_loading": "Memuatkan versi…",
+    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
   },
   "nl": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1020,7 +1050,8 @@
     "desktop_school_sign_in_unavailable": "Het schoolsysteem is in onderhoud of gaf een onverwacht antwoord. Probeer het later opnieuw.",
     "desktop_school_signed_in_as": "Aangemeld als {studentId}",
     "desktop_settings_version_load_failed": "De versie kon niet worden geladen",
-    "desktop_settings_version_loading": "Versie laden…"
+    "desktop_settings_version_loading": "Versie laden…",
+    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
   },
   "no": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1053,7 +1084,8 @@
     "desktop_school_sign_in_unavailable": "Skolesystemet er under vedlikehold eller ga et uventet svar. Prøv igjen senere.",
     "desktop_school_signed_in_as": "Logget inn som {studentId}",
     "desktop_settings_version_load_failed": "Kunne ikke laste inn versjonen",
-    "desktop_settings_version_loading": "Laster inn versjon…"
+    "desktop_settings_version_loading": "Laster inn versjon…",
+    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
   },
   "pa": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1086,7 +1118,8 @@
     "desktop_school_sign_in_unavailable": "ਵਿਦਿਅਕ ਸੰਸਥਾ ਦੇ ਸਿਸਟਮ ਦੀ ਸਾਂਭ-ਸੰਭਾਲ ਚੱਲ ਰਹੀ ਹੈ ਜਾਂ ਅਣਕਿਆਸਿਆ ਜਵਾਬ ਮਿਲਿਆ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
     "desktop_school_signed_in_as": "{studentId} ਵਜੋਂ ਸਾਈਨ ਇਨ ਕੀਤਾ ਹੋਇਆ ਹੈ",
     "desktop_settings_version_load_failed": "ਵਰਜਨ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕਿਆ",
-    "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"
+    "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…",
+    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
   },
   "pl": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1119,7 +1152,8 @@
     "desktop_school_sign_in_unavailable": "Trwa konserwacja systemu uczelni lub system zwrócił nieoczekiwaną odpowiedź. Spróbuj ponownie później.",
     "desktop_school_signed_in_as": "Zalogowano jako {studentId}",
     "desktop_settings_version_load_failed": "Nie udało się wczytać wersji",
-    "desktop_settings_version_loading": "Wczytywanie wersji…"
+    "desktop_settings_version_loading": "Wczytywanie wersji…",
+    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
   },
   "pt-BR": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1152,7 +1186,8 @@
     "desktop_school_sign_in_unavailable": "O sistema da instituição está em manutenção ou retornou uma resposta inesperada. Tente novamente mais tarde.",
     "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
-    "desktop_settings_version_loading": "Carregando a versão…"
+    "desktop_settings_version_loading": "Carregando a versão…",
+    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
   },
   "pt-PT": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1185,7 +1220,8 @@
     "desktop_school_sign_in_unavailable": "O sistema da instituição está em manutenção ou devolveu uma resposta inesperada. Tente novamente mais tarde.",
     "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
-    "desktop_settings_version_loading": "A carregar a versão…"
+    "desktop_settings_version_loading": "A carregar a versão…",
+    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
   },
   "ro": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1218,7 +1254,8 @@
     "desktop_school_sign_in_unavailable": "Sistemul instituției este în mentenanță sau a trimis un răspuns neașteptat. Încearcă din nou mai târziu.",
     "desktop_school_signed_in_as": "Autentificat ca {studentId}",
     "desktop_settings_version_load_failed": "Versiunea nu a putut fi încărcată",
-    "desktop_settings_version_loading": "Se încarcă versiunea…"
+    "desktop_settings_version_loading": "Se încarcă versiunea…",
+    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
   },
   "ru": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1251,7 +1288,8 @@
     "desktop_school_sign_in_unavailable": "В системе учебного заведения ведутся технические работы или получен неожиданный ответ. Попробуйте позже.",
     "desktop_school_signed_in_as": "Вы вошли как {studentId}",
     "desktop_settings_version_load_failed": "Не удалось загрузить версию",
-    "desktop_settings_version_loading": "Загрузка версии…"
+    "desktop_settings_version_loading": "Загрузка версии…",
+    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
   },
   "sk": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1284,7 +1322,8 @@
     "desktop_school_sign_in_unavailable": "Školský systém prechádza údržbou alebo vrátil neočakávanú odpoveď. Skúste to znova neskôr.",
     "desktop_school_signed_in_as": "Prihlásenie ako {studentId}",
     "desktop_settings_version_load_failed": "Verziu sa nepodarilo načítať",
-    "desktop_settings_version_loading": "Načítava sa verzia…"
+    "desktop_settings_version_loading": "Načítava sa verzia…",
+    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
   },
   "sl": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1317,7 +1356,8 @@
     "desktop_school_sign_in_unavailable": "Šolski sistem je v vzdrževanju ali je vrnil nepričakovan odgovor. Poskusite znova pozneje.",
     "desktop_school_signed_in_as": "Prijavljeni ste kot {studentId}",
     "desktop_settings_version_load_failed": "Različice ni bilo mogoče naložiti",
-    "desktop_settings_version_loading": "Nalaganje različice…"
+    "desktop_settings_version_loading": "Nalaganje različice…",
+    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
   },
   "sr": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1350,7 +1390,8 @@
     "desktop_school_sign_in_unavailable": "Школски систем је у одржавању или је вратио неочекиван одговор. Покушајте поново касније.",
     "desktop_school_signed_in_as": "Пријављени сте као {studentId}",
     "desktop_settings_version_load_failed": "Верзија није могла да се учита",
-    "desktop_settings_version_loading": "Учитавање верзије…"
+    "desktop_settings_version_loading": "Учитавање верзије…",
+    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
   },
   "sv": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1383,7 +1424,8 @@
     "desktop_school_sign_in_unavailable": "Skolans system genomgår underhåll eller gav ett oväntat svar. Försök igen senare.",
     "desktop_school_signed_in_as": "Inloggad som {studentId}",
     "desktop_settings_version_load_failed": "Det gick inte att läsa in versionen",
-    "desktop_settings_version_loading": "Läser in version…"
+    "desktop_settings_version_loading": "Läser in version…",
+    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
   },
   "ta": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1416,7 +1458,8 @@
     "desktop_school_sign_in_unavailable": "கல்வி நிறுவனத்தின் அமைப்பில் பராமரிப்புப் பணி நடைபெறுகிறது அல்லது எதிர்பாராத பதில் கிடைத்துள்ளது. பிறகு மீண்டும் முயலவும்.",
     "desktop_school_signed_in_as": "{studentId} ஆக உள்நுழைந்துள்ளீர்கள்",
     "desktop_settings_version_load_failed": "பதிப்பை ஏற்ற முடியவில்லை",
-    "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…"
+    "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…",
+    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
   },
   "te": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1449,7 +1492,8 @@
     "desktop_school_sign_in_unavailable": "విద్యా సంస్థ వ్యవస్థలో నిర్వహణ జరుగుతోంది లేదా ఊహించని ప్రతిస్పందన వచ్చింది. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
     "desktop_school_signed_in_as": "{studentId}గా సైన్ ఇన్ చేశారు",
     "desktop_settings_version_load_failed": "వెర్షన్‌ను లోడ్ చేయలేకపోయాము",
-    "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…"
+    "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…",
+    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
   },
   "th": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1482,7 +1526,8 @@
     "desktop_school_sign_in_unavailable": "ระบบของสถาบันกำลังปิดปรับปรุงหรือตอบกลับผิดปกติ โปรดลองอีกครั้งในภายหลัง",
     "desktop_school_signed_in_as": "ลงชื่อเข้าใช้ด้วยรหัส {studentId}",
     "desktop_settings_version_load_failed": "โหลดเวอร์ชันไม่ได้",
-    "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…"
+    "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…",
+    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
   },
   "tr": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1515,7 +1560,8 @@
     "desktop_school_sign_in_unavailable": "Okul sistemi bakımda veya beklenmeyen bir yanıt verdi. Lütfen daha sonra tekrar deneyin.",
     "desktop_school_signed_in_as": "{studentId} olarak oturum açıldı",
     "desktop_settings_version_load_failed": "Sürüm yüklenemedi",
-    "desktop_settings_version_loading": "Sürüm yükleniyor…"
+    "desktop_settings_version_loading": "Sürüm yükleniyor…",
+    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
   },
   "uk": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1548,7 +1594,8 @@
     "desktop_school_sign_in_unavailable": "У системі навчального закладу тривають технічні роботи або отримано неочікувану відповідь. Спробуйте ще раз пізніше.",
     "desktop_school_signed_in_as": "Ви ввійшли як {studentId}",
     "desktop_settings_version_load_failed": "Не вдалося завантажити версію",
-    "desktop_settings_version_loading": "Завантаження версії…"
+    "desktop_settings_version_loading": "Завантаження версії…",
+    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
   },
   "vi": {
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1581,7 +1628,8 @@
     "desktop_school_sign_in_unavailable": "Hệ thống của trường đang bảo trì hoặc trả về phản hồi không mong đợi. Vui lòng thử lại sau.",
     "desktop_school_signed_in_as": "Đã đăng nhập bằng mã {studentId}",
     "desktop_settings_version_load_failed": "Không thể tải phiên bản",
-    "desktop_settings_version_loading": "Đang tải phiên bản…"
+    "desktop_settings_version_loading": "Đang tải phiên bản…",
+    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
   },
   "yue-HK": {
     "desktop_bulletin_org_academic_affairs": "教務處",
@@ -1614,7 +1662,8 @@
     "desktop_school_sign_in_unavailable": "學校系統維護緊或回應異常，請遲啲再試。",
     "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "載入唔到版本",
-    "desktop_settings_version_loading": "載入緊版本…"
+    "desktop_settings_version_loading": "載入緊版本…",
+    "desktop_sign_out_failed": "未能完成登出。請再試一次。"
   },
   "zh-Hans": {
     "desktop_bulletin_org_academic_affairs": "教务处",
@@ -1647,7 +1696,8 @@
     "desktop_school_sign_in_unavailable": "学校系统正在维护或响应异常，请稍后重试。",
     "desktop_school_signed_in_as": "已登录 {studentId}",
     "desktop_settings_version_load_failed": "无法获取版本",
-    "desktop_settings_version_loading": "正在加载版本…"
+    "desktop_settings_version_loading": "正在加载版本…",
+    "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
     "desktop_bulletin_org_academic_affairs": "教務處",
@@ -1680,6 +1730,7 @@
     "desktop_school_sign_in_unavailable": "學校系統維護中或回應異常，請稍後再試。",
     "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "無法取得版本",
-    "desktop_settings_version_loading": "載入中…"
+    "desktop_settings_version_loading": "載入中…",
+    "desktop_sign_out_failed": "未能完成登出，請再試一次。"
   }
 }

@@ -46,6 +46,7 @@ export const translationKeys = [
   "desktop_school_signed_in_as",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
+  "desktop_sign_out_failed",
   "error_network_unavailable",
   "error_sso_sign_in_failed",
   "feature_announcements",

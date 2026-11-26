@@ -5,6 +5,8 @@ import { useMessages } from "../../localization";
 export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProps & { onSignedOut: () => void }) {
   const messages = useMessages();
   const [version, setVersion] = useState<string | null>();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
 
   useEffect(() => {
     void window.tigerDuck.getAppVersion().then(setVersion, () => setVersion(null));
@@ -14,6 +16,19 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
     ? messages.desktop_settings_version_loading
     : version ?? messages.desktop_settings_version_load_failed;
 
+  async function signOut() {
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await window.tigerDuck.signOut();
+      onSignedOut();
+    } catch {
+      setSignOutFailed(true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   return (
     <>
       <dl className="settings-list">
@@ -22,10 +37,12 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
           {studentId ? (
             <>
               <span>{studentId}</span>{" "}
-              <button className="school-button" type="button" onClick={async () => {
-                await window.tigerDuck.signOut();
-                onSignedOut();
-              }}>{messages.action_sign_out}</button>
+              <button className="school-button" type="button" onClick={signOut} disabled={signingOut}>
+                {messages.action_sign_out}
+              </button>
+              {signOutFailed && (
+                <p className="school-login-error" role="alert">{messages.desktop_sign_out_failed}</p>
+              )}
             </>
           ) : (
             <button className="school-button" type="button" onClick={onLogin}>{messages.action_sign_in}</button>
