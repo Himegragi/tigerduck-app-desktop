@@ -115,7 +115,7 @@ export class Assignments {
     const session = this.school.getSession();
     if (this.running && this.running.session === session) return this.running.refresh;
     if (!session) return { error: "session-expired" };
-    const refresh = this.fetch(session);
+    const refresh = this.fetchWithRenewal(session);
     this.running = { session, refresh };
     try {
       return await refresh;
@@ -134,12 +134,24 @@ export class Assignments {
     return cache;
   }
 
-  private async fetch(session: Session): Promise<AssignmentRefresh> {
+  private async fetchWithRenewal(session: Session): Promise<AssignmentRefresh> {
+    const connection = session.connection;
+    const result = await this.fetch(session, connection);
+    if (!("error" in result) || result.error !== "session-expired") return result;
+    try {
+      const renewed = await this.school.renewSession(session, connection);
+      return renewed ? this.fetch(session, renewed) : result;
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
+  }
+
+  private async fetch(session: Session, connection: Session["connection"]): Promise<AssignmentRefresh> {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      const client = new AssignmentMoodleClient(session.moodleToken.wstoken, this.endpoints.school);
+      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.endpoints.school);
       const [term, info] = await Promise.all([
         teachingTerm(this.endpoints.backend),
         client.call("core_webservice_get_site_info"),
@@ -149,7 +161,7 @@ export class Assignments {
       if (!id(userid)) throw new AssignmentRequestError();
       const user = { userid: String(userid) };
       const [roster, enrolled] = await Promise.all([
-        teachingTermRoster(session.courseSelection, this.endpoints.school, term,
+        teachingTermRoster(connection.courseSelection, this.endpoints.school, term,
           previous?.data.term === term ? previous.data.roster : []),
         client.call("core_enrol_get_users_courses", { ...user, returnusercount: "0" }),
       ]);

@@ -14,15 +14,24 @@ test.beforeEach(({ backendHandler }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 });
 
-function fakeTimetable(courseName: string, options: { term?: string; closed?: boolean } = {}): RequestListener {
+function fakeTimetable(
+  courseName: string,
+  options: { term?: string; closed?: boolean; selectionCookie?: string } = {},
+): RequestListener {
   const term = options.term ?? semester;
+  const selectionCookie = options.selectionCookie ?? "selection=yes";
   const login = fakeSchoolLogin();
   return async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     if (path === "/course-callback") {
-      response.setHeader("Set-Cookie", "selection=yes; Path=/; Secure; HttpOnly");
+      response.setHeader("Set-Cookie", `${selectionCookie}; Path=/; Secure; HttpOnly`);
     }
-    if (path === "/ChooseList/D01/D01" && request.headers.cookie === "selection=yes") {
+    if (path === "/ChooseList/D01/D01") {
+      if (request.headers.cookie !== selectionCookie) {
+        return response.writeHead(302, {
+          location: "https://ssoam2.ntust.edu.tw/account/login?service=courses",
+        }).end();
+      }
       return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
         <table><tr><th>Course number</th></tr>
         <tr><td>${courseNo}</td><td>Selected</td></tr></table>
@@ -77,6 +86,28 @@ test("the selected semester's school roster appears in the weekly timetable", as
   await expect(nextPeriod.getByRole("cell").nth(5)).toContainText("TR-202");
   await expect(nextPeriod.getByRole("cell").nth(6)).toContainText("TR-202");
   await expect(table.getByText("Other semester")).toHaveCount(0);
+});
+
+test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
+  backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+
+    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(table.getByText("Distributed Systems").first()).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available",
+  });
 });
 
 test("the saved timetable stays visible during an offline refresh and can be refreshed after reconnecting", async ({
@@ -154,6 +185,7 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   const options = {
     systemLanguages: ["en-US"],
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    testKeystore: "available" as const,
   };
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
@@ -172,7 +204,6 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await signIn(page);
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);

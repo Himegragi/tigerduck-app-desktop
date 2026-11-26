@@ -11,8 +11,10 @@ export function fakeAssignmentSchool({
   failReportStatus = false,
   selectionTerm = "1142",
   rosterCourse = "CS200001",
+  webserviceToken = "fixture-webservice-token",
 } = {}): RequestListener {
-  const signIn = fakeSchoolLogin();
+  const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
+  const signIn = fakeSchoolLogin({ mobileToken });
   return async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const json = (value: unknown) =>
@@ -27,9 +29,12 @@ export function fakeAssignmentSchool({
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
-    if (request.method !== "POST" || fields.get("wstoken") !== "fixture-webservice-token" ||
+    if (request.method !== "POST" ||
         url.searchParams.get("moodlewsrestformat") !== "json") {
       return response.writeHead(400).end();
+    }
+    if (fields.get("wstoken") !== webserviceToken) {
+      return json({ exception: "moodle_exception", errorcode: "invalidtoken" });
     }
     switch (url.searchParams.get("wsfunction")) {
       case "core_webservice_get_site_info":

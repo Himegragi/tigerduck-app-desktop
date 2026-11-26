@@ -1,4 +1,6 @@
+import { join } from "node:path";
 import type { SchoolLoginResult } from "../../shared/desktop-api";
+import { SecureStore } from "../secure-store";
 import { hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, ssoOrigin } from "./school-http";
 
@@ -7,16 +9,27 @@ interface Credentials {
   password: string;
 }
 
+function isCredentials(value: unknown): value is Credentials {
+  if (typeof value !== "object" || value === null) return false;
+  const { studentId, password } = value as Partial<Credentials>;
+  return typeof studentId === "string" && !!studentId.trim() && studentId.length <= 128 &&
+    typeof password === "string" && !!password && password.length <= 4096;
+}
+
 interface MoodleToken {
   signature: string;
   wstoken: string;
   privateToken?: string;
 }
 
-interface SchoolSession {
-  studentId: string;
+interface SchoolConnection {
   courseSelection: SchoolHttp;
   moodleToken: MoodleToken;
+}
+
+interface SchoolSession {
+  studentId: string;
+  connection: SchoolConnection;
 }
 
 function credentialFields(fields: URLSearchParams, { studentId, password }: Credentials) {
@@ -127,35 +140,94 @@ async function obtainMoodleToken(http: SchoolHttp, credentials: Credentials): Pr
 }
 
 export class SchoolLogin {
+  private readonly credentials: SecureStore<Credentials>;
   private session: SchoolSession | undefined;
   private pending = false;
+  private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
 
-  constructor(private readonly testOrigin?: string) {}
+  constructor(profile: string, private readonly testOrigin?: string) {
+    this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
+  }
 
   getSession(): SchoolSession | undefined {
     return this.session;
   }
 
-  clearSession(): void {
+  signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
+    this.renewal = undefined;
+    return this.credentials.clear();
   }
 
-  async signIn(credentials: Credentials): Promise<SchoolLoginResult> {
-    if (this.pending) return { ok: false, error: "school-unavailable" };
+  signIn({ studentId, password }: Credentials): Promise<SchoolLoginResult> {
+    return this.connect({ studentId: studentId.trim().toUpperCase(), password }, true);
+  }
+
+  async restore(): Promise<SchoolSession | undefined> {
+    const generation = this.sessionGeneration;
+    const saved = await this.credentials.read();
+    if (!saved || generation !== this.sessionGeneration || this.session) return undefined;
+    const result = await this.connect(saved, false);
+    return result.ok ? this.session : undefined;
+  }
+
+  renewSession(session: SchoolSession, expired: SchoolConnection): Promise<SchoolConnection | undefined> {
+    if (this.session !== session || this.pending) return Promise.resolve(undefined);
+    if (session.connection !== expired) return Promise.resolve(session.connection);
+    if (this.renewal?.session === session) return this.renewal.result;
+
+    const result = this.reconnect(session).finally(() => {
+      if (this.renewal?.result === result) this.renewal = undefined;
+    });
+    this.renewal = { session, result };
+    return result;
+  }
+
+  private async reconnect(session: SchoolSession): Promise<SchoolConnection | undefined> {
+    const saved = await this.credentials.read();
+    if (this.session !== session || saved?.studentId !== session.studentId) return undefined;
+    try {
+      const connection = await this.authenticate(saved);
+      if (this.session !== session) return undefined;
+      session.connection = connection;
+      return connection;
+    } catch (error) {
+      if (this.session !== session) return undefined;
+      if (!(error instanceof SchoolRequestError) || error.kind !== "invalid-credentials") throw error;
+      await this.credentials.clear().catch(() => {});
+      return undefined;
+    }
+  }
+
+  private async authenticate(credentials: Credentials): Promise<SchoolConnection> {
+    const courseSelection = new SchoolHttp(this.testOrigin);
+    await signInToCourseSelection(courseSelection, credentials);
+    const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), credentials);
+    return { courseSelection, moodleToken };
+  }
+
+  private async connect(credentials: Credentials, remember: boolean): Promise<SchoolLoginResult> {
+    if (this.pending || this.renewal) return { ok: false, error: "school-unavailable" };
     this.pending = true;
     const generation = this.sessionGeneration;
     try {
-      const studentId = credentials.studentId.trim().toUpperCase();
-      const normalized = { studentId, password: credentials.password };
-      const courseSelection = new SchoolHttp(this.testOrigin);
-      await signInToCourseSelection(courseSelection, normalized);
-      const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), normalized);
+      const { studentId } = credentials;
+      const connection = await this.authenticate(credentials);
       if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
-      this.session = { studentId, courseSelection, moodleToken };
+      if (remember && !await this.credentials.write(credentials).catch(() => false)) {
+        // An earlier account's credentials must not be used at the next launch.
+        await this.credentials.clear().catch(() => {});
+      }
+      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
+      this.session = { studentId, connection };
       return { ok: true, studentId };
     } catch (error) {
+      if (!remember && generation === this.sessionGeneration &&
+          error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
+        await this.credentials.clear().catch(() => {});
+      }
       return { ok: false, error: error instanceof SchoolRequestError ? error.kind : "school-unavailable" };
     } finally {
       this.pending = false;
