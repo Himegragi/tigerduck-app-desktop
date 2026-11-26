@@ -325,7 +325,7 @@ test("assignments combine the cached school roster and live Moodle courses durin
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
-  const moodle = fakeAssignmentSchool({ networkTerm: "1141" });
+  const moodle = fakeAssignmentSchool({ networkCourseTerm: "1141" });
   schoolHandler.respond = (request, response) => {
     if (request.url === "/QueryCourse/api//courses") {
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([

@@ -163,7 +163,7 @@ test("a cached deadline stays openable when Moodle is offline", async ({
     .toContainText("Show each step of the traversal.");
 });
 
-test("the calendar restores events from the previous cache layout and keeps them offline", async ({
+test("the calendar restores saved public events and keeps them offline", async ({
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;

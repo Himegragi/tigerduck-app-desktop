@@ -11,13 +11,14 @@ export function fakeAssignmentSchool({
   failReportStatus = false,
   selectionTerm = "1142",
   enrollmentTerm = "1142",
-  networkTerm = enrollmentTerm,
+  networkCourseTerm = "",
   rosterCourse = "CS200001",
   graphIntro = "",
   graphAttachments = [] as unknown[],
   webserviceToken = "fixture-webservice-token",
   graphDueAt = 2_050_272_000,
 } = {}): RequestListener {
+  const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
   const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
   const signIn = fakeSchoolLogin({ mobileToken });
   return async (request, response) => {
@@ -49,7 +50,7 @@ export function fakeAssignmentSchool({
         return json([
           course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
-          course(3, `${networkTerm}CS200001`, `${networkTerm} CS200001 Networks`, 1_755_000_000),
+          course(3, `${networksEnrollmentTerm}CS200001`, `${networksEnrollmentTerm} CS200001 Networks`, 1_755_000_000),
           course(4, "1132CS200001", "1132 CS200001 Previous Networks", 1_740_000_000),
           course(5, "1141CS300001", "1141 CS300001 History"),
         ]);
