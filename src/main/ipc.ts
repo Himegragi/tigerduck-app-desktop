@@ -12,11 +12,14 @@ import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bull
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
+import { LocalCache } from "./local-cache";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
+import { SchoolTimetable } from "./timetable/timetable";
+import { isOwnedTimetable } from "./timetable/timetable-cache";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
@@ -31,6 +34,12 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   );
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
   const assignments = new Assignments(join(userData, "feature-cache", "assignments"), school, endpoints);
+  const cacheDirectory = join(userData, "feature-cache");
+  const timetableCache = new LocalCache(join(cacheDirectory, "personal", "timetable", "current.json"), isOwnedTimetable);
+  const timetable = new SchoolTimetable(
+    school, timetableCache, cacheDirectory, endpoints,
+    localization.locale.startsWith("zh") ? "zh" : "en",
+  );
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   let signingOut: Promise<void> | undefined;
@@ -179,5 +188,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
       signingOut = undefined;
     });
     return signingOut;
+  });
+  handle(IPC_CHANNELS.refreshTimetable, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    return timetable.refresh();
+  });
+  handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid timetable cache request");
+    return timetable.readCached();
   });
 }

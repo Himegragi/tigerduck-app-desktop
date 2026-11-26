@@ -1,0 +1,86 @@
+.timetable {
+  padding: 18px 24px 24px;
+  min-width: 0;
+}
+
+.timetable-toolbar,
+.timetable-metadata {
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.timetable-toolbar {
+  margin-block-end: 12px;
+}
+
+.timetable-toolbar button {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.timetable-metadata {
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.timetable-message {
+  margin-block: 0 12px;
+  color: var(--muted);
+}
+
+.timetable-scroll {
+  overflow-x: auto;
+}
+
+.timetable-grid {
+  width: 100%;
+  min-width: 570px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.timetable-grid th,
+.timetable-grid td {
+  border: 1px solid var(--border);
+  padding: 5px;
+  vertical-align: top;
+}
+
+.timetable-grid th {
+  background: var(--sidebar);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.timetable-grid th:first-child {
+  width: 64px;
+}
+
+.timetable-grid th small {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.timetable-meeting {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 4px;
+  background: var(--selected);
+  overflow-wrap: anywhere;
+}
+
+.timetable-meeting + .timetable-meeting {
+  margin-block-start: 4px;
+}
+
+.timetable-meeting span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
