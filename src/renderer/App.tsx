@@ -36,6 +36,7 @@ export function App() {
     onLogin: () => setLoginOpen(true),
     onSignedOut: () => {
       setStudentId(null);
+      setBackendError(undefined);
       setPage(pages[0]);
       setLoginOpen(true);
     },

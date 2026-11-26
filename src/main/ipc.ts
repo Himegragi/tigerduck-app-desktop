@@ -18,9 +18,21 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const school = new SchoolLogin(endpoints.school);
-  const backend = new BackendSession(app.getPath("userData"), app.getVersion(), endpoints.backend);
+  const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
   const bulletinSources = new Map<number, string>();
+  let backendSigningIn: ReturnType<BackendSession["signIn"]> | undefined;
   let signingOut: Promise<void> | undefined;
+
+  async function clearAccount() {
+    school.clearSession();
+    const outcomes = await Promise.allSettled([
+      personalCaches.clear(),
+      Promise.resolve(backendSigningIn).then(() => backend.signOut()),
+    ]);
+    if (outcomes.some((outcome) => outcome.status === "rejected")) {
+      throw new Error("Unable to clear local account data");
+    }
+  }
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
@@ -85,12 +97,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
-    if (signingOut) return { ok: false, error: "school-unavailable" } as const;
+    if (signingOut || backendSigningIn) return { ok: false, error: "school-unavailable" } as const;
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
-    const backendError = await backend.signIn(session);
-    return backendError ? { ...result, backendError } : result;
+    backendSigningIn = backend.signIn(session);
+    try {
+      const backendError = await backendSigningIn;
+      if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
+      return backendError ? { ...result, backendError } : result;
+    } finally {
+      backendSigningIn = undefined;
+    }
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
@@ -99,8 +117,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
     if (signingOut) return signingOut;
-    school.clearSession();
-    signingOut = personalCaches.clear().finally(() => {
+    signingOut = clearAccount().finally(() => {
       signingOut = undefined;
     });
     return signingOut;

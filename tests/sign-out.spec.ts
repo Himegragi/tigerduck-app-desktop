@@ -96,3 +96,42 @@ test("signing out removes a feature's saved personal data and preserves offline 
     expect(await previousCache.read()).toBeUndefined();
   }, testInfo, options);
 });
+
+test("signing out revokes the current TigerDuck session", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin,
+}, testInfo) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  const accessToken = "fixture-logout-access-token";
+  let active = false;
+  backendHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/v4/auth/login") {
+      active = true;
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        access_token: accessToken,
+        refresh_token: "fixture-refresh-token",
+        token_type: "Bearer",
+        expires_in: 3600,
+        user: { id: "fixture-user", student_id: fakeStudentId, display_name: null },
+        device_id: "fixture-server-device",
+      }));
+    } else if (request.method === "POST" && request.url === "/v3/auth/logout" &&
+        request.headers.authorization === `Bearer ${accessToken}`) {
+      active = false;
+      response.writeHead(204).end();
+    } else {
+      response.writeHead(404).end();
+    }
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const login = await signInFromSettings(page);
+    expect(active).toBe(true);
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(login).toBeVisible();
+    expect(active).toBe(false);
+  }, testInfo, {
+    systemLanguages: ["en-US"],
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+  });
+});
