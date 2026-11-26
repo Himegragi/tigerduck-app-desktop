@@ -25,6 +25,8 @@ const api: DesktopApi = {
   getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),
   saveCourseOverride: (semester, courseNo, edit) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
+  getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
+  setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);

@@ -125,6 +125,10 @@
   background: light-dark(#88559a, #e0a8ee);
 }
 
+.calendar-marker[data-source="moodle"] {
+  background: light-dark(#9c4f12, #ffc487);
+}
+
 .calendar-events {
   display: grid;
   gap: 5px;
@@ -133,14 +137,24 @@
   list-style: none;
 }
 
-.calendar-events li {
+.calendar-events .calendar-event {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  width: 100%;
   padding: 8px 10px;
   border-radius: 6px;
   background: var(--sidebar);
   overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.calendar-events button.calendar-event:hover {
+  background: var(--hover);
+}
+
+.calendar-events .calendar-event-label {
+  display: grid;
 }
 
 .calendar-events time {
