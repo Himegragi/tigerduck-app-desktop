@@ -38,7 +38,12 @@ async function openWindow() {
   void checkForAppUpdate();
 }
 
-void openWindow().catch((error: unknown) => {
-  console.error("Unable to open TigerDuck", error);
-  app.exit(1);
-});
+// Only one process can reserve refresh sends against the saved profile.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  void openWindow().catch((error: unknown) => {
+    console.error("Unable to open TigerDuck", error);
+    app.exit(1);
+  });
+}

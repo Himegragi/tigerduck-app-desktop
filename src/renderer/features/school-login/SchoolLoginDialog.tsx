@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { SchoolLoginError } from "../../../shared/desktop-api";
+import type { BackendSignInError, SchoolLoginError } from "../../../shared/desktop-api";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { useMessages } from "../../localization";
 import "./school-login.css";
@@ -11,7 +11,7 @@ const errorKeys: Record<SchoolLoginError, TranslationKey> = {
 };
 
 type SchoolLoginDialogProps = {
-  onSignedIn: (studentId: string) => void;
+  onSignedIn: (studentId: string, backendError?: BackendSignInError) => void;
 } & (
   | { onClose: () => void; onSkip?: never }
   | { onSkip: () => void; onClose?: never }
@@ -46,7 +46,7 @@ export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDi
     passwordInput.value = "";
     try {
       const response = await window.tigerDuck.signInToSchool(id, submittedPassword);
-      if (response.ok) onSignedIn(response.studentId);
+      if (response.ok) onSignedIn(response.studentId, response.backendError);
       else setError(response.error);
     } catch {
       setError("school-unavailable");

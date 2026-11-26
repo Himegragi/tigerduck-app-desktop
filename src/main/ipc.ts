@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
@@ -22,6 +23,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     join(app.getPath("userData"), "feature-cache", "calendar.json"),
     new CalendarClient(endpoints),
   );
+  const backend = new BackendSession(app.getPath("userData"), app.getVersion(), endpoints.backend);
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(app.getPath("userData"), "bulletin-read-ids.json"));
 
@@ -111,14 +113,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     }
     return bulletinReadState.setRead(ids, isRead);
   });
-  handle(IPC_CHANNELS.signInToSchool, (...args) => {
+  handle(IPC_CHANNELS.signInToSchool, async (...args) => {
     const [studentId, password] = args;
     if (args.length !== 2 ||
         typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
-    return school.signIn({ studentId, password });
+    const result = await school.signIn({ studentId, password });
+    const session = school.getSession();
+    if (!result.ok || !session) return result;
+    const backendError = await backend.signIn(session);
+    return backendError ? { ...result, backendError } : result;
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
