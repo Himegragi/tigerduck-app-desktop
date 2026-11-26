@@ -19,6 +19,18 @@ export const test = base.extend<{
   },
 });
 
+function desktopOutputPath(testInfo: TestInfo, ...segments: string[]) {
+  // A 205-character Windows profile puts legacy attachment staging over MAX_PATH.
+  const padding = process.platform === "win32" ? 205 - testInfo.outputPath("user-data").length - 1 : 0;
+  return padding > 0
+    ? testInfo.outputPath("p".repeat(padding), ...segments)
+    : testInfo.outputPath(...segments);
+}
+
+export function desktopProfilePath(testInfo: TestInfo, ...segments: string[]) {
+  return desktopOutputPath(testInfo, "user-data", ...segments);
+}
+
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
@@ -29,8 +41,9 @@ export async function withDesktop(
     build?: "production" | "test";
   } = {},
 ) {
-  const profile = testInfo.outputPath("user-data");
-  await mkdir(profile, { recursive: true });
+  const profile = desktopProfilePath(testInfo);
+  const temp = desktopOutputPath(testInfo, "temp");
+  await Promise.all([mkdir(profile, { recursive: true }), mkdir(temp, { recursive: true })]);
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && name.toUpperCase() !== "ELECTRON_RUN_AS_NODE") {
@@ -47,6 +60,7 @@ export async function withDesktop(
   await Promise.all([
     writeFile(resolve(launcher, "package.json"), JSON.stringify({ name, productName, version, main: "index.cjs" })),
     writeFile(resolve(launcher, "index.cjs"), [
+      `require("electron").app.setPath("temp", ${JSON.stringify(temp)});`,
       systemLanguages &&
         `require("electron").app.getPreferredSystemLanguages = () => ${JSON.stringify(systemLanguages)};`,
       // Launch production builds with their real endpoint selection, but block live traffic.

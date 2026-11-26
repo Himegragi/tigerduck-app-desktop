@@ -1,8 +1,7 @@
-import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
 import { LocalCache } from "../src/main/local-cache";
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 
@@ -94,7 +93,7 @@ test("signing out removes a feature's saved personal data and preserves offline 
   };
   // The personal feature can be unopened in the current process.
   const previousCache = new LocalCache(
-    testInfo.outputPath(join("user-data", "feature-cache", "personal", "previous-feature", "snapshot.json")),
+    desktopProfilePath(testInfo, "feature-cache", "personal", "previous-feature", "snapshot.json"),
     (value): value is string => typeof value === "string",
   );
   await previousCache.write("Previous student's data");
@@ -128,7 +127,7 @@ test("signing out revokes the current TigerDuck session", async ({
 }, testInfo) => {
   schoolHandler.respond = fakeSchoolLogin();
   const savedSession = new LocalCache(
-    testInfo.outputPath("user-data", "tigerduck-session.json"),
+    desktopProfilePath(testInfo, "tigerduck-session.json"),
     (value): value is string => typeof value === "string",
   );
   let active = false;

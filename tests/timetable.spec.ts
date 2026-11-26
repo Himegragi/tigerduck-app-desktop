@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
 import type { RequestListener } from "node:http";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
@@ -147,7 +147,7 @@ test("an expired timetable prompts for the school password again when the keysto
 
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(prompt).toHaveCount(0);
-    await expect(stat(testInfo.outputPath("user-data", "school-credentials.json")))
+    await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
   }, testInfo, {
     systemLanguages,
@@ -537,7 +537,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
-    await expect(stat(testInfo.outputPath("user-data", "school-credentials.json")))
+    await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
     schoolHandler.respond = live;
     await signIn(page);

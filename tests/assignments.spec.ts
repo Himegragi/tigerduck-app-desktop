@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
 import { sep } from "node:path";
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
@@ -119,7 +119,7 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
     Reflect.get(shell, "testOpenedAttachment") as { path: string; contents: string } | undefined);
   await expect.poll(openedFile).toMatchObject({ contents: "89504e470d0a1a0a" });
   const opened = (await openedFile())!;
-  const personalCache = testInfo.outputPath("user-data", "feature-cache", "personal");
+  const personalCache = desktopProfilePath(testInfo, "feature-cache", "personal");
   expect(opened.path.slice(0, personalCache.length + 1)).toBe(personalCache + sep);
 
   await attachment.click();

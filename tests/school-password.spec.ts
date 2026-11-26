@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { readFile, stat } from "node:fs/promises";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
@@ -27,7 +27,7 @@ test("Windows encrypts the school password, uses it after restart, and deletes i
 
   await withDesktop(async (desktop) => {
     await signIn(await desktop.firstWindow());
-    const saved = await readFile(testInfo.outputPath("user-data", "school-credentials.json"), "utf8");
+    const saved = await readFile(desktopProfilePath(testInfo, "school-credentials.json"), "utf8");
     expect(saved).not.toContain(fakePassword);
     expect(saved).not.toContain(fakeStudentId);
   }, testInfo, options);
@@ -40,7 +40,7 @@ test("Windows encrypts the school password, uses it after restart, and deletes i
 
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(loginDialog(page)).toBeVisible();
-    await expect(stat(testInfo.outputPath("user-data", "school-credentials.json")))
+    await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
   }, testInfo, options);
 
@@ -58,7 +58,7 @@ test("a test launch can enable and disable the credential store", async ({
     systemLanguages: ["en-US"],
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
   };
-  const saved = testInfo.outputPath("user-data", "school-credentials.json");
+  const saved = desktopProfilePath(testInfo, "school-credentials.json");
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();

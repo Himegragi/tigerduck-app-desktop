@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { readFile, readdir } from "node:fs/promises";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession as loginResponse } from "./fixtures/school-login";
 
@@ -124,7 +124,7 @@ test("a lost refresh response is retried once and TigerSync recovers through a f
   await withDesktop(async (desktop) => {
     await signIn(await desktop.firstWindow());
     await expect.poll(() => refreshes.length).toBe(1);
-    const storedSession = await readFile(testInfo.outputPath("user-data", "tigerduck-session.json"), "utf8");
+    const storedSession = await readFile(desktopProfilePath(testInfo, "tigerduck-session.json"), "utf8");
     expect(storedSession).not.toContain(loginResponse.access_token);
     expect(storedSession).not.toContain(loginResponse.refresh_token);
   }, testInfo, options);
@@ -175,7 +175,7 @@ test("TigerDuck can refresh in memory when OS credential storage is unavailable"
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
     await expect.poll(() => refreshes).toBe(1);
   }, testInfo, options);
-  const profileFiles = await readdir(testInfo.outputPath("user-data"));
+    const profileFiles = await readdir(desktopProfilePath(testInfo));
   expect(profileFiles.filter((name) => name.startsWith("tigerduck-session.json"))).toEqual([]);
 });
 
