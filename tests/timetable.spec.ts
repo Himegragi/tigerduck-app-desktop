@@ -199,3 +199,25 @@ test("signing out clears the timetable and its last successful update", async ({
   await status.click();
   await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
+
+test("a course display name applies to every meeting and can be restored to its school name", async ({
+  page, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
+  const editor = page.getByRole("dialog", { name: "Customize course" });
+  await expect(editor.getByText("Original course name: Software Engineering")).toBeVisible();
+  await editor.getByLabel("Course display name").fill("Software Lab");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+
+  await table.getByRole("button", { name: /^Software Lab/ }).first().click();
+  await expect(editor.getByText("Original course name: Software Engineering")).toBeVisible();
+  await editor.getByRole("button", { name: "Restore original name" }).click();
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+});

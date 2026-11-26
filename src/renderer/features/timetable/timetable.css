@@ -62,12 +62,30 @@
 
 .timetable-meeting {
   display: grid;
+  width: 100%;
   gap: 2px;
   padding: 6px;
+  border: 0;
   border-inline-start: 2px solid var(--accent);
   border-radius: 4px;
   background: var(--selected);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
   overflow-wrap: anywhere;
+}
+
+.timetable-meeting:enabled {
+  cursor: pointer;
+}
+
+.timetable-meeting:enabled:hover {
+  background: var(--hover);
+}
+
+.timetable-meeting:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .timetable-meeting + .timetable-meeting {
@@ -77,4 +95,57 @@
 .timetable-meeting span {
   color: var(--muted);
   font-size: 0.8125rem;
+}
+
+.course-override-dialog {
+  width: min(32rem, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.course-override-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.course-override-dialog h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.course-override-dialog p {
+  overflow-wrap: anywhere;
+}
+
+.course-override-dialog fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.course-override-field,
+.course-override-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.course-override-field input:not([type="color"]) {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.course-override-dialog input,
+.course-override-dialog button {
+  font: inherit;
+}
+
+.course-override-actions {
+  justify-content: flex-end;
+  margin-block-start: 16px;
 }
