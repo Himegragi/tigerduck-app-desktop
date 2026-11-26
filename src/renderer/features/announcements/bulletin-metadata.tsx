@@ -27,11 +27,14 @@ const dateFormatter = new Intl.DateTimeFormat("zh-TW", {
   day: "numeric",
 });
 
-export function BulletinMetadata({ bulletin }: { bulletin: BulletinSummary }) {
+export function BulletinMetadata({ bulletin, rawPublisher }: {
+  bulletin: BulletinSummary;
+  rawPublisher?: string | null;
+}) {
   const { canonicalOrg, postedAt } = bulletin;
   return (
     <span className="bulletin-metadata">
-      <span>{publisherLabels.get(canonicalOrg ?? "") ?? "發布單位未提供"}</span>
+      <span>{publisherLabels.get(canonicalOrg ?? "") ?? (rawPublisher?.trim() || "發布單位未提供")}</span>
       {postedAt ? <time dateTime={postedAt}>{dateFormatter.format(new Date(postedAt))}</time> : <span>日期未提供</span>}
     </span>
   );

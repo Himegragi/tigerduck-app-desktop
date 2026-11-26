@@ -3,6 +3,12 @@ export interface BulletinSummary {
   title: string;
   canonicalOrg: string | null;
   postedAt: string | null;
+  summary: string | null;
+}
+
+export interface BulletinDetail extends BulletinSummary {
+  body: string | null;
+  rawPublisher: string | null;
 }
 
 export interface BulletinPage {

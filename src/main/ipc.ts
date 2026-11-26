@@ -1,6 +1,6 @@
 import { app, ipcMain, type WebContents } from "electron";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import { BulletinClient } from "./bulletin-client";
+import { BulletinClient, isBulletinId } from "./bulletin-client";
 import { readTestNetworkEndpoints } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
 
@@ -26,5 +26,9 @@ export function registerDesktopIpc(contents: WebContents) {
   handle(IPC_CHANNELS.listBulletins, (...args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin list request");
     return bulletins.list();
+  });
+  handle(IPC_CHANNELS.getBulletin, (...args) => {
+    if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
+    return bulletins.detail(args[0]);
   });
 }

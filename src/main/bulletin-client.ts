@@ -1,4 +1,4 @@
-import type { BulletinPage, BulletinSummary } from "../shared/bulletins";
+import type { BulletinDetail, BulletinPage, BulletinSummary } from "../shared/bulletins";
 
 const productionOrigin = "https://api.tigerduck.app";
 
@@ -14,10 +14,11 @@ export function isBulletinId(value: unknown): value is number {
 }
 
 function parseSummary(value: unknown): BulletinSummary {
-  const { id, title, title_clean, canonical_org, posted_at } = record(value);
+  const { id, title, title_clean, canonical_org, posted_at, summary } = record(value);
   if (!isBulletinId(id) || typeof title !== "string" ||
       (title_clean !== null && typeof title_clean !== "string") ||
       (canonical_org !== null && typeof canonical_org !== "string") ||
+      (summary !== null && typeof summary !== "string") ||
       (posted_at !== null && (typeof posted_at !== "string" || !Number.isFinite(Date.parse(posted_at))))) {
     throw new Error("Invalid bulletin summary");
   }
@@ -26,6 +27,7 @@ function parseSummary(value: unknown): BulletinSummary {
     title: title_clean?.trim() || title,
     canonicalOrg: canonical_org,
     postedAt: posted_at,
+    summary,
   };
 }
 
@@ -38,6 +40,23 @@ export class BulletinClient {
       throw new Error("Invalid bulletin page");
     }
     return { items: items.map(parseSummary), nextCursor: next_cursor };
+  }
+
+  async detail(id: number): Promise<BulletinDetail> {
+    const value = record(await this.get(`/v4/bulletins/${id}`));
+    const summary = parseSummary(value);
+    const { body_clean, body_md, raw_publisher } = value;
+    if (summary.id !== id ||
+        (body_clean !== null && typeof body_clean !== "string") ||
+        (body_md !== null && typeof body_md !== "string") ||
+        (raw_publisher !== null && typeof raw_publisher !== "string")) {
+      throw new Error("Invalid bulletin detail");
+    }
+    return {
+      ...summary,
+      body: body_clean?.trim() || body_md?.trim() || summary.summary?.trim() || null,
+      rawPublisher: raw_publisher,
+    };
   }
 
   private async get(path: string): Promise<unknown> {
