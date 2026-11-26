@@ -168,7 +168,11 @@ test("the calendar restores events from the previous cache layout and keeps them
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
-  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin } };
+  const options = {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const,
+  };
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -197,7 +201,8 @@ test("the calendar restores events from the previous cache layout and keeps them
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await openCalendar(page);
+      await page.clock.setFixedTime(new Date("2027-01-15T02:00:00Z"));
+      await page.getByRole("button", { name: "Calendar", exact: true }).click();
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("button", { name: /February 4, 2027/ }).click();
       await page.clock.setFixedTime(Date.now() + 150_000);

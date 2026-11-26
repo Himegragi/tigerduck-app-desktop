@@ -1,5 +1,4 @@
-import { hasCredentialFields, readSchoolPage } from "../school/school-forms";
-import { courseSelectionOrigin, type SchoolHttp } from "../school/school-http";
+import type { SchoolHttp } from "../school/school-http";
 import { AssignmentRequestError, jsonRequest, record } from "./assignment-http";
 
 const courseNoPattern = /^(?:3[A-Z]{2}|[A-Z]{2}|3[A-Z])[A-Z0-9]{6,7}$/;
@@ -39,10 +38,7 @@ export async function teachingTermRoster(
   // D01 lists the selection term, which can be ahead of the teaching term.
   if (openTerm && (openTerm.Semester as string).toUpperCase() !== term) return previous;
 
-  const page = await courseSelection.visit(new URL("/ChooseList/D01/D01", courseSelectionOrigin));
-  if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
-    throw new AssignmentRequestError("session-expired");
-  }
+  const page = await courseSelection.readCourseRoster();
   const courseNos = [...page.html.matchAll(/<tr>\s*<td>\s*([A-Z0-9]+)\s*<\/td>/gi)]
     .map((match) => match[1].toUpperCase()).filter((number) => courseNoPattern.test(number));
   return [...new Set(courseNos)];

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
-import { skipStartupLogin } from "./fixtures/electron";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
@@ -150,6 +150,31 @@ test("assignments show the teaching term and school roster with formal Moodle su
   await expect(group.getByText("Submitted", { exact: true })).toBeVisible();
   await expect(rows).toHaveCount(2);
   await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+});
+
+test("refreshing assignments after Moodle expires signs in again and uses the new token", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInFromAssignments(page);
+    await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+    schoolHandler.respond = fakeAssignmentSchool({
+      webserviceToken: "fixture-replacement-token",
+      reportTitle: "Updated group network report",
+    });
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available",
+  });
 });
 
 test("a partial refresh shows changed assignments and keeps their last known submission status", async ({

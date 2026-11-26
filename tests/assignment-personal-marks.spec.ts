@@ -45,6 +45,7 @@ test("personal marks survive relaunch and stay with their own assignment", async
   const options = {
     systemLanguages: ["en-US"],
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    testKeystore: "available" as const,
   };
 
   await withDesktop(async (desktop) => {
@@ -63,7 +64,7 @@ test("personal marks survive relaunch and stay with their own assignment", async
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await signInAndOpenAssignments(page);
+    await page.getByRole("button", { name: "Assignments", exact: true }).click();
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
     await expect(graph.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("locally_completed");

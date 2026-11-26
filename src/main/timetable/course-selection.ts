@@ -1,11 +1,9 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { isWeekday, type ClassMeeting, type TimetableCourse } from "../../shared/timetable";
 import { schoolSourceUrl } from "../network-endpoints";
-import { hasCredentialFields, readSchoolPage } from "../school/school-forms";
-import { courseSelectionOrigin, SchoolRequestError, type SchoolHttp } from "../school/school-http";
+import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
 const queryCourseOrigin = "https://querycourse.ntust.edu.tw";
-const rosterUrl = new URL("/ChooseList/D01/D01", courseSelectionOrigin);
 export const courseNumberPattern = /^(?:3[A-Z]{2}|[A-Z]{2}|3[A-Z])[A-Z0-9]{6,7}$/;
 
 type Node = DefaultTreeAdapterTypes.Node;
@@ -36,11 +34,8 @@ function parseRoster(html: string) {
 }
 
 export async function readEnrollment(http: SchoolHttp) {
-  const { url, html } = await http.visit(rosterUrl);
-  if (url.origin !== rosterUrl.origin || readSchoolPage(html).forms.some(hasCredentialFields)) {
-    throw new Error("School course-selection session expired");
-  }
-  if (url.pathname !== rosterUrl.pathname) throw new Error("Unexpected school course roster URL");
+  const { url, html } = await http.readCourseRoster();
+  if (url.pathname !== courseRosterPath) throw new Error("Unexpected school course roster URL");
   return parseRoster(html);
 }
 

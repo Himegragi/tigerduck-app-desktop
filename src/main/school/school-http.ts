@@ -1,9 +1,11 @@
 import { CookieJar } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
+import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
 export const moodleOrigin = "https://moodle2.ntust.edu.tw";
+export const courseRosterPath = "/ChooseList/D01/D01";
 const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
@@ -16,6 +18,8 @@ export class SchoolRequestError extends Error {
     super(kind);
   }
 }
+
+export class SchoolSessionExpired extends Error {}
 
 interface SchoolPage {
   url: URL;
@@ -73,6 +77,14 @@ export class SchoolHttp {
     const target = location && URL.parse(location, probe);
     return response.status === 302 && target && target.origin === ssoOrigin &&
       target.pathname.toLowerCase() === "/home/index";
+  }
+
+  async readCourseRoster() {
+    const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin));
+    if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
+      throw new SchoolSessionExpired();
+    }
+    return page;
   }
 
   private async request(url: URL, signal: AbortSignal, form?: FormPost) {

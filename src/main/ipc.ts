@@ -34,13 +34,18 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   await personalCaches.migratePreviousLayout();
-  const school = new SchoolLogin(endpoints.school);
+  const school = new SchoolLogin(userData, endpoints.school);
   const calendar = new CalendarCache(
     personalCaches.register("calendar.json", isCalendarEvents),
     new CalendarClient(endpoints),
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
+  const restoringSchool = school.restore().then((session) => {
+    if (session && school.getSession() === session) {
+      void backend.resume({ studentId: session.studentId, moodleToken: session.connection.moodleToken });
+    }
+  });
   const assignments = new Assignments(personalCaches, school, endpoints);
   const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
@@ -56,8 +61,8 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   let signingOut: Promise<void> | undefined;
 
   async function clearAccount() {
-    school.clearSession();
     const outcomes = await Promise.allSettled([
+      school.signOut(),
       personalCaches.clear(),
       bulletinReadState.clear(),
       backend.signOut(),
@@ -170,12 +175,13 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
-    const backendError = await backend.signIn(session);
+    const backendError = await backend.signIn({ studentId: session.studentId, moodleToken: session.connection.moodleToken });
     if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
     return backendError ? { ...result, backendError } : result;
   });
-  handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
+  handle(IPC_CHANNELS.getSchoolStudentId, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
+    await restoringSchool;
     return school.getSession()?.studentId ?? null;
   });
   handle(IPC_CHANNELS.getCachedCalendar, (...args) => {
@@ -215,7 +221,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
     if (!attachment) throw new Error("Attachment unavailable");
     try {
-      await assignmentAttachments.open(attachment, session.moodleToken.wstoken, () => school.getSession() === session);
+      await assignmentAttachments.open(attachment, session.connection.moodleToken.wstoken, () => school.getSession() === session);
     } catch {
       throw new Error("Attachment unavailable");
     }
