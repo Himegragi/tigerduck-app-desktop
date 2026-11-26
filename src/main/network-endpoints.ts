@@ -19,3 +19,18 @@ export function readTestNetworkEndpoints() {
   }
   return {};
 }
+
+export function schoolSourceUrl(value: string, testSchoolOrigin?: string): string | undefined {
+  const source = URL.parse(value);
+  if (!source || !["https:", "http:"].includes(source.protocol) || source.username || source.password ||
+      (source.hostname !== "ntust.edu.tw" && !source.hostname.endsWith(".ntust.edu.tw"))) {
+    return undefined;
+  }
+  if (!testSchoolOrigin) return source.href;
+
+  const localSource = new URL(testSchoolOrigin);
+  localSource.pathname = source.pathname;
+  localSource.search = source.search;
+  localSource.hash = source.hash;
+  return localSource.href;
+}

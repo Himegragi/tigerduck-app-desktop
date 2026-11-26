@@ -9,6 +9,7 @@ export interface BulletinSummary {
 export interface BulletinDetail extends BulletinSummary {
   body: string | null;
   rawPublisher: string | null;
+  hasSource: boolean;
 }
 
 export interface BulletinPage {

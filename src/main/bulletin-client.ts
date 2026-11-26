@@ -1,4 +1,4 @@
-import type { BulletinDetail, BulletinPage, BulletinSummary } from "../shared/bulletins";
+import type { BulletinPage, BulletinSummary } from "../shared/bulletins";
 
 const productionOrigin = "https://api.tigerduck.app";
 
@@ -34,28 +34,31 @@ function parseSummary(value: unknown): BulletinSummary {
 export class BulletinClient {
   constructor(private readonly origin = productionOrigin) {}
 
-  async list(): Promise<BulletinPage> {
-    const { items, next_cursor } = record(await this.get("/v4/bulletins?limit=30"));
+  async list(cursor: number | null): Promise<BulletinPage> {
+    const query = new URLSearchParams({ limit: "30" });
+    if (cursor !== null) query.set("cursor", String(cursor));
+    const { items, next_cursor } = record(await this.get(`/v4/bulletins?${query}`));
     if (!Array.isArray(items) || (next_cursor !== null && !isBulletinId(next_cursor))) {
       throw new Error("Invalid bulletin page");
     }
-    return { items: items.map(parseSummary), nextCursor: next_cursor };
+    return { items: items.map(parseSummary), nextCursor: next_cursor === cursor ? null : next_cursor };
   }
 
-  async detail(id: number): Promise<BulletinDetail> {
+  async detail(id: number) {
     const value = record(await this.get(`/v4/bulletins/${id}`));
     const summary = parseSummary(value);
-    const { body_clean, body_md, raw_publisher } = value;
+    const { body_clean, body_md, raw_publisher, source_url } = value;
     if (summary.id !== id ||
         (body_clean !== null && typeof body_clean !== "string") ||
         (body_md !== null && typeof body_md !== "string") ||
-        (raw_publisher !== null && typeof raw_publisher !== "string")) {
+        (raw_publisher !== null && typeof raw_publisher !== "string") || typeof source_url !== "string") {
       throw new Error("Invalid bulletin detail");
     }
     return {
       ...summary,
       body: body_clean?.trim() || body_md?.trim() || summary.summary?.trim() || null,
       rawPublisher: raw_publisher,
+      sourceUrl: source_url,
     };
   }
 

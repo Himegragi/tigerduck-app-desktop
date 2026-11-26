@@ -81,3 +81,34 @@
   line-height: 1.65;
 }
 
+.bulletin-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bulletin-action:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.bulletin-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bulletin-action:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.bulletin-list-footer {
+  padding: 14px 16px;
+}
+
