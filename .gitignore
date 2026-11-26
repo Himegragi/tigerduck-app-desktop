@@ -1,4 +1,5 @@
 node_modules/
+artifacts/windows/
 dist/
 playwright-report/
 test-results/
