@@ -244,6 +244,26 @@ test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
     .toEqual({ url: `${schoolOrigin}/p/bulletin-105`, body: "學校公告原文" });
 });
 
+test("無法開啟原文連結時，公告內容仍可閱讀且不顯示錯誤", async ({ desktop, page, backendHandler }) => {
+  backendHandler.respond = (request, response) => {
+    const data = bulletinResponses(request.url);
+    response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
+      .end(JSON.stringify(data));
+  };
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("Fixture browser failure"); };
+  });
+
+  await skipStartupLogin(page);
+  await page.getByRole("button", { name: /生活助學金申請/ }).click();
+  const detail = page.getByRole("region", { name: "生活助學金申請" });
+  await detail.getByRole("button", { name: "原文公告" }).click();
+  // Wait for an IPC round trip after the OS rejects the handoff.
+  await page.evaluate(() => window.tigerDuck.getAppVersion());
+  await expect(detail.getByRole("article")).toContainText("請在截止前繳交申請表。");
+  await expect(detail.getByRole("alert")).toHaveCount(0);
+});
+
 test.describe("English bulletins", () => {
   test.use({ systemLanguages: ["en-US"] });
 

@@ -11,7 +11,6 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
   const messages = useMessages();
   const [detail, setDetail] = useState<BulletinDetail>();
   const [failed, setFailed] = useState(false);
-  const [sourceFailed, setSourceFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { id } = selected;
 
@@ -58,8 +57,7 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
   const body = detail.body || selected.summary?.trim();
 
   function openSource() {
-    setSourceFailed(false);
-    void window.tigerDuck.openBulletinSource(id).catch(() => setSourceFailed(true));
+    void window.tigerDuck.openBulletinSource(id).catch(() => {});
   }
 
   return (
@@ -73,7 +71,6 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
           {messages.bulletin_source_link_label}
         </button>
       )}
-      {sourceFailed && <p role="alert">{messages.error_link_no_app}</p>}
     </article>
   );
 }

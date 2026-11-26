@@ -102,7 +102,6 @@ export const translationKeys = [
   "desktop_settings_signed_in_ntust",
   "desktop_sign_out_failed",
   "error_invalid_server_response",
-  "error_link_no_app",
   "error_moodle_invalid_token",
   "error_moodle_site_maintenance",
   "error_network_unavailable",

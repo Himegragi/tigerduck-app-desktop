@@ -66,6 +66,23 @@ test("Open in Moodle hands the assignment activity page to the system browser", 
   });
 });
 
+test("a failed Moodle browser handoff leaves the assignment detail open without an alert", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("Fixture browser failure"); };
+  });
+
+  await signInFromAssignments(page);
+  await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+  const handoff = page.getByRole("button", { name: "Open in Moodle", exact: true });
+  await handoff.click();
+  await expect(handoff).toBeEnabled();
+  await expect(page.getByRole("article", { name: "Graph traversal" }).getByRole("alert")).toHaveCount(0);
+});
+
 test("Moodle attachments open from the personal cache and sign-out clears it during another download", async ({
   desktop, page, backendHandler, schoolHandler,
 }, testInfo) => {

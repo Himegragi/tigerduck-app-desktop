@@ -9,13 +9,13 @@ export function AssignmentDetail({ item, status }: { item: Assignment; status: T
   const [openError, setOpenError] = useState<TranslationKey>();
   const titleId = `assignment-detail-title-${item.id}`;
 
-  async function open(action: () => Promise<void>, failure: TranslationKey) {
+  async function open(action: () => Promise<void>, failure?: TranslationKey) {
     setOpening(true);
     setOpenError(undefined);
     try {
       await action();
     } catch {
-      setOpenError(failure);
+      if (failure) setOpenError(failure);
     } finally {
       setOpening(false);
     }
@@ -54,8 +54,7 @@ export function AssignmentDetail({ item, status }: { item: Assignment; status: T
         type="button"
         className="assignment-action"
         disabled={opening}
-        onClick={() => open(() => window.tigerDuck.openAssignmentInMoodle(item.id),
-          "error_link_no_app")}
+        onClick={() => open(() => window.tigerDuck.openAssignmentInMoodle(item.id))}
       >
         {messages.action_open_in_moodle}
       </button>
