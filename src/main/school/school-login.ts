@@ -222,7 +222,7 @@ export class SchoolLogin {
   }
 
   private async connect(credentials: Credentials, remember: boolean): Promise<SchoolLoginResult> {
-    if (this.pending || this.renewal) return { ok: false, error: "school-unavailable" };
+    if (this.pending || this.renewal) return { ok: false, error: "busy" };
     this.pending = true;
     const generation = this.sessionGeneration;
     try {

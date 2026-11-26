@@ -50,7 +50,7 @@ export type BackendSignInError = "backend-unavailable" | "moodle-unreachable" | 
 export type SchoolLoginSuccess = { ok: true; studentId: string; passwordSaved: boolean; backendError?: BackendSignInError };
 export type SchoolLoginResult =
   | SchoolLoginSuccess
-  | { ok: false; error: SchoolLoginError };
+  | { ok: false; error: SchoolLoginError | "busy" };
 
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;

@@ -48,7 +48,7 @@ export function SchoolLoginDialog({ initialStudentId, onClose, onSignedIn, onSki
     try {
       const response = await window.tigerDuck.signInToSchool(id, submittedPassword);
       if (response.ok) onSignedIn(response);
-      else setError(response.error);
+      else if (response.error !== "busy") setError(response.error);
     } catch {
       setError("school-unavailable");
     } finally {

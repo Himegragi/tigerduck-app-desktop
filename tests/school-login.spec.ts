@@ -88,6 +88,30 @@ test("學校維護時顯示學校系統錯誤", async ({ page, schoolHandler }) 
   await expect(login.getByRole("alert")).toHaveText("伺服器回應無效");
 });
 
+test("登入進行中，重複登入不會顯示伺服器錯誤", async ({ page, schoolHandler }) => {
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const signIn = fakeSchoolLogin();
+  schoolHandler.respond = (request, response) => {
+    started.resolve();
+    void release.promise.then(() => signIn(request, response));
+  };
+  await page.evaluate(({ id, password }) => {
+    void window.tigerDuck.signInToSchool(id, password);
+  }, { id: fakeStudentId, password: fakePassword });
+
+  try {
+    await started.promise;
+    const login = startupLogin(page);
+    await submitLogin(login);
+    await expect(login.getByRole("button", { name: "登入", exact: true })).toBeEnabled();
+    await expect(login.getByRole("alert")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+});
+
 test("Moodle token 格式異常時不會登入", async ({ page, schoolHandler }) => {
   const encoded = Buffer.from("fixture-signature:::fixture-webservice-token:::").toString("base64url");
   schoolHandler.respond = fakeSchoolLogin({ mobileToken: `${encoded}==` });

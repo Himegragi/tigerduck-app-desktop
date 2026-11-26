@@ -198,7 +198,7 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
-    if (signingOut || signingIn) return { ok: false, error: "school-unavailable" } as const;
+    if (signingOut || signingIn) return { ok: false, error: "busy" } as const;
     signingIn = true;
     tigerSync.cancel();
     const previous = school.getSession();
