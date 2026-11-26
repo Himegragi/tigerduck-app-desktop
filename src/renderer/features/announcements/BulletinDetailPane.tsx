@@ -14,15 +14,25 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
 
   useEffect(() => {
     let active = true;
-    void window.tigerDuck.getBulletin(id).then((result) => {
-      if (active) setDetail(result);
-    }, () => {
-      if (active) setFailed(true);
-    });
+    async function loadDetail() {
+      if (attempt === 0) {
+        const cached = await window.tigerDuck.getCachedBulletin(id).catch(() => undefined);
+        if (!active) return;
+        if (cached) setDetail(cached);
+      }
+
+      try {
+        const result = await window.tigerDuck.getBulletin(id);
+        if (active) setDetail(result);
+      } catch {
+        if (active) setFailed(true);
+      }
+    }
+    void loadDetail();
     return () => { active = false; };
   }, [id, attempt]);
 
-  if (failed) {
+  if (failed && !detail) {
     return (
       <>
         <p role="alert">{messages.bulletin_body_load_failed}</p>

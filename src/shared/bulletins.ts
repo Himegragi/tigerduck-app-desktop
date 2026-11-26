@@ -16,3 +16,14 @@ export interface BulletinPage {
   items: BulletinSummary[];
   nextCursor: number | null;
 }
+
+export interface CachedBulletinPage {
+  data: BulletinPage;
+  lastUpdatedAt: string;
+}
+
+export function mergeBulletinPages(previous: BulletinPage | undefined, next: BulletinPage): BulletinPage {
+  const items = new Map(previous?.items.map((bulletin) => [bulletin.id, bulletin]));
+  for (const bulletin of next.items) items.set(bulletin.id, bulletin);
+  return { items: [...items.values()], nextCursor: next.nextCursor };
+}
