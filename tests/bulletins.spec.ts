@@ -114,11 +114,12 @@ test("自動載入遇到重複的分頁游標時停止", async ({ page, backendH
   await expect(page.getByText("沒有符合條件的公告", { exact: true })).toBeVisible();
 });
 
-test("公告列表載入失敗時可以重試，下一頁失敗時保留已載入的公告", async ({
+test("公告列表載入失敗時可手動重試，下一頁失敗時會在背景重試", async ({
   page, backendHandler,
 }) => {
   let available = false;
   let nextPageAvailable = false;
+  const firstPageFailure = Promise.withResolvers<void>();
   backendHandler.respond = (request, response) => {
     if (!available) {
       response.writeHead(503).end();
@@ -127,6 +128,7 @@ test("公告列表載入失敗時可以重試，下一頁失敗時保留已載�
     const cursor = new URL(request.url ?? "/", "http://127.0.0.1").searchParams.get("cursor");
     if (cursor === "105" && !nextPageAvailable) {
       response.writeHead(503).end();
+      firstPageFailure.resolve();
       return;
     }
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cursor === "105"
@@ -143,12 +145,56 @@ test("公告列表載入失敗時可以重試，下一頁失敗時保留已載�
   const first = list.getByRole("button", { name: /生活助學金申請/ });
   await expect(first).toBeVisible();
 
-  await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
+  await firstPageFailure.promise;
+  await expect(page.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
+  await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(first).toBeVisible();
   nextPageAvailable = true;
-  await retry.click();
   await expect(list.getByRole("button", { name: /選課公告/ })).toBeVisible();
   await expect(list.getByRole("alert")).toHaveCount(0);
+});
+
+test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可用", async ({ page, backendHandler }) => {
+  const attempts: number[] = [];
+  const firstAttempt = Promise.withResolvers<void>();
+  const releaseFirstAttempt = Promise.withResolvers<void>();
+  backendHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
+    if (url.searchParams.has("cursor")) {
+      attempts.push(Date.now());
+      if (attempts.length === 1) {
+        firstAttempt.resolve();
+        void releaseFirstAttempt.promise.then(() => response.writeHead(503).end());
+        return;
+      }
+      return response.writeHead(503).end();
+    }
+    response.writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ items: [sampleBulletin], next_cursor: 105 }));
+  };
+
+  await skipStartupLogin(page);
+  const refresh = page.getByRole("button", { name: "重新整理", exact: true });
+  const status = page.getByRole("button", { name: "同步狀態" });
+  const list = page.getByRole("region", { name: "公告", exact: true });
+  try {
+    await firstAttempt.promise;
+    await expect(refresh).toBeEnabled({ timeout: 500 });
+    await expect(status).toHaveAccessibleDescription("正常");
+  } finally {
+    releaseFirstAttempt.resolve();
+  }
+
+  await expect.poll(() => attempts.length, { timeout: 7000 }).toBe(3);
+  expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(1900);
+  expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(1900);
+  // Advance beyond a fourth retry interval without delaying the suite.
+  await page.clock.fastForward(3000);
+  await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
+  await expect(list.getByRole("alert")).toHaveCount(0);
+  await expect(status).toHaveAccessibleDescription("正常");
+  expect(attempts).toHaveLength(3);
 });
 
 test("公告內容載入失敗時可以重試選取的公告", async ({ page, backendHandler }) => {

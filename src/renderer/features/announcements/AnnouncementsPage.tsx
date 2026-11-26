@@ -19,6 +19,7 @@ interface PageRequest {
 }
 
 type ListFailure = Extract<BulletinListResult, { ok: false }>;
+const maxPrefetchFailures = 3;
 
 export function AnnouncementsPage() {
   const messages = useMessages();
@@ -27,7 +28,8 @@ export function AnnouncementsPage() {
   const [cacheLoaded, setCacheLoaded] = useState(false);
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
-  const [failure, setFailure] = useState<{ request: PageRequest; reason: ListFailure["reason"] } | null>(null);
+  const [failure, setFailure] = useState<ListFailure["reason"]>();
+  const [prefetchFailures, setPrefetchFailures] = useState(0);
   const [filters, setFilters] = useState<BulletinFilterSelection>({ orgs: [], tags: [] });
   const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
   const [taxonomyAttempt, setTaxonomyAttempt] = useState(0);
@@ -73,9 +75,13 @@ export function AnnouncementsPage() {
       if (!active) return;
       if (result.ok) {
         setPage((previous) => mergeBulletinPages(request.cursor === null ? undefined : previous, result.data));
-        setLastUpdatedAt(result.lastUpdatedAt);
+        if (request.cursor === null) setLastUpdatedAt(result.lastUpdatedAt);
+        setPrefetchFailures(0);
+      } else if (request.cursor === null) {
+        setFailure(result.reason);
       } else {
-        setFailure({ request, reason: result.reason });
+        console.warn("Unable to prefetch bulletin page", result.reason);
+        setPrefetchFailures((previous) => previous + 1);
       }
       setRequest(null);
     });
@@ -84,26 +90,30 @@ export function AnnouncementsPage() {
 
   useEffect(() => {
     const cursor = page?.nextCursor;
-    if (request || failure || cursor == null) return;
-    const timeout = window.setTimeout(() => setRequest({ cursor }), 200);
+    if (request || failure || cursor == null || prefetchFailures >= maxPrefetchFailures) return;
+    const timeout = window.setTimeout(() => setRequest({ cursor }), prefetchFailures ? 2000 : 200);
     return () => window.clearTimeout(timeout);
-  }, [failure, page?.nextCursor, request]);
+  }, [failure, page?.nextCursor, prefetchFailures, request]);
 
   const unreadItems = items.filter(({ id }) => !readIds?.has(id));
   const visibleItems = unreadOnly ? unreadItems : items;
+  const refreshing = request?.cursor === null;
+
+  function refresh() {
+    setFailure(undefined);
+    setPrefetchFailures(0);
+    setRequest({ cursor: null });
+  }
 
   return (
     <div className="bulletins">
       <div className="bulletin-toolbar">
-        {failure?.reason === "offline" && <NoNetworkNotice />}
+        {failure === "offline" && <NoNetworkNotice />}
         <SyncControls
           lastUpdatedAt={lastUpdatedAt}
-          isRefreshing={request !== null}
-          failed={failure !== null}
-          onRefresh={() => {
-            setFailure(null);
-            setRequest({ cursor: null });
-          }}
+          isRefreshing={refreshing}
+          failed={failure !== undefined}
+          onRefresh={refresh}
         />
       </div>
       <section className="bulletin-list" aria-label={messages.feature_announcements}>
@@ -131,7 +141,7 @@ export function AnnouncementsPage() {
           </button>
         </div>
         {readStateFailed && <p role="alert">{messages.sync_status_failed}</p>}
-        {!page && request && (
+        {!page && refreshing && (
           <div className="bulletin-list-footer">
             <progress aria-label={messages.feature_announcements} />
           </div>
@@ -161,24 +171,16 @@ export function AnnouncementsPage() {
         </ul>
         {failure && (
           <div className="bulletin-list-footer">
-            {failure.reason === "failed" && (
+            {failure === "failed" && (
               <p role="alert">{messages.bulletin_load_failed_title}</p>
             )}
             <button
               type="button"
               className="bulletin-action"
-              onClick={() => {
-                setFailure(null);
-                setRequest(failure.request);
-              }}
+              onClick={refresh}
             >
               {messages.action_retry}
             </button>
-          </div>
-        )}
-        {request?.cursor != null && (
-          <div className="bulletin-list-footer">
-            <progress aria-label={messages.feature_announcements} />
           </div>
         )}
       </section>

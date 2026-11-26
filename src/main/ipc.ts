@@ -123,11 +123,14 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
     return bulletinCache.readList();
   });
+  let bulletinRefresh = { lastUpdatedAt: undefined as string | undefined };
   handle(IPC_CHANNELS.listBulletins, async (...args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
     }
+    if (cursor === null) bulletinRefresh = { lastUpdatedAt: undefined };
+    const refresh = bulletinRefresh;
     if (!net.isOnline()) return { ok: false, reason: "offline" };
     let page: BulletinPage;
     try {
@@ -135,8 +138,8 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
     } catch (error) {
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
     }
-    const lastUpdatedAt = new Date().toISOString();
-    await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
+    const lastUpdatedAt = refresh.lastUpdatedAt ??= new Date().toISOString();
+    if (refresh === bulletinRefresh) await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
     return { ok: true, data: page, lastUpdatedAt };
   });
   handle(IPC_CHANNELS.getBulletinTaxonomy, async (...args) => {
