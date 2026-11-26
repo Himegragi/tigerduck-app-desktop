@@ -37,9 +37,12 @@ export class SchoolTimetable {
     const session = this.school.getSession();
     if (!session) return { status: "unavailable" };
     if (this.pending?.session === session) return this.pending.result;
-    const result = this.fetchAndSave(session, language).catch((error: unknown): TimetableRefresh => ({
-      status: error instanceof SchoolRequestError && error.kind === "unreachable" ? "offline" : "unavailable",
-    }));
+    const result = this.fetchAndSave(session, language).catch((error: unknown): TimetableRefresh => {
+      if (error instanceof SchoolSessionExpired && session === this.school.getSession()) {
+        return { status: "session-expired" };
+      }
+      return { status: error instanceof SchoolRequestError && error.kind === "unreachable" ? "offline" : "unavailable" };
+    });
     this.pending = { session, result };
     try {
       return await result;

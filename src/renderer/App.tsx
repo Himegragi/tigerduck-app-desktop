@@ -35,6 +35,7 @@ export function App() {
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
+  const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
   const { Page } = page;
   useEffect(() => {
@@ -44,6 +45,7 @@ export function App() {
   function signIn(result: SchoolLoginSuccess) {
     setStudentId(result.studentId);
     setSchoolLogin(result);
+    setSchoolLoginRevision((revision) => revision + 1);
     setLoginOpen(false);
   }
 
@@ -118,10 +120,11 @@ export function App() {
         {studentId && backendError && (
           <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
         )}
-        <Page {...pageProps} />
+        <Page key={schoolLoginRevision} {...pageProps} />
       </main>
       {loginOpen && (
         <SchoolLoginDialog
+          initialStudentId={studentId ?? undefined}
           onClose={() => setLoginOpen(false)}
           onSignedIn={signIn}
         />

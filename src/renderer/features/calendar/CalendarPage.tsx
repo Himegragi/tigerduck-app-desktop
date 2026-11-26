@@ -159,7 +159,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
       {assignmentError === "session-expired" && (
         <p className="calendar-error" role="alert">
           {messages.error_session_expired}{" "}
-          <button type="button" onClick={onLogin}>{messages.action_sign_in}</button>
+          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
         </p>
       )}
       <section className="calendar-card" aria-labelledby="calendar-month-title">

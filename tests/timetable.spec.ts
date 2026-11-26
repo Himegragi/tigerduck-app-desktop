@@ -111,6 +111,43 @@ test("refreshing the timetable after course selection expires signs in again and
   });
 });
 
+test("an expired timetable prompts for the school password again when the keystore is unavailable", async ({
+  backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table", { name: "Class table" });
+    const cachedCourse = table.getByText("Software Engineering").first();
+    await expect(cachedCourse).toBeVisible();
+
+    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+    await expect(prompt).toBeVisible();
+    await expect(cachedCourse).toBeVisible();
+    await prompt.getByRole("button", { name: "Sign in again", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
+    await expect(dialog.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    const password = dialog.getByLabel("Password", { exact: true });
+    await expect(password).toBeFocused();
+    await expect(password).toHaveValue("");
+    await password.fill(fakePassword);
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(table.getByText("Distributed Systems").first()).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    await expect(stat(testInfo.outputPath("user-data", "school-credentials.json")))
+      .rejects.toMatchObject({ code: "ENOENT" });
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "unavailable",
+  });
+});
+
 test("the saved timetable stays visible during an offline refresh and can be refreshed after reconnecting", async ({
   page, schoolHandler,
 }) => {

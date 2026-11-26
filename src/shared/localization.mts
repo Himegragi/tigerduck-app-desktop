@@ -8,6 +8,7 @@ export const translationKeys = [
   "action_retry",
   "action_save",
   "action_sign_in",
+  "action_sign_in_again",
   "action_sign_out",
   "app_name",
   "assignment_detail_description",

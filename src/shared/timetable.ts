@@ -42,7 +42,7 @@ export interface CachedTimetable {
 
 export type TimetableRefresh =
   | { status: "updated"; snapshot: CachedTimetable }
-  | { status: "offline" | "unavailable" };
+  | { status: "offline" | "session-expired" | "unavailable" };
 
 export function isWeekday(value: unknown): value is Weekday {
   return weekdays.some((day) => day === value);
