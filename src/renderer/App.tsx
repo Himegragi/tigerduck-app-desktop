@@ -1,6 +1,6 @@
 import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { BackendSignInError } from "../shared/desktop-api";
+import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { AssignmentsPage } from "./features/assignments/AssignmentsPage";
@@ -34,15 +34,18 @@ export function App() {
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [backendError, setBackendError] = useState<BackendSignInError>();
+  const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
+  const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
+  const backendError = schoolLogin?.backendError;
   const { Page } = page;
   useEffect(() => {
     void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
   }, []);
 
-  function signIn(id: string, signInError?: BackendSignInError) {
-    setStudentId(id);
-    setBackendError(signInError);
+  function signIn(result: SchoolLoginSuccess) {
+    setStudentId(result.studentId);
+    setSchoolLogin(result);
+    setSchoolLoginRevision((revision) => revision + 1);
     setLoginOpen(false);
   }
 
@@ -65,7 +68,7 @@ export function App() {
     onLogin: () => setLoginOpen(true),
     onSignedOut: () => {
       setStudentId(null);
-      setBackendError(undefined);
+      setSchoolLogin(undefined);
       setPage(pages[0]);
       setInitialAssignmentId(undefined);
       setLoginOpen(false);
@@ -111,13 +114,17 @@ export function App() {
             </span>
           )}
         </header>
+        {schoolLogin?.passwordSaved === false && (
+          <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
+        )}
         {studentId && backendError && (
           <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
         )}
-        <Page {...pageProps} />
+        <Page key={schoolLoginRevision} {...pageProps} />
       </main>
       {loginOpen && (
         <SchoolLoginDialog
+          initialStudentId={studentId ?? undefined}
           onClose={() => setLoginOpen(false)}
           onSignedIn={signIn}
         />

@@ -6,20 +6,22 @@ import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { TimetableGrid } from "./TimetableGrid";
+import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
 export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
-  if (studentId) return <SignedInTimetable key={studentId} />;
+  if (studentId) return <SignedInTimetable key={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable() {
+function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [refreshing, setRefreshing] = useState(true);
   const [requestNumber, setRequestNumber] = useState(0);
+  const changes = useCourseChanges(requestNumber);
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
@@ -97,6 +99,12 @@ function SignedInTimetable() {
           {messages.course_moodle_refresh_failed}
         </p>
       )}
+      {problem === "session-expired" && (
+        <p className="timetable-message" role="alert">
+          {messages.error_session_expired}{" "}
+          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+        </p>
+      )}
       {overridesFailed && (
         <div className="timetable-message">
           <span role="alert">{messages.desktop_course_overrides_load_failed}</span>{" "}
@@ -109,6 +117,7 @@ function SignedInTimetable() {
       {snapshot && (
         <TimetableGrid
           courses={snapshot.data.courses}
+          changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
           courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
           language={language}
           onSelect={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo }))}

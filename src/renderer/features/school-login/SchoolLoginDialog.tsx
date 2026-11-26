@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { BackendSignInError, SchoolLoginError } from "../../../shared/desktop-api";
+import type { SchoolLoginError, SchoolLoginSuccess } from "../../../shared/desktop-api";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { useMessages } from "../../localization";
 import "./school-login.css";
@@ -11,13 +11,14 @@ const errorKeys: Record<SchoolLoginError, TranslationKey> = {
 };
 
 type SchoolLoginDialogProps = {
-  onSignedIn: (studentId: string, backendError?: BackendSignInError) => void;
+  initialStudentId?: string;
+  onSignedIn: (result: SchoolLoginSuccess) => void;
 } & (
   | { onClose: () => void; onSkip?: never }
   | { onSkip: () => void; onClose?: never }
 );
 
-export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDialogProps) {
+export function SchoolLoginDialog({ initialStudentId, onClose, onSignedIn, onSkip }: SchoolLoginDialogProps) {
   const messages = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const studentId = useRef<HTMLInputElement>(null);
@@ -29,9 +30,9 @@ export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDi
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
-    studentId.current?.focus();
+    (initialStudentId ? password.current : studentId.current)?.focus();
     return () => element?.close();
-  }, []);
+  }, [initialStudentId]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,7 +47,7 @@ export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDi
     passwordInput.value = "";
     try {
       const response = await window.tigerDuck.signInToSchool(id, submittedPassword);
-      if (response.ok) onSignedIn(response.studentId, response.backendError);
+      if (response.ok) onSignedIn(response);
       else setError(response.error);
     } catch {
       setError("school-unavailable");
@@ -69,7 +70,7 @@ export function SchoolLoginDialog({ onClose, onSignedIn, onSkip }: SchoolLoginDi
       <form onSubmit={submit}>
         <label htmlFor="school-student-id">{messages.sign_in_student_id}</label>
         <input ref={studentId} id="school-student-id" autoComplete="username" maxLength={128}
-          autoCapitalize="characters" spellCheck={false} required disabled={pending} />
+          autoCapitalize="characters" spellCheck={false} defaultValue={initialStudentId} required disabled={pending} />
         <label htmlFor="school-password">{messages.sign_in_password}</label>
         <div className="password-field">
           <input ref={password} id="school-password" autoComplete="current-password" maxLength={4096}

@@ -61,8 +61,12 @@ test("a test launch can enable and disable the credential store", async ({
   const saved = testInfo.outputPath("user-data", "school-credentials.json");
 
   await withDesktop(async (desktop) => {
-    await signIn(await desktop.firstWindow());
+    const page = await desktop.firstWindow();
+    await signIn(page);
     await expect(stat(saved)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(page.getByText(
+      "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
+    )).toBeVisible();
   }, testInfo, { ...options, testKeystore: "unavailable" });
 
   await withDesktop(async (desktop) => {

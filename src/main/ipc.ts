@@ -23,6 +23,7 @@ import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
+import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
@@ -53,6 +54,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const assignments = new Assignments(personalCaches, school, endpoints);
   const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
+  const courseChanges = new CourseChangesFeed(cacheDirectory, endpoints.backend);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
@@ -123,6 +125,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
 
   async function clearAccount() {
     activeSync?.abort();
+    courseSync.clear();
     syncRequested = false;
     reported = undefined;
     const outcomes = await Promise.allSettled([
@@ -352,6 +355,14 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     void requestTigerSync();
     return cached ? { status: "updated", snapshot: cached } as const : result;
+  });
+  handle(IPC_CHANNELS.getCachedCourseChanges, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid cached course changes request");
+    return courseChanges.readCached();
+  });
+  handle(IPC_CHANNELS.refreshCourseChanges, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid course changes refresh request");
+    return courseChanges.refresh();
   });
   handle(IPC_CHANNELS.getCachedTimetable, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");

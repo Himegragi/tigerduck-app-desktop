@@ -2,6 +2,7 @@ import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignme
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
+import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
@@ -35,6 +36,8 @@ export const IPC_CHANNELS = {
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
+  getCachedCourseChanges: "timetable:cached-course-changes",
+  refreshCourseChanges: "timetable:refresh-course-changes",
   getCourseOverrides: "timetable:course-overrides",
   saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
@@ -43,8 +46,9 @@ export const IPC_CHANNELS = {
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
 export type BackendSignInError = "backend-unavailable" | "moodle-unreachable" | "moodle-verification-failed";
+export type SchoolLoginSuccess = { ok: true; studentId: string; passwordSaved: boolean; backendError?: BackendSignInError };
 export type SchoolLoginResult =
-  | { ok: true; studentId: string; backendError?: BackendSignInError }
+  | SchoolLoginSuccess
   | { ok: false; error: SchoolLoginError };
 
 export interface DesktopApi {
@@ -75,6 +79,8 @@ export interface DesktopApi {
   signOut(): Promise<void>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
+  getCachedCourseChanges(): Promise<CourseChanges | undefined>;
+  refreshCourseChanges(): Promise<CourseChanges | undefined>;
   getCourseOverrides(): Promise<CourseOverrides>;
   saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;

@@ -119,7 +119,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
         <p role="alert">
           {messages[errorMessages[error]]}
           {error === "session-expired" && (
-            <>{" "}<button type="button" onClick={onLogin}>{messages.action_sign_in}</button></>
+            <>{" "}<button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button></>
           )}
         </p>
       )}

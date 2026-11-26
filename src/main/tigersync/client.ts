@@ -77,8 +77,8 @@ export class TigerSyncClient {
       }
     }
     const snapshot = await this.request(account, "/sync/full");
-    if (!isRevision(snapshot.revision)) throw new Error("Invalid TigerSync snapshot");
-    return { revision: snapshot.revision, snapshot };
+    if (!isRevision(snapshot.current_revision)) throw new Error("Invalid TigerSync snapshot");
+    return { revision: snapshot.current_revision, snapshot };
   }
 
   private async readChanges(

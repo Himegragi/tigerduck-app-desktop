@@ -55,6 +55,10 @@ function rosterUpload({ data: { semester, courses } }: CachedTimetable) {
   };
 }
 
+function rosterMembership(timetable: CachedTimetable) {
+  return JSON.stringify([timetable.data.semester, timetable.data.courses.map(({ courseNo }) => courseNo).sort()]);
+}
+
 function courseIdentity(value: unknown) {
   if (typeof value !== "string") return undefined;
   const [prefix, semester, courseNo, ...rest] = value.split(":");
@@ -83,7 +87,7 @@ function parseRoster(rows: unknown[], tombstones: unknown[]) {
     const { semester, courseNo } = identity;
     const roster = term(semester);
     if (row.enrollment_status === "dropped" && row.source !== "user_added") {
-      roster.dropped[courseNo] = (typeof row.updated_at === "string" && Date.parse(row.updated_at)) || 0;
+      roster.dropped[courseNo] = (typeof row.updated_at === "string" && Date.parse(row.updated_at)) || Date.now();
       continue;
     }
     const schoolName = typeof row.course_name === "string" && row.course_name.trim() ? row.course_name : courseNo;
@@ -224,10 +228,10 @@ export class CourseSync {
     if (!semester || !term) return school;
 
     const available = new Map(term.courses.map((course) => [course.courseNo, course]));
-    for (const course of school?.data.courses ?? []) {
-      if (saved.data.serverRosterFor === school?.lastUpdatedAt) break;
+    const localCourses = school && saved.data.serverRosterFor !== rosterMembership(school) ? school.data.courses : [];
+    for (const course of localCourses) {
       const dropped = term.dropped[course.courseNo];
-      if (dropped !== undefined && Date.parse(school!.lastUpdatedAt) <= dropped + 120_000) continue;
+      if (dropped !== undefined && school && Date.parse(school.lastUpdatedAt) <= dropped + 120_000) continue;
       const remote = available.get(course.courseNo);
       available.set(course.courseNo, course.meetings.length === 0 && remote
         ? { ...course, meetings: remote.meetings } : course);
@@ -241,7 +245,14 @@ export class CourseSync {
     reenabled: TigerSyncCategory[],
     finishChecks: (checked: TigerSyncCategory[]) => Promise<void>,
   ) {
-    if (!syncEnabled(preferences, "sync_courses") || this.conflict(session)) return;
+    if (!syncEnabled(preferences, "sync_courses")) return;
+    const pending = this.conflict(session);
+    if (pending) {
+      const available = { ...preferences };
+      for (const category of pending.categories) available[category] = false;
+      await this.sendEdits(session, account, available, changed);
+      return;
+    }
     const isCurrent = () => !account.signal.aborted;
     const owner = timetableOwner(session.studentId);
     const saved = (await this.progress.read())?.data;
@@ -292,9 +303,17 @@ export class CourseSync {
         if (school && answer.keepLocal) {
           const remote = terms[school.data.semester];
           const local = await this.readTimetable(session.studentId);
-          if (remote && local) await this.keepLocalRoster(account, local, remote);
+          if (remote && local) {
+            await this.keepLocalRoster(account, local, remote);
+            const localNos = new Set(local.data.courses.map(({ courseNo }) => courseNo));
+            terms[school.data.semester] = {
+              courses: local.data.courses,
+              dropped: {},
+              hidden: remote.courses.map(({ courseNo }) => courseNo).filter((number) => !localNos.has(number)),
+            };
+          }
         }
-        serverRosterFor = answer.keepLocal ? undefined : school?.lastUpdatedAt;
+        serverRosterFor = !answer.keepLocal && school ? rosterMembership(school) : undefined;
       }
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
@@ -329,7 +348,7 @@ export class CourseSync {
     }
 
     const school = this.schoolRead?.session === session ? this.schoolRead.snapshot : undefined;
-    if (school && school.lastUpdatedAt !== serverRosterFor) {
+    if (school && rosterMembership(school) !== serverRosterFor) {
       const upload = rosterUpload(school);
       const digest = JSON.stringify(upload);
       const requested = Array.isArray(snapshot?.roster_requests) && snapshot.roster_requests.includes(school.data.semester);

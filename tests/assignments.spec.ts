@@ -177,6 +177,40 @@ test("refreshing assignments after Moodle expires signs in again and uses the ne
   });
 });
 
+test("Moodle expiry prompts for the school password again when the keystore is unavailable", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInFromAssignments(page);
+    await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+    schoolHandler.respond = fakeAssignmentSchool({
+      webserviceToken: "fixture-replacement-token",
+      reportTitle: "Updated group network report",
+    });
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+    const signInAgain = prompt.getByRole("button", { name: "Sign in again", exact: true });
+    await expect(signInAgain).toBeVisible();
+    await signInAgain.click();
+
+    const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
+    await expect(dialog.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "unavailable",
+  });
+});
+
 test("a partial refresh shows changed assignments and keeps their last known submission status", async ({
   page, backendHandler, schoolHandler,
 }) => {

@@ -88,13 +88,50 @@
   outline-offset: 1px;
 }
 
-.timetable-meeting + .timetable-meeting {
+.timetable-slot + .timetable-slot {
   margin-block-start: 4px;
+}
+
+.timetable-meeting-cancelled strong {
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .timetable-meeting span {
   color: var(--muted);
   font-size: 0.8125rem;
+}
+
+.timetable-meeting .timetable-change {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.timetable-meeting-assessment {
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+
+.timetable-change svg,
+.timetable-change-notes svg {
+  inline-size: 0.85em;
+  block-size: 0.85em;
+  margin-inline-end: 0.3em;
+}
+
+.timetable-change-notes {
+  margin-block-start: 4px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.timetable-change-notes summary {
+  cursor: pointer;
+}
+
+.timetable-change-notes p {
+  margin-block: 4px 0;
 }
 
 .course-override-dialog {

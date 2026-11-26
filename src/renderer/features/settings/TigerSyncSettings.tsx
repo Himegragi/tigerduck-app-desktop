@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { TigerSyncConflict, TigerSyncPreferences, TigerSyncSwitch } from "../../../shared/tigersync";
 import { useMessages } from "../../localization";
 import "./tigersync-settings.css";
