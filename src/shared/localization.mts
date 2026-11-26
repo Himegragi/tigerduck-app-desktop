@@ -33,6 +33,7 @@ export const translationKeys = [
   "calendar_semester_end",
   "calendar_semester_start",
   "calendar_source_holiday",
+  "calendar_source_moodle",
   "calendar_source_school",
   "calendar_source_semester",
   "calendar_today",

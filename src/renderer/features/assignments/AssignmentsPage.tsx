@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentError, AssignmentSnapshot } from "../../../shared/assignments";
 import type { TranslationKey } from "../../../shared/localization.mjs";
@@ -13,9 +13,13 @@ const errorMessages = {
   unavailable: "course_moodle_refresh_failed",
 } satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
-export function AssignmentsPage({ studentId, onLogin }: SchoolPageProps) {
+interface AssignmentsPageProps extends SchoolPageProps {
+  initialAssignmentId?: number;
+}
+
+export function AssignmentsPage({ studentId, onLogin, initialAssignmentId }: AssignmentsPageProps) {
   return studentId
-    ? <AssignmentList key={studentId} onLogin={onLogin} />
+    ? <AssignmentList key={studentId} onLogin={onLogin} initialAssignmentId={initialAssignmentId} />
     : <LoginRequired messageKey="home_assignments_sign_in_required_message" onLogin={onLogin} />;
 }
 
@@ -31,7 +35,7 @@ function statusLabel({ submission, dueAt, cutoffAt }: Assignment, now: number): 
   return "assignment_detail_not_submitted";
 }
 
-function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPageProps, "studentId">) {
   const { locale, messages } = useLocalization();
   const [snapshot, setSnapshot] = useState<AssignmentSnapshot>();
   const [error, setError] = useState<AssignmentError>();
@@ -40,6 +44,7 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
+  const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
 
   useEffect(() => {
     let active = true;
@@ -130,8 +135,13 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
         <ul className="assignment-list">
           {items.map((item) => {
             const status = statusLabel(item, now);
+            const isDestination = item.id === initialAssignmentId;
             return (
-              <li key={item.id}>
+              <li
+                key={item.id}
+                tabIndex={isDestination ? -1 : undefined}
+                ref={isDestination ? focusAssignment : undefined}
+              >
                 <div>
                   <strong>{item.title}</strong>
                   <p className="assignments-meta">{item.courseName || item.courseNo}</p>
