@@ -1,3 +1,4 @@
+import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
@@ -20,6 +21,8 @@ export const IPC_CHANNELS = {
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   refreshCalendar: "calendar:refresh",
+  getAssignmentPersonalMarks: "assignments:get-personal-marks",
+  setAssignmentPersonalMark: "assignments:set-personal-mark",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -45,4 +48,6 @@ export interface DesktopApi {
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
+  getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
+  setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
 }

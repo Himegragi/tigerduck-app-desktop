@@ -18,6 +18,8 @@ const api: DesktopApi = {
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
+  getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
+  setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);

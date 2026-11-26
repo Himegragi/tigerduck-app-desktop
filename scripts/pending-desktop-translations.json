@@ -252,6 +252,12 @@
     "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
   },
   "en": {
+    "desktop_assignment_formal_status": "Formal submission status",
+    "desktop_assignment_personal_mark": "Assignment personal mark",
+    "desktop_assignment_personal_mark_completed": "Completed locally",
+    "desktop_assignment_personal_mark_load_failed": "Couldn't load assignment personal marks.",
+    "desktop_assignment_personal_mark_none": "No mark",
+    "desktop_assignment_personal_mark_save_failed": "Couldn't save the assignment personal mark.",
     "calendar_semester_end": "End of %1$@",
     "calendar_semester_start": "Start of %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1775,6 +1781,12 @@
     "desktop_settings_version_loading": "載入緊版本…"
   },
   "zh-Hans": {
+    "desktop_assignment_formal_status": "正式提交状态",
+    "desktop_assignment_personal_mark": "作业个人标记",
+    "desktop_assignment_personal_mark_completed": "个人已完成",
+    "desktop_assignment_personal_mark_load_failed": "无法载入作业个人标记。",
+    "desktop_assignment_personal_mark_none": "无标记",
+    "desktop_assignment_personal_mark_save_failed": "无法保存作业个人标记。",
     "calendar_semester_end": "%1$@ 结束",
     "calendar_semester_start": "%1$@ 开始",
     "desktop_bulletin_org_academic_affairs": "教务处",
@@ -1822,6 +1834,12 @@
     "desktop_settings_version_loading": "正在加载版本…"
   },
   "zh-Hant": {
+    "desktop_assignment_formal_status": "正式繳交狀態",
+    "desktop_assignment_personal_mark": "作業個人標記",
+    "desktop_assignment_personal_mark_completed": "個人已完成",
+    "desktop_assignment_personal_mark_load_failed": "無法載入作業個人標記。",
+    "desktop_assignment_personal_mark_none": "無標記",
+    "desktop_assignment_personal_mark_save_failed": "無法儲存作業個人標記。",
     "calendar_semester_end": "%1$@ 結束",
     "calendar_semester_start": "%1$@ 開始",
     "desktop_bulletin_org_academic_affairs": "教務處",
