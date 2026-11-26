@@ -11,12 +11,14 @@ test("設定透過桌面介面顯示版本", async ({ page }) => {
     .toEqual([
       "getAppVersion",
       "getBulletin",
+      "getCachedAssignments",
       "getCachedBulletin",
       "getCachedBulletinList",
       "getLocalization",
       "getSchoolStudentId",
       "listBulletins",
       "openBulletinSource",
+      "refreshAssignments",
       "signInToSchool",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");

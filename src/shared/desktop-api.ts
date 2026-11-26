@@ -1,3 +1,4 @@
+import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinPage, CachedBulletinPage } from "./bulletins";
 import type { Localization } from "./localization.mjs";
 
@@ -11,6 +12,8 @@ export const IPC_CHANNELS = {
   openBulletinSource: "bulletins:open-source",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getCachedAssignments: "assignments:cached-list",
+  refreshAssignments: "assignments:refresh",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -28,4 +31,6 @@ export interface DesktopApi {
   openBulletinSource(id: number): Promise<void>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
+  refreshAssignments(): Promise<AssignmentRefresh>;
 }

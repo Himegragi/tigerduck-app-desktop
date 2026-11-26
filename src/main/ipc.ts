@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BulletinDetail } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import { Assignments } from "./assignments/assignments";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
@@ -14,6 +15,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
+  const assignments = new Assignments(join(app.getPath("userData"), "feature-cache", "assignments"), school, endpoints);
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -84,5 +86,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
     return school.getSession()?.studentId ?? null;
+  });
+  handle(IPC_CHANNELS.getCachedAssignments, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid cached assignments request");
+    return assignments.read();
+  });
+  handle(IPC_CHANNELS.refreshAssignments, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid assignment refresh request");
+    return assignments.refresh();
   });
 }
