@@ -10,11 +10,13 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 import { useMessages } from "./localization";
 
+const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
+
 const pages = [
   { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
   { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage },
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
-  { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage },
+  announcementsPage,
   { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
 ] as const;
 
@@ -27,10 +29,35 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
 export function App() {
   const messages = useMessages();
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
-  const [studentId, setStudentId] = useState<string | null>(null);
+  const [studentId, setStudentId] = useState<string | null>();
+  const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [backendError, setBackendError] = useState<BackendSignInError>();
   const { Page } = page;
+  useEffect(() => {
+    void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
+  }, []);
+
+  function signedIn(id: string, signInError?: BackendSignInError) {
+    setStudentId(id);
+    setBackendError(signInError);
+    setLoginOpen(false);
+  }
+
+  if (studentId === undefined) return null;
+
+  if (studentId === null && !didSkipLogin) {
+    return (
+      <SchoolLoginDialog
+        onSignedIn={signedIn}
+        onSkip={() => {
+          setPage(announcementsPage);
+          setDidSkipLogin(true);
+        }}
+      />
+    );
+  }
+
   const pageProps = {
     studentId,
     onLogin: () => setLoginOpen(true),
@@ -38,15 +65,10 @@ export function App() {
       setStudentId(null);
       setBackendError(undefined);
       setPage(pages[0]);
-      setLoginOpen(true);
+      setLoginOpen(false);
+      setDidSkipLogin(false);
     },
   };
-
-  useEffect(() => {
-    void window.tigerDuck.getSchoolStudentId().then((id) => {
-      if (id) setStudentId(id);
-    }, () => {});
-  }, []);
 
   return (
     <div className="app-shell">
@@ -86,11 +108,7 @@ export function App() {
       {loginOpen && (
         <SchoolLoginDialog
           onClose={() => setLoginOpen(false)}
-          onSignedIn={(id, signInError) => {
-            setStudentId(id);
-            setBackendError(signInError);
-            setLoginOpen(false);
-          }}
+          onSignedIn={signedIn}
         />
       )}
     </div>

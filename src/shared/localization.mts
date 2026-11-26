@@ -43,6 +43,7 @@ export const translationKeys = [
   "desktop_calendar_sign_in_required_message",
   "desktop_navigation_label",
   "desktop_school_sign_in_unavailable",
+  "desktop_school_skip_for_now",
   "desktop_school_signed_in_as",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
