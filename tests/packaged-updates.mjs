@@ -101,8 +101,10 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
   try {
     const page = await desktop.firstWindow();
     await beforeClose(() => logs);
-    await page.getByRole("button", { name: "設定" }).click();
-    await expect(page.locator("dd")).toHaveText(version);
+    await page.waitForLoadState();
+    const settings = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages.feature_settings);
+    await page.getByRole("button", { name: settings, exact: true }).click();
+    await expect(page.getByText(version, { exact: true })).toBeVisible();
     const closed = desktop.waitForEvent("close");
     await page.close();
     await closed;

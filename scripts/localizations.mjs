@@ -16,6 +16,7 @@ export async function generateLocalizations() {
   });
   // These additions have their own translation-repo commit. Remove this input
   // when the submodule can be pinned to a published commit that contains them.
+  // Pending desktop strings can use English while their translations are being prepared.
   const pending = await readJson(new URL("./pending-desktop-translations.json", import.meta.url));
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {

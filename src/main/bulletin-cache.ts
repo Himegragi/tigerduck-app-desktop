@@ -96,7 +96,7 @@ export class BulletinCache {
       .catch(() => console.warn("Unable to save the bulletin detail cache"));
   }
 
-  private detailCache(id: number): LocalCache<FetchedBulletinDetail> {
+  private detailCache(id: number): LocalCache<CachedDetail> {
     let cache = this.details.get(id);
     if (!cache) {
       cache = new LocalCache(join(this.directory, "details", `${id}.json`),
