@@ -109,6 +109,7 @@ export const translationKeys = [
   "desktop_school_sign_in_unavailable",
   "desktop_school_skip_for_now",
   "desktop_school_signed_in_as",
+  "desktop_school_password_not_saved",
   "desktop_settings_language_save_failed",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",

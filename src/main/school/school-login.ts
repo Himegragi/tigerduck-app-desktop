@@ -216,13 +216,14 @@ export class SchoolLogin {
       const { studentId } = credentials;
       const connection = await this.authenticate(credentials);
       if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
-      if (remember && !await this.credentials.write(credentials).catch(() => false)) {
+      const passwordSaved = !remember || await this.credentials.write(credentials).catch(() => false);
+      if (!passwordSaved) {
         // An earlier account's credentials must not be used at the next launch.
         await this.credentials.clear().catch(() => {});
       }
       if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
       this.session = { studentId, connection };
-      return { ok: true, studentId };
+      return { ok: true, studentId, passwordSaved };
     } catch (error) {
       if (!remember && generation === this.sessionGeneration &&
           error instanceof SchoolRequestError && error.kind === "invalid-credentials") {

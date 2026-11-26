@@ -37,8 +37,9 @@ export const IPC_CHANNELS = {
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
 export type BackendSignInError = "backend-unavailable" | "moodle-unreachable" | "moodle-verification-failed";
+export type SchoolLoginSuccess = { ok: true; studentId: string; passwordSaved: boolean; backendError?: BackendSignInError };
 export type SchoolLoginResult =
-  | { ok: true; studentId: string; backendError?: BackendSignInError }
+  | SchoolLoginSuccess
   | { ok: false; error: SchoolLoginError };
 
 export interface DesktopApi {
