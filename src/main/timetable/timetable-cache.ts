@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 import { isWeekday, type ClassMeeting, type Timetable, type TimetableCourse } from "../../shared/timetable";
-import { LocalCache } from "../local-cache";
 import { courseNumberPattern, isSemester } from "./course-selection";
+
+export interface OwnedTimetable {
+  owner: string;
+  timetable: Timetable;
+}
+
+export function timetableOwner(studentId: string) {
+  return createHash("sha256").update(studentId).digest("hex");
+}
 
 function isMeeting(value: unknown): value is ClassMeeting {
   return typeof value === "object" && value !== null &&
@@ -24,18 +31,8 @@ function isTimetable(value: unknown): value is Timetable {
     "courses" in value && Array.isArray(value.courses) && value.courses.every(isCourse);
 }
 
-export class TimetableCache {
-  private readonly caches = new Map<string, LocalCache<Timetable>>();
-
-  constructor(private readonly directory: string) {}
-
-  forStudent(studentId: string) {
-    let cache = this.caches.get(studentId);
-    if (!cache) {
-      const key = createHash("sha256").update(studentId).digest("hex");
-      cache = new LocalCache(join(this.directory, "accounts", key, "timetable.json"), isTimetable);
-      this.caches.set(studentId, cache);
-    }
-    return cache;
-  }
+export function isOwnedTimetable(value: unknown): value is OwnedTimetable {
+  return typeof value === "object" && value !== null &&
+    "owner" in value && typeof value.owner === "string" && /^[a-f\d]{64}$/.test(value.owner) &&
+    "timetable" in value && isTimetable(value.timetable);
 }

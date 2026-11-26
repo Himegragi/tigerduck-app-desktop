@@ -5,18 +5,22 @@ import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
+import { LocalCache } from "./local-cache";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
 import { SchoolTimetable } from "./timetable/timetable";
+import { isOwnedTimetable } from "./timetable/timetable-cache";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
+  const cacheDirectory = join(app.getPath("userData"), "feature-cache");
+  const timetableCache = new LocalCache(join(cacheDirectory, "personal", "timetable", "current.json"), isOwnedTimetable);
   const timetable = new SchoolTimetable(
-    school, join(app.getPath("userData"), "feature-cache"), endpoints,
+    school, timetableCache, cacheDirectory, endpoints,
     localization.locale.startsWith("zh") ? "zh" : "en",
   );
   const bulletinSources = new Map<number, string>();

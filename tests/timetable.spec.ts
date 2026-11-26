@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 
@@ -132,4 +133,34 @@ test("without an open or remembered selection term, the latest started academic 
   await signIn(page);
   await expect(page.getByText("Semester 113H", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Class table" }).getByText("Distributed Systems").first()).toBeVisible();
+});
+
+test("a fresh app process restores the saved roster for the signed-in student when selection is offline", async ({
+  backendOrigin, schoolOrigin, schoolHandler,
+}, testInfo) => {
+  const options = {
+    systemLanguages: ["en-US"],
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+  };
+  const live = fakeTimetable("Software Engineering");
+  schoolHandler.respond = live;
+  const getCourse = (page: Page) => page.getByRole("table", { name: "Class table" })
+    .getByText("Software Engineering").first();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(getCourse(page)).toBeVisible();
+  }, testInfo, options);
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") return request.destroy();
+    return live(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(page.getByText("Unable to connect. Please check your network connection.", { exact: true })).toBeVisible();
+    await expect(getCourse(page)).toBeVisible();
+  }, testInfo, options);
 });

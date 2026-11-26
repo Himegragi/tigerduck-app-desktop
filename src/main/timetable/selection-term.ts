@@ -3,6 +3,7 @@ import { LocalCache } from "../local-cache";
 import { type CourseQuery, isRecord, isSemester } from "./course-selection";
 
 const backendOrigin = "https://api.tigerduck.app";
+const academicCalendarMaxAge = 24 * 60 * 60 * 1_000;
 const taipeiCalendar = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
 });
@@ -58,7 +59,7 @@ export class SelectionTerm {
 
   private async readTeachingTerms() {
     const cached = await this.teachingCalendar.read().catch(() => undefined);
-    if (cached) return cached.data;
+    if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < academicCalendarMaxAge) return cached.data;
 
     const response = await fetch(new URL("/v4/calendar/semesters", this.origin), {
       redirect: "manual",
@@ -66,10 +67,10 @@ export class SelectionTerm {
     }).catch(() => undefined);
     if (!response?.ok) {
       await response?.body?.cancel().catch(() => {});
-      return undefined;
+      return cached?.data;
     }
     const data: unknown = await response.json().catch(() => undefined);
-    if (!isRecord(data) || !isTeachingCalendar(data.semesters)) return undefined;
+    if (!isRecord(data) || !isTeachingCalendar(data.semesters)) return cached?.data;
     const terms = data.semesters.map(({ code, start }) => ({ code, start }));
     await this.teachingCalendar.write(terms).catch(() => {});
     return terms;
