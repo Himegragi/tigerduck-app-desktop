@@ -1,5 +1,8 @@
-import { copyFile } from "node:fs/promises";
+import { copyFile, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
+import { generateLocalizations } from "./localizations.mjs";
+
+const localizations = await generateLocalizations();
 
 await Promise.all([
   build({
@@ -21,4 +24,7 @@ await Promise.all([
   }),
 ]);
 
-await copyFile("src/renderer/index.html", "dist/renderer/index.html");
+await Promise.all([
+  copyFile("src/renderer/index.html", "dist/renderer/index.html"),
+  writeFile("dist/main/localizations.json", JSON.stringify(localizations)),
+]);

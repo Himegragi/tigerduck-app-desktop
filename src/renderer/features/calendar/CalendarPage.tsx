@@ -1,5 +1,5 @@
 import { LoginRequired } from "../../components/LoginRequired";
 
 export function CalendarPage() {
-  return <LoginRequired feature="行事曆" />;
+  return <LoginRequired messageKey="desktop_calendar_sign_in_required_message" />;
 }

@@ -1,5 +1,5 @@
 import { LoginRequired } from "../../components/LoginRequired";
 
 export function AssignmentsPage() {
-  return <LoginRequired feature="作業" />;
+  return <LoginRequired messageKey="home_assignments_sign_in_required_message" />;
 }

@@ -1,0 +1,308 @@
+{
+  "bg": {
+    "desktop_calendar_sign_in_required_message": "Влезте с училищния си акаунт, за да видите календара.",
+    "desktop_navigation_label": "Основна навигация",
+    "desktop_settings_version_load_failed": "Версията не можа да се зареди",
+    "desktop_settings_version_loading": "Версията се зарежда…"
+  },
+  "bn": {
+    "desktop_calendar_sign_in_required_message": "ক্যালেন্ডার দেখতে আপনার স্কুল অ্যাকাউন্টে সাইন ইন করুন।",
+    "desktop_navigation_label": "প্রধান নেভিগেশন",
+    "desktop_settings_version_load_failed": "সংস্করণ লোড করা যায়নি",
+    "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…"
+  },
+  "ca": {
+    "desktop_calendar_sign_in_required_message": "Inicia la sessió amb el teu compte del centre per veure el calendari.",
+    "desktop_navigation_label": "Navegació principal",
+    "desktop_settings_version_load_failed": "No s'ha pogut carregar la versió",
+    "desktop_settings_version_loading": "S'està carregant la versió…"
+  },
+  "cs": {
+    "desktop_calendar_sign_in_required_message": "Chcete-li zobrazit kalendář, přihlaste se pomocí školního účtu.",
+    "desktop_navigation_label": "Hlavní navigace",
+    "desktop_settings_version_load_failed": "Verzi se nepodařilo načíst",
+    "desktop_settings_version_loading": "Načítání verze…"
+  },
+  "da": {
+    "desktop_calendar_sign_in_required_message": "Log ind med din skolekonto for at se kalenderen.",
+    "desktop_navigation_label": "Hovednavigation",
+    "desktop_settings_version_load_failed": "Versionen kunne ikke indlæses",
+    "desktop_settings_version_loading": "Indlæser version…"
+  },
+  "de": {
+    "desktop_calendar_sign_in_required_message": "Melde dich mit deinem Schulkonto an, um den Kalender zu sehen.",
+    "desktop_navigation_label": "Hauptnavigation",
+    "desktop_settings_version_load_failed": "Die Version konnte nicht geladen werden",
+    "desktop_settings_version_loading": "Version wird geladen…"
+  },
+  "el": {
+    "desktop_calendar_sign_in_required_message": "Συνδέσου με τον σχολικό σου λογαριασμό για να δεις το ημερολόγιο.",
+    "desktop_navigation_label": "Κύρια πλοήγηση",
+    "desktop_settings_version_load_failed": "Δεν ήταν δυνατή η φόρτωση της έκδοσης",
+    "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
+  },
+  "en": {
+    "desktop_calendar_sign_in_required_message": "Sign in with your school account to view the calendar.",
+    "desktop_navigation_label": "Main navigation",
+    "desktop_settings_version_load_failed": "Unable to load the version",
+    "desktop_settings_version_loading": "Loading version…"
+  },
+  "en-GB": {
+    "desktop_calendar_sign_in_required_message": "Sign in with your school account to view the calendar.",
+    "desktop_navigation_label": "Main navigation",
+    "desktop_settings_version_load_failed": "Unable to load the version",
+    "desktop_settings_version_loading": "Loading version…"
+  },
+  "es": {
+    "desktop_calendar_sign_in_required_message": "Inicia sesión con tu cuenta escolar para ver el calendario.",
+    "desktop_navigation_label": "Navegación principal",
+    "desktop_settings_version_load_failed": "No se pudo cargar la versión",
+    "desktop_settings_version_loading": "Cargando la versión…"
+  },
+  "et": {
+    "desktop_calendar_sign_in_required_message": "Kalendri vaatamiseks logi sisse oma koolikontoga.",
+    "desktop_navigation_label": "Põhinavigeerimine",
+    "desktop_settings_version_load_failed": "Versiooni laadimine ebaõnnestus",
+    "desktop_settings_version_loading": "Versiooni laadimine…"
+  },
+  "fi": {
+    "desktop_calendar_sign_in_required_message": "Kirjaudu koulutililläsi nähdäksesi kalenterin.",
+    "desktop_navigation_label": "Päävalikko",
+    "desktop_settings_version_load_failed": "Version lataaminen epäonnistui",
+    "desktop_settings_version_loading": "Ladataan versiota…"
+  },
+  "fil": {
+    "desktop_calendar_sign_in_required_message": "Mag-sign in gamit ang iyong account sa paaralan para makita ang kalendaryo.",
+    "desktop_navigation_label": "Pangunahing nabigasyon",
+    "desktop_settings_version_load_failed": "Hindi ma-load ang bersyon",
+    "desktop_settings_version_loading": "Nilo-load ang bersyon…"
+  },
+  "fr": {
+    "desktop_calendar_sign_in_required_message": "Connecte-toi avec ton compte scolaire pour voir le calendrier.",
+    "desktop_navigation_label": "Navigation principale",
+    "desktop_settings_version_load_failed": "Impossible de charger la version",
+    "desktop_settings_version_loading": "Chargement de la version…"
+  },
+  "gu": {
+    "desktop_calendar_sign_in_required_message": "કૅલેન્ડર જોવા માટે તમારા શાળા ખાતાથી સાઇન ઇન કરો.",
+    "desktop_navigation_label": "મુખ્ય નેવિગેશન",
+    "desktop_settings_version_load_failed": "સંસ્કરણ લોડ થઈ શક્યું નથી",
+    "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…"
+  },
+  "hi": {
+    "desktop_calendar_sign_in_required_message": "कैलेंडर देखने के लिए अपने स्कूल खाते से साइन इन करें।",
+    "desktop_navigation_label": "मुख्य नेविगेशन",
+    "desktop_settings_version_load_failed": "संस्करण लोड नहीं हो सका",
+    "desktop_settings_version_loading": "संस्करण लोड हो रहा है…"
+  },
+  "hr": {
+    "desktop_calendar_sign_in_required_message": "Prijavi se školskim računom za prikaz kalendara.",
+    "desktop_navigation_label": "Glavna navigacija",
+    "desktop_settings_version_load_failed": "Verzija se nije mogla učitati",
+    "desktop_settings_version_loading": "Učitavanje verzije…"
+  },
+  "hu": {
+    "desktop_calendar_sign_in_required_message": "A naptár megtekintéséhez jelentkezz be az iskolai fiókoddal.",
+    "desktop_navigation_label": "Fő navigáció",
+    "desktop_settings_version_load_failed": "Nem sikerült betölteni a verziót",
+    "desktop_settings_version_loading": "Verzió betöltése…"
+  },
+  "id": {
+    "desktop_calendar_sign_in_required_message": "Masuk dengan akun sekolah untuk melihat kalender.",
+    "desktop_navigation_label": "Navigasi utama",
+    "desktop_settings_version_load_failed": "Versi tidak dapat dimuat",
+    "desktop_settings_version_loading": "Memuat versi…"
+  },
+  "is": {
+    "desktop_calendar_sign_in_required_message": "Skráðu þig inn með skólareikningnum þínum til að sjá dagatalið.",
+    "desktop_navigation_label": "Aðalvalmynd",
+    "desktop_settings_version_load_failed": "Ekki tókst að sækja útgáfuna",
+    "desktop_settings_version_loading": "Sæki útgáfu…"
+  },
+  "it": {
+    "desktop_calendar_sign_in_required_message": "Accedi con il tuo account scolastico per visualizzare il calendario.",
+    "desktop_navigation_label": "Navigazione principale",
+    "desktop_settings_version_load_failed": "Impossibile caricare la versione",
+    "desktop_settings_version_loading": "Caricamento della versione…"
+  },
+  "ja": {
+    "desktop_calendar_sign_in_required_message": "カレンダーを表示するには、学校のアカウントでサインインしてください。",
+    "desktop_navigation_label": "メインナビゲーション",
+    "desktop_settings_version_load_failed": "バージョンを読み込めませんでした",
+    "desktop_settings_version_loading": "バージョンを読み込み中…"
+  },
+  "kk": {
+    "desktop_calendar_sign_in_required_message": "Күнтізбені көру үшін оқу орнының аккаунтымен кіріңіз.",
+    "desktop_navigation_label": "Негізгі навигация",
+    "desktop_settings_version_load_failed": "Нұсқаны жүктеу мүмкін болмады",
+    "desktop_settings_version_loading": "Нұсқа жүктелуде…"
+  },
+  "kn": {
+    "desktop_calendar_sign_in_required_message": "ಕ್ಯಾಲೆಂಡರ್ ನೋಡಲು ನಿಮ್ಮ ಶಾಲೆಯ ಖಾತೆಯೊಂದಿಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+    "desktop_navigation_label": "ಮುಖ್ಯ ನ್ಯಾವಿಗೇಶನ್",
+    "desktop_settings_version_load_failed": "ಆವೃತ್ತಿಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+    "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"
+  },
+  "ko": {
+    "desktop_calendar_sign_in_required_message": "캘린더를 보려면 학교 계정으로 로그인하세요.",
+    "desktop_navigation_label": "기본 탐색",
+    "desktop_settings_version_load_failed": "버전을 불러올 수 없음",
+    "desktop_settings_version_loading": "버전 불러오는 중…"
+  },
+  "lt": {
+    "desktop_calendar_sign_in_required_message": "Prisijunk su mokyklos paskyra, kad galėtum peržiūrėti kalendorių.",
+    "desktop_navigation_label": "Pagrindinė navigacija",
+    "desktop_settings_version_load_failed": "Nepavyko įkelti versijos",
+    "desktop_settings_version_loading": "Įkeliama versija…"
+  },
+  "lv": {
+    "desktop_calendar_sign_in_required_message": "Pieraksties ar skolas kontu, lai skatītu kalendāru.",
+    "desktop_navigation_label": "Galvenā navigācija",
+    "desktop_settings_version_load_failed": "Neizdevās ielādēt versiju",
+    "desktop_settings_version_loading": "Notiek versijas ielāde…"
+  },
+  "ml": {
+    "desktop_calendar_sign_in_required_message": "കലണ്ടർ കാണാൻ സ്കൂൾ അക്കൗണ്ട് ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക.",
+    "desktop_navigation_label": "പ്രധാന നാവിഗേഷൻ",
+    "desktop_settings_version_load_failed": "പതിപ്പ് ലോഡ് ചെയ്യാനായില്ല",
+    "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…"
+  },
+  "mr": {
+    "desktop_calendar_sign_in_required_message": "कॅलेंडर पाहण्यासाठी तुमच्या शाळेच्या खात्याने साइन इन करा.",
+    "desktop_navigation_label": "मुख्य नेव्हिगेशन",
+    "desktop_settings_version_load_failed": "आवृत्ती लोड करता आली नाही",
+    "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…"
+  },
+  "ms": {
+    "desktop_calendar_sign_in_required_message": "Log masuk dengan akaun sekolah untuk melihat kalendar.",
+    "desktop_navigation_label": "Navigasi utama",
+    "desktop_settings_version_load_failed": "Versi tidak dapat dimuatkan",
+    "desktop_settings_version_loading": "Memuatkan versi…"
+  },
+  "nl": {
+    "desktop_calendar_sign_in_required_message": "Log in met je schoolaccount om de agenda te bekijken.",
+    "desktop_navigation_label": "Hoofdnavigatie",
+    "desktop_settings_version_load_failed": "De versie kon niet worden geladen",
+    "desktop_settings_version_loading": "Versie laden…"
+  },
+  "no": {
+    "desktop_calendar_sign_in_required_message": "Logg på med skolekontoen din for å se kalenderen.",
+    "desktop_navigation_label": "Hovednavigasjon",
+    "desktop_settings_version_load_failed": "Kunne ikke laste inn versjonen",
+    "desktop_settings_version_loading": "Laster inn versjon…"
+  },
+  "pa": {
+    "desktop_calendar_sign_in_required_message": "ਕੈਲੰਡਰ ਦੇਖਣ ਲਈ ਆਪਣੇ ਸਕੂਲ ਖਾਤੇ ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ।",
+    "desktop_navigation_label": "ਮੁੱਖ ਨੈਵੀਗੇਸ਼ਨ",
+    "desktop_settings_version_load_failed": "ਵਰਜਨ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕਿਆ",
+    "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"
+  },
+  "pl": {
+    "desktop_calendar_sign_in_required_message": "Zaloguj się na konto szkolne, aby wyświetlić kalendarz.",
+    "desktop_navigation_label": "Nawigacja główna",
+    "desktop_settings_version_load_failed": "Nie udało się wczytać wersji",
+    "desktop_settings_version_loading": "Wczytywanie wersji…"
+  },
+  "pt-BR": {
+    "desktop_calendar_sign_in_required_message": "Entre com sua conta escolar para ver o calendário.",
+    "desktop_navigation_label": "Navegação principal",
+    "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
+    "desktop_settings_version_loading": "Carregando a versão…"
+  },
+  "pt-PT": {
+    "desktop_calendar_sign_in_required_message": "Inicia sessão com a tua conta escolar para veres o calendário.",
+    "desktop_navigation_label": "Navegação principal",
+    "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
+    "desktop_settings_version_loading": "A carregar a versão…"
+  },
+  "ro": {
+    "desktop_calendar_sign_in_required_message": "Conectează-te cu contul de la școală pentru a vedea calendarul.",
+    "desktop_navigation_label": "Navigare principală",
+    "desktop_settings_version_load_failed": "Versiunea nu a putut fi încărcată",
+    "desktop_settings_version_loading": "Se încarcă versiunea…"
+  },
+  "ru": {
+    "desktop_calendar_sign_in_required_message": "Войдите в учебную учётную запись, чтобы открыть календарь.",
+    "desktop_navigation_label": "Основная навигация",
+    "desktop_settings_version_load_failed": "Не удалось загрузить версию",
+    "desktop_settings_version_loading": "Загрузка версии…"
+  },
+  "sk": {
+    "desktop_calendar_sign_in_required_message": "Prihlás sa školským účtom, aby sa zobrazil kalendár.",
+    "desktop_navigation_label": "Hlavná navigácia",
+    "desktop_settings_version_load_failed": "Verziu sa nepodarilo načítať",
+    "desktop_settings_version_loading": "Načítava sa verzia…"
+  },
+  "sl": {
+    "desktop_calendar_sign_in_required_message": "Za ogled koledarja se prijavi s šolskim računom.",
+    "desktop_navigation_label": "Glavna navigacija",
+    "desktop_settings_version_load_failed": "Različice ni bilo mogoče naložiti",
+    "desktop_settings_version_loading": "Nalaganje različice…"
+  },
+  "sr": {
+    "desktop_calendar_sign_in_required_message": "Пријави се школским налогом да би видео календар.",
+    "desktop_navigation_label": "Главна навигација",
+    "desktop_settings_version_load_failed": "Верзија није могла да се учита",
+    "desktop_settings_version_loading": "Учитавање верзије…"
+  },
+  "sv": {
+    "desktop_calendar_sign_in_required_message": "Logga in med ditt skolkonto för att se kalendern.",
+    "desktop_navigation_label": "Huvudnavigering",
+    "desktop_settings_version_load_failed": "Det gick inte att läsa in versionen",
+    "desktop_settings_version_loading": "Läser in version…"
+  },
+  "ta": {
+    "desktop_calendar_sign_in_required_message": "நாட்காட்டியைப் பார்க்க உங்கள் பள்ளிக் கணக்கில் உள்நுழையவும்.",
+    "desktop_navigation_label": "முதன்மை வழிசெலுத்தல்",
+    "desktop_settings_version_load_failed": "பதிப்பை ஏற்ற முடியவில்லை",
+    "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…"
+  },
+  "te": {
+    "desktop_calendar_sign_in_required_message": "క్యాలెండర్ చూడటానికి మీ పాఠశాల ఖాతాతో సైన్ ఇన్ చేయండి.",
+    "desktop_navigation_label": "ప్రధాన నావిగేషన్",
+    "desktop_settings_version_load_failed": "వెర్షన్‌ను లోడ్ చేయలేకపోయాము",
+    "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…"
+  },
+  "th": {
+    "desktop_calendar_sign_in_required_message": "ลงชื่อเข้าใช้ด้วยบัญชีสถานศึกษาเพื่อดูปฏิทิน",
+    "desktop_navigation_label": "การนำทางหลัก",
+    "desktop_settings_version_load_failed": "โหลดเวอร์ชันไม่ได้",
+    "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…"
+  },
+  "tr": {
+    "desktop_calendar_sign_in_required_message": "Takvimi görüntülemek için okul hesabınla oturum aç.",
+    "desktop_navigation_label": "Ana gezinme",
+    "desktop_settings_version_load_failed": "Sürüm yüklenemedi",
+    "desktop_settings_version_loading": "Sürüm yükleniyor…"
+  },
+  "uk": {
+    "desktop_calendar_sign_in_required_message": "Увійди в обліковий запис навчального закладу, щоб переглянути календар.",
+    "desktop_navigation_label": "Основна навігація",
+    "desktop_settings_version_load_failed": "Не вдалося завантажити версію",
+    "desktop_settings_version_loading": "Завантаження версії…"
+  },
+  "vi": {
+    "desktop_calendar_sign_in_required_message": "Đăng nhập bằng tài khoản trường để xem lịch.",
+    "desktop_navigation_label": "Điều hướng chính",
+    "desktop_settings_version_load_failed": "Không thể tải phiên bản",
+    "desktop_settings_version_loading": "Đang tải phiên bản…"
+  },
+  "yue-HK": {
+    "desktop_calendar_sign_in_required_message": "用學校帳戶登入就可以睇行事曆。",
+    "desktop_navigation_label": "主要導覽",
+    "desktop_settings_version_load_failed": "載入唔到版本",
+    "desktop_settings_version_loading": "載入緊版本…"
+  },
+  "zh-Hans": {
+    "desktop_calendar_sign_in_required_message": "登录学校账号即可查看行事历。",
+    "desktop_navigation_label": "主要导航",
+    "desktop_settings_version_load_failed": "无法获取版本",
+    "desktop_settings_version_loading": "正在加载版本…"
+  },
+  "zh-Hant": {
+    "desktop_calendar_sign_in_required_message": "登入學校帳號即可查看行事曆。",
+    "desktop_navigation_label": "主要導覽",
+    "desktop_settings_version_load_failed": "無法取得版本",
+    "desktop_settings_version_loading": "載入中…"
+  }
+}

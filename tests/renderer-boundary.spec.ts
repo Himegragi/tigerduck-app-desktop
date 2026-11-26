@@ -4,9 +4,11 @@ import { version } from "../package.json";
 import { expect, test } from "./fixtures/electron";
 
 test("設定透過桌面介面顯示版本", async ({ page }) => {
-  await page.getByRole("button", { name: "設定" }).click();
+  const settings = await page.evaluate(async () => (await window.tigerDuck.getLocalization()).messages.feature_settings);
+  await page.getByRole("button", { name: settings, exact: true }).click();
   await expect(page.getByText(version, { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(window.tigerDuck))).toEqual(["getAppVersion"]);
+  expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
+    .toEqual(["getAppVersion", "getLocalization"]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });
 

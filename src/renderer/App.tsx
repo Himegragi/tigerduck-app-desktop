@@ -5,24 +5,26 @@ import { AssignmentsPage } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
+import { useMessages } from "./localization";
 
 const pages = [
-  { id: "timetable", label: "課表", Icon: Table2, Page: TimetablePage },
-  { id: "assignments", label: "作業", Icon: ClipboardList, Page: AssignmentsPage },
-  { id: "calendar", label: "行事曆", Icon: CalendarDays, Page: CalendarPage },
-  { id: "announcements", label: "公告", Icon: Megaphone, Page: AnnouncementsPage },
-  { id: "settings", label: "設定", Icon: Settings, Page: SettingsPage },
+  { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
+  { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage },
+  { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
+  { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage },
+  { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
 ] as const;
 
 export function App() {
+  const messages = useMessages();
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
   const { Page } = page;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="app-name">TigerDuck</div>
-        <nav aria-label="主要導覽">
+        <div className="app-name">{messages.app_name}</div>
+        <nav aria-label={messages.desktop_navigation_label}>
           {pages.map((item) => {
             const { id, label, Icon } = item;
             return (
@@ -33,7 +35,7 @@ export function App() {
                 onClick={() => setPage(item)}
               >
                 <Icon size={19} aria-hidden="true" />
-                {label}
+                {messages[label]}
               </button>
             );
           })}
@@ -41,7 +43,7 @@ export function App() {
       </aside>
       <main aria-labelledby="page-title">
         <header className="page-header">
-          <h1 id="page-title">{page.label}</h1>
+          <h1 id="page-title">{messages[page.label]}</h1>
         </header>
         <Page />
       </main>

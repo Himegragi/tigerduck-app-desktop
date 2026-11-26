@@ -1,5 +1,5 @@
 import { LoginRequired } from "../../components/LoginRequired";
 
 export function TimetablePage() {
-  return <LoginRequired feature="課表" />;
+  return <LoginRequired messageKey="class_table_sign_in_required_message" />;
 }

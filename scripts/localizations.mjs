@@ -1,0 +1,51 @@
+import { readdir, readFile } from "node:fs/promises";
+import { URL } from "node:url";
+import { developmentLocale, translationKeys } from "../src/shared/localization.mts";
+
+const minimumLocales = 60;
+
+async function readJson(path) {
+  return JSON.parse(await readFile(path, "utf8"));
+}
+
+export async function generateLocalizations() {
+  const source = "app-translation/source";
+  const files = await readdir(source).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    throw new Error("Translation source is missing. Run git submodule update --init --recursive.");
+  });
+  // These additions have their own translation-repo commit. Remove this input
+  // when the submodule can be pinned to a published commit that contains them.
+  const pending = await readJson(new URL("./pending-desktop-translations.json", import.meta.url));
+  const catalogs = new Map();
+  for (const file of files.filter((name) => name.endsWith(".json"))) {
+    const locale = file.slice(0, -5);
+    const { shared } = await readJson(`${source}/${file}`);
+    const messages = Object.fromEntries(translationKeys.map((key) => {
+      const value = shared[key] ?? pending[locale]?.[key];
+      if (typeof value !== "string" || !value.trim()) {
+        throw new Error(`Missing translation ${key} in ${file}`);
+      }
+      return [key, value];
+    }));
+    catalogs.set(locale, messages);
+  }
+
+  const { apple } = await readJson("app-translation/config/locales.json");
+  const locales = new Map(catalogs);
+  for (const [alias, sourceLocale] of Object.entries(apple.aliases)) {
+    if (!catalogs.has(sourceLocale)) {
+      throw new Error(`Locale alias ${alias} refers to missing source ${sourceLocale}`);
+    }
+    locales.set(alias, catalogs.get(sourceLocale));
+  }
+
+  if (locales.size < minimumLocales) {
+    throw new Error(`Generated ${locales.size} locale(s). At least ${minimumLocales} are required.`);
+  }
+  if (!locales.has(developmentLocale)) {
+    throw new Error(`Missing development locale ${developmentLocale}`);
+  }
+
+  return Object.fromEntries(locales);
+}

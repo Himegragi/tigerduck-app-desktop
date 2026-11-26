@@ -1,5 +1,7 @@
 import { expect, test } from "./fixtures/electron";
 
+test.use({ systemLanguages: ["zh-TW"] });
+
 test("五個頁面可透過側邊欄切換", async ({ page }) => {
   const sidebar = page.getByRole("navigation", { name: "主要導覽" });
   await expect(page.getByRole("heading", { name: "課表" })).toBeVisible();
@@ -14,12 +16,17 @@ test("五個頁面可透過側邊欄切換", async ({ page }) => {
 
 test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ page }) => {
   const sidebar = page.getByRole("navigation", { name: "主要導覽" });
-  const explanation = page.getByRole("heading", { name: "需要登入" });
+  const explanation = page.getByRole("heading", { name: "尚未登入" });
+  const features = [
+    ["課表", "尚未登入，無法查看課表"],
+    ["作業", "請登入以查看作業。"],
+    ["行事曆", "登入學校帳號即可查看行事曆。"],
+  ];
 
-  for (const name of ["課表", "作業", "行事曆"]) {
+  for (const [name, message] of features) {
     await sidebar.getByRole("button", { name }).click();
     await expect(explanation).toBeVisible();
-    await expect(page.getByText(`登入學校帳號即可查看${name}。`)).toBeVisible();
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
   }
 
   await sidebar.getByRole("button", { name: "公告" }).click();
