@@ -48,6 +48,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     await bulletinCache.recordPage(cursor, page);
     return page;
   });
+  handle(IPC_CHANNELS.getBulletinTaxonomy, async (...args) => {
+    if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
+    try {
+      const taxonomy = await bulletins.taxonomy();
+      await bulletinCache.recordTaxonomy(taxonomy);
+      return taxonomy;
+    } catch (error) {
+      const cached = await bulletinCache.readTaxonomy();
+      if (cached) return cached;
+      throw error;
+    }
+  });
   function toDesktopDetail({ sourceUrl, ...detail }: FetchedBulletinDetail): BulletinDetail {
     const source = schoolSourceUrl(sourceUrl, endpoints.school);
     if (source) bulletinSources.set(detail.id, source);

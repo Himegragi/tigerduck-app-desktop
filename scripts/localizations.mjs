@@ -22,7 +22,7 @@ export async function generateLocalizations() {
     const locale = file.slice(0, -5);
     const { shared } = await readJson(`${source}/${file}`);
     const messages = Object.fromEntries(translationKeys.map((key) => {
-      const value = shared[key] ?? pending[locale]?.[key];
+      const value = shared[key] ?? pending[locale]?.[key] ?? pending.en[key];
       if (typeof value !== "string" || !value.trim()) {
         throw new Error(`Missing translation ${key} in ${file}`);
       }

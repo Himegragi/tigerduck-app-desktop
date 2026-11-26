@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../../../shared/bulletins";
 import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
+import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinMetadata } from "./bulletin-metadata";
 import "./announcements.css";
 
@@ -16,6 +17,13 @@ export function AnnouncementsPage() {
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
+  const [filters, setFilters] = useState<BulletinFilterSelection>({ orgs: [], tags: [] });
+
+  const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
+  const visibleBulletins = page?.items.filter(({ canonicalOrg, contentTags }) => (
+    (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
+    (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
+  ));
 
   useEffect(() => {
     let active = true;
@@ -45,10 +53,18 @@ export function AnnouncementsPage() {
   return (
     <div className="bulletins">
       <section className="bulletin-list" aria-label={messages.feature_announcements}>
+        <BulletinFilters selection={filters} onChange={setFilters} />
         {!page && request && <p role="status">{messages.desktop_bulletins_loading}</p>}
-        {page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
+        {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
+        {hasFilters && page && visibleBulletins?.length === 0 && (
+          <p role="status">
+            {page.nextCursor === null
+              ? messages.bulletin_no_match_message
+              : messages.desktop_bulletins_no_filter_matches_loaded}
+          </p>
+        )}
         <ul>
-          {page?.items.map((bulletin) => (
+          {visibleBulletins?.map((bulletin) => (
             <li key={bulletin.id}>
               <button
                 type="button"
