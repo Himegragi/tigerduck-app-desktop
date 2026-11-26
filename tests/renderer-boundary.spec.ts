@@ -17,6 +17,7 @@ test("設定透過桌面介面顯示版本", async ({ page }) => {
       "getSchoolStudentId",
       "listBulletins",
       "openBulletinSource",
+      "refreshTimetable",
       "signInToSchool",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");

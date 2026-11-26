@@ -8,12 +8,14 @@ import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bull
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
+import { SchoolTimetable } from "./timetable/timetable";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
+  const timetable = new SchoolTimetable(school, endpoints.school, localization.locale.startsWith("zh") ? "zh" : "en");
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -84,5 +86,9 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
     return school.getSession()?.studentId ?? null;
+  });
+  handle(IPC_CHANNELS.refreshTimetable, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    return timetable.refresh();
   });
 }

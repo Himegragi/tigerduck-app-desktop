@@ -10,7 +10,11 @@ export const translationKeys = [
   "bulletin_load_failed_title",
   "bulletin_source_link_label",
   "class_table_sign_in_required_message",
+  "class_table_semester_picker_label",
   "common_not_signed_in",
+  "course_detail_time_label",
+  "course_moodle_refresh_failed",
+  "desktop_action_refreshing",
   "desktop_bulletin_org_academic_affairs",
   "desktop_bulletin_org_bilingual_office",
   "desktop_bulletin_org_computer_center",
@@ -40,6 +44,7 @@ export const translationKeys = [
   "desktop_bulletins_open_source_failed",
   "desktop_bulletins_select_one",
   "desktop_calendar_sign_in_required_message",
+  "desktop_class_table_empty_title",
   "desktop_navigation_label",
   "desktop_school_sign_in_unavailable",
   "desktop_school_signed_in_as",
@@ -60,6 +65,13 @@ export const translationKeys = [
   "settings_version",
   "sign_in_password",
   "sign_in_student_id",
+  "weekday_fri_short",
+  "weekday_mon_short",
+  "weekday_sat_short",
+  "weekday_sun_short",
+  "weekday_thu_short",
+  "weekday_tue_short",
+  "weekday_wed_short",
 ] as const;
 
 export type TranslationKey = (typeof translationKeys)[number];

@@ -1,0 +1,73 @@
+import type { Page } from "@playwright/test";
+import type { RequestListener } from "node:http";
+import { expect, test } from "./fixtures/network";
+import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+
+test.use({ systemLanguages: ["en-US"] });
+
+const courseNo = "CS1234567";
+const semester = "1232";
+
+function fakeTimetable(courseName: string): RequestListener {
+  const login = fakeSchoolLogin();
+  return async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/course-callback") {
+      response.setHeader("Set-Cookie", "selection=yes; Path=/; Secure; HttpOnly");
+    }
+    if (path === "/ChooseList/D01/D01" && request.headers.cookie === "selection=yes") {
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
+        <table><tr><th>Course number</th></tr>
+        <tr><td>${courseNo}</td><td>Selected</td></tr></table>
+      `);
+    }
+    if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
+      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+        { Semester: "1241", LoginEnable: false },
+        { Semester: semester, LoginEnable: true },
+        { Semester: "1222", LoginEnable: true },
+      ]));
+    }
+    if (path === "/QueryCourse/api//courses" && request.method === "POST") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      if (request.headers["content-type"] !== "application/json" ||
+          body.Semester !== semester || body.CourseNo !== courseNo || body.Language !== "en" ||
+          body.OnleyNTUST !== 0) {
+        return response.writeHead(400).end();
+      }
+      const rows = [
+        { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
+        { Semester: semester, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
+        { Semester: semester, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
+      ];
+      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
+    }
+    return login(request, response);
+  };
+}
+
+async function signIn(page: Page) {
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
+  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
+  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("columnheader")).toHaveText(["Time", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  const morning = table.getByRole("row").filter({ hasText: "08:10" });
+  await expect(morning.getByRole("cell").first()).toContainText("Software Engineering");
+  await expect(morning.getByRole("cell").first()).toContainText("IB-301");
+  const nextPeriod = table.getByRole("row").filter({ hasText: "09:10" });
+  await expect(nextPeriod.getByRole("cell").nth(5)).toContainText("TR-202");
+  await expect(nextPeriod.getByRole("cell").nth(6)).toContainText("TR-202");
+  await expect(table.getByText("Other semester")).toHaveCount(0);
+});
