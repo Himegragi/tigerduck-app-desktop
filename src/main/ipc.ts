@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BulletinDetail } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
@@ -14,6 +15,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
+  const backend = new BackendSession(app.getPath("userData"), app.getVersion(), endpoints.backend);
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -72,14 +74,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (!source) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
   });
-  handle(IPC_CHANNELS.signInToSchool, (...args) => {
+  handle(IPC_CHANNELS.signInToSchool, async (...args) => {
     const [studentId, password] = args;
     if (args.length !== 2 ||
         typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
-    return school.signIn({ studentId, password });
+    const result = await school.signIn({ studentId, password });
+    const session = school.getSession();
+    if (!result.ok || !session) return result;
+    const backendError = await backend.signIn(session);
+    return backendError ? { ...result, backendError } : result;
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
