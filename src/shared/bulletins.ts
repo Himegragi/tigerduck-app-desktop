@@ -2,6 +2,7 @@ export interface BulletinSummary {
   id: number;
   title: string;
   canonicalOrg: string | null;
+  contentTags: string[];
   postedAt: string | null;
   summary: string | null;
 }
@@ -26,4 +27,14 @@ export function mergeBulletinPages(previous: BulletinPage | undefined, next: Bul
   const items = new Map(previous?.items.map((bulletin) => [bulletin.id, bulletin]));
   for (const bulletin of next.items) items.set(bulletin.id, bulletin);
   return { items: [...items.values()], nextCursor: next.nextCursor };
+}
+
+export interface BulletinTaxonomyOption {
+  id: string;
+  label: string;
+}
+
+export interface BulletinTaxonomy {
+  orgs: BulletinTaxonomyOption[];
+  tags: BulletinTaxonomyOption[];
 }

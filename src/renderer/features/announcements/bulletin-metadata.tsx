@@ -1,5 +1,5 @@
 import type { BulletinSummary } from "../../../shared/bulletins";
-import type { TranslationKey } from "../../../shared/localization.mjs";
+import type { Messages, TranslationKey } from "../../../shared/localization.mjs";
 import { useLocalization } from "../../localization";
 
 const publisherKeys = new Map<string, TranslationKey>([
@@ -22,14 +22,19 @@ const publisherKeys = new Map<string, TranslationKey>([
   ["student_affairs", "desktop_bulletin_org_student_affairs"],
 ]);
 
+export function localizedBulletinPublisher(id: string | null, messages: Messages) {
+  const key = id ? publisherKeys.get(id) : undefined;
+  return key ? messages[key] : undefined;
+}
+
 export function BulletinMetadata({ bulletin, rawPublisher }: {
   bulletin: BulletinSummary;
   rawPublisher?: string | null;
 }) {
   const { locale, messages } = useLocalization();
   const { canonicalOrg, postedAt } = bulletin;
-  const publisherKey = canonicalOrg ? publisherKeys.get(canonicalOrg) : undefined;
-  const publisher = publisherKey ? messages[publisherKey] : rawPublisher?.trim() || messages.desktop_bulletins_no_publisher;
+  const publisher = localizedBulletinPublisher(canonicalOrg, messages) ??
+    (rawPublisher?.trim() || messages.desktop_bulletins_no_publisher);
   const dateFormatter = new Intl.DateTimeFormat(locale, {
     timeZone: "Asia/Taipei",
     year: "numeric",

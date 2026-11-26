@@ -14,3 +14,9 @@ test("the live public feed supplies bulletin summaries and matching detail witho
   expect(detail.body).toBeTruthy();
   expect(new URL(detail.sourceUrl).protocol).toMatch(/^https?:$/);
 });
+
+test("the live public taxonomy supplies publisher and tag labels without credentials", async () => {
+  const { orgs, tags } = await new BulletinClient().taxonomy();
+  expect(orgs).toContainEqual({ id: "student_affairs", label: "學務處" });
+  expect(tags).toContainEqual({ id: "scholarship", label: "獎助學金" });
+});

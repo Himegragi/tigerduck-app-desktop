@@ -6,6 +6,7 @@ import type { Localization } from "../shared/localization.mjs";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
+import { BulletinReadState } from "./bulletin-read-state";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
@@ -20,6 +21,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const school = new SchoolLogin(endpoints.school);
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
   const bulletinSources = new Map<number, string>();
+  const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   let signingOut: Promise<void> | undefined;
 
   async function clearAccount() {
@@ -65,6 +67,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     await bulletinCache.recordPage(cursor, page);
     return page;
   });
+  handle(IPC_CHANNELS.getBulletinTaxonomy, async (...args) => {
+    if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
+    try {
+      const taxonomy = await bulletins.taxonomy();
+      await bulletinCache.recordTaxonomy(taxonomy);
+      return taxonomy;
+    } catch (error) {
+      const cached = await bulletinCache.readTaxonomy();
+      if (cached) return cached;
+      throw error;
+    }
+  });
   function toDesktopDetail({ sourceUrl, ...detail }: FetchedBulletinDetail): BulletinDetail {
     const source = schoolSourceUrl(sourceUrl, endpoints.school);
     if (source) bulletinSources.set(detail.id, source);
@@ -88,6 +102,17 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     const source = bulletinSources.get(args[0]);
     if (!source) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
+  });
+  handle(IPC_CHANNELS.getReadBulletinIds, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid bulletin read state request");
+    return bulletinReadState.getReadIds();
+  });
+  handle(IPC_CHANNELS.setBulletinsRead, (...args) => {
+    const [ids, isRead] = args;
+    if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
+      throw new Error("Invalid bulletin read state update");
+    }
+    return bulletinReadState.setRead(ids, isRead);
   });
   handle(IPC_CHANNELS.signInToSchool, async (...args) => {
     const [studentId, password] = args;

@@ -1,0 +1,58 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { isBulletinId } from "./bulletin-client";
+
+const maxRetainedIds = 1000;
+
+function retainedIds(ids: Set<number>) {
+  return [...ids].sort((left, right) => right - left).slice(0, maxRetainedIds);
+}
+
+export class BulletinReadState {
+  private pending = Promise.resolve();
+  private readIds: number[] | undefined;
+
+  constructor(private readonly file: string) {}
+
+  getReadIds() {
+    return this.run(async () => this.readIds ??= await this.load());
+  }
+
+  setRead(ids: number[], isRead: boolean) {
+    return this.run(async () => {
+      const previous = this.readIds ??= await this.load();
+      const updated = new Set(previous);
+      for (const id of ids) {
+        if (isRead) updated.add(id);
+        else updated.delete(id);
+      }
+      const next = retainedIds(updated);
+      if (next.length === previous.length && next.every((id, index) => id === previous[index])) {
+        return previous;
+      }
+
+      await mkdir(dirname(this.file), { recursive: true });
+      const temporary = `${this.file}.${process.pid}.tmp`;
+      await writeFile(temporary, JSON.stringify(next));
+      await rename(temporary, this.file);
+      this.readIds = next;
+      return next;
+    });
+  }
+
+  private run(operation: () => Promise<number[]>) {
+    const result = this.pending.then(operation);
+    this.pending = result.then(() => {}, () => {});
+    return result;
+  }
+
+  private async load() {
+    try {
+      const stored: unknown = JSON.parse(await readFile(this.file, "utf8"));
+      return Array.isArray(stored) ? retainedIds(new Set(stored.filter(isBulletinId))) : [];
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  }
+}
