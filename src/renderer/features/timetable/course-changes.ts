@@ -49,7 +49,7 @@ export function meetingKey(courseNo: string, day: Weekday, period: string) {
 
 export interface MeetingChange {
   cancelled: boolean;
-  assessment?: CourseChange;
+  assessment?: boolean;
   location?: { kind: "room"; room: string } | { kind: "online"; change: CourseChange };
   time?: string;
   notes: CourseChange[];
@@ -72,24 +72,33 @@ function changedTime(block: string[], changes: CourseChange[]) {
   return newEnd !== originalEnd ? `–${newEnd}` : undefined;
 }
 
-function resolveBlock(block: string[], dayChanges: CourseChange[]): MeetingChange {
+function resolveBlock(block: string[], dayChanges: CourseChange[], conflict: boolean): MeetingChange {
   const applicable = dayChanges.filter((change) => block.some((period) => covers(change, period)));
   const held = block.filter((period) => !applicable.some((change) =>
     change.kind === "cancelled" && covers(change, period)));
-  const notes = applicable.filter((change) => change.kind === "note" && change.note_zh);
-  if (!held.length) return { cancelled: true, notes };
-
   const assessment = applicable.find((change) => change.kind === "assessment" && change.note_zh &&
     held.some((period) => covers(change, period)));
+  // Overlapping course blocks retain the weekly layout, with only the assessment mark.
+  if (conflict) return { cancelled: false, assessment: Boolean(assessment), notes: [] };
+
+  const notes = applicable.filter((change) => change.kind === "note" && change.note_zh);
+  if (!held.length) return { cancelled: true, notes };
+  if (assessment) notes.unshift(assessment);
+
   const locationChange = applicable.find((change) => (change.kind === "room" && change.room) ||
     (change.kind === "online" && held.some((period) => covers(change, period))));
   const location = locationChange?.kind === "online"
     ? { kind: "online" as const, change: locationChange }
     : locationChange?.room ? { kind: "room" as const, room: locationChange.room } : undefined;
-  return { cancelled: false, assessment, location, time: changedTime(block, applicable), notes };
+  return { cancelled: false, assessment: Boolean(assessment), location, time: changedTime(block, applicable), notes };
 }
 
-export function meetingChanges(courses: TimetableCourse[], changes: CourseChange[], today: string) {
+export function meetingChanges(
+  courses: TimetableCourse[],
+  changes: CourseChange[],
+  today: string,
+  hasConflict: (day: Weekday, period: string) => boolean,
+) {
   const result = new Map<string, MeetingChange>();
   if (!changes.length) return result;
   const newestFirst = changes.toSorted((a, b) => b.id - a.id);
@@ -99,7 +108,7 @@ export function meetingChanges(courses: TimetableCourse[], changes: CourseChange
         change.class_days?.includes(date));
       if (!dayChanges.length) continue;
       for (const block of blocks(course, day)) {
-        const change = resolveBlock(block, dayChanges);
+        const change = resolveBlock(block, dayChanges, block.some((period) => hasConflict(day, period)));
         for (const period of block) result.set(meetingKey(course.courseNo, day, period), change);
       }
     }

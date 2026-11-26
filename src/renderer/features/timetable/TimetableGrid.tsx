@@ -21,7 +21,6 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
     const timer = window.setInterval(update, 60_000);
     return () => window.clearInterval(timer);
   }, [hasChanges]);
-  const changesByMeeting = meetingChanges(courses, changes, today);
   const slots = new Map<string, { course: TimetableCourse; room: string }[]>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
@@ -35,6 +34,8 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
   }
   if (!courses.length) return <p className="timetable-message">{messages.desktop_class_table_empty_title}</p>;
 
+  const changesByMeeting = meetingChanges(courses, changes, today,
+    (day, period) => (slots.get(`${day}-${period}`)?.length ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
   const lastKnownPeriod = knownPeriods.findLastIndex((period) => occupiedPeriods.has(period));
   const visiblePeriods = [
@@ -65,13 +66,12 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
                     </th>
                     {weekdays.map((day) => (
                       <td key={day}>
-                        {slots.get(`${day}-${period}`)?.map(({ course, room }, _, entries) => (
+                        {slots.get(`${day}-${period}`)?.map(({ course, room }) => (
                           <TimetableMeeting
                             key={course.courseNo}
                             name={course.schoolName}
                             room={room}
                             change={changesByMeeting.get(meetingKey(course.courseNo, day, period))}
-                            conflict={entries.length > 1}
                           />
                         ))}
                       </td>

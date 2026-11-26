@@ -14,8 +14,9 @@ test.beforeEach(({ backendHandler }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 });
 
-function fakeTimetable(courseName: string, options: { term?: string; closed?: boolean } = {}): RequestListener {
+function fakeTimetable(courseName: string, options: { term?: string; closed?: boolean; overlap?: boolean } = {}): RequestListener {
   const term = options.term ?? semester;
+  const overlappingCourse = "CS2345678";
   const login = fakeSchoolLogin();
   return async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -25,7 +26,9 @@ function fakeTimetable(courseName: string, options: { term?: string; closed?: bo
     if (path === "/ChooseList/D01/D01" && request.headers.cookie === "selection=yes") {
       return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
         <table><tr><th>Course number</th></tr>
-        <tr><td>${courseNo}</td><td>Selected</td></tr></table>
+        <tr><td>${courseNo}</td><td>Selected</td></tr>
+        ${options.overlap ? `<tr><td>${overlappingCourse}</td><td>Selected</td></tr>` : ""}
+        </table>
       `);
     }
     if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
@@ -40,6 +43,11 @@ function fakeTimetable(courseName: string, options: { term?: string; closed?: bo
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      if (options.overlap && body.CourseNo === overlappingCourse) {
+        return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+          { Semester: term, CourseNo: overlappingCourse, CourseName: "Networks", Node: "M2", ClassRoomNo: "TR-101" },
+        ]));
+      }
       if (request.headers["content-type"] !== "application/json" ||
           body.Semester !== term || body.CourseNo !== courseNo || body.Language !== "en" ||
           body.OnleyNTUST !== 0) {
@@ -334,4 +342,32 @@ test("saved course changes remain available offline and disappear when the curre
     await expect(monday(page)).toContainText("IB-301");
     await expect(monday(page)).not.toContainText(/IB-502|IB-777/);
   }, testInfo, options);
+});
+
+test("a conflicting course block keeps its weekly rooms and still marks an assessment", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { overlap: true });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const meeting = { course_no: courseNo, class_days: ["2026-07-20"], periods: ["1"] };
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: semester,
+      changes: [
+        { ...meeting, id: 1, kind: "room", room: "IB-502" },
+        { ...meeting, id: 2, kind: "assessment", note_zh: "小考" },
+      ],
+    }));
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const firstPeriod = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  const overlap = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").first();
+  await expect(firstPeriod).toContainText("Assessment");
+  await expect(firstPeriod).toContainText("IB-301");
+  await expect(overlap).toContainText("Assessment");
+  await expect(overlap).toContainText("Networks");
+  await expect(table.getByText("IB-502")).toHaveCount(0);
 });

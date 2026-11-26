@@ -7,21 +7,19 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, room, change, conflict }: {
+export function TimetableMeeting({ name, room, change }: {
   name: string;
   room: string;
   change?: MeetingChange;
-  conflict: boolean;
 }) {
   const { locale, messages } = useLocalization();
   const language = new Intl.Locale(locale).language;
   const assessment = change?.assessment;
-  const cancelled = !conflict && change?.cancelled;
-  const location = conflict ? undefined : change?.location;
-  const changedTime = conflict ? undefined : change?.time;
+  const cancelled = change?.cancelled;
+  const location = change?.location;
+  const changedTime = change?.time;
   const displayedRoom = location?.kind === "online" ? messages.course_change_online : location?.room ?? room;
-  const notes = conflict ? [] : [
-    localizedNote(assessment, language),
+  const notes = [
     localizedNote(location?.kind === "online" ? location.change : undefined, language),
     ...(change?.notes.map((note) => localizedNote(note, language)) ?? []),
   ].filter(Boolean);
