@@ -1,0 +1,109 @@
+import type { RequestListener } from "node:http";
+
+export const fakeStudentId = "FIXTURE-STUDENT";
+export const fakePassword = " fake+密&=% ";
+
+const sso = "https://ssoam2.ntust.edu.tw";
+const courseSelection = "https://courseselection.ntust.edu.tw";
+const moodle = "https://moodle2.ntust.edu.tw";
+const loginForm = `<form id="loginForm" action="/account/login">
+  <input name="__RequestVerificationToken" value="token&amp;cookie">
+  <input name="Username"><input name="Password" type="password">
+  <input name="ClientId" value="fixture"><input name="ReturnUrl" value="/authorize?a=1&amp;b=2">
+  <input name="Uri" value="fixture-uri">
+</form>`;
+const mobileToken = Buffer.from("fixture-signature:::fixture-webservice-token:::").toString("base64url");
+
+interface FakeSchoolOptions {
+  rejectMoodleLogin?: boolean;
+  mobileToken?: string;
+  credentialAction?: string;
+  credentialRedirect?: { status: 307 | 308; location: string };
+}
+
+export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListener {
+  return async (request, response) => {
+    const url = new URL(request.url ?? "/", sso);
+    const cookie = request.headers.cookie ?? "";
+    const redirect = (location: string) => response.writeHead(302, { location }).end();
+    const html = (body: string) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
+
+    if (request.method === "GET") {
+      switch (url.pathname) {
+        case "/":
+          if (cookie.includes("sso-session=yes")) return redirect("/Home/Index");
+          return redirect(`${sso}/account/login?service=courses`);
+        case "/admin/tool/mobile/launch.php":
+          if (url.searchParams.get("service") !== "moodle_mobile_app" ||
+              url.searchParams.get("urlscheme") !== "moodlemobile" ||
+              !/^\d{1,3}$/.test(url.searchParams.get("passport") ?? "") ||
+              !request.headers["user-agent"]?.includes("MoodleMobile")) break;
+          response.setHeader("Set-Cookie", "moodle-launch=yes; Path=/; Secure; HttpOnly");
+          return redirect(`${sso}/account/login?service=moodle`);
+        case "/account/login":
+          response.setHeader("Set-Cookie", "antiforgery=yes; Path=/account; Secure; HttpOnly");
+          return html(loginForm.replace('action="/account/login"',
+            `action="${options.credentialAction ?? `/account/login${url.search}`}"`));
+        case "/course-authorize":
+          return html(`<form method="post" action="${courseSelection}/course-callback">
+            <input name="code" value="course-code"><input name="state" value="course-state">
+            <input name="iss" value="${sso}">
+          </form>`);
+        case "/courses":
+          return html("<h1>Course selection</h1>");
+        case "/authorize":
+          return html(`<form method="post" action="${moodle}/auth/oidc/">
+            <input name="code" value="fixture-code"><input name="state" value="fixture-state">
+            <input name="iss" value="${sso}">
+          </form>`);
+        case "/mobile-result":
+          return html(`<script>location.href = "moodlemobile://token=${options.mobileToken ?? mobileToken}";</script>`);
+      }
+    }
+
+    if (request.method === "POST") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      if (url.pathname === "/account/login" &&
+          cookie === "antiforgery=yes" &&
+          fields.get("__RequestVerificationToken") === "token&cookie" &&
+          fields.get("captcha") === "") {
+        if (fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+          return html(`<div class="validation-summary-errors">Login rejected</div>${loginForm}`);
+        }
+        if (options.credentialRedirect) {
+          const { status, location } = options.credentialRedirect;
+          return response.writeHead(status, { location }).end();
+        }
+        if (url.searchParams.get("service") === "courses") {
+          response.setHeader("Set-Cookie", "sso-session=yes; Path=/; Secure; HttpOnly");
+          return redirect("/course-authorize");
+        }
+        if (url.searchParams.get("service") === "moodle" &&
+            fields.get("ClientId") === "fixture" &&
+            fields.get("ReturnUrl") === "/authorize?a=1&b=2" &&
+            fields.get("Uri") === "fixture-uri" &&
+            fields.get("cf-turnstile-response") === "" &&
+            fields.get("h-captcha-response") === "" &&
+            fields.get("g-recaptcha-response") === "" &&
+            request.headers.origin === sso &&
+            request.headers.referer === `${sso}/account/login?service=moodle`) {
+          if (options.rejectMoodleLogin) return html('<p class="validation-summary-errors">Login rejected</p>');
+          return redirect("/authorize");
+        }
+      }
+      if (url.pathname === "/course-callback" && !cookie &&
+          fields.get("code") === "course-code" && fields.get("state") === "course-state" &&
+          fields.get("iss") === sso && !fields.has("Password")) {
+        return redirect("/courses");
+      }
+      if (url.pathname === "/auth/oidc/" && cookie === "moodle-launch=yes" &&
+          fields.get("code") === "fixture-code" && fields.get("state") === "fixture-state" &&
+          fields.get("iss") === sso && !fields.has("Password")) {
+        return redirect("/mobile-result");
+      }
+    }
+    response.writeHead(400).end();
+  };
+}

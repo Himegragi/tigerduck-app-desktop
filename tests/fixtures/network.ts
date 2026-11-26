@@ -19,6 +19,7 @@ export const test = desktopTest.extend<{
   backendHandler: Handler;
   schoolHandler: Handler;
   schoolOrigin: string;
+  backendOrigin: string;
 }, {
   servers: {
     backend: string;
@@ -52,6 +53,9 @@ export const test = desktopTest.extend<{
   },
   schoolOrigin: async ({ servers }, use) => {
     await use(servers.school);
+  },
+  backendOrigin: async ({ servers }, use) => {
+    await use(servers.backend);
   },
   desktop: async ({ servers }, use, testInfo) => {
     await withDesktop(use, testInfo, { backend: servers.backend, school: servers.school });

@@ -1,8 +1,9 @@
 import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { AssignmentsPage } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
+import { SchoolLoginDialog } from "./features/school-login/SchoolLoginDialog";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 
@@ -16,7 +17,15 @@ const pages = [
 
 export function App() {
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
   const { Page } = page;
+
+  useEffect(() => {
+    void window.tigerDuck.getSchoolStudentId().then((id) => {
+      if (id) setStudentId(id);
+    }, () => {});
+  }, []);
 
   return (
     <div className="app-shell">
@@ -42,9 +51,19 @@ export function App() {
       <main aria-labelledby="page-title">
         <header className="page-header">
           <h1 id="page-title">{page.label}</h1>
+          {studentId && <span className="school-login-status" role="status">已登入 {studentId}</span>}
         </header>
-        <Page />
+        <Page studentId={studentId} onLogin={() => setLoginOpen(true)} />
       </main>
+      {loginOpen && (
+        <SchoolLoginDialog
+          onClose={() => setLoginOpen(false)}
+          onSignedIn={(id) => {
+            setStudentId(id);
+            setLoginOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }
