@@ -18,8 +18,12 @@ export const test = base.extend<{ desktop: ElectronApplication; page: Page }>({
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
-  testEndpoints?: { backend: string; school: string },
+  options: {
+    build?: "production" | "test";
+    testEndpoints?: { backend: string; school: string };
+  } = {},
 ) {
+  const { build = "production", testEndpoints } = options;
   const profile = testInfo.outputPath("user-data");
   await mkdir(profile, { recursive: true });
   const env: Record<string, string> = {};
@@ -30,7 +34,7 @@ export async function withDesktop(
   }
   const desktop = await _electron.launch({
     args: [
-      resolve(__dirname, "../..", testEndpoints ? "dist-test" : "."),
+      resolve(__dirname, "../..", build === "test" ? "dist-test" : "."),
       `--user-data-dir=${profile}`,
     ],
     chromiumSandbox: true,

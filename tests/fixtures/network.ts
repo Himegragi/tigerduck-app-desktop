@@ -16,6 +16,7 @@ interface Handler {
 const notFound: RequestListener = (_request, response) => response.writeHead(404).end();
 
 export const test = desktopTest.extend<{
+  desktopBuild: "production" | "test";
   backendHandler: Handler;
   schoolHandler: Handler;
   schoolOrigin: string;
@@ -27,6 +28,7 @@ export const test = desktopTest.extend<{
     schoolHandler: Handler;
   };
 }>({
+  desktopBuild: ["test", { option: true }],
   // eslint-disable-next-line no-empty-pattern
   servers: [async ({}, use) => {
     const backendHandler = { respond: notFound };
@@ -53,8 +55,11 @@ export const test = desktopTest.extend<{
   schoolOrigin: async ({ servers }, use) => {
     await use(servers.school);
   },
-  desktop: async ({ servers }, use, testInfo) => {
-    await withDesktop(use, testInfo, { backend: servers.backend, school: servers.school });
+  desktop: async ({ desktopBuild, servers }, use, testInfo) => {
+    await withDesktop(use, testInfo, {
+      build: desktopBuild,
+      testEndpoints: { backend: servers.backend, school: servers.school },
+    });
   },
 });
 
