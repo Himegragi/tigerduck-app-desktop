@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures/electron";
+import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
 

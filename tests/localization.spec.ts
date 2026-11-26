@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/electron";
+import { test as networkTest } from "./fixtures/network";
 
 test.use({ systemLanguages: ["nl-BE"] });
 
@@ -7,7 +8,11 @@ test("the desktop uses the preferred system language at launch", async ({ page }
   await expect(page.locator("html")).toHaveAttribute("lang", "nl");
 });
 
-test("navigation and page content use the same system language", async ({ page }) => {
+networkTest("navigation and page content use the same system language", async ({ page, backendHandler }) => {
+  backendHandler.respond = (_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ items: [], next_cursor: null }));
+  };
   const sidebar = page.getByRole("navigation", { name: "Hoofdnavigatie" });
   await sidebar.getByRole("button", { name: "Agenda" }).click();
   await expect(page.getByRole("heading", { name: "Niet ingelogd" })).toBeVisible();

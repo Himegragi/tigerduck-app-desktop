@@ -1,0 +1,18 @@
+appId: com.tigerduck.desktop
+directories:
+  output: artifacts/linux
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+publish: null
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Education
+  description: TigerDuck desktop app for NTUST students
+appImage:
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+toolsets:
+  appimage: "1.0.3"

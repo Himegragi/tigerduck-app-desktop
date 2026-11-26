@@ -4,7 +4,11 @@ import type { Localization } from "../shared/localization.mjs";
 export const LocalizationContext = createContext<Localization | null>(null);
 
 export function useMessages() {
+  return useLocalization().messages;
+}
+
+export function useLocalization() {
   const localization = useContext(LocalizationContext);
   if (!localization) throw new Error("Missing localization provider");
-  return localization.messages;
+  return localization;
 }

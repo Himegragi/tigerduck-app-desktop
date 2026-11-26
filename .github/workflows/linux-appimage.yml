@@ -1,0 +1,50 @@
+name: Linux AppImage
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - .github/workflows/linux-appimage.yml
+      - .gitmodules
+      - app-translation
+      - package*.json
+      - packaging/linux.yml
+      - scripts/**
+      - src/**
+      - tests/linux-appimage.*
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install smoke-test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 fuse3 gnome-keyring libsecret-1-0 xauth xvfb
+      - run: npm ci
+      - run: npm run package:linux
+      - name: Launch with and without a password vault
+        run: |
+          if [[ ! -r /dev/fuse || ! -w /dev/fuse ]]; then
+            export APPIMAGE_EXTRACT_AND_RUN=1
+          fi
+          xvfb-run -a bash tests/linux-appimage.sh artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tigerduck-linux-x64
+          path: artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
+          if-no-files-found: error
+          compression-level: 0
