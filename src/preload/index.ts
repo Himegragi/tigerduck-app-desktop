@@ -24,6 +24,8 @@ const api: DesktopApi = {
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
   refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),
+  getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
+  setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);
