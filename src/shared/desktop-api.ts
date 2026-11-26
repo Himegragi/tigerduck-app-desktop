@@ -1,4 +1,4 @@
-import type { BulletinDetail, BulletinPage, CachedBulletinPage } from "./bulletins";
+import type { BulletinDetail, BulletinListResult, CachedBulletinPage } from "./bulletins";
 import type { Localization } from "./localization.mjs";
 
 export const IPC_CHANNELS = {
@@ -22,7 +22,7 @@ export interface DesktopApi {
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
-  listBulletins(cursor: number | null): Promise<BulletinPage & { lastUpdatedAt: string }>;
+  listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getCachedBulletin(id: number): Promise<BulletinDetail | undefined>;
   getBulletin(id: number): Promise<BulletinDetail>;
   openBulletinSource(id: number): Promise<void>;

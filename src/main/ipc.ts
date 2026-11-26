@@ -1,11 +1,12 @@
-import { app, ipcMain, shell, type WebContents } from "electron";
+import { app, ipcMain, net, shell, type WebContents } from "electron";
 import { join } from "node:path";
-import type { BulletinDetail } from "../shared/bulletins";
+import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
+import { isNetworkUnavailable } from "./network-unavailable";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
 
@@ -39,15 +40,21 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
     return bulletinCache.readList();
   });
-  handle(IPC_CHANNELS.listBulletins, async (...args) => {
+  handle(IPC_CHANNELS.listBulletins, async (...args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
     }
-    const page = await bulletins.list(cursor);
+    if (!net.isOnline()) return { ok: false, reason: "offline" };
+    let page: BulletinPage;
+    try {
+      page = await bulletins.list(cursor);
+    } catch (error) {
+      return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
+    }
     const lastUpdatedAt = new Date().toISOString();
     await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
-    return { ...page, lastUpdatedAt };
+    return { ok: true, data: page, lastUpdatedAt };
   });
   function toDesktopDetail({ sourceUrl, ...detail }: FetchedBulletinDetail): BulletinDetail {
     const source = schoolSourceUrl(sourceUrl, endpoints.school);

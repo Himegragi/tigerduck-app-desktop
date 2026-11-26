@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
-import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../../../shared/bulletins";
-import { SyncControls } from "../../components/SyncControls";
+import {
+  mergeBulletinPages,
+  type BulletinListResult,
+  type BulletinPage,
+  type BulletinSummary,
+} from "../../../shared/bulletins";
+import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinMetadata } from "./bulletin-metadata";
@@ -10,6 +15,8 @@ interface PageRequest {
   cursor: number | null;
 }
 
+type ListFailure = Extract<BulletinListResult, { ok: false }>;
+
 export function AnnouncementsPage() {
   const messages = useMessages();
   const [page, setPage] = useState<BulletinPage>();
@@ -17,7 +24,7 @@ export function AnnouncementsPage() {
   const [cacheLoaded, setCacheLoaded] = useState(false);
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
-  const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
+  const [failure, setFailure] = useState<{ request: PageRequest; reason: ListFailure["reason"] } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -34,14 +41,16 @@ export function AnnouncementsPage() {
   useEffect(() => {
     if (!cacheLoaded || !request) return;
     let active = true;
-    void window.tigerDuck.listBulletins(request.cursor).then((result) => {
+    void window.tigerDuck.listBulletins(request.cursor).catch((): ListFailure => ({
+      ok: false, reason: "failed",
+    })).then((result) => {
       if (!active) return;
-      setPage((previous) => mergeBulletinPages(request.cursor === null ? undefined : previous, result));
-      setLastUpdatedAt(result.lastUpdatedAt);
-      setRequest(null);
-    }, () => {
-      if (!active) return;
-      setFailedRequest(request);
+      if (result.ok) {
+        setPage((previous) => mergeBulletinPages(request.cursor === null ? undefined : previous, result.data));
+        setLastUpdatedAt(result.lastUpdatedAt);
+      } else {
+        setFailure({ request, reason: result.reason });
+      }
       setRequest(null);
     });
     return () => { active = false; };
@@ -50,12 +59,13 @@ export function AnnouncementsPage() {
   return (
     <div className="bulletins">
       <div className="bulletin-toolbar">
+        {failure?.reason === "offline" && <NoNetworkNotice />}
         <SyncControls
           lastUpdatedAt={lastUpdatedAt}
           isRefreshing={request !== null}
-          failed={failedRequest !== null}
+          failed={failure !== null}
           onRefresh={() => {
-            setFailedRequest(null);
+            setFailure(null);
             setRequest({ cursor: null });
           }}
         />
@@ -78,24 +88,26 @@ export function AnnouncementsPage() {
             </li>
           ))}
         </ul>
-        {failedRequest && (
+        {failure && (
           <div className="bulletin-list-footer">
-            <p role="alert">{failedRequest.cursor === null
-              ? messages.bulletin_load_failed_title
-              : messages.desktop_bulletins_load_more_failed}</p>
+            {failure.reason === "failed" && (
+              <p role="alert">{failure.request.cursor === null
+                ? messages.bulletin_load_failed_title
+                : messages.desktop_bulletins_load_more_failed}</p>
+            )}
             <button
               type="button"
               className="bulletin-action"
               onClick={() => {
-                setFailedRequest(null);
-                setRequest(failedRequest);
+                setFailure(null);
+                setRequest(failure.request);
               }}
             >
               {messages.action_retry}
             </button>
           </div>
         )}
-        {!failedRequest && page?.nextCursor != null && (
+        {!failure && page?.nextCursor != null && (
           <div className="bulletin-list-footer">
             <button
               type="button"

@@ -62,6 +62,7 @@
 
 .sync-popover {
   position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline;
   inset: auto;
   margin: 4px 0 0;
   padding: 12px;
@@ -86,4 +87,9 @@
 .sync-popover dd {
   margin: 0;
   color: var(--muted);
+}
+
+.sync-no-network {
+  margin: 0;
+  color: light-dark(#8d2833, #ffadb4);
 }

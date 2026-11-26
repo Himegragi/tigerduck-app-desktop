@@ -40,3 +40,42 @@ test("公告同步狀態顯示最後一次成功更新距今的時間", async ({
   await page.clock.fastForward(172_800_000);
   await expect(page.getByText("2 天前", { exact: true })).toBeVisible();
 });
+
+test("公告離線重新整理保留資料與更新時間，恢復連線後可再更新", async ({ page, backendHandler }) => {
+  let connected = true;
+  let title = bulletin.title;
+  backendHandler.respond = (_request, response) => {
+    if (!connected) {
+      response.destroy();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ items: [{ ...bulletin, title }], next_cursor: null }));
+  };
+
+  await page.clock.install();
+  await page.getByRole("button", { name: "公告", exact: true }).click();
+  const firstBulletin = page.getByRole("button", { name: /生活助學金申請/ });
+  const refresh = page.getByRole("button", { name: "重新整理", exact: true });
+  const status = page.getByRole("button", { name: "同步狀態" });
+  await expect(firstBulletin).toBeVisible();
+
+  await page.clock.fastForward(120_000);
+  connected = false;
+  await refresh.click();
+  const error = page.getByRole("alert");
+  await expect(error).toHaveText("無法連線，請檢查網路連線", { timeout: 3000 });
+  await expect(error).toBeInViewport();
+  await expect(refresh).toBeEnabled();
+  await expect(firstBulletin).toBeVisible();
+  await status.click();
+  await expect(page.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  connected = true;
+  title = "助學金申請延期";
+  await refresh.click();
+  await expect(page.getByRole("button", { name: /助學金申請延期/ })).toBeVisible();
+  await expect(firstBulletin).toHaveCount(0);
+  await expect(error).toHaveCount(0);
+});

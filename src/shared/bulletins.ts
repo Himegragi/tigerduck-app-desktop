@@ -22,6 +22,10 @@ export interface CachedBulletinPage {
   lastUpdatedAt: string;
 }
 
+export type BulletinListResult =
+  | ({ ok: true } & CachedBulletinPage)
+  | { ok: false; reason: "offline" | "failed" };
+
 export function mergeBulletinPages(previous: BulletinPage | undefined, next: BulletinPage): BulletinPage {
   const items = new Map(previous?.items.map((bulletin) => [bulletin.id, bulletin]));
   for (const bulletin of next.items) items.set(bulletin.id, bulletin);

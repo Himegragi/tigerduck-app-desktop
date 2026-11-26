@@ -50,9 +50,11 @@ test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({
     const page = await desktop.firstWindow();
     await page.getByRole("button", { name: "公告", exact: true }).click();
     const list = page.getByRole("region", { name: "公告", exact: true });
-    await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
+    await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
+    await page.getByRole("button", { name: "同步狀態" }).click();
+    await expect(page.getByText("剛剛", { exact: true })).toBeVisible();
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
 });
 

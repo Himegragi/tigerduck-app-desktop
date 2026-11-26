@@ -85,3 +85,8 @@ export function SyncControls({ lastUpdatedAt, isRefreshing, failed, onRefresh }:
     </div>
   );
 }
+
+export function NoNetworkNotice() {
+  const { messages } = useLocalization();
+  return <p className="sync-no-network" role="alert">{messages.error_network_unavailable}</p>;
+}
