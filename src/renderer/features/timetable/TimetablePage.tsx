@@ -6,6 +6,7 @@ import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { TimetableGrid } from "./TimetableGrid";
+import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
 export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
@@ -20,6 +21,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [refreshing, setRefreshing] = useState(true);
   const [requestNumber, setRequestNumber] = useState(0);
+  const changes = useCourseChanges(requestNumber);
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
@@ -102,6 +104,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       {snapshot && (
         <TimetableGrid
           courses={snapshot.data.courses}
+          changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
           courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
           language={language}
           onSelect={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo }))}
