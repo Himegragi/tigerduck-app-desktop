@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentError, AssignmentSnapshot } from "../../../shared/assignments";
+import { courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
@@ -44,6 +45,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(initialAssignmentId);
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
+  const [courseOverrides, setCourseOverrides] = useState<CourseOverrides>({});
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
   const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
@@ -66,6 +68,20 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
     load();
     return () => { active = false; unsubscribe(); };
   }, [markLoadAttempt]);
+
+  useEffect(() => {
+    let active = true;
+    let latest = 0;
+    const load = () => {
+      const read = ++latest;
+      void window.tigerDuck.getCourseOverrides().then((overrides) => {
+        if (active && read === latest) setCourseOverrides(overrides);
+      }, () => {});
+    };
+    const unsubscribe = window.tigerDuck.onCoursesSynced(load);
+    load();
+    return () => { active = false; unsubscribe(); };
+  }, []);
 
   async function saveMark(id: number, mark: AssignmentPersonalMark | null) {
     await window.tigerDuck.setAssignmentPersonalMark(id, mark);
@@ -147,6 +163,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
             const status = statusLabel(item, now);
             const expanded = selectedId === item.id;
             const isDestination = item.id === initialAssignmentId;
+            const titleId = `assignment-title-${item.id}`;
+            const ignoredByCourse = snapshot?.semester &&
+              courseOverrides[courseOverrideKey(snapshot.semester, item.courseNo)]?.ignoreAssignments;
             return (
               <li
                 key={item.id}
@@ -155,6 +174,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
               >
                 <div>
                   <button
+                    id={titleId}
                     type="button"
                     className="assignment-title"
                     aria-expanded={expanded}
@@ -179,8 +199,12 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                     </div>
                   )}
                 </div>
-                {marks && (
-                  <AssignmentPersonalMarkActions mark={marks[item.id]} onChange={(mark) => saveMark(item.id, mark)} />
+                {marks && item.submission?.status !== "submitted" && !ignoredByCourse && (
+                  <AssignmentPersonalMarkActions
+                    mark={marks[item.id]}
+                    titleId={titleId}
+                    onChange={(mark) => saveMark(item.id, mark)}
+                  />
                 )}
                 {expanded && <AssignmentDetail key={item.id} item={item} status={status} />}
               </li>

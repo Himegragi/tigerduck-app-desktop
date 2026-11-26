@@ -26,6 +26,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   schoolHandler.respond = fakeAssignmentSchool();
   let uploaded: unknown;
   let phoneMark = "ignored";
+  let phoneAssignmentId = 31;
   let rejectEdit = false;
   let revision = 1;
   let sent: unknown;
@@ -44,7 +45,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
       current_revision: revision,
       courses: [],
       course_overrides: [],
-      assignments: [{ id: 401, moodle_assignment_id: 31 }],
+      assignments: [{ id: 401, moodle_assignment_id: phoneAssignmentId }],
       assignment_overrides: [{ user_assignment_id: 401, local_status: phoneMark }],
     });
     if (path === "/v4/sync/assignments/11/override" && !uploaded) {
@@ -67,10 +68,12 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await signInAndOpenAssignments(page);
 
   const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-  await expect(markAction(report, "archived")).toBeVisible();
   await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+  await expect(report.getByRole("button", { name: /^(Mark complete|Ignore|Undo)/ })).toHaveCount(0);
 
   const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+  await expect(markAction(graph, "")).toHaveAccessibleDescription("Graph traversal");
+  await expect(graph.getByRole("button", { name: "Ignore", exact: true })).toHaveAccessibleDescription("Graph traversal");
   await markAction(graph, "").click();
   await expect.poll(() => sent).toEqual({ local_status: "locally_completed", age_ms: expect.any(Number) });
   expect(uploaded).toEqual([expect.objectContaining({
@@ -81,6 +84,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   })]);
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+  await expect(markAction(graph, "locally_completed")).toHaveAccessibleDescription("Graph traversal");
 
   await markAction(graph, "locally_completed").click();
   await expect.poll(() => sent).toEqual({ local_status: "none", age_ms: expect.any(Number) });
@@ -91,20 +95,21 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await expect(markAction(graph, "archived")).toBeVisible();
 
   phoneMark = "locally_completed";
+  phoneAssignmentId = 11;
   revision++;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use Server", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
-  await expect(markAction(report, "locally_completed")).toBeVisible();
+  await expect(markAction(graph, "locally_completed")).toBeVisible();
 });
 
 for (const keepLocal of [false, true]) {
   test(`assignment sync stays off until re-enabled and applies ${keepLocal ? "Use Local" : "Use Server"}`, async ({
     page, backendHandler, schoolHandler,
   }) => {
-    schoolHandler.respond = fakeAssignmentSchool();
+    schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
     let revision = 1;
     const phoneMarks = new Map([[11, "archived"]]);
     const patches: Array<{ id: number; mark: string }> = [];
@@ -196,6 +201,51 @@ test("students set and clear a personal completion mark alongside formal Moodle 
   await expect(markAction(graph, "")).toBeVisible();
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(incomplete).toBeVisible();
+});
+
+test("a synced course ignore hides personal mark actions until the course is unignored", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  let ignored = false;
+  let revision = 1;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const reply = (body: unknown) =>
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (path.endsWith("/preferences")) return reply({});
+    if (path === "/v4/sync/revision") return reply({ revision });
+    if (path === "/v4/sync") return reply({
+      returned_until_revision: revision, has_more: false,
+      changes: [{ entity_type: "course_override", operation: "upsert" }],
+    });
+    if (path === "/v4/sync/full") return reply({
+      current_revision: revision,
+      courses: [],
+      course_overrides: [{ course_key: "client:1142:CS100001", ignore_assignments: ignored }],
+      assignments: [],
+      assignment_overrides: [],
+    });
+    return fakeTeachingTerm(request, response);
+  });
+
+  await signInAndOpenAssignments(page);
+  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(markAction(graph, "")).toBeVisible();
+
+  ignored = true;
+  revision++;
+  await refresh.click();
+  await expect(markAction(graph, "")).toBeHidden();
+  await expect(graph.getByRole("button", { name: "Graph traversal" })).toBeVisible();
+  await expect(markAction(report, "")).toBeVisible();
+
+  ignored = false;
+  revision++;
+  await refresh.click();
+  await expect(markAction(graph, "")).toBeVisible();
 });
 
 test("unsent marks survive relaunch and sync for their own assignments", async ({

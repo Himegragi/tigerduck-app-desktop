@@ -46,6 +46,7 @@ export function isOwnedCourseOverrides(value: unknown): value is OwnedCourseOver
     return namespace === "client" && isSemester(semester) && courseNumberPattern.test(courseNo ?? "") &&
       key === courseOverrideKey(semester, courseNo) && isRecord(course) && isRecord(course.names) &&
       (course.color === undefined || isField(course.color, isCourseColor)) &&
+      (course.ignoreAssignments === undefined || typeof course.ignoreAssignments === "boolean") &&
       Object.entries(course.names).every(([locale, field]) =>
         (locale === "en" || locale === "zh") && isField(field, isCourseDisplayName));
   });

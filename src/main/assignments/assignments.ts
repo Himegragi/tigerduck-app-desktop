@@ -3,6 +3,7 @@ import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot
 import type { LocalCache } from "../local-cache";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SchoolTimetable } from "../timetable/timetable";
+import { isSemester } from "../timetable/course-selection";
 import { assignmentAttachments, isStoredAttachment, type StoredAttachment } from "./assignment-attachments";
 import { relevantCourses } from "./assignment-courses";
 import { assignmentDescription } from "./assignment-description";
@@ -12,6 +13,7 @@ type StoredAssignment = Omit<Assignment, "attachments"> & { attachments?: Stored
 
 export interface SavedAssignments {
   items: StoredAssignment[];
+  semester?: string;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -44,6 +46,7 @@ function validAssignment(item: unknown): item is StoredAssignment {
 
 export function isSavedAssignments(value: unknown): value is SavedAssignments {
   return object(value) &&
+    (value.semester === undefined || isSemester(value.semester)) &&
     Array.isArray(value.items) && value.items.every(validAssignment);
 }
 
@@ -97,8 +100,9 @@ function withSubmission(row: StoredAssignment, submission: Assignment["submissio
   };
 }
 
-function snapshot(items: StoredAssignment[], lastUpdatedAt: string | null): AssignmentSnapshot {
+function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string | null): AssignmentSnapshot {
   return {
+    semester,
     items: items.map(({ attachments, ...item }) => ({
       ...item, attachments: attachments?.map(({ id, name }) => ({ id, name })),
     })),
@@ -123,7 +127,7 @@ export class Assignments {
     if (!session) return undefined;
     const saved = await this.cache(session.studentId).read();
     if (this.school.getSession() === session && saved) {
-      return snapshot(saved.data.items, saved.lastUpdatedAt);
+      return snapshot(saved.data, saved.lastUpdatedAt);
     }
   }
 
@@ -225,18 +229,19 @@ export class Assignments {
         }
       }
       if (this.school.getSession() !== session) return { error: "session-expired" };
+      const data = { items, semester: term };
       if (error) {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
           this.latest.set(session, items);
         }
-        return { error, snapshot: snapshot(items, previous?.lastUpdatedAt ?? null) };
+        return { error, snapshot: snapshot(data, previous?.lastUpdatedAt ?? null) };
       }
-      await cache.write({ items });
+      await cache.write(data);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
       this.latest.set(session, items);
-      return { snapshot: snapshot(items, saved?.lastUpdatedAt ?? null) };
+      return { snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
     } catch (error) {
       return { error: assignmentError(error) };
     }

@@ -8,6 +8,7 @@ const assignment = (id: number, name: string, duedate = 0, nosubmissions = 0) =>
 
 export function fakeAssignmentSchool({
   reportTitle = "Group network report",
+  reportSubmitted = true,
   failReportStatus = false,
   selectionTerm = "1142",
   enrollmentTerm = "1142",
@@ -82,7 +83,7 @@ export function fakeAssignmentSchool({
         return json({
           lastattempt: {
             submission: { status: "new", timemodified: 0 },
-            teamsubmission: fields.get("assignid") === "31"
+            teamsubmission: reportSubmitted && fields.get("assignid") === "31"
               ? { status: "submitted", timemodified: 1_776_000_000 }
               : undefined,
           },

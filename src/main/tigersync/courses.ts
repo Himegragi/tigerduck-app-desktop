@@ -294,6 +294,7 @@ export class CourseSync {
         const key = rowKey(row);
         if (!key) continue;
         const course: CourseOverride = { names: {} };
+        if (typeof row.ignore_assignments === "boolean") course.ignoreAssignments = row.ignore_assignments;
         for (const field of fields) {
           const value = readServerField(row, field, receivedAt);
           if (value) field.set(course, value);
@@ -330,6 +331,7 @@ export class CourseSync {
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
+          course.ignoreAssignments = pulled[key]?.ignoreAssignments;
           for (const field of fields) {
             if (!syncEnabled(preferences, field.category)) continue;
             const local = field.get(course);

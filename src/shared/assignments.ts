@@ -22,6 +22,7 @@ export interface Assignment {
 
 export interface AssignmentSnapshot {
   items: Assignment[];
+  semester?: string;
   lastUpdatedAt: string | null;
 }
 
