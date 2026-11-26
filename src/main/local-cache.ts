@@ -38,10 +38,10 @@ export class LocalCache<T> {
     return this.enqueue(() => this.writeSnapshot(data));
   }
 
-  update(next: (previous: T | undefined) => T | undefined): Promise<void> {
+  update(next: (previous: T | undefined) => T | undefined, lastUpdatedAt?: string): Promise<void> {
     return this.enqueue(async () => {
       const data = next((await this.read())?.data);
-      if (data !== undefined) await this.writeSnapshot(data);
+      if (data !== undefined) await this.writeSnapshot(data, lastUpdatedAt);
     });
   }
 
@@ -49,8 +49,8 @@ export class LocalCache<T> {
     return this.enqueue(() => rm(this.path, { force: true }));
   }
 
-  private async writeSnapshot(data: T): Promise<void> {
-    const snapshot: CacheSnapshot<T> = { data, lastUpdatedAt: new Date().toISOString() };
+  private async writeSnapshot(data: T, lastUpdatedAt = new Date().toISOString()): Promise<void> {
+    const snapshot: CacheSnapshot<T> = { data, lastUpdatedAt };
     const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     try {

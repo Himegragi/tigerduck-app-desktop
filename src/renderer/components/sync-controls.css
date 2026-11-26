@@ -1,0 +1,95 @@
+.sync-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sync-controls button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.sync-controls button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.sync-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.sync-controls button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.sync-indicator {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sync-indicator[data-state="ok"] {
+  background: light-dark(#21854c, #64d68c);
+}
+
+.sync-indicator[data-state="failed"] {
+  background: light-dark(#b52c37, #ff8890);
+}
+
+.sync-indicator[data-state="syncing"] {
+  background: transparent;
+  border: 2px solid var(--accent);
+  border-inline-end-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-indicator[data-state="syncing"] {
+    animation: sync-spin 0.8s linear infinite;
+  }
+}
+
+@keyframes sync-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sync-popover {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline;
+  inset: auto;
+  margin: 4px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+  font-size: 0.9rem;
+}
+
+.sync-popover p {
+  margin: 0 0 8px;
+}
+
+.sync-popover dl {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+.sync-popover dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.sync-no-network {
+  margin: 0;
+  color: light-dark(#8d2833, #ffadb4);
+}
