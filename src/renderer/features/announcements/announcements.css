@@ -1,0 +1,37 @@
+.bulletin-list > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.bulletin-list > p {
+  margin: 16px;
+  color: var(--muted);
+}
+
+.bulletin-row {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.bulletin-row:hover {
+  background: var(--hover);
+}
+
+.bulletin-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}

@@ -9,8 +9,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:test": "node scripts/build.mjs --test",
     "start": "node scripts/start.mjs",
-    "test": "npm run build && playwright test",
+    "test": "npm run build && npm run build:test && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
