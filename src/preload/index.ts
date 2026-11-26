@@ -22,6 +22,8 @@ const api: DesktopApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
+  getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
+  refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);

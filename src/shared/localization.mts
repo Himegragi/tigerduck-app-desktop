@@ -39,6 +39,7 @@ export const translationKeys = [
   "class_table_semester_picker_label",
   "class_table_sign_in_required_message",
   "common_not_signed_in",
+  "course_card_cancelled",
   "course_detail_incomplete_assignments",
   "course_detail_time_label",
   "course_moodle_refresh_failed",

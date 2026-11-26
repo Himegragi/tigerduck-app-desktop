@@ -199,3 +199,28 @@ test("signing out clears the timetable and its last successful update", async ({
   await status.click();
   await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
+
+test("the upcoming cancelled class stays on the timetable without its room", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: semester,
+      changes: [
+        { id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] },
+      ],
+    }));
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  await expect(monday).toContainText("Cancelled");
+  await expect(monday).toContainText("Software Engineering");
+  await expect(monday).not.toContainText("IB-301");
+  await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
+    .toContainText("TR-202");
+});

@@ -1,13 +1,16 @@
+import type { CourseChange } from "../../../shared/course-changes";
 import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
+import { meetingChanges, meetingKey } from "./course-changes";
 
 const dayLabels = [
   "weekday_mon_short", "weekday_tue_short", "weekday_wed_short", "weekday_thu_short",
   "weekday_fri_short", "weekday_sat_short", "weekday_sun_short",
 ] as const;
 
-export function TimetableGrid({ courses }: { courses: TimetableCourse[] }) {
+export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCourse[]; changes?: CourseChange[] }) {
   const messages = useMessages();
+  const cancelledMeetings = meetingChanges(courses, changes, new Date());
   const slots = new Map<string, { course: TimetableCourse; room: string }[]>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
@@ -51,12 +54,16 @@ export function TimetableGrid({ courses }: { courses: TimetableCourse[] }) {
                     </th>
                     {weekdays.map((day) => (
                       <td key={day}>
-                        {slots.get(`${day}-${period}`)?.map(({ course, room }) => (
-                          <div className="timetable-meeting" key={course.courseNo}>
-                            <strong>{course.schoolName}</strong>
-                            {room && <span>{room}</span>}
-                          </div>
-                        ))}
+                        {slots.get(`${day}-${period}`)?.map(({ course, room }, _, entries) => {
+                          const cancelled = entries.length === 1 &&
+                            cancelledMeetings.has(meetingKey(course.courseNo, day, period));
+                          return (
+                            <div className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"} key={course.courseNo}>
+                              <strong>{course.schoolName}</strong>
+                              {cancelled ? <span>{messages.course_card_cancelled}</span> : room && <span>{room}</span>}
+                            </div>
+                          );
+                        })}
                       </td>
                     ))}
                   </tr>

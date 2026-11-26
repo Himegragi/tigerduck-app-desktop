@@ -74,6 +74,11 @@
   margin-block-start: 4px;
 }
 
+.timetable-meeting-cancelled strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
 .timetable-meeting span {
   color: var(--muted);
   font-size: 0.8125rem;

@@ -4,6 +4,7 @@ import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequi
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useMessages } from "../../localization";
 import { TimetableGrid } from "./TimetableGrid";
+import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
 export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
@@ -17,6 +18,7 @@ function SignedInTimetable() {
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [refreshing, setRefreshing] = useState(true);
   const [requestNumber, setRequestNumber] = useState(0);
+  const changes = useCourseChanges(requestNumber);
 
   useEffect(() => {
     let active = true;
@@ -62,7 +64,10 @@ function SignedInTimetable() {
           {messages.course_moodle_refresh_failed}
         </p>
       )}
-      {snapshot && <TimetableGrid courses={snapshot.data.courses} />}
+      {snapshot && <TimetableGrid
+        courses={snapshot.data.courses}
+        changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
+      />}
     </div>
   );
 }

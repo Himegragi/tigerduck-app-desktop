@@ -1,6 +1,7 @@
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
+import type { CourseChanges } from "./course-changes";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 
@@ -25,6 +26,8 @@ export const IPC_CHANNELS = {
   signOut: "account:sign-out",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
+  getCachedCourseChanges: "timetable:cached-course-changes",
+  refreshCourseChanges: "timetable:refresh-course-changes",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -54,4 +57,6 @@ export interface DesktopApi {
   signOut(): Promise<void>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
+  getCachedCourseChanges(): Promise<CourseChanges | undefined>;
+  refreshCourseChanges(): Promise<CourseChanges | undefined>;
 }
