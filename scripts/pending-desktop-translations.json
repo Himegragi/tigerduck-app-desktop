@@ -1,5 +1,7 @@
 {
   "bg": {
+    "calendar_semester_end": "Край на %1$@",
+    "calendar_semester_start": "Начало на %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -33,6 +35,8 @@
     "desktop_settings_version_loading": "Версията се зарежда…"
   },
   "bn": {
+    "calendar_semester_end": "%1$@-এর শেষ",
+    "calendar_semester_start": "%1$@-এর শুরু",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -66,6 +70,8 @@
     "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…"
   },
   "ca": {
+    "calendar_semester_end": "Fi de %1$@",
+    "calendar_semester_start": "Inici de %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -99,6 +105,8 @@
     "desktop_settings_version_loading": "S'està carregant la versió…"
   },
   "cs": {
+    "calendar_semester_end": "Konec %1$@",
+    "calendar_semester_start": "Začátek %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -132,6 +140,8 @@
     "desktop_settings_version_loading": "Načítání verze…"
   },
   "da": {
+    "calendar_semester_end": "Slut på %1$@",
+    "calendar_semester_start": "Start på %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -165,6 +175,8 @@
     "desktop_settings_version_loading": "Indlæser version…"
   },
   "de": {
+    "calendar_semester_end": "Ende von %1$@",
+    "calendar_semester_start": "Beginn von %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -198,6 +210,8 @@
     "desktop_settings_version_loading": "Version wird geladen…"
   },
   "el": {
+    "calendar_semester_end": "Τέλος %1$@",
+    "calendar_semester_start": "Έναρξη %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -231,6 +245,8 @@
     "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
   },
   "en": {
+    "calendar_semester_end": "End of %1$@",
+    "calendar_semester_start": "Start of %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -264,6 +280,8 @@
     "desktop_settings_version_loading": "Loading version…"
   },
   "en-GB": {
+    "calendar_semester_end": "End of %1$@",
+    "calendar_semester_start": "Start of %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -297,6 +315,8 @@
     "desktop_settings_version_loading": "Loading version…"
   },
   "es": {
+    "calendar_semester_end": "Fin de %1$@",
+    "calendar_semester_start": "Inicio de %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -330,6 +350,8 @@
     "desktop_settings_version_loading": "Cargando la versión…"
   },
   "et": {
+    "calendar_semester_end": "%1$@ lõpp",
+    "calendar_semester_start": "%1$@ algus",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -363,6 +385,8 @@
     "desktop_settings_version_loading": "Versiooni laadimine…"
   },
   "fi": {
+    "calendar_semester_end": "%1$@ päättyy",
+    "calendar_semester_start": "%1$@ alkaa",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -396,6 +420,8 @@
     "desktop_settings_version_loading": "Ladataan versiota…"
   },
   "fil": {
+    "calendar_semester_end": "Katapusan ng %1$@",
+    "calendar_semester_start": "Simula ng %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -429,6 +455,8 @@
     "desktop_settings_version_loading": "Nilo-load ang bersyon…"
   },
   "fr": {
+    "calendar_semester_end": "Fin de %1$@",
+    "calendar_semester_start": "Début de %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -462,6 +490,8 @@
     "desktop_settings_version_loading": "Chargement de la version…"
   },
   "gu": {
+    "calendar_semester_end": "%1$@ નો અંત",
+    "calendar_semester_start": "%1$@ ની શરૂઆત",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -495,6 +525,8 @@
     "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…"
   },
   "hi": {
+    "calendar_semester_end": "%1$@ की समाप्ति",
+    "calendar_semester_start": "%1$@ की शुरुआत",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -528,6 +560,8 @@
     "desktop_settings_version_loading": "संस्करण लोड हो रहा है…"
   },
   "hr": {
+    "calendar_semester_end": "Kraj %1$@",
+    "calendar_semester_start": "Početak %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -561,6 +595,8 @@
     "desktop_settings_version_loading": "Učitavanje verzije…"
   },
   "hu": {
+    "calendar_semester_end": "%1$@ vége",
+    "calendar_semester_start": "%1$@ kezdete",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -594,6 +630,8 @@
     "desktop_settings_version_loading": "Verzió betöltése…"
   },
   "id": {
+    "calendar_semester_end": "Akhir %1$@",
+    "calendar_semester_start": "Awal %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -627,6 +665,8 @@
     "desktop_settings_version_loading": "Memuat versi…"
   },
   "is": {
+    "calendar_semester_end": "Lok %1$@",
+    "calendar_semester_start": "Upphaf %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -660,6 +700,8 @@
     "desktop_settings_version_loading": "Sæki útgáfu…"
   },
   "it": {
+    "calendar_semester_end": "Fine %1$@",
+    "calendar_semester_start": "Inizio %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -693,6 +735,8 @@
     "desktop_settings_version_loading": "Caricamento della versione…"
   },
   "ja": {
+    "calendar_semester_end": "%1$@ 終了",
+    "calendar_semester_start": "%1$@ 開始",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -726,6 +770,8 @@
     "desktop_settings_version_loading": "バージョンを読み込み中…"
   },
   "kk": {
+    "calendar_semester_end": "%1$@ соңы",
+    "calendar_semester_start": "%1$@ басы",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -759,6 +805,8 @@
     "desktop_settings_version_loading": "Нұсқа жүктелуде…"
   },
   "kn": {
+    "calendar_semester_end": "%1$@ ಅಂತ್ಯ",
+    "calendar_semester_start": "%1$@ ಆರಂಭ",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -792,6 +840,8 @@
     "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"
   },
   "ko": {
+    "calendar_semester_end": "%1$@ 종료",
+    "calendar_semester_start": "%1$@ 시작",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -825,6 +875,8 @@
     "desktop_settings_version_loading": "버전 불러오는 중…"
   },
   "lt": {
+    "calendar_semester_end": "%1$@ pabaiga",
+    "calendar_semester_start": "%1$@ pradžia",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -858,6 +910,8 @@
     "desktop_settings_version_loading": "Įkeliama versija…"
   },
   "lv": {
+    "calendar_semester_end": "%1$@ beigas",
+    "calendar_semester_start": "%1$@ sākums",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -891,6 +945,8 @@
     "desktop_settings_version_loading": "Notiek versijas ielāde…"
   },
   "ml": {
+    "calendar_semester_end": "%1$@ അവസാനം",
+    "calendar_semester_start": "%1$@ ആരംഭം",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -924,6 +980,8 @@
     "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…"
   },
   "mr": {
+    "calendar_semester_end": "%1$@ चा शेवट",
+    "calendar_semester_start": "%1$@ ची सुरुवात",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -957,6 +1015,8 @@
     "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…"
   },
   "ms": {
+    "calendar_semester_end": "Akhir %1$@",
+    "calendar_semester_start": "Mula %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -990,6 +1050,8 @@
     "desktop_settings_version_loading": "Memuatkan versi…"
   },
   "nl": {
+    "calendar_semester_end": "Einde van %1$@",
+    "calendar_semester_start": "Begin van %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1023,6 +1085,8 @@
     "desktop_settings_version_loading": "Versie laden…"
   },
   "no": {
+    "calendar_semester_end": "Slutt på %1$@",
+    "calendar_semester_start": "Start på %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1056,6 +1120,8 @@
     "desktop_settings_version_loading": "Laster inn versjon…"
   },
   "pa": {
+    "calendar_semester_end": "%1$@ ਦਾ ਅੰਤ",
+    "calendar_semester_start": "%1$@ ਦੀ ਸ਼ੁਰੂਆਤ",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1089,6 +1155,8 @@
     "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"
   },
   "pl": {
+    "calendar_semester_end": "Koniec %1$@",
+    "calendar_semester_start": "Początek %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1122,6 +1190,8 @@
     "desktop_settings_version_loading": "Wczytywanie wersji…"
   },
   "pt-BR": {
+    "calendar_semester_end": "Fim de %1$@",
+    "calendar_semester_start": "Início de %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1155,6 +1225,8 @@
     "desktop_settings_version_loading": "Carregando a versão…"
   },
   "pt-PT": {
+    "calendar_semester_end": "Fim de %1$@",
+    "calendar_semester_start": "Início de %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1188,6 +1260,8 @@
     "desktop_settings_version_loading": "A carregar a versão…"
   },
   "ro": {
+    "calendar_semester_end": "Sfârșit: %1$@",
+    "calendar_semester_start": "Început: %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1221,6 +1295,8 @@
     "desktop_settings_version_loading": "Se încarcă versiunea…"
   },
   "ru": {
+    "calendar_semester_end": "Конец %1$@",
+    "calendar_semester_start": "Начало %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1254,6 +1330,8 @@
     "desktop_settings_version_loading": "Загрузка версии…"
   },
   "sk": {
+    "calendar_semester_end": "Koniec %1$@",
+    "calendar_semester_start": "Začiatok %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1287,6 +1365,8 @@
     "desktop_settings_version_loading": "Načítava sa verzia…"
   },
   "sl": {
+    "calendar_semester_end": "Konec %1$@",
+    "calendar_semester_start": "Začetek %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1320,6 +1400,8 @@
     "desktop_settings_version_loading": "Nalaganje različice…"
   },
   "sr": {
+    "calendar_semester_end": "Крај %1$@",
+    "calendar_semester_start": "Почетак %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1353,6 +1435,8 @@
     "desktop_settings_version_loading": "Учитавање верзије…"
   },
   "sv": {
+    "calendar_semester_end": "Slut på %1$@",
+    "calendar_semester_start": "Start på %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1386,6 +1470,8 @@
     "desktop_settings_version_loading": "Läser in version…"
   },
   "ta": {
+    "calendar_semester_end": "%1$@ முடிவு",
+    "calendar_semester_start": "%1$@ தொடக்கம்",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1419,6 +1505,8 @@
     "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…"
   },
   "te": {
+    "calendar_semester_end": "%1$@ ముగింపు",
+    "calendar_semester_start": "%1$@ ప్రారంభం",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1452,6 +1540,8 @@
     "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…"
   },
   "th": {
+    "calendar_semester_end": "สิ้นสุด %1$@",
+    "calendar_semester_start": "เริ่มต้น %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1485,6 +1575,8 @@
     "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…"
   },
   "tr": {
+    "calendar_semester_end": "Bitiş: %1$@",
+    "calendar_semester_start": "Başlangıç: %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1518,6 +1610,8 @@
     "desktop_settings_version_loading": "Sürüm yükleniyor…"
   },
   "uk": {
+    "calendar_semester_end": "Кінець %1$@",
+    "calendar_semester_start": "Початок %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1551,6 +1645,8 @@
     "desktop_settings_version_loading": "Завантаження версії…"
   },
   "vi": {
+    "calendar_semester_end": "Kết thúc %1$@",
+    "calendar_semester_start": "Bắt đầu %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
     "desktop_bulletin_org_bilingual_office": "Bilingual Education Office",
     "desktop_bulletin_org_computer_center": "Computer Center",
@@ -1584,6 +1680,8 @@
     "desktop_settings_version_loading": "Đang tải phiên bản…"
   },
   "yue-HK": {
+    "calendar_semester_end": "%1$@ 結束",
+    "calendar_semester_start": "%1$@ 開始",
     "desktop_bulletin_org_academic_affairs": "教務處",
     "desktop_bulletin_org_bilingual_office": "雙語辦公室",
     "desktop_bulletin_org_computer_center": "電算中心",
@@ -1617,6 +1715,8 @@
     "desktop_settings_version_loading": "載入緊版本…"
   },
   "zh-Hans": {
+    "calendar_semester_end": "%1$@ 结束",
+    "calendar_semester_start": "%1$@ 开始",
     "desktop_bulletin_org_academic_affairs": "教务处",
     "desktop_bulletin_org_bilingual_office": "双语办公室",
     "desktop_bulletin_org_computer_center": "电算中心",
@@ -1650,6 +1750,8 @@
     "desktop_settings_version_loading": "正在加载版本…"
   },
   "zh-Hant": {
+    "calendar_semester_end": "%1$@ 結束",
+    "calendar_semester_start": "%1$@ 開始",
     "desktop_bulletin_org_academic_affairs": "教務處",
     "desktop_bulletin_org_bilingual_office": "雙語辦公室",
     "desktop_bulletin_org_computer_center": "電算中心",

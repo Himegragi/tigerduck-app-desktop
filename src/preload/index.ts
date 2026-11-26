@@ -11,6 +11,7 @@ const api: DesktopApi = {
   openBulletinSource: (id) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinSource, id),
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);
