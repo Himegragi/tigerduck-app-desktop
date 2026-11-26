@@ -11,6 +11,10 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
+function normalizeTranslation(value) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 export async function generateLocalizations() {
   const source = "app-translation/source";
   const files = await readdir(source).catch((error) => {
@@ -22,16 +26,16 @@ export async function generateLocalizations() {
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
     const { shared, apple } = await readJson(`${source}/${file}`);
-    if (locale === "en") {
-      const readable = {
-        ...shared,
-        ...Object.fromEntries([...appleKeys].map((key) => [key, apple?.[key]])),
-      };
-      const shippedKeysByValue = new Map(Object.entries(readable).map(([key, value]) => [value, key]));
-      for (const [key, value] of Object.entries(pending.en ?? {})) {
-        const shippedKey = shippedKeysByValue.get(value);
+    if (locale === "en" || locale === developmentLocale) {
+      const shippedKeysByValue = new Map();
+      for (const [key, value] of [...Object.entries(shared ?? {}), ...Object.entries(apple ?? {})]) {
+        if (typeof value === "string") shippedKeysByValue.set(normalizeTranslation(value), key);
+      }
+      for (const [key, value] of Object.entries(pending[locale] ?? {})) {
+        const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
         if (shippedKey !== undefined) {
-          throw new Error(`Pending English translation ${key} duplicates shipped translation ${shippedKey}`);
+          const language = locale === "en" ? "English" : locale;
+          throw new Error(`Pending ${language} translation ${key} duplicates shipped translation ${shippedKey}`);
         }
       }
     }

@@ -69,3 +69,35 @@ test("the build rejects pending desktop copy that duplicates a shipped English s
     "Pending English translation desktop_sign_out_failed duplicates shipped translation existing_sign_out_warning",
   );
 });
+
+for (const { label, locale, value, shippedKey } of [
+  { label: "Apple-only English copy", locale: "en", value: "Open virtual pass",
+    shippedKey: "library_virtual_pass_action_hint" },
+  { label: "English copy with different case and spacing", locale: "en", value: "  OPEN\tvirtual   PASS\n",
+    shippedKey: "library_virtual_pass_action_hint" },
+  { label: "Traditional Chinese copy", locale: "zh-Hant", value: "開啟虛擬入館證",
+    shippedKey: "library_virtual_pass_action_hint" },
+]) {
+  // eslint-disable-next-line no-empty-pattern
+  test(`the build rejects pending ${label}`, async ({}, testInfo) => {
+    const project = testInfo.outputPath("project");
+    const scripts = resolve(project, "scripts");
+    await Promise.all([
+      cp("scripts", scripts, { recursive: true }),
+      cp("src", resolve(project, "src"), { recursive: true }),
+      cp("app-translation/source", resolve(project, "app-translation/source"), { recursive: true }),
+      cp("app-translation/config", resolve(project, "app-translation/config"), { recursive: true }),
+    ]);
+    await writeFile(resolve(scripts, "pending-desktop-translations.json"), JSON.stringify({
+      ...pending,
+      [locale]: { ...pending[locale], desktop_sign_out_failed: value },
+    }));
+
+    const result = spawnSync(process.execPath, [resolve(scripts, "build.mjs")], {
+      cwd: project,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`translation desktop_sign_out_failed duplicates shipped translation ${shippedKey}`);
+  });
+}
