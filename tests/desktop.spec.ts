@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures/electron";
+import { expect, test } from "./fixtures/network";
 
 test("五個頁面可透過側邊欄切換", async ({ page }) => {
   const sidebar = page.getByRole("navigation", { name: "主要導覽" });

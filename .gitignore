@@ -1,6 +1,7 @@
 node_modules/
 artifacts/windows/
 dist/
+dist-test/
 playwright-report/
 test-results/
 artifacts/linux/
