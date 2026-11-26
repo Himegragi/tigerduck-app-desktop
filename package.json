@@ -17,6 +17,7 @@
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win"
   },
   "dependencies": {
+    "electron-updater": "6.8.12",
     "lucide-react": "^1.81.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { access, copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import process from "node:process";
+import { promisify } from "node:util";
+import { setTimeout } from "node:timers/promises";
+import { URL } from "node:url";
+import { _electron, expect } from "@playwright/test";
+import builder from "electron-builder";
+
+const windows = process.platform === "win32" && ["x64", "arm64"].includes(process.arch);
+const appImage = process.platform === "linux" && process.arch === "x64";
+assert(windows || appImage, "Run on a supported native desktop architecture.");
+
+const exec = promisify(execFile);
+const scratch = await mkdtemp(join(tmpdir(), "tigerduck-updates-"));
+const productName = `TigerDuck-Update-Test-${basename(scratch).split("-").at(-1)}`;
+const installDir = join(scratch, "installed");
+const oldVersion = "1.0.0";
+const newVersion = "1.0.1";
+const artifact = (version) => windows
+  ? `${productName}-Setup-${version}-${process.arch}.exe`
+  : `${productName}-${version}-linux-x86_64.AppImage`;
+const manifest = windows ? `latest-${process.arch}.yml` : "latest-linux.yml";
+const currentBuild = join(scratch, "current");
+const nextBuild = join(scratch, "next");
+const executable = join(installDir, windows ? `${productName}.exe` : artifact(oldVersion));
+const uninstaller = join(installDir, `Uninstall ${productName}.exe`);
+
+const env = { ...process.env };
+delete env.ELECTRON_RUN_AS_NODE;
+if (windows) {
+  env.LOCALAPPDATA = join(scratch, "local-app-data");
+} else {
+  env.APPIMAGE_EXTRACT_AND_RUN ??= "1";
+  env.XDG_CACHE_HOME = join(scratch, "cache");
+}
+
+let serveUpdate = false;
+const { promise: failedCheck, resolve: finishCheck } = Promise.withResolvers();
+const server = createServer((request, response) => {
+  void (async () => {
+    const path = new URL(request.url, "http://localhost").pathname;
+    if (path === `/${manifest}`) {
+      if (!serveUpdate) {
+        response.writeHead(503).end("Feed temporarily unavailable");
+        finishCheck();
+        return;
+      }
+    } else if (path === `/${artifact(newVersion)}` && request.headers.range) {
+      // Exercise the full-download fallback when the host cannot serve a range.
+      response.writeHead(416).end();
+      return;
+    } else if (path !== `/${artifact(newVersion)}`) {
+      response.writeHead(404).end();
+      return;
+    }
+
+    const file = join(nextBuild, basename(path));
+    response.writeHead(200, { "Content-Length": (await stat(file)).size });
+    createReadStream(file).on("error", () => response.destroy()).pipe(response);
+  })().catch((error) => response.destroy(error));
+});
+
+async function packageVersion(version, output) {
+  const { Arch, Platform, build } = builder;
+  const arch = Arch[process.arch];
+  await build({
+    targets: windows ? Platform.WINDOWS.createTarget("nsis", arch)
+      : Platform.LINUX.createTarget("AppImage", arch),
+    publish: "never",
+    config: {
+      extends: resolve(windows ? "packaging/windows.yml" : "packaging/linux.yml"),
+      appId: `com.tigerduck.desktop.updatetest.${basename(scratch)}`,
+      productName,
+      directories: { output },
+      extraMetadata: { version },
+      publish: { url: `http://127.0.0.1:${server.address().port}/` },
+    },
+  });
+  await access(join(output, manifest));
+}
+
+async function waitForVersion(path, version, beforeClose = async () => {}) {
+  const desktop = await _electron.launch({
+    executablePath: path,
+    args: [`--user-data-dir=${join(scratch, "profile")}`],
+    chromiumSandbox: true,
+    env,
+  });
+  const child = desktop.process();
+  let logs = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    stream?.on("data", (chunk) => { logs += chunk.toString(); });
+  }
+  try {
+    const page = await desktop.firstWindow();
+    await beforeClose(() => logs);
+    await page.getByRole("button", { name: "設定" }).click();
+    await expect(page.locator("dd")).toHaveText(version);
+    const closed = desktop.waitForEvent("close");
+    await page.close();
+    await closed;
+    assert.equal(child.exitCode, 0);
+  } catch (error) {
+    process.stderr.write(logs);
+    throw error;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      await desktop.close();
+    }
+  }
+}
+
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  await packageVersion(oldVersion, currentBuild);
+  await packageVersion(newVersion, nextBuild);
+
+  if (windows) {
+    // NSIS expects the unquoted /D switch last, including for paths with spaces.
+    await exec(join(currentBuild, artifact(oldVersion)), ["/S", `/D=${installDir}`], {
+      windowsVerbatimArguments: true,
+      timeout: 60_000,
+    });
+    await mkdir(env.LOCALAPPDATA);
+  } else {
+    await mkdir(installDir);
+    await copyFile(join(currentBuild, artifact(oldVersion)), executable);
+  }
+
+  await waitForVersion(executable, oldVersion, async () => {
+    await Promise.race([
+      failedCheck,
+      setTimeout(15_000, undefined, { ref: false }).then(() => assert.fail("No startup update check")),
+    ]);
+  });
+  process.stdout.write("TigerDuck remained usable with the update feed unavailable.\n");
+
+  serveUpdate = true;
+  await waitForVersion(executable, oldVersion, async (logs) => {
+    await expect.poll(logs, { timeout: 60_000 }).toContain(
+      `TigerDuck update ${newVersion} ready to install on quit`,
+    );
+  });
+  if (windows) {
+    // NSIS applies the update in a detached process after the desktop app exits.
+    await expect.poll(async () => {
+      try {
+        const { stdout } = await exec("powershell.exe", [
+          "-NoProfile", "-Command", "(Get-Item -LiteralPath $env:TEST_TIGERDUCK_EXE).VersionInfo.FileVersion",
+        ], { env: { ...env, TEST_TIGERDUCK_EXE: executable } });
+        return stdout.trim();
+      } catch {
+        return undefined;
+      }
+    }, { timeout: 60_000 }).toBe(newVersion);
+  }
+  await waitForVersion(executable, newVersion);
+  process.stdout.write(`TigerDuck ${newVersion} installed and launched from the local feed.\n`);
+} finally {
+  server.close();
+  server.closeAllConnections();
+  if (windows) {
+    const installed = await access(uninstaller).then(() => true, () => false);
+    if (installed) await exec(uninstaller, ["/S"], { timeout: 60_000 });
+  }
+  await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+}

@@ -10,7 +10,7 @@ await Promise.all([
     bundle: true,
     platform: "node",
     target: "node24",
-    external: ["electron"],
+    external: ["electron", "electron-updater"],
   }),
   build({
     entryPoints: ["src/renderer/index.tsx"],
