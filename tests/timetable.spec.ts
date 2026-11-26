@@ -333,3 +333,167 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(editor.getByRole("button", { name: "Restore original name" })).toBeDisabled();
   }, testInfo, options);
 });
+
+test("TigerSync uploads school meetings and reconciles independent course edits", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const courseKey = "client:1232:CS1234567";
+  const payloads: unknown[] = [];
+  let revision = 1;
+  let name = "Phone Name";
+  let color = "#3164b8";
+  const pages: Array<string | null> = [];
+  let extraCourse = false;
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const json = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (request.headers.authorization !== "Bearer fixture-access-token") return response.writeHead(401).end();
+    if (url.pathname.endsWith("/preferences")) return json({});
+    if (url.pathname === "/v4/sync/revision") return json({ revision });
+    if (url.pathname === "/v4/sync/full") return json({
+      revision,
+      courses: extraCourse ? [{
+        course_key: "client:1232:CS7654321", course_name: "Phone Elective",
+        source: "user_added", schedule_json: { "2": ["3"] }, classroom_map: { "2-3": "TR-500" },
+      }] : [],
+      course_overrides: [{ course_key: courseKey, custom_names: { en: name }, color_hex: color }],
+    });
+    if (url.pathname === "/v4/sync") {
+      const since = url.searchParams.get("since_revision");
+      pages.push(since);
+      if (since === "1" && revision === 3) return json({
+        current_revision: 3, returned_until_revision: 2, has_more: true,
+        changes: [{ revision: 2, entity_type: "assignment", entity_id: "assignment-1", operation: "upsert", payload: {} }],
+      });
+      return json({
+        current_revision: revision, returned_until_revision: revision, has_more: false,
+        changes: [{ revision, entity_type: "course_override", entity_id: "course-1", operation: "upsert", payload: { fields: ["custom_name"] } }],
+      });
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (url.pathname === "/v4/sync/courses/upload") {
+      payloads.push(JSON.parse(Buffer.concat(chunks).toString()));
+      return json({ accepted_keys: [courseKey] });
+    }
+    if (decodeURIComponent(url.pathname) === "/v4/sync/courses/" + courseKey + "/override") {
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+      payloads.push(body);
+      if (typeof body.custom_name === "string") name = body.custom_name;
+      // The server already has a newer color edit from a second device.
+      return json({ custom_names: { en: name }, color_hex: color, applied: body.custom_name ? ["custom_name"] : [] });
+    }
+    response.writeHead(404).end();
+  });
+
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /^Phone Name/ }).first())
+    .toHaveCSS("border-inline-start-color", "rgb(49, 100, 184)");
+  await expect.poll(() => payloads).toContainEqual(expect.objectContaining({
+    roster_terms: ["1232"],
+    courses: [expect.objectContaining({
+      semester: "1232", course_no: "CS1234567", course_name: "Software Engineering",
+      schedule_json: { "1": ["1", "2"], "6": ["2"], "7": ["2"] },
+      classroom_map: { "1-1": "IB-301", "1-2": "IB-301", "6-2": "TR-202", "7-2": "TR-202" },
+    })],
+  }));
+
+  await table.getByRole("button", { name: /^Phone Name/ }).first().click();
+  const editor = page.getByRole("dialog", { name: "Customize course" });
+  await editor.getByLabel("Course display name").fill("Desktop Name");
+  await editor.getByLabel("Custom color").fill("#da5514");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => payloads).toContainEqual({ custom_name: "Desktop Name", locale: "en", age_ms: expect.any(Number) });
+  await expect.poll(() => payloads).toContainEqual({ color_hex: "#da5514", age_ms: expect.any(Number) });
+  await expect(table.getByRole("button", { name: /^Desktop Name/ }).first())
+    .toHaveCSS("border-inline-start-color", "rgb(49, 100, 184)");
+
+  revision = 3;
+  name = "Phone Follow-up";
+  color = "#26a269";
+  extraCourse = true;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table.getByRole("button", { name: /^Phone Follow-up/ }).first())
+    .toHaveCSS("border-inline-start-color", "rgb(38, 162, 105)");
+  await expect(table.getByRole("button", { name: /^Phone Elective/ })).toContainText("TR-500");
+  expect(pages).toEqual(["1", "2"]);
+});
+
+test("TigerSync stops both directions while off and checks conflicts after a stale revision", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const courseKey = "client:1232:CS1234567";
+  let revision = 1;
+  let phoneName = "Shared Name";
+  const syncRequests: string[] = [];
+  const preferences: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const reply = (status: number, value: unknown) =>
+      response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (url.pathname.endsWith("/preferences")) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      preferences.push(JSON.parse(Buffer.concat(chunks).toString()));
+      return reply(200, {});
+    }
+    if (!url.pathname.startsWith("/v4/sync")) return reply(404, {});
+    syncRequests.push(`${request.method} ${url.pathname}${url.search}`);
+    if (url.pathname === "/v4/sync/revision") return reply(200, { revision });
+    if (url.pathname === "/v4/sync/courses/upload") return reply(200, { accepted_keys: [courseKey] });
+    if (url.pathname === "/v4/sync") return reply(409, { error: "sync_revision_expired" });
+    if (url.pathname === "/v4/sync/full") return reply(200, {
+      revision,
+      courses: [{ course_key: courseKey, course_name: "Software Engineering", enrollment_status: "enrolled" }],
+      course_overrides: [{ course_key: courseKey, custom_names: { en: phoneName } }],
+    });
+    return reply(404, {});
+  });
+
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /^Shared Name/ }).first()).toBeVisible();
+  await expect.poll(() => syncRequests).toContain("POST /v4/sync/courses/upload");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const master = page.getByRole("switch", { name: "Sync course information" });
+  await expect(master).toBeChecked();
+  const allCourses = page.getByRole("switch", { name: "All courses" });
+  const names = page.getByRole("switch", { name: "Custom course names" });
+  const colors = page.getByRole("switch", { name: "Course colours" });
+  await expect(allCourses).toBeChecked();
+  await expect(names).toBeChecked();
+  await expect(colors).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Assignments", exact: true })).toBeChecked();
+  await master.click();
+  await expect.poll(() => preferences.at(-1)).toMatchObject({ cloud_sync_enabled: false });
+  const before = syncRequests.length;
+
+  revision = 30;
+  phoneName = "New Phone Name";
+  await page.getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await table.getByRole("button", { name: /^Shared Name/ }).first().click();
+  const editor = page.getByRole("dialog", { name: "Customize course" });
+  await editor.getByLabel("Course display name").fill("Local While Off");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(table.getByRole("button", { name: /^Local While Off/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await settings.click();
+  await expect(master).not.toBeChecked();
+  expect(syncRequests).toHaveLength(before);
+
+  await master.click();
+  await expect.poll(() => syncRequests).toContain("GET /v4/sync?since_revision=1&limit=100");
+  await expect.poll(() => syncRequests.filter((path) => path === "GET /v4/sync/full")).toHaveLength(2);
+  await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
+  expect(syncRequests.some((path) => path.startsWith("PATCH /v4/sync"))).toBe(false);
+  await page.getByRole("button", { name: "Use Server", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+  await page.getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
+});

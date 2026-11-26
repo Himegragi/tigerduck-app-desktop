@@ -36,6 +36,19 @@ function SignedInTimetable() {
 
   useEffect(() => {
     let active = true;
+    const unsubscribe = window.tigerDuck.onCoursesSynced(() => {
+      void Promise.all([window.tigerDuck.getCachedTimetable(), window.tigerDuck.getCourseOverrides()])
+        .then(([cached, courses]) => {
+          if (!active) return;
+          if (cached) setSnapshot(cached);
+          setOverrides(courses);
+        }).catch(() => {});
+    });
+    return () => { active = false; unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     async function loadTimetable() {
       const cached = await window.tigerDuck.getCachedTimetable().catch(() => undefined);
       if (!active) return;

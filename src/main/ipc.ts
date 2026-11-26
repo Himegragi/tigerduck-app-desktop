@@ -6,6 +6,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
+import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments } from "./assignments/assignments";
@@ -23,9 +24,12 @@ import { rendererUrl } from "./renderer-session";
 import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
-import { courseNumberPattern, isSemester } from "./timetable/course-selection";
+import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
+import { TigerSyncClient } from "./tigersync/client";
+import { CourseSync, isCourseProgress } from "./tigersync/courses";
+import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
 export async function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
@@ -53,14 +57,74 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
+  const syncClient = new TigerSyncClient(backend, endpoints.backend);
+  const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
+  const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
+    personalCaches.register("tigersync/courses.json", isCourseProgress));
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
   let signingOut: Promise<void> | undefined;
+  let activeSync: AbortController | undefined;
+  let syncRequested = false;
+  let writingSyncPreferences = false;
+  let reported: { session: NonNullable<ReturnType<SchoolLogin["getSession"]>>; value: string } | undefined;
+
+  async function requestTigerSync() {
+    if (signingOut || writingSyncPreferences || contents.isDestroyed()) return;
+    if (activeSync) {
+      syncRequested = true;
+      return;
+    }
+    const session = school.getSession();
+    if (!session || !net.isOnline()) return;
+    const pass = new AbortController();
+    activeSync = pass;
+    const account = { studentId: session.studentId, signal: pass.signal };
+    try {
+      const { value: preferences, reenabled } = await syncSettings.read(session.studentId);
+      const value = JSON.stringify(preferences);
+      if (reported?.session !== session || reported.value !== value) {
+        try {
+          await syncClient.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {
+            method: "PATCH", body: () => preferences,
+          });
+          reported = { session, value };
+        } catch {
+          // Retry the device preferences on a later pass.
+        }
+      }
+      pass.signal.throwIfAborted();
+      await courseSync.sync(session, account, preferences, () => {
+        if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.coursesSynced);
+      }, reenabled, (checked) => syncSettings.finishChecks(session.studentId, checked,
+        () => !pass.signal.aborted && session === school.getSession()));
+    } catch {
+      // Local school data and pending edits stay usable when TigerSync is unavailable.
+    } finally {
+      activeSync = undefined;
+      if (syncRequested) {
+        syncRequested = false;
+        void requestTigerSync();
+      }
+    }
+  }
+
+  const syncTimer = setInterval(() => void requestTigerSync(), 60_000);
+  syncTimer.unref();
+  contents.on("focus", () => void requestTigerSync());
+  contents.once("destroyed", () => {
+    clearInterval(syncTimer);
+    activeSync?.abort();
+    courseSync.clear();
+  });
 
   async function clearAccount() {
+    activeSync?.abort();
+    syncRequested = false;
+    reported = undefined;
     const outcomes = await Promise.allSettled([
       school.signOut(),
       personalCaches.clear(),
@@ -172,6 +236,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
       throw new Error("Invalid school login request");
     }
     if (signingOut) return { ok: false, error: "school-unavailable" } as const;
+    activeSync?.abort();
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
@@ -234,26 +299,82 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     });
     return signingOut;
   });
-  handle(IPC_CHANNELS.refreshTimetable, (...args) => {
-    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
-    if (school.getSession() && !net.isOnline()) return { status: "offline" } as const;
-    return timetable.refresh(courseLanguage(localization.getCurrent().locale));
+  handle(IPC_CHANNELS.getTigerSyncPreferences, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid TigerSync preferences request");
+    const { value } = await syncSettings.read(session.studentId);
+    if (session !== school.getSession()) throw new Error("School session changed");
+    return value;
   });
-  handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
+  handle(IPC_CHANNELS.setTigerSyncPreferences, async (...args) => {
+    const [patch] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || !session || signingOut || writingSyncPreferences || !isRecord(patch) ||
+        Object.keys(patch).length === 0 || !Object.entries(patch).every(([key, value]) =>
+          tigerSyncSwitches.some((field) => field === key) && typeof value === "boolean")) {
+      throw new Error("Invalid TigerSync preferences update");
+    }
+    writingSyncPreferences = true;
+    activeSync?.abort();
+    courseSync.resetConflict();
+    try {
+      await syncSettings.change(session.studentId, patch as Partial<TigerSyncPreferences>, () => school.getSession() === session);
+      if (school.getSession() !== session) throw new Error("School session changed");
+      const { value } = await syncSettings.read(session.studentId);
+      if (school.getSession() !== session) throw new Error("School session changed");
+      return value;
+    } finally {
+      writingSyncPreferences = false;
+      void requestTigerSync();
+    }
+  });
+  handle(IPC_CHANNELS.getTigerSyncConflict, (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
+    return courseSync.conflict(session);
+  });
+  handle(IPC_CHANNELS.resolveTigerSyncConflict, (...args) => {
+    const session = school.getSession();
+    if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
+      throw new Error("Invalid TigerSync conflict answer");
+    }
+    courseSync.resolve(session, args[0]);
+    void requestTigerSync();
+  });
+  handle(IPC_CHANNELS.refreshTimetable, async (...args) => {
+    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    const session = school.getSession();
+    if (session && !net.isOnline()) return { status: "offline" } as const;
+    const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
+    if (school.getSession() !== session) return { status: "unavailable" } as const;
+    if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
+    const cached = session && result.status === "updated" ? await courseSync.readTimetable(session.studentId) : undefined;
+    if (school.getSession() !== session) return { status: "unavailable" } as const;
+    void requestTigerSync();
+    return cached ? { status: "updated", snapshot: cached } as const : result;
+  });
+  handle(IPC_CHANNELS.getCachedTimetable, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
-    return timetable.readCached();
+    const session = school.getSession();
+    if (!session) return undefined;
+    const result = await courseSync.readTimetable(session.studentId);
+    return school.getSession() === session ? result : undefined;
   });
   handle(IPC_CHANNELS.getCourseOverrides, (...args) => {
     if (args.length !== 0) throw new Error("Invalid course overrides request");
     return courseOverrides.read();
   });
-  handle(IPC_CHANNELS.saveCourseOverride, (...args) => {
+  handle(IPC_CHANNELS.saveCourseOverride, async (...args) => {
     const [semester, courseNo, edit] = args;
-    if (args.length !== 3 || !isSemester(semester) || typeof courseNo !== "string" ||
+    const session = school.getSession();
+    if (args.length !== 3 || !session || !isSemester(semester) || typeof courseNo !== "string" ||
         !courseNumberPattern.test(courseNo) || !isCourseOverrideEdit(edit)) {
       throw new Error("Invalid course override request");
     }
-    return courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit);
+    const saved = await courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit,
+      () => courseSync.readTimetable(session.studentId));
+    void requestTigerSync();
+    return saved;
   });
   handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (...args) => {
     const session = school.getSession();

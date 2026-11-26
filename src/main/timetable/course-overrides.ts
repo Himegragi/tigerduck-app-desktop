@@ -13,6 +13,8 @@ interface OwnedCourseOverrides {
   courses: CourseOverrides;
 }
 
+type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
+
 function isCourseDisplayName(value: unknown): value is string | null {
   return value === null || (typeof value === "string" && value.length <= courseDisplayNameLimit &&
     value.length > 0 && value === value.trim() && !/[\r\n]/.test(value));
@@ -64,10 +66,23 @@ export class LocalCourseOverrides {
     return current?.data.owner === timetableOwner(session.studentId) ? current.data.courses : {};
   }
 
-  async save(semester: string, courseNo: string, locale: CourseLanguage, edit: CourseOverrideEdit): Promise<CourseOverride> {
+  update(session: SchoolSession, isCurrent: () => boolean, apply: (courses: CourseOverrides) => void) {
+    const owner = timetableOwner(session.studentId);
+    return this.cache.update((current) => {
+      if (session !== this.school.getSession() || !isCurrent()) return undefined;
+      const courses = current?.owner === owner ? current.courses : {};
+      apply(courses);
+      return { owner, courses };
+    });
+  }
+
+  async save(
+    semester: string, courseNo: string, locale: CourseLanguage, edit: CourseOverrideEdit,
+    readTimetable = () => this.timetable.readCached(),
+  ): Promise<CourseOverride> {
     const session = this.school.getSession();
     if (!session) throw new Error("No school session");
-    const snapshot = await this.timetable.readCached();
+    const snapshot = await readTimetable();
     if (session !== this.school.getSession() || snapshot?.data.semester !== semester ||
         !snapshot.data.courses.some((course) => course.courseNo === courseNo)) {
       throw new Error("Course is no longer in the timetable");

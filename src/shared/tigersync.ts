@@ -1,0 +1,22 @@
+export const tigerSyncSwitches = ["cloud_sync_enabled", "sync_courses", "sync_course_names", "sync_course_colors", "sync_assignments"] as const;
+export type TigerSyncSwitch = (typeof tigerSyncSwitches)[number];
+export type TigerSyncCategory = Exclude<TigerSyncSwitch, "cloud_sync_enabled">;
+export type TigerSyncPreferences = Record<TigerSyncSwitch, boolean>;
+export interface TigerSyncConflict {
+  categories: TigerSyncCategory[];
+  localOnlyCourses: number;
+  serverOnlyCourses: number;
+}
+
+export const defaultTigerSyncPreferences: TigerSyncPreferences = {
+  cloud_sync_enabled: true,
+  sync_courses: true,
+  sync_course_names: true,
+  sync_course_colors: true,
+  sync_assignments: true,
+};
+
+export function syncEnabled(preferences: TigerSyncPreferences, category: TigerSyncCategory) {
+  return preferences.cloud_sync_enabled && preferences[category] &&
+    (category === "sync_assignments" || preferences.sync_courses);
+}

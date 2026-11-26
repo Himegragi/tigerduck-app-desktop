@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { systemLanguage } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization } from "../../localization";
+import { TigerSyncSettings } from "./TigerSyncSettings";
 
 export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProps & { onSignedOut: () => void }) {
   const { language, locale, messages, supportedLocales, onLanguageChanged } = useLocalization();
@@ -86,6 +87,7 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
           )}
         </dd>
       </dl>
+      {studentId && <TigerSyncSettings key={studentId} />}
       <dl className="settings-list">
         <dt>{messages.settings_version}</dt>
         <dd>{value}</dd>

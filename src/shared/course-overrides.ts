@@ -9,6 +9,7 @@ export const courseDisplayNameLimit = 200;
 export interface CourseOverrideField {
   value: string | null;
   editedAt: string;
+  synced?: true;
 }
 
 export interface CourseOverride {

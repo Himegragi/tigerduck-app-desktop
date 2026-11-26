@@ -22,6 +22,15 @@ const api: DesktopApi = {
   openAssignmentAttachment: (id, attachmentId) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentAttachment, id, attachmentId),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
+  getTigerSyncPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncPreferences),
+  setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
+  getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
+  resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
+  onCoursesSynced: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.coursesSynced, notify);
+  },
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),

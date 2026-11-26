@@ -5,6 +5,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
+import type { TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -27,6 +28,11 @@ export const IPC_CHANNELS = {
   openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
+  getTigerSyncPreferences: "tigersync:get-preferences",
+  setTigerSyncPreferences: "tigersync:set-preferences",
+  getTigerSyncConflict: "tigersync:get-conflict",
+  resolveTigerSyncConflict: "tigersync:resolve-conflict",
+  coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
   getCourseOverrides: "timetable:course-overrides",
@@ -42,6 +48,11 @@ export type SchoolLoginResult =
   | { ok: false; error: SchoolLoginError };
 
 export interface DesktopApi {
+  getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
+  setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
+  resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
+  onCoursesSynced(listener: () => void): () => void;
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
   setAppLanguage(language: string): Promise<Localization>;

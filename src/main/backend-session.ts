@@ -97,6 +97,16 @@ export class BackendSession {
     });
   }
 
+  refreshAuthorization(rejectedToken: string, account: { studentId: string; signal: AbortSignal }) {
+    return this.enqueue(async () => {
+      const session = this.session;
+      if (!account.signal.aborted && session?.studentId === account.studentId &&
+          session.accessToken === rejectedToken && session.refreshSends < maxRefreshSends) {
+        await this.refresh(session);
+      }
+    });
+  }
+
   detach(): Promise<string | undefined> {
     return this.enqueue(() => this.clearSession());
   }
