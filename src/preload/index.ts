@@ -4,6 +4,7 @@ import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
 const api: DesktopApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
   getLocalization: () => ipcRenderer.invoke(IPC_CHANNELS.getLocalization),
+  setAppLanguage: (language) => ipcRenderer.invoke(IPC_CHANNELS.setAppLanguage, language),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),

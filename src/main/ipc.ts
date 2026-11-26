@@ -2,15 +2,15 @@ import { app, ipcMain, shell, type WebContents } from "electron";
 import { join } from "node:path";
 import type { BulletinDetail } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import type { Localization } from "../shared/localization.mjs";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
+import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
 
-export function registerDesktopIpc(contents: WebContents, localization: Localization) {
+export function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
@@ -35,7 +35,11 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.getLocalization, (...args) => {
     if (args.length !== 0) throw new Error("Invalid localization request");
-    return localization;
+    return localization.getCurrent();
+  });
+  handle(IPC_CHANNELS.setAppLanguage, (...args) => {
+    if (args.length !== 1) throw new Error("Invalid app language request");
+    return localization.setLanguage(args[0]);
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");

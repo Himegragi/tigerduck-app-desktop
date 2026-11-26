@@ -1,4 +1,5 @@
 export const developmentLocale = "zh-Hant";
+export const systemLanguage = "system";
 
 export const translationKeys = [
   "action_cancel",
@@ -62,6 +63,7 @@ export const translationKeys = [
   "desktop_navigation_label",
   "desktop_school_sign_in_unavailable",
   "desktop_school_signed_in_as",
+  "desktop_settings_language_save_failed",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
   "error_network_unavailable",
@@ -76,6 +78,8 @@ export const translationKeys = [
   "password_hide",
   "password_show",
   "settings_account_ntust_system",
+  "settings_language",
+  "settings_theme_system",
   "settings_version",
   "sign_in_password",
   "sign_in_student_id",
@@ -85,6 +89,8 @@ export type TranslationKey = (typeof translationKeys)[number];
 export type Messages = Record<TranslationKey, string>;
 
 export interface Localization {
+  language: string;
   locale: string;
   messages: Messages;
+  supportedLocales: string[];
 }

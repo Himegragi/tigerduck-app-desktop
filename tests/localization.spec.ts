@@ -1,4 +1,6 @@
-import { expect, test } from "./fixtures/electron";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test, withDesktop } from "./fixtures/electron";
 import { test as networkTest } from "./fixtures/network";
 
 test.use({ systemLanguages: ["nl-BE"] });
@@ -6,6 +8,47 @@ test.use({ systemLanguages: ["nl-BE"] });
 test("the desktop uses the preferred system language at launch", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Rooster" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "nl");
+});
+
+test("Settings offers every bundled locale and defaults to Follow system", async ({ page }) => {
+  await page.getByRole("button", { name: "Instellingen" }).click();
+  const picker = page.getByRole("combobox", { name: "Taal (Language)" });
+  await expect(picker).toHaveValue("system");
+  await expect(picker.getByRole("option").first()).toHaveText("Systeem volgen");
+  await expect(picker.getByRole("option", { name: "日本語", exact: true })).toHaveAttribute("value", "ja");
+
+  const catalog = JSON.parse(await readFile(resolve(__dirname, "../dist/main/localizations.json"), "utf8"));
+  const options = await picker.getByRole("option").evaluateAll((elements) =>
+    elements.map((element) => (element as HTMLOptionElement).value).sort(),
+  );
+  expect(options).toEqual(["system", ...Object.keys(catalog)].sort());
+});
+
+test("choosing an app language updates the interface and survives a relaunch", async ({ systemLanguages }, testInfo) => {
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("button", { name: "Instellingen" }).click();
+    await page.getByRole("combobox", { name: "Taal (Language)" }).selectOption("en");
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  }, testInfo, { systemLanguages });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("button", { name: "Settings" }).click();
+    const picker = page.getByRole("combobox", { name: "Language" });
+    await expect(picker).toHaveValue("en");
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+
+    await picker.selectOption({ label: "Follow system" });
+    await expect(page.getByRole("heading", { name: "Instellingen" })).toBeVisible();
+  }, testInfo, { systemLanguages });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(page.getByRole("heading", { name: "時間割" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  }, testInfo, { systemLanguages: ["ja-JP"] });
 });
 
 networkTest("navigation and page content use the same system language", async ({ page, backendHandler }) => {
