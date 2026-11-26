@@ -40,13 +40,8 @@ async function submitLogin(login: Awaited<ReturnType<typeof openLogin>>, passwor
   await login.getByRole("button", { name: "登入", exact: true }).click();
 }
 
-test("學生可從需要登入開啟表單，切換密碼顯示並登入學校", async ({ page, schoolHandler, backendHandler }) => {
+test("學生可從需要登入開啟表單，切換密碼顯示並登入學校", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin();
-  let backendRequests = 0;
-  backendHandler.respond = (_request, response) => {
-    backendRequests += 1;
-    response.writeHead(400).end();
-  };
 
   const login = await openLogin(page);
   const password = login.getByLabel("密碼", { exact: true });
@@ -63,7 +58,6 @@ test("學生可從需要登入開啟表單，切換密碼顯示並登入學校",
   await expect(page.getByText(`已登入 ${fakeStudentId}`, { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "尚未登入" })).toHaveCount(0);
   await expect(page.getByText(fakePassword, { exact: true })).toHaveCount(0);
-  expect(backendRequests).toBe(0);
 });
 
 test("學校拒絕密碼時顯示帳密錯誤，學生可重新登入", async ({ page, schoolHandler }) => {

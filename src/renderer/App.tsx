@@ -1,5 +1,7 @@
 import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { BackendSignInError } from "../shared/desktop-api";
+import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { AssignmentsPage } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
@@ -16,11 +18,18 @@ const pages = [
   { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
 ] as const;
 
+const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
+  "backend-unavailable": "error_sign_in_failed",
+  "moodle-unreachable": "error_moodle_site_maintenance",
+  "moodle-verification-failed": "error_moodle_invalid_token",
+};
+
 export function App() {
   const messages = useMessages();
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
   const [studentId, setStudentId] = useState<string | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [backendError, setBackendError] = useState<BackendSignInError>();
   const { Page } = page;
   const pageProps = {
     studentId,
@@ -68,13 +77,17 @@ export function App() {
             </span>
           )}
         </header>
+        {studentId && backendError && (
+          <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
+        )}
         <Page {...pageProps} />
       </main>
       {loginOpen && (
         <SchoolLoginDialog
           onClose={() => setLoginOpen(false)}
-          onSignedIn={(id) => {
+          onSignedIn={(id, signInError) => {
             setStudentId(id);
+            setBackendError(signInError);
             setLoginOpen(false);
           }}
         />
