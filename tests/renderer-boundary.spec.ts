@@ -13,6 +13,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
       "getAppVersion",
+      "getAssignmentPersonalMarks",
       "getBulletin",
       "getBulletinTaxonomy",
       "getCachedAssignments",
@@ -26,6 +27,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "openBulletinSource",
       "refreshAssignments",
       "refreshCalendar",
+      "setAssignmentPersonalMark",
       "setBulletinsRead",
       "signInToSchool",
     ]);
