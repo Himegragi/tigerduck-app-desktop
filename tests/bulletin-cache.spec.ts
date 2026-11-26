@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
-import { expect, test, withDesktop } from "./fixtures/electron";
+import { expect, skipStartupLogin, test, withDesktop } from "./fixtures/electron";
 
 const bulletin = {
   id: 105,
@@ -41,7 +41,7 @@ test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀",
   }, async (endpoints) => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await skipStartupLogin(page);
       await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
       await page.getByRole("button", { name: "載入更多" }).click();
       await expect(page.getByRole("button", { name: /選課日程/ })).toBeVisible();
@@ -52,7 +52,7 @@ test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀",
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await skipStartupLogin(page);
     const list = page.getByRole("region", { name: "公告", exact: true });
     await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
@@ -88,7 +88,7 @@ test("關閉伺服器後重開仍可閱讀已開啟的公告全文", async ({}, 
   }, async (endpoints) => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await skipStartupLogin(page);
       await page.getByRole("button", { name: /生活助學金申請/ }).click();
       await expect(page.getByRole("article")).toContainText(body);
     }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
@@ -96,7 +96,7 @@ test("關閉伺服器後重開仍可閱讀已開啟的公告全文", async ({}, 
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await skipStartupLogin(page);
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
     const article = page.getByRole("article");
     await expect(article).toContainText(body);
@@ -125,14 +125,14 @@ test("更新回應尚未抵達時先顯示上次存下的公告", async ({}, tes
     const originalTitle = "生活助學金申請";
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await skipStartupLogin(page);
       await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
     }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
 
     restarting = true;
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await skipStartupLogin(page);
       try {
         await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
       } finally {
