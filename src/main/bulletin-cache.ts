@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../shared/bulletins";
-import { isBulletinId } from "./bulletin-client";
+import { isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { LocalCache } from "./local-cache";
 
 function isNullableString(value: unknown): boolean {
@@ -22,10 +22,18 @@ function isCachedPage(value: unknown): value is BulletinPage {
     (nextCursor === null || isBulletinId(nextCursor));
 }
 
+function isCachedDetail(value: unknown, id: number): value is FetchedBulletinDetail {
+  if (!isCachedSummary(value) || value.id !== id) return false;
+  return "body" in value && isNullableString(value.body) &&
+    "rawPublisher" in value && isNullableString(value.rawPublisher) &&
+    "sourceUrl" in value && typeof value.sourceUrl === "string";
+}
+
 export class BulletinCache {
   private readonly list: LocalCache<BulletinPage>;
+  private readonly details = new Map<number, LocalCache<FetchedBulletinDetail>>();
 
-  constructor(directory: string) {
+  constructor(private readonly directory: string) {
     this.list = new LocalCache(join(directory, "list.json"), isCachedPage);
   }
 
@@ -36,8 +44,28 @@ export class BulletinCache {
   async recordPage(cursor: number | null, result: BulletinPage) {
     await this.list.update((previous) => {
       if (cursor === null) return mergeBulletinPages(undefined, result);
-      // A pagination response from before a restart of the feed must not overwrite its cursor.
+      // A refreshed list may have moved to a different cursor while this request was in flight.
       if (previous?.nextCursor === cursor) return mergeBulletinPages(previous, result);
     }).catch(() => console.warn("Unable to save the bulletin list cache"));
+  }
+
+  async readDetail(id: number) {
+    const snapshot = await this.detailCache(id).read().catch(() => undefined);
+    return snapshot?.data;
+  }
+
+  async recordDetail(detail: FetchedBulletinDetail) {
+    await this.detailCache(detail.id).write(detail)
+      .catch(() => console.warn("Unable to save the bulletin detail cache"));
+  }
+
+  private detailCache(id: number): LocalCache<FetchedBulletinDetail> {
+    let cache = this.details.get(id);
+    if (!cache) {
+      cache = new LocalCache(join(this.directory, "details", `${id}.json`),
+        (value): value is FetchedBulletinDetail => isCachedDetail(value, id));
+      this.details.set(id, cache);
+    }
+    return cache;
   }
 }

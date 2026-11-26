@@ -1,6 +1,10 @@
-import type { BulletinPage, BulletinSummary } from "../shared/bulletins";
+import type { BulletinDetail, BulletinPage, BulletinSummary } from "../shared/bulletins";
 
 const productionOrigin = "https://api.tigerduck.app";
+
+export interface FetchedBulletinDetail extends Omit<BulletinDetail, "hasSource"> {
+  sourceUrl: string;
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -44,7 +48,7 @@ export class BulletinClient {
     return { items: items.map(parseSummary), nextCursor: next_cursor === cursor ? null : next_cursor };
   }
 
-  async detail(id: number) {
+  async detail(id: number): Promise<FetchedBulletinDetail> {
     const value = record(await this.get(`/v4/bulletins/${id}`));
     const summary = parseSummary(value);
     const { body_clean, body_md, raw_publisher, source_url } = value;

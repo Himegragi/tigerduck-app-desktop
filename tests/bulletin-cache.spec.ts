@@ -55,3 +55,76 @@ test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
   }, testInfo, endpoints);
 });
+
+// eslint-disable-next-line no-empty-pattern
+test("關閉伺服器後重開仍可閱讀已開啟的公告全文", async ({}, testInfo) => {
+  const body = "請在截止前繳交申請表。";
+  const endpoints = await withBulletinBackend((request, response) => {
+    const result = request.url === "/v4/bulletins/105"
+      ? {
+        ...bulletin,
+        body_clean: body,
+        body_md: null,
+        raw_publisher: null,
+        source_url: "https://bulletin.ntust.edu.tw/p/bulletin-105",
+      }
+      : { items: [bulletin], next_cursor: null };
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+  }, async (endpoints) => {
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await page.getByRole("button", { name: /生活助學金申請/ }).click();
+      await expect(page.getByRole("article")).toContainText(body);
+    }, testInfo, endpoints);
+  });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await page.getByRole("button", { name: /生活助學金申請/ }).click();
+    const article = page.getByRole("article");
+    await expect(article).toContainText(body);
+    await expect(article.getByRole("button", { name: "開啟原始公告" })).toBeVisible();
+  }, testInfo, endpoints);
+});
+
+// eslint-disable-next-line no-empty-pattern
+test("更新回應尚未抵達時先顯示上次存下的公告", async ({}, testInfo) => {
+  const refresh = Promise.withResolvers<void>();
+  const firstPage = { items: [bulletin], next_cursor: null };
+  const refreshedPage = {
+    items: [{ ...bulletin, title: "生活助學金申請延長" }],
+    next_cursor: null,
+  };
+  let restarting = false;
+
+  await withBulletinBackend((_request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (restarting) {
+      void refresh.promise.then(() => response.end(JSON.stringify(refreshedPage)));
+    } else {
+      response.end(JSON.stringify(firstPage));
+    }
+  }, async (endpoints) => {
+    const originalTitle = "生活助學金申請";
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.getByRole("button", { name: "公告", exact: true }).click();
+      await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
+    }, testInfo, endpoints);
+
+    restarting = true;
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.getByRole("button", { name: "公告", exact: true }).click();
+      try {
+        await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
+      } finally {
+        refresh.resolve();
+      }
+      await expect(page.getByText("生活助學金申請延長", { exact: true })).toBeVisible();
+      await expect(page.getByText(originalTitle, { exact: true })).toHaveCount(0);
+    }, testInfo, endpoints);
+  });
+});

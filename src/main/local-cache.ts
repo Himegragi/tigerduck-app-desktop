@@ -34,26 +34,32 @@ export class LocalCache<T> {
     }
   }
 
+  write(data: T): Promise<void> {
+    return this.enqueue(() => this.writeSnapshot(data));
+  }
+
   update(next: (previous: T | undefined) => T | undefined): Promise<void> {
     return this.enqueue(async () => {
       const data = next((await this.read())?.data);
-      if (data === undefined) return;
-
-      const snapshot: CacheSnapshot<T> = { data, lastUpdatedAt: new Date().toISOString() };
-      const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
-      await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
-      try {
-        await writeFile(temporaryPath, JSON.stringify(snapshot), { flag: "wx", mode: 0o600 });
-        await rename(temporaryPath, this.path);
-      } catch (error) {
-        await rm(temporaryPath, { force: true }).catch(() => {});
-        throw error;
-      }
+      if (data !== undefined) await this.writeSnapshot(data);
     });
   }
 
   clear(): Promise<void> {
     return this.enqueue(() => rm(this.path, { force: true }));
+  }
+
+  private async writeSnapshot(data: T): Promise<void> {
+    const snapshot: CacheSnapshot<T> = { data, lastUpdatedAt: new Date().toISOString() };
+    const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
+    await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(temporaryPath, JSON.stringify(snapshot), { flag: "wx", mode: 0o600 });
+      await rename(temporaryPath, this.path);
+    } catch (error) {
+      await rm(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   private enqueue(operation: () => Promise<void>): Promise<void> {
