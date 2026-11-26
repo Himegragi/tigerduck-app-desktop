@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BulletinPage, BulletinSummary } from "../../../shared/bulletins";
 import { BulletinDetailPane } from "./BulletinDetailPane";
-import { BulletinMetadata } from "./bulletin-metadata";
+import { BulletinListRow } from "./BulletinListRow";
 import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
@@ -14,6 +14,7 @@ export function AnnouncementsPage() {
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const { readIds, readStateFailed, setRead } = useBulletinReadState();
 
   useEffect(() => {
@@ -35,30 +36,51 @@ export function AnnouncementsPage() {
     return () => { active = false; };
   }, [request]);
 
+  const items = page?.items ?? [];
+  const unreadItems = items.filter(({ id }) => !readIds?.has(id));
+  const visibleItems = unreadOnly ? unreadItems : items;
+
   return (
     <div className="bulletins">
       <section className="bulletin-list" aria-label="公告列表">
+        <div className="bulletin-read-controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={unreadOnly}
+              disabled={readIds === undefined}
+              onChange={(event) => setUnreadOnly(event.currentTarget.checked)}
+            />
+            只看未讀
+          </label>
+          <button
+            type="button"
+            className="bulletin-action"
+            disabled={readIds === undefined || unreadItems.length === 0}
+            onClick={() => setRead(unreadItems.map(({ id }) => id), true)}
+          >
+            將顯示的公告標為已讀
+          </button>
+        </div>
         {readStateFailed && <p role="alert">無法存取公告已讀狀態。</p>}
         {!page && request && <p role="status">正在載入公告…</p>}
         {page?.items.length === 0 && <p>目前沒有公告。</p>}
+        {unreadOnly && items.length > 0 && visibleItems.length === 0 && (
+          <p>{page?.nextCursor != null ? "已載入的公告皆已讀。" : "目前沒有未讀公告。"}</p>
+        )}
         <ul>
-          {page?.items.map((bulletin) => (
-            <li key={bulletin.id}>
-              <button
-                type="button"
-                className="bulletin-row"
-                aria-current={selected?.id === bulletin.id}
-                aria-description={readIds && (readIds.has(bulletin.id) ? "已讀" : "未讀")}
-                data-unread={readIds && !readIds.has(bulletin.id) ? "" : undefined}
-                onClick={() => {
-                  setSelected(bulletin);
-                  setRead([bulletin.id], true);
-                }}
-              >
-                <strong>{bulletin.title}</strong>
-                <BulletinMetadata bulletin={bulletin} />
-              </button>
-            </li>
+          {visibleItems.map((bulletin) => (
+            <BulletinListRow
+              key={bulletin.id}
+              bulletin={bulletin}
+              selected={selected?.id === bulletin.id}
+              isRead={readIds?.has(bulletin.id)}
+              onOpen={() => {
+                setSelected(bulletin);
+                setRead([bulletin.id], true);
+              }}
+              onSetRead={(isRead) => setRead([bulletin.id], isRead)}
+            />
           ))}
         </ul>
         {failedRequest && (
