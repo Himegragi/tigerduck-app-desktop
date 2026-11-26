@@ -12,6 +12,7 @@ export function fakeAssignmentSchool({
   selectionTerm = "1142",
   rosterCourse = "CS200001",
   webserviceToken = "fixture-webservice-token",
+  graphDueAt = 2_050_272_000,
 } = {}): RequestListener {
   const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
   const signIn = fakeSchoolLogin({ mobileToken });
@@ -42,7 +43,7 @@ export function fakeAssignmentSchool({
       case "core_enrol_get_users_courses":
         if (fields.get("userid") !== "42") break;
         return json([
-          course(1, "1142CS100001", "1142 CS100001 Algorithms"),
+          course(1, "1142CS100001", "1142 CS100001 Algorithms", 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
           course(3, "1141CS200001", "1141 CS200001 Networks", 1_755_000_000),
           course(4, "1132CS200001", "1132 CS200001 Previous Networks", 1_740_000_000),
@@ -51,7 +52,7 @@ export function fakeAssignmentSchool({
       case "mod_assign_get_assignments": {
         if (fields.get("capabilities[0]") !== "mod/assign:submit") break;
         const courses = new Map([
-          [1, [assignment(11, "Graph traversal", 2_050_272_000), assignment(12, "Read-only instructions", 0, 1)]],
+          [1, [assignment(11, "Graph traversal", graphDueAt), assignment(12, "Read-only instructions", 0, 1)]],
           [2, [assignment(21, "Old algorithms homework")]],
           [3, [assignment(31, reportTitle)]],
           [4, [assignment(41, "Old networks homework")]],
