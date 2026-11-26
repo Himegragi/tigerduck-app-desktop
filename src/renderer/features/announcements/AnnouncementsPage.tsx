@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BulletinPage, BulletinSummary } from "../../../shared/bulletins";
 import { BulletinDetailPane } from "./BulletinDetailPane";
+import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinMetadata } from "./bulletin-metadata";
 import "./announcements.css";
 
@@ -13,6 +14,13 @@ export function AnnouncementsPage() {
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
+  const [filters, setFilters] = useState<BulletinFilterSelection>({ orgs: [], tags: [] });
+
+  const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
+  const visibleBulletins = page?.items.filter(({ canonicalOrg, contentTags }) => (
+    (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
+    (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
+  ));
 
   useEffect(() => {
     if (!request) return;
@@ -36,10 +44,18 @@ export function AnnouncementsPage() {
   return (
     <div className="bulletins">
       <section className="bulletin-list" aria-label="公告列表">
+        <BulletinFilters selection={filters} onChange={setFilters} />
         {!page && request && <p role="status">正在載入公告…</p>}
-        {page?.items.length === 0 && <p>目前沒有公告。</p>}
+        {!hasFilters && page?.items.length === 0 && <p>目前沒有公告。</p>}
+        {hasFilters && page && visibleBulletins?.length === 0 && (
+          <p role="status">
+            {page.nextCursor === null
+              ? "沒有符合篩選條件的公告。"
+              : "已載入的公告中，沒有符合篩選條件的公告。"}
+          </p>
+        )}
         <ul>
-          {page?.items.map((bulletin) => (
+          {visibleBulletins?.map((bulletin) => (
             <li key={bulletin.id}>
               <button
                 type="button"
