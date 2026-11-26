@@ -10,6 +10,8 @@ export const IPC_CHANNELS = {
   getCachedBulletin: "bulletins:cached-detail",
   getBulletin: "bulletins:detail",
   openBulletinSource: "bulletins:open-source",
+  getReadBulletinIds: "bulletins:get-read-ids",
+  setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
 } as const;
@@ -28,6 +30,8 @@ export interface DesktopApi {
   getCachedBulletin(id: number): Promise<BulletinDetail | undefined>;
   getBulletin(id: number): Promise<BulletinDetail>;
   openBulletinSource(id: number): Promise<void>;
+  getReadBulletinIds(): Promise<number[]>;
+  setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
 }

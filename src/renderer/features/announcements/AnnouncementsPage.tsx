@@ -3,7 +3,8 @@ import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../
 import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
-import { BulletinMetadata } from "./bulletin-metadata";
+import { BulletinListRow } from "./BulletinListRow";
+import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
 interface PageRequest {
@@ -18,9 +19,11 @@ export function AnnouncementsPage() {
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
   const [filters, setFilters] = useState<BulletinFilterSelection>({ orgs: [], tags: [] });
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { readIds, readStateFailed, setRead } = useBulletinReadState();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
-  const visibleBulletins = page?.items.filter(({ canonicalOrg, contentTags }) => (
+  const items = (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
     (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
     (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
   ));
@@ -50,32 +53,60 @@ export function AnnouncementsPage() {
     return () => { active = false; };
   }, [cacheLoaded, request]);
 
+  const unreadItems = items.filter(({ id }) => !readIds?.has(id));
+  const visibleItems = unreadOnly ? unreadItems : items;
+
   return (
     <div className="bulletins">
       <section className="bulletin-list" aria-label={messages.feature_announcements}>
         <BulletinFilters selection={filters} onChange={setFilters} />
+        <div className="bulletin-read-controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={unreadOnly}
+              disabled={readIds === undefined}
+              onChange={(event) => setUnreadOnly(event.currentTarget.checked)}
+            />
+            {messages.bulletin_show_unread_only_action}
+          </label>
+          <button
+            type="button"
+            className="bulletin-action"
+            disabled={readIds === undefined || unreadItems.length === 0}
+            onClick={() => setRead(unreadItems.map(({ id }) => id), true)}
+          >
+            {messages.desktop_bulletins_mark_displayed_read}
+          </button>
+        </div>
+        {readStateFailed && <p role="alert">{messages.desktop_bulletins_read_state_failed}</p>}
         {!page && request && <p role="status">{messages.desktop_bulletins_loading}</p>}
         {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
-        {hasFilters && page && visibleBulletins?.length === 0 && (
+        {hasFilters && page && items.length === 0 && (
           <p role="status">
             {page.nextCursor === null
               ? messages.bulletin_no_match_message
               : messages.desktop_bulletins_no_filter_matches_loaded}
           </p>
         )}
+        {unreadOnly && items.length > 0 && visibleItems.length === 0 && (
+          <p>{page?.nextCursor != null
+            ? messages.desktop_bulletins_no_unread_loaded
+            : messages.bulletin_no_unread_title}</p>
+        )}
         <ul>
-          {visibleBulletins?.map((bulletin) => (
-            <li key={bulletin.id}>
-              <button
-                type="button"
-                className="bulletin-row"
-                aria-current={selected?.id === bulletin.id}
-                onClick={() => setSelected(bulletin)}
-              >
-                <strong>{bulletin.title}</strong>
-                <BulletinMetadata bulletin={bulletin} />
-              </button>
-            </li>
+          {visibleItems.map((bulletin) => (
+            <BulletinListRow
+              key={bulletin.id}
+              bulletin={bulletin}
+              selected={selected?.id === bulletin.id}
+              isRead={readIds?.has(bulletin.id)}
+              onOpen={() => {
+                setSelected(bulletin);
+                setRead([bulletin.id], true);
+              }}
+              onSetRead={(isRead) => setRead([bulletin.id], isRead)}
+            />
           ))}
         </ul>
         {failedRequest && (

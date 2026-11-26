@@ -34,7 +34,7 @@ test("公告可複選發布單位與內容標籤", async ({ page, backendHandler
   };
 
   await page.getByRole("button", { name: "公告", exact: true }).click();
-  const rows = page.getByRole("region", { name: "公告", exact: true }).getByRole("list").getByRole("button");
+  const rows = page.getByRole("region", { name: "公告", exact: true }).locator(".bulletin-row");
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/]);
   await page.getByText("篩選公告", { exact: true }).click({ timeout: 3000 });
   await page.getByRole("checkbox", { name: "講座" }).check();
@@ -76,7 +76,7 @@ test("公告篩選無結果時仍可載入更多，並可一次清除所有篩�
   await page.getByRole("button", { name: "載入更多" }).click();
   await expect(page.getByText("沒有符合條件的公告", { exact: true })).toBeVisible();
   const list = page.getByRole("region", { name: "公告", exact: true });
-  const rows = list.getByRole("list").getByRole("button");
+  const rows = list.locator(".bulletin-row");
   await expect(rows).toHaveCount(0);
 
   await page.getByRole("button", { name: "清除所有篩選" }).click();

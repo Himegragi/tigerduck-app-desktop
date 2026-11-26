@@ -10,6 +10,8 @@ const api: DesktopApi = {
   getCachedBulletin: (id) => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletin, id),
   getBulletin: (id) => ipcRenderer.invoke(IPC_CHANNELS.getBulletin, id),
   openBulletinSource: (id) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinSource, id),
+  getReadBulletinIds: () => ipcRenderer.invoke(IPC_CHANNELS.getReadBulletinIds),
+  setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
 };

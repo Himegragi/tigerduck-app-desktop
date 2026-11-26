@@ -233,7 +233,7 @@ test.describe("production bulletin endpoints", () => {
 
     await page.getByRole("button", { name: "公告", exact: true }).click();
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
-    await page.getByRole("button", { name: "開啟原始公告" }).click();
+    await page.getByRole("button", { name: "原文公告" }).click();
 
     expect.soft(backendRequests).toEqual([]);
     await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
