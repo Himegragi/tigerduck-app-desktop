@@ -1,14 +1,9 @@
-import { createHash } from "node:crypto";
 import { isWeekday, type ClassMeeting, type Timetable, type TimetableCourse } from "../../shared/timetable";
 import { courseNumberPattern, isSemester } from "./course-selection";
 
 export interface OwnedTimetable {
   owner: string;
   timetable: Timetable;
-}
-
-export function timetableOwner(studentId: string) {
-  return createHash("sha256").update(studentId).digest("hex");
 }
 
 function isMeeting(value: unknown): value is ClassMeeting {

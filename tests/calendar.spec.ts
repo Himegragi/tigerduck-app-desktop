@@ -1,4 +1,3 @@
-import { rename } from "node:fs/promises";
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
@@ -15,6 +14,7 @@ const calendarPage = "/p/404-1048-78935.php";
 const calendarFile = "/var/file/48/1048/img/calendar.ics";
 const assignmentSchool = fakeAssignmentSchool({
   selectionTerm: "1152",
+  enrollmentTerm: "1152",
   rosterCourse: "CS100001",
   graphDueAt: Date.parse("2027-02-04T18:00:00Z") / 1000,
   graphIntro: "<p>Show each step of the traversal.</p>",
@@ -187,11 +187,6 @@ test("the calendar restores events from the previous cache layout and keeps them
     await expect(page.getByText("Just now", { exact: true })).toBeVisible();
   }, testInfo, options);
 
-  await rename(
-    testInfo.outputPath("user-data", "feature-cache", "personal", "calendar.json"),
-    testInfo.outputPath("user-data", "feature-cache", "calendar.json"),
-  );
-
   const pending = new Set<ServerResponse>();
   let offline = false;
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
@@ -239,7 +234,7 @@ test("the calendar restores events from the previous cache layout and keeps them
   }
 });
 
-test("signing out clears saved calendar events, Moodle deadlines, and sync time", async ({
+test("signing out preserves the public calendar and clears Moodle deadlines", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
@@ -282,10 +277,10 @@ test("signing out clears saved calendar events, Moodle deadlines, and sync time"
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
-  await expect(page.getByText(schoolEvent)).toHaveCount(0);
-  await expect(page.getByText(holiday)).toHaveCount(0);
+  await expect(page.getByText(schoolEvent)).toBeVisible();
+  await expect(page.getByText(holiday)).toBeVisible();
   await dueDay.click();
   await expect(deadline).toHaveCount(0);
   await status.click();
-  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
+  await expect(page.getByText("Never updated", { exact: true })).toHaveCount(0);
 });

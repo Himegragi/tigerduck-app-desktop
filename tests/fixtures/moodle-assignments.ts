@@ -10,6 +10,8 @@ export function fakeAssignmentSchool({
   reportTitle = "Group network report",
   failReportStatus = false,
   selectionTerm = "1142",
+  enrollmentTerm = "1142",
+  networkTerm = enrollmentTerm,
   rosterCourse = "CS200001",
   graphIntro = "",
   graphAttachments = [] as unknown[],
@@ -45,9 +47,9 @@ export function fakeAssignmentSchool({
       case "core_enrol_get_users_courses":
         if (fields.get("userid") !== "42") break;
         return json([
-          course(1, "1142CS100001", "1142 CS100001 Algorithms", 1_770_000_000),
+          course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
-          course(3, "1141CS200001", "1141 CS200001 Networks", 1_755_000_000),
+          course(3, `${networkTerm}CS200001`, `${networkTerm} CS200001 Networks`, 1_755_000_000),
           course(4, "1132CS200001", "1132 CS200001 Previous Networks", 1_740_000_000),
           course(5, "1141CS300001", "1141 CS300001 History"),
         ]);

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { SchoolLoginResult } from "../../shared/desktop-api";
+import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, ssoOrigin } from "./school-http";
@@ -27,9 +28,9 @@ interface SchoolConnection {
   moodleToken: MoodleToken;
 }
 
-interface SchoolSession {
+export interface SchoolSession {
   studentId: string;
-  connection: SchoolConnection;
+  connection?: SchoolConnection;
 }
 
 function credentialFields(fields: URLSearchParams, { studentId, password }: Credentials) {
@@ -141,12 +142,15 @@ async function obtainMoodleToken(http: SchoolHttp, credentials: Credentials): Pr
 
 export class SchoolLogin {
   private readonly credentials: SecureStore<Credentials>;
+  private readonly rememberedAccount: LocalCache<string>;
   private session: SchoolSession | undefined;
   private pending = false;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
 
   constructor(profile: string, private readonly testOrigin?: string) {
+    this.rememberedAccount = new LocalCache(join(profile, "school-account.json"),
+      (value): value is string => typeof value === "string" && !!value.trim() && value.length <= 128);
     this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
   }
 
@@ -154,26 +158,35 @@ export class SchoolLogin {
     return this.session;
   }
 
-  signOut(): Promise<void> {
+  async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
     this.renewal = undefined;
-    return this.credentials.clear();
+    await Promise.all([this.credentials.clear(), this.rememberedAccount.clear()]);
   }
 
   signIn({ studentId, password }: Credentials): Promise<SchoolLoginResult> {
     return this.connect({ studentId: studentId.trim().toUpperCase(), password }, true);
   }
 
-  async restore(): Promise<SchoolSession | undefined> {
+  async restore(online: boolean): Promise<SchoolSession | undefined> {
     const generation = this.sessionGeneration;
+    if (!online) {
+      const account = await this.rememberedAccount.read();
+      if (generation !== this.sessionGeneration || this.session || !account) return undefined;
+      return this.session = { studentId: account.data };
+    }
     const saved = await this.credentials.read();
     if (!saved || generation !== this.sessionGeneration || this.session) return undefined;
     const result = await this.connect(saved, false);
-    return result.ok ? this.session : undefined;
+    if (generation !== this.sessionGeneration) return undefined;
+    if (!result.ok && result.error === "unreachable" && !this.session) {
+      this.session = { studentId: saved.studentId };
+    }
+    return this.session;
   }
 
-  renewSession(session: SchoolSession, expired: SchoolConnection): Promise<SchoolConnection | undefined> {
+  renewSession(session: SchoolSession, expired = session.connection): Promise<SchoolConnection | undefined> {
     if (this.session !== session || this.pending) return Promise.resolve(undefined);
     if (session.connection !== expired) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
@@ -222,12 +235,15 @@ export class SchoolLogin {
         await this.credentials.clear().catch(() => {});
       }
       if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
+      await this.rememberedAccount.update((previous) =>
+        generation === this.sessionGeneration && previous !== studentId ? studentId : undefined).catch(() => {});
+      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
       this.session = { studentId, connection };
       return { ok: true, studentId, passwordSaved };
     } catch (error) {
       if (!remember && generation === this.sessionGeneration &&
           error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
-        await this.credentials.clear().catch(() => {});
+        await Promise.allSettled([this.credentials.clear(), this.rememberedAccount.clear()]);
       }
       return { ok: false, error: error instanceof SchoolRequestError ? error.kind : "school-unavailable" };
     } finally {

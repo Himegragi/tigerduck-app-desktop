@@ -76,9 +76,9 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   const school = fakeAssignmentSchool({
     graphAttachments: [
       {
-        filename: "Traversal notes.txt",
-        fileurl: "https://moodle2.ntust.edu.tw/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20notes.txt?token=stale",
-        mimetype: "text/plain",
+        filename: "Traversal map.png",
+        fileurl: "https://moodle2.ntust.edu.tw/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20map.png?token=stale",
+        mimetype: "image/png",
       },
       { filename: "Untrusted notes.txt", fileurl: "https://example.org/pluginfile.php/notes.txt" },
     ],
@@ -87,14 +87,14 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
     if (!request.url?.startsWith("/webservice/pluginfile.php/")) return school(request, response);
     const body = [];
     for await (const chunk of request) body.push(chunk);
-    if (request.url !== "/webservice/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20notes.txt" ||
+    if (request.url !== "/webservice/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20map.png" ||
         request.method !== "POST" || new URLSearchParams(Buffer.concat(body).toString()).get("token") !==
         "fixture-webservice-token") {
       return response.writeHead(400).end();
     }
-    response.writeHead(200, { "content-type": "text/plain" });
+    response.writeHead(200, { "content-type": "image/png" });
     if (++downloads === 1) {
-      response.end("Start at the root node.");
+      response.end(Buffer.from("89504e470d0a1a0a", "hex"));
     } else {
       response.once("close", disconnected.resolve);
       response.write("Incomplete attachment");
@@ -104,7 +104,7 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   await desktop.evaluate(({ shell }) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
     shell.openPath = async (path) => {
-      Reflect.set(shell, "testOpenedAttachment", { path, contents: await fs.readFile(path, "utf8") });
+      Reflect.set(shell, "testOpenedAttachment", { path, contents: await fs.readFile(path, "hex") });
       return "";
     };
   });
@@ -113,11 +113,11 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
   await expect(page.getByText("Attachments", { exact: true })).toBeVisible({ timeout: 2500 });
   await expect(page.getByText("Untrusted notes.txt")).toHaveCount(0);
-  const attachment = page.getByRole("button", { name: "Traversal notes.txt", exact: true });
+  const attachment = page.getByRole("button", { name: "Traversal map.png", exact: true });
   await attachment.click();
   const openedFile = () => desktop.evaluate(({ shell }) =>
     Reflect.get(shell, "testOpenedAttachment") as { path: string; contents: string } | undefined);
-  await expect.poll(openedFile).toMatchObject({ contents: "Start at the root node." });
+  await expect.poll(openedFile).toMatchObject({ contents: "89504e470d0a1a0a" });
   const opened = (await openedFile())!;
   const personalCache = testInfo.outputPath("user-data", "feature-cache", "personal");
   expect(dirname(dirname(opened.path))).toBe(testInfo.outputPath(
@@ -131,6 +131,38 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
   await disconnected.promise;
   await expect(stat(personalCache)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("an attachment with a safe extension and MIME type still requires saving if its bytes do not match", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = fakeAssignmentSchool({
+    graphAttachments: [{
+      filename: "Map.png",
+      fileurl: "https://moodle2.ntust.edu.tw/pluginfile.php/87/mod_assign/introattachment/0/Map.png",
+      mimetype: "image/png",
+    }],
+  });
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/pluginfile.php/")) return school(request, response);
+    response.writeHead(200, { "content-type": "image/png" }).end("<script>example</script>");
+  };
+  await desktop.evaluate(({ dialog, shell }) => {
+    dialog.showSaveDialog = async (options) => {
+      Reflect.set(dialog, "testSavePath", "defaultPath" in options ? options.defaultPath : undefined);
+      return { canceled: true, filePath: "" };
+    };
+    shell.openPath = async () => {
+      Reflect.set(shell, "testOpenedUnsafeAttachment", true);
+      return "";
+    };
+  });
+  await signInFromAssignments(page);
+  await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+  await page.getByRole("button", { name: "Map.png", exact: true }).click();
+  await expect.poll(() => desktop.evaluate(({ dialog }) => Reflect.get(dialog, "testSavePath"))).toBe("Map.png");
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUnsafeAttachment"))).toBeUndefined();
 });
 
 test("assignments show the teaching term and school roster with formal Moodle submission status", async ({
@@ -289,23 +321,37 @@ test("assignments open from the cache while offline and update when Moodle is re
   await expect(page.getByText("Just now", { exact: true })).toBeVisible();
 });
 
-test("a selection-term rollover keeps the teaching-term school roster", async ({
+test("assignments combine the cached school roster and live Moodle courses during a selection outage", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
-  schoolHandler.respond = fakeAssignmentSchool();
+  const moodle = fakeAssignmentSchool({ networkTerm: "1141" });
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/QueryCourse/api//courses") {
+      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+        { CourseNo: "CS200001", Semester: "1142", CourseName: "Networks", Node: "M1", ClassRoomNo: "TR-501" },
+      ]));
+    }
+    return moodle(request, response);
+  };
   await signInFromAssignments(page);
+  await expect(page.getByText("Graph traversal", { exact: true })).toBeVisible();
+  await expect(page.getByText("Group network report", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("table").getByRole("button", { name: /Networks/ })).toBeVisible();
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/QueryCourse/api/semestersinfo" || request.url === "/ChooseList/D01/D01") {
+      return request.socket.destroy();
+    }
+    return moodle(request, response);
+  };
+  await openAssignments(page);
+
+  await expect(page.getByText("Graph traversal", { exact: true })).toBeVisible();
   await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
-
-  schoolHandler.respond = fakeAssignmentSchool({
-    selectionTerm: "1151",
-    rosterCourse: "CS300001",
-    reportTitle: "Updated group network report",
-  });
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-
-  await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
   await expect(page.getByText("Old history homework", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
 });
 
 test("signing out clears saved assignments and their last successful update", async ({

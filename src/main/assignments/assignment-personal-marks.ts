@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { accountCacheKey } from "../account-cache-key";
 import { isAssignmentPersonalMark, type AssignmentPersonalMark, type AssignmentPersonalMarks } from "../../shared/assignment-personal-marks";
 import type { LocalCache } from "../local-cache";
 
@@ -44,10 +44,6 @@ export function isSavedAssignmentPersonalMarks(value: unknown): value is SavedMa
     /^[a-f0-9]{64}$/.test(account) && (isMarks(marks) || isMarkState(marks)));
 }
 
-function accountKey(studentId: string) {
-  return createHash("sha256").update(studentId).digest("hex");
-}
-
 function markState(saved: SavedMarks[string] | undefined): AssignmentMarkState {
   return saved && "pending" in saved ? saved : { marks: saved ?? {}, pending: {} };
 }
@@ -57,27 +53,31 @@ export class AssignmentPersonalMarkStore {
 
   constructor(private readonly cache: LocalCache<SavedMarks>) {}
 
-  async read(studentId: string): Promise<AssignmentPersonalMarks> {
-    return (await this.readState(studentId)).marks;
+  async read(studentId: string, isCurrent: () => boolean): Promise<AssignmentPersonalMarks> {
+    const state = await this.readState(studentId, isCurrent);
+    if (!isCurrent()) throw new Error("School session changed");
+    return state.marks;
   }
 
-  async readState(studentId: string): Promise<AssignmentMarkState> {
+  async readState(studentId: string, isCurrent: () => boolean): Promise<AssignmentMarkState> {
     await this.pendingWrite.catch(() => {});
+    if (!isCurrent()) throw new Error("School session changed");
     const saved = await this.cache.read();
-    return markState(saved?.data[accountKey(studentId)]);
+    if (!isCurrent()) throw new Error("School session changed");
+    return markState(saved?.data[accountCacheKey(studentId)]);
   }
 
-  set(studentId: string, id: number, mark: AssignmentPersonalMark | null): Promise<void> {
+  set(studentId: string, id: number, mark: AssignmentPersonalMark | null, isCurrent: () => boolean): Promise<void> {
     const editedAt = new Date().toISOString();
-    return this.update(studentId, (previous) => ({
+    return this.update(studentId, (previous) => isCurrent() ? ({
       ...previous,
       marks: withMark(previous.marks, id, mark),
       pending: { ...previous.pending, [id]: { mark, editedAt } },
-    }));
+    }) : undefined);
   }
 
   update(studentId: string, next: (previous: AssignmentMarkState) => AssignmentMarkState | undefined) {
-    const account = accountKey(studentId);
+    const account = accountCacheKey(studentId);
     const write = this.cache.update((previous) => {
       const state = next(markState(previous?.[account]));
       return state && { ...previous, [account]: state };

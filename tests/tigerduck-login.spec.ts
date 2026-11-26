@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { readFile, readdir } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession as loginResponse } from "./fixtures/school-login";
@@ -93,21 +92,29 @@ test("TigerDuck automatically refreshes an expired access token and uses the rot
   ]);
 });
 
-test("a lost refresh response can be retried only once across app restarts", async ({
+test("a lost refresh response is retried once and TigerSync recovers through a fresh exchange", async ({
   schoolHandler, backendHandler, backendOrigin, schoolOrigin, systemLanguages,
 }, testInfo) => {
   test.skip(process.platform !== "win32", "Uses a real Windows DPAPI profile to verify persistent sessions.");
   schoolHandler.respond = fakeSchoolLogin();
   const refreshes: unknown[] = [];
+  let recovered = false;
+  const authorization: string[] = [];
   backendHandler.respond = async (request, response) => {
     if (request.url === "/v4/auth/login") {
       response.writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ ...loginResponse, expires_in: 0 }));
+        .end(JSON.stringify(recovered ? {
+          ...loginResponse, access_token: "fresh-access", refresh_token: "fresh-refresh",
+        } : { ...loginResponse, expires_in: 0 }));
     } else if (request.url === "/v4/auth/refresh") {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       refreshes.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      recovered = refreshes.length >= 2;
       request.socket.destroy();
+    } else if (request.url?.endsWith("/preferences")) {
+      if (request.headers.authorization) authorization.push(request.headers.authorization);
+      response.writeHead(200, { "content-type": "application/json" }).end("{}");
     } else {
       response.writeHead(404).end();
     }
@@ -125,9 +132,9 @@ test("a lost refresh response can be retried only once across app restarts", asy
     await expect.poll(() => refreshes.length).toBe(2);
   }, testInfo, options);
   await withDesktop(async (desktop) => {
-    await desktop.firstWindow();
-    // An already-expired saved token would otherwise refresh on launch.
-    await delay(750);
+    const page = await desktop.firstWindow();
+    await expect(page.getByRole("status")).toHaveText(`Signed in as ${fakeStudentId}`);
+    await expect.poll(() => authorization).toContain("Bearer fresh-access");
     expect(refreshes).toEqual([
       { refresh_token: "fixture-refresh-token" },
       { refresh_token: "fixture-refresh-token" },

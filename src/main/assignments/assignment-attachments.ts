@@ -1,7 +1,7 @@
 import { app, dialog, shell } from "electron";
 import { createHash } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { AssignmentAttachment } from "../../shared/assignments";
@@ -15,10 +15,22 @@ export interface StoredAttachment extends AssignmentAttachment {
 
 const pluginFilePath = /^\/(?:webservice\/)?pluginfile\.php\/(.+)$/;
 const webservicePath = /^\/webservice\/pluginfile\.php\/.+/;
-const documentExtensions = new Set([
-  ".pdf", ".txt", ".csv", ".md", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods",
-  ".ppt", ".pptx", ".odp", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+const viewerFormats = new Map([
+  [".png", { mime: "image/png", signature: Buffer.from("89504e470d0a1a0a", "hex") }],
+  [".jpg", { mime: "image/jpeg", signature: Buffer.from("ffd8ff", "hex") }],
+  [".jpeg", { mime: "image/jpeg", signature: Buffer.from("ffd8ff", "hex") }],
 ]);
+
+async function hasSignature(path: string, expected: Buffer) {
+  const file = await open(path, "r");
+  try {
+    const actual = Buffer.alloc(expected.length);
+    const { bytesRead } = await file.read(actual);
+    return bytesRead === expected.length && actual.equals(expected);
+  } finally {
+    await file.close();
+  }
+}
 
 function mimeType(value: string | null) {
   return value?.split(";")[0].trim().toLowerCase() ?? "";
@@ -76,20 +88,22 @@ export class AssignmentAttachments {
   async open(attachment: StoredAttachment, token: string, isCurrent: () => boolean) {
     if (!isCurrent()) throw new Error("Assignment unavailable");
     const extension = extname(attachment.name).toLowerCase();
-    const openInViewer = documentExtensions.has(extension);
+    const viewer = viewerFormats.get(extension);
     const signal = AbortSignal.any([this.account.signal, AbortSignal.timeout(60_000)]);
-    const { directory, path } = await this.track(this.download(
-      attachment, token, openInViewer ? `attachment${extension}` : "download", signal,
+    const { directory, path, served } = await this.track(this.download(
+      attachment, token, viewer ? `attachment${extension}` : "download", signal,
     ));
     let opened = false;
     try {
+      if (!isCurrent()) throw new Error("Assignment unavailable");
+      const openInViewer = viewer && viewer.mime === served && await hasSignature(path, viewer.signature);
       if (!isCurrent()) throw new Error("Assignment unavailable");
       if (openInViewer) {
         if (await shell.openPath(path)) throw new Error("Attachment unavailable");
         opened = true;
       } else {
         const filename = attachment.name.replace(/[^\p{L}\p{M}\p{N} ._()-]/gu, "_").replace(/[. ]+$/, "");
-        const destination = await dialog.showSaveDialog({ defaultPath: filename || "attachment" });
+        const destination = await dialog.showSaveDialog({ defaultPath: filename || undefined });
         if (!destination.canceled && destination.filePath && isCurrent()) {
           await this.track(copyFile(path, destination.filePath));
         }
@@ -121,13 +135,13 @@ export class AssignmentAttachments {
       });
       const served = mimeType(response.headers.get("content-type"));
       const expected = attachment.mimeType === "document/unknown" ? "" : attachment.mimeType;
-      const isFile = expected ? served === expected : served !== "text/html" && served !== "application/json";
+      const isFile = served === expected || (served !== "text/html" && served !== "application/json");
       if (response.status !== 200 || !response.body || !isFile) {
         await response.body?.cancel();
         throw new Error("Attachment unavailable");
       }
       await pipeline(response.body, createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
-      return { directory, path };
+      return { directory, path, served };
     } catch (error) {
       await rm(directory, { recursive: true, force: true }).catch(() => {});
       throw error;

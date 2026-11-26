@@ -3,12 +3,12 @@ import type { Assignment } from "../../shared/assignments";
 import type { TigerSyncCategory } from "../../shared/tigersync";
 import { AssignmentPersonalMarkStore, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
 import type { Assignments } from "../assignments/assignments";
-import type { SchoolLogin } from "../school/school-login";
+import type { SchoolSession } from "../school/school-login";
 import { moodleOrigin } from "../school/school-http";
 import { isRecord } from "../timetable/course-selection";
-import { editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
+import { checkSyncAccount, editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
 
-type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
+import type { SyncPass } from "./sync-pass";
 
 function assignmentId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -98,28 +98,28 @@ export class AssignmentMarkSync {
   }
 
   async sync(
-    session: SchoolSession, account: SyncAccount, changed: () => void, reenabled: TigerSyncCategory[],
-    finishChecks: (checked: TigerSyncCategory[]) => Promise<void>,
+    { session, account, reenabled, finishChecks }: SyncPass, changed: () => void,
   ) {
+    checkSyncAccount(account);
     const conflict = this.conflict(session);
     if (conflict) {
       if (conflict.ids) await this.sendEdits(session, account, changed);
       return;
     }
-    const previous = await this.store.readState(account.studentId);
+    const previous = await this.store.readState(account.studentId, account.isCurrent);
+    checkSyncAccount(account);
     const checking = reenabled.includes(category);
     const answer = this.answer?.session === session ? this.answer : undefined;
-    let pull = await this.client.pull(account, previous.revision,
-      ({ entity_type }) => entity_type === "assignment_override" || entity_type === "assignment");
-    if ((checking || answer) && !pull.snapshot) pull = await this.client.pull(account, undefined, () => true);
-    const { revision, snapshot } = pull;
+    const { revision, snapshot } = await this.client.pullForConflict(account, previous.revision,
+      ({ entity_type }) => entity_type === "assignment_override" || entity_type === "assignment", checking || !!answer);
+    checkSyncAccount(account);
     if (snapshot || revision !== previous.revision) {
       const remote = snapshot && snapshotMarks(snapshot);
       const editedAt = new Date().toISOString();
       let nextConflict: MarkConflict | undefined;
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       await this.store.update(account.studentId, (current) => {
-        if (account.signal.aborted) return;
+        if (!account.isCurrent()) return;
         if (!remote) return { ...current, revision };
         const ids = new Set([...Object.keys(remote), ...Object.keys(current.marks)]);
         const differences = [...ids].map(Number).filter((id) => remote[id] !== current.marks[id]);
@@ -160,7 +160,7 @@ export class AssignmentMarkSync {
         }
         return { marks, pending, revision };
       });
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       if (nextConflict) {
         this.pendingConflict = nextConflict;
         changed();
@@ -168,26 +168,29 @@ export class AssignmentMarkSync {
         return;
       }
       if (checking) await finishChecks([category]);
+      checkSyncAccount(account);
       if (this.answer === answer) this.answer = undefined;
-      if (remote && !account.signal.aborted) changed();
+      if (remote && account.isCurrent()) changed();
     }
     await this.sendEdits(session, account, changed);
   }
 
   private async sendEdits(session: SchoolSession, account: SyncAccount, changed: () => void) {
-    const { pending } = await this.store.readState(account.studentId);
+    const { pending } = await this.store.readState(account.studentId, account.isCurrent);
+    checkSyncAccount(account);
     for (const [id, edit] of Object.entries(pending)) {
       const mark = await this.send(session, account, Number(id), edit);
+      checkSyncAccount(account);
       if (mark === undefined) continue;
-      account.signal.throwIfAborted();
       await this.store.update(account.studentId, (current) => {
         const latest = current.pending[id];
-        if (account.signal.aborted || latest?.editedAt !== edit.editedAt || latest.mark !== edit.mark) return;
+        if (!account.isCurrent() || latest?.editedAt !== edit.editedAt || latest.mark !== edit.mark) return;
         const pending = { ...current.pending };
         delete pending[id];
         return { ...current, pending, marks: withMark(current.marks, id, mark) };
       });
-      if (!account.signal.aborted && mark !== edit.mark) changed();
+      checkSyncAccount(account);
+      if (mark !== edit.mark) changed();
     }
   }
 
@@ -201,10 +204,12 @@ export class AssignmentMarkSync {
     } catch (error) {
       if (!missingAssignment(error)) throw error;
       const assignment = await this.assignments.find(id, session);
+      checkSyncAccount(account);
       if (!assignment) return;
       await this.client.request(account, "/sync/assignments/upload", {
         method: "POST", body: () => ({ assignments: [assignmentUpload(assignment)] }),
       });
+      checkSyncAccount(account);
       try {
         reply = await patch();
       } catch (retryError) {
@@ -212,6 +217,7 @@ export class AssignmentMarkSync {
         throw retryError;
       }
     }
+    checkSyncAccount(account);
     const mark = serverMark(reply.local_status);
     if (mark === undefined) throw new Error("Invalid TigerSync assignment mark reply");
     return mark;

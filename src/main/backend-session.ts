@@ -62,6 +62,8 @@ export class BackendSession {
   private hasStoredSession = false;
   private session: Session | undefined;
   private pending: Promise<void>;
+  private lastExchangeFailure?: { studentId: string; at: number };
+  private revokedStudent?: string;
   private refreshTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -75,15 +77,31 @@ export class BackendSession {
     this.pending = this.restore();
   }
 
-  signIn(credentials: MoodleSignIn): Promise<BackendSignInError | undefined> {
-    return this.enqueue(() => this.exchangeMoodleToken(credentials));
+  signIn(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
+    return this.enqueue(() => {
+      if (!isCurrent()) return Promise.resolve("backend-unavailable");
+      this.revokedStudent = undefined;
+      return this.exchange(credentials, isCurrent);
+    });
   }
 
-  resume(credentials: MoodleSignIn): Promise<BackendSignInError | undefined> {
+  resume(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
     return this.enqueue(() => {
-      if (this.session?.studentId === credentials.studentId) return Promise.resolve(undefined);
-      return this.exchangeMoodleToken(credentials);
+      if (!isCurrent() || this.revokedStudent === credentials.studentId) return Promise.resolve(undefined);
+      const { session, lastExchangeFailure } = this;
+      if (session?.studentId === credentials.studentId && session.refreshSends < maxRefreshSends) {
+        return Promise.resolve(undefined);
+      }
+      if (lastExchangeFailure?.studentId === credentials.studentId &&
+          Date.now() - lastExchangeFailure.at < refreshRetryDelay) return Promise.resolve(undefined);
+      return this.exchange(credentials, isCurrent);
     });
+  }
+
+  private async exchange(credentials: MoodleSignIn, isCurrent: () => boolean) {
+    const error = await this.exchangeMoodleToken(credentials, isCurrent);
+    if (isCurrent()) this.lastExchangeFailure = error ? { studentId: credentials.studentId, at: Date.now() } : undefined;
+    return error;
   }
 
   getAuthorization() {
@@ -97,10 +115,10 @@ export class BackendSession {
     });
   }
 
-  refreshAuthorization(rejectedToken: string, account: { studentId: string; signal: AbortSignal }) {
+  refreshAuthorization(rejectedToken: string, account: { studentId: string; isCurrent(): boolean }) {
     return this.enqueue(async () => {
       const session = this.session;
-      if (!account.signal.aborted && session?.studentId === account.studentId &&
+      if (account.isCurrent() && session?.studentId === account.studentId &&
           session.accessToken === rejectedToken && session.refreshSends < maxRefreshSends) {
         await this.refresh(session);
       }
@@ -148,12 +166,16 @@ export class BackendSession {
     this.scheduleRefresh(session);
   }
 
-  private async exchangeMoodleToken({ studentId, moodleToken }: MoodleSignIn): Promise<BackendSignInError | undefined> {
+  private async exchangeMoodleToken(
+    { studentId, moodleToken }: MoodleSignIn, isCurrent: () => boolean,
+  ): Promise<BackendSignInError | undefined> {
     try {
       await this.clearSession();
+      if (!isCurrent()) return "backend-unavailable";
       await this.installId.update((id) => id ? undefined : randomUUID());
+      if (!isCurrent()) return "backend-unavailable";
       const clientDeviceId = (await this.installId.read())?.data;
-      if (!clientDeviceId) return "backend-unavailable";
+      if (!clientDeviceId || !isCurrent()) return "backend-unavailable";
 
       const response = await this.postAuth("login", {
         student_id: studentId,
@@ -166,6 +188,7 @@ export class BackendSession {
         },
       });
       const value = await response.json() as Record<string, unknown>;
+      if (!isCurrent()) return "backend-unavailable";
       if (!response.ok) {
         if (value.error === "moodle_unreachable") return "moodle-unreachable";
         if (value.error === "moodle_verification_failed") return "moodle-verification-failed";
@@ -216,9 +239,12 @@ export class BackendSession {
         return;
       }
       if (response.status === 401) {
+        const error = await response.json().catch(() => undefined);
+        if (error?.error === "session_revoked") this.revokedStudent = session.studentId;
         await this.clearSession();
         return;
       }
+      await response.body?.cancel();
     } catch {
       // A later request may recover a rotated pair whose response was lost.
     }

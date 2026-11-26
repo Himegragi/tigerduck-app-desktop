@@ -1,20 +1,19 @@
+import { accountCacheKey } from "../account-cache-key";
 import {
-  courseDisplayNameLimit, courseOverrideKey, type CourseLanguage, type CourseOverride, type CourseOverrideField,
+  courseOverrideKey, type CourseLanguage, type CourseOverride, type CourseOverrideField,
   type CourseOverrides,
 } from "../../shared/course-overrides";
 import { periods, weekdays, type CachedTimetable, type TimetableCourse } from "../../shared/timetable";
 import { syncEnabled, type TigerSyncCategory, type TigerSyncConflict, type TigerSyncPreferences } from "../../shared/tigersync";
 import type { LocalCache } from "../local-cache";
-import type { SchoolLogin } from "../school/school-login";
+import type { SchoolSession } from "../school/school-login";
 import { courseNumberPattern, isRecord, isSemester } from "../timetable/course-selection";
-import type { LocalCourseOverrides } from "../timetable/course-overrides";
+import { isCourseColor, isCourseDisplayName, type LocalCourseOverrides } from "../timetable/course-overrides";
 import type { SchoolTimetable } from "../timetable/timetable";
-import { isOwnedTimetable, timetableOwner } from "../timetable/timetable-cache";
-import { editAge, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
+import { isOwnedTimetable } from "../timetable/timetable-cache";
+import { checkSyncAccount, editAge, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
 
-type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
-type Field = CourseLanguage | "color";
-const fields = ["en", "zh", "color"] as const;
+import type { SyncPass } from "./sync-pass";
 
 interface RemoteTerm {
   courses: TimetableCourse[];
@@ -116,39 +115,53 @@ function parseRoster(rows: unknown[], tombstones: unknown[]) {
   return terms;
 }
 
-function fieldOf(course: CourseOverride | undefined, field: Field) {
-  return field === "color" ? course?.color : course?.names[field];
+interface OverrideField {
+  category: TigerSyncCategory;
+  conflictsWithEmptyServerValue: boolean;
+  get(course: CourseOverride | undefined): CourseOverrideField | undefined;
+  set(course: CourseOverride, value: CourseOverrideField): void;
+  decode(row: Record<string, unknown>): [unknown, unknown];
+  validate(value: string): boolean;
+  payload(value: string): object;
 }
 
-function setField(course: CourseOverride, field: Field, value: CourseOverrideField) {
-  if (field === "color") course.color = value;
-  else course.names[field] = value;
+function localizedName(locale: CourseLanguage): OverrideField {
+  return {
+    category: "sync_course_names",
+    conflictsWithEmptyServerValue: true,
+    get: (course) => course?.names[locale],
+    set: (course, value) => { course.names[locale] = value; },
+    decode: ({ custom_names: names, custom_names_hlc: clocks }) => [
+      isRecord(names) ? names[locale] : undefined,
+      isRecord(clocks) ? clocks[locale] : undefined,
+    ],
+    validate: isCourseDisplayName,
+    payload: (value) => ({ custom_name: value, locale }),
+  };
 }
 
-function readServerField(row: Record<string, unknown>, field: Field, fallback: string): CourseOverrideField | undefined {
-  const names = isRecord(row.custom_names) ? row.custom_names : {};
-  const nameClocks = isRecord(row.custom_names_hlc) ? row.custom_names_hlc : {};
-  const raw = field === "color" ? row.color_hex : names[field];
-  const clock = field === "color" ? row.color_hex_hlc : nameClocks[field];
+const fields: OverrideField[] = [
+  localizedName("en"),
+  localizedName("zh"),
+  {
+    category: "sync_course_colors",
+    conflictsWithEmptyServerValue: false,
+    get: (course) => course?.color,
+    set: (course, value) => { course.color = value; },
+    decode: (row) => [typeof row.color_hex === "string" ? row.color_hex.toLowerCase() : row.color_hex, row.color_hex_hlc],
+    validate: isCourseColor,
+    payload: (value) => ({ color_hex: value }),
+  },
+];
+
+function readServerField(row: Record<string, unknown>, field: OverrideField, fallback: string): CourseOverrideField | undefined {
+  const [raw, clock] = field.decode(row);
   const editedAt = isRevision(clock) && clock <= 8_640_000_000_000_000
     ? new Date(Math.floor(clock / 1000)).toISOString() : fallback;
   if (raw === "" || raw === null) return { value: null, editedAt, synced: true };
   if (typeof raw !== "string") return undefined;
   const value = raw.trim();
-  if (field === "color") {
-    if (!/^#[a-f\d]{6}$/i.test(value)) return undefined;
-    return { value: value.toLowerCase(), editedAt, synced: true };
-  }
-  if (value.length > courseDisplayNameLimit || !value || /[\r\n]/.test(value)) return undefined;
-  return { value, editedAt, synced: true };
-}
-
-function enabled(preferences: TigerSyncPreferences, field: Field) {
-  return syncEnabled(preferences, categoryOf(field));
-}
-
-function categoryOf(field: Field) {
-  return field === "color" ? "sync_course_colors" : "sync_course_names";
+  return field.validate(value) ? { value, editedAt, synced: true } : undefined;
 }
 
 function findConflicts(
@@ -158,11 +171,11 @@ function findConflicts(
   const categories = new Set<TigerSyncCategory>();
   for (const key of new Set([...Object.keys(local), ...Object.keys(pulled)])) {
     for (const field of fields) {
-      const category = categoryOf(field);
-      const localValue = fieldOf(local[key], field)?.value ?? null;
-      const remoteValue = fieldOf(pulled[key], field)?.value ?? null;
+      const category = field.category;
+      const localValue = field.get(local[key])?.value ?? null;
+      const remoteValue = field.get(pulled[key])?.value ?? null;
       if (checked.includes(category) && localValue !== remoteValue &&
-          (field !== "color" || remoteValue !== null)) categories.add(category);
+          (field.conflictsWithEmptyServerValue || remoteValue !== null)) categories.add(category);
     }
   }
   let localOnlyCourses = 0;
@@ -219,10 +232,13 @@ export class CourseSync {
     this.schoolRead = undefined;
   }
 
-  async readTimetable(studentId: string): Promise<CachedTimetable | undefined> {
+  async readTimetable(session: SchoolSession, isCurrent: () => boolean): Promise<CachedTimetable | undefined> {
+    if (!isCurrent()) return undefined;
     const school = await this.timetable.readCached();
+    if (!isCurrent()) return undefined;
     const saved = await this.progress.read();
-    if (saved?.data.owner !== timetableOwner(studentId)) return school;
+    if (!isCurrent()) return undefined;
+    if (saved?.data.owner !== accountCacheKey(session.studentId)) return school;
     const semester = school?.data.semester ?? Object.keys(saved.data.terms).sort().at(-1);
     const term = semester && saved.data.terms[semester];
     if (!semester || !term) return school;
@@ -241,10 +257,9 @@ export class CourseSync {
   }
 
   async sync(
-    session: SchoolSession, account: SyncAccount, preferences: TigerSyncPreferences, changed: () => void,
-    reenabled: TigerSyncCategory[],
-    finishChecks: (checked: TigerSyncCategory[]) => Promise<void>,
+    { session, account, reenabled, finishChecks }: SyncPass, preferences: TigerSyncPreferences, changed: () => void,
   ) {
+    checkSyncAccount(account);
     if (!syncEnabled(preferences, "sync_courses")) return;
     const pending = this.conflict(session);
     if (pending) {
@@ -253,17 +268,17 @@ export class CourseSync {
       await this.sendEdits(session, account, available, changed);
       return;
     }
-    const isCurrent = () => !account.signal.aborted;
-    const owner = timetableOwner(session.studentId);
+    const { isCurrent } = account;
+    const owner = accountCacheKey(session.studentId);
     const saved = (await this.progress.read())?.data;
+    checkSyncAccount(account);
     const previous = saved?.owner === owner ? saved : undefined;
     const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
       .filter((category) => syncEnabled(preferences, category));
     const checked = categories.filter((category) => reenabled.includes(category));
-    let pull = await this.client.pull(account, previous?.revision,
-      (change) => change.entity_type === "course" || change.entity_type === "course_override");
-    if (checked.length && !pull.snapshot) pull = await this.client.pull(account, undefined, () => true);
-    const { revision, snapshot } = pull;
+    const { revision, snapshot } = await this.client.pullForConflict(account, previous?.revision,
+      (change) => change.entity_type === "course" || change.entity_type === "course_override", checked.length > 0);
+    checkSyncAccount(account);
     let serverRosterFor = previous?.serverRosterFor;
 
     if (snapshot) {
@@ -281,7 +296,7 @@ export class CourseSync {
         const course: CourseOverride = { names: {} };
         for (const field of fields) {
           const value = readServerField(row, field, receivedAt);
-          if (value) setField(course, field, value);
+          if (value) field.set(course, value);
         }
         pulled[key] = course;
       }
@@ -289,8 +304,9 @@ export class CourseSync {
       const priorChecks = checked.filter((category) => previous?.synced?.includes(category));
       if (priorChecks.length && !answer) {
         const local = await this.overrides.read();
-        const localTimetable = await this.readTimetable(session.studentId);
-        account.signal.throwIfAborted();
+        checkSyncAccount(account);
+        const localTimetable = await this.readTimetable(session, isCurrent);
+        checkSyncAccount(account);
         const conflict = findConflicts(local, pulled, priorChecks, localTimetable, terms);
         if (conflict.categories.length) {
           this.pending = { session, conflict };
@@ -298,20 +314,16 @@ export class CourseSync {
           return;
         }
       }
+      let resetRoster: CachedTimetable | undefined;
       if (answer?.categories.includes("sync_courses")) {
         const school = await this.timetable.readCached();
-        if (school && answer.keepLocal) {
-          const remote = terms[school.data.semester];
-          const local = await this.readTimetable(session.studentId);
-          if (remote && local) {
-            await this.keepLocalRoster(account, local, remote);
-            const localNos = new Set(local.data.courses.map(({ courseNo }) => courseNo));
-            terms[school.data.semester] = {
-              courses: local.data.courses,
-              dropped: {},
-              hidden: remote.courses.map(({ courseNo }) => courseNo).filter((number) => !localNos.has(number)),
-            };
-          }
+        checkSyncAccount(account);
+        if (school?.data.courses.length && answer.keepLocal) {
+          await this.keepLocalRoster(account, school);
+          checkSyncAccount(account);
+          resetRoster = school;
+          this.upload = { session, digest: JSON.stringify(rosterUpload(school)) };
+          terms[school.data.semester] = { courses: school.data.courses, dropped: {}, hidden: [] };
         }
         serverRosterFor = !answer.keepLocal && school ? rosterMembership(school) : undefined;
       }
@@ -319,32 +331,39 @@ export class CourseSync {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
           for (const field of fields) {
-            if (!enabled(preferences, field)) continue;
-            const local = fieldOf(course, field);
-            const value = fieldOf(pulled[key], field);
-            if (answer?.categories.includes(categoryOf(field))) {
+            if (!syncEnabled(preferences, field.category)) continue;
+            const local = field.get(course);
+            const value = field.get(pulled[key]);
+            const needsResend = resetRoster?.data.courses.some(({ courseNo }) =>
+              key === courseOverrideKey(resetRoster.data.semester, courseNo)) && field.category === "sync_course_names";
+            if (needsResend && local?.value) {
+              field.set(course, { value: local.value, editedAt: receivedAt });
+            } else if (answer?.categories.includes(field.category)) {
               if (answer.keepLocal && (local?.value ?? null) !== (value?.value ?? null)) {
-                setField(course, field, { value: local?.value ?? null, editedAt: receivedAt });
+                field.set(course, { value: local?.value ?? null, editedAt: receivedAt });
               } else {
-                setField(course, field, value ?? { value: null, editedAt: receivedAt, synced: true });
+                field.set(course, value ?? { value: null, editedAt: receivedAt, synced: true });
               }
             } else if (value && (!local || local.synced)) {
-              setField(course, field, value);
+              field.set(course, value);
             } else if (!value && local?.synced) {
-              setField(course, field, { value: null, editedAt: receivedAt, synced: true });
+              field.set(course, { value: null, editedAt: receivedAt, synced: true });
             }
           }
         }
       });
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
       await this.progress.write({ owner, revision: answer?.keepLocal ? undefined : revision, terms, synced, serverRosterFor });
+      checkSyncAccount(account);
       if (checked.length) await finishChecks(checked);
+      checkSyncAccount(account);
       if (this.answer === answer) this.answer = undefined;
       if (isCurrent()) changed();
     } else if (previous && revision !== previous.revision) {
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       await this.progress.write({ ...previous, revision });
+      checkSyncAccount(account);
     }
 
     const school = this.schoolRead?.session === session ? this.schoolRead.snapshot : undefined;
@@ -354,64 +373,55 @@ export class CourseSync {
       const requested = Array.isArray(snapshot?.roster_requests) && snapshot.roster_requests.includes(school.data.semester);
       if (requested || this.upload?.session !== session || this.upload.digest !== digest) {
         await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => upload });
+        checkSyncAccount(account);
         this.upload = { session, digest };
       }
     }
     await this.sendEdits(session, account, preferences, changed);
   }
 
-  private async keepLocalRoster(account: SyncAccount, local: CachedTimetable, remote: RemoteTerm) {
-    const localNos = new Set(local.data.courses.map(({ courseNo }) => courseNo));
-    const remoteNos = new Set(remote.courses.map(({ courseNo }) => courseNo));
-    const upload = rosterUpload(local);
-    const adds = [...localNos].filter((number) => !remoteNos.has(number));
-    for (let start = 0; start < adds.length; start += 50) {
-      await this.client.request(account, "/sync/courses/upload", {
-        method: "POST",
-        body: () => ({
-          courses: upload.courses,
-          adds: adds.slice(start, start + 50).map((number) =>
-            ({ course_key: courseOverrideKey(local.data.semester, number), age_ms: 0 })),
-        }),
-      });
-    }
-    for (const number of remoteNos) {
-      if (localNos.has(number)) continue;
-      const key = encodeURIComponent(courseOverrideKey(local.data.semester, number));
-      await this.client.request(account, `/sync/courses/${key}?kind=hide&age_ms=0`, { method: "DELETE" });
-    }
+  private async keepLocalRoster(account: SyncAccount, local: CachedTimetable) {
+    // Desktop has no local hide action. A server-only course is removed by the term reset.
+    const query = new URLSearchParams({ semester: local.data.semester, age_ms: "0" });
+    await this.client.request(account, `/sync/courses?${query}`, { method: "DELETE" });
+    checkSyncAccount(account);
+    await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => rosterUpload(local) });
   }
 
   private async sendEdits(
     session: SchoolSession, account: SyncAccount, preferences: TigerSyncPreferences, changed: () => void,
   ) {
-    account.signal.throwIfAborted();
+    checkSyncAccount(account);
     const courses = await this.overrides.read();
+    checkSyncAccount(account);
     for (const [key, course] of Object.entries(courses)) {
       for (const field of fields) {
-        const edit = fieldOf(course, field);
-        if (!edit || edit.synced || !enabled(preferences, field)) continue;
+        const edit = field.get(course);
+        if (!edit || edit.synced || !syncEnabled(preferences, field.category)) continue;
         try {
           const reply = await this.client.request(account, `/sync/courses/${encodeURIComponent(key)}/override`, {
             method: "PATCH",
             body: () => ({
-              ...(field === "color" ? { color_hex: edit.value ?? "" } : { custom_name: edit.value ?? "", locale: field }),
+              ...field.payload(edit.value ?? ""),
               age_ms: editAge(edit.editedAt),
             }),
           });
+          checkSyncAccount(account);
           if (!Array.isArray(reply.applied)) throw new Error("Invalid TigerSync override response");
           const winner = readServerField(reply, field, edit.editedAt) ??
             { value: null, editedAt: edit.editedAt, synced: true };
-          await this.overrides.update(session, () => !account.signal.aborted, (latest) => {
-            const current = fieldOf(latest[key], field);
+          await this.overrides.update(session, account.isCurrent, (latest) => {
+            const current = field.get(latest[key]);
             if (current?.editedAt === edit.editedAt && current.value === edit.value && !current.synced) {
-              setField(latest[key], field, winner);
+              field.set(latest[key], winner);
             }
           });
-          if (!account.signal.aborted) changed();
+          checkSyncAccount(account);
+          changed();
         } catch (error) {
           if (!(error instanceof TigerSyncError && error.status === 404 && error.code === "course_not_found")) throw error;
           // A historical course may not have its base row yet. Retry after a later roster upload.
+          checkSyncAccount(account);
           this.upload = undefined;
         }
       }

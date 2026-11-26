@@ -1,19 +1,16 @@
-import { createHash } from "node:crypto";
+import { semesterCode, type TeachingTerms } from "../calendar/teaching-terms";
 import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot } from "../../shared/assignments";
 import type { LocalCache } from "../local-cache";
-import type { PersonalCaches } from "../personal-caches";
-import type { SchoolLogin } from "../school/school-login";
+import type { SchoolLogin, SchoolSession } from "../school/school-login";
+import type { SchoolTimetable } from "../timetable/timetable";
 import { assignmentAttachments, isStoredAttachment, type StoredAttachment } from "./assignment-attachments";
-import { relevantCourses, teachingTerm, teachingTermRoster } from "./assignment-courses";
+import { relevantCourses } from "./assignment-courses";
 import { assignmentDescription } from "./assignment-description";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignment-http";
 
-type Session = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 type StoredAssignment = Omit<Assignment, "attachments"> & { attachments?: StoredAttachment[] };
 
-interface SavedAssignments {
-  term: string;
-  roster: string[];
+export interface SavedAssignments {
   items: StoredAssignment[];
 }
 
@@ -45,9 +42,8 @@ function validAssignment(item: unknown): item is StoredAssignment {
     savedDate(submission.submittedAt) && savedDate(submission.extensionDueAt);
 }
 
-function validSnapshot(value: unknown): value is SavedAssignments {
-  return object(value) && typeof value.term === "string" &&
-    Array.isArray(value.roster) && value.roster.every((number) => typeof number === "string") &&
+export function isSavedAssignments(value: unknown): value is SavedAssignments {
+  return object(value) &&
     Array.isArray(value.items) && value.items.every(validAssignment);
 }
 
@@ -111,14 +107,15 @@ function snapshot(items: StoredAssignment[], lastUpdatedAt: string | null): Assi
 }
 
 export class Assignments {
-  private readonly caches = new Map<string, LocalCache<SavedAssignments>>();
-  private running?: { session: Session; refresh: Promise<AssignmentRefresh> };
-  private readonly latest = new WeakMap<Session, StoredAssignment[]>();
+  private running?: { session: SchoolSession; refresh: Promise<AssignmentRefresh> };
+  private readonly latest = new WeakMap<SchoolSession, StoredAssignment[]>();
 
   constructor(
-    private readonly personalCaches: PersonalCaches,
+    private readonly cache: (studentId: string) => LocalCache<SavedAssignments>,
     private readonly school: SchoolLogin,
-    private readonly endpoints: { backend?: string; school?: string },
+    private readonly schoolOrigin: string | undefined,
+    private readonly teachingTerms: TeachingTerms,
+    private readonly timetable: SchoolTimetable,
   ) {}
 
   async read(): Promise<AssignmentSnapshot | undefined> {
@@ -143,60 +140,60 @@ export class Assignments {
     }
   }
 
-  async find(assignmentId: unknown, session: Session): Promise<StoredAssignment | undefined> {
+  async find(assignmentId: unknown, session: SchoolSession): Promise<StoredAssignment | undefined> {
     if (!id(assignmentId) || this.school.getSession() !== session) return undefined;
     const current = this.latest.get(session)?.find((item) => item.id === assignmentId);
     const item = current ?? (await this.cache(session.studentId).read())?.data.items.find(({ id }) => id === assignmentId);
     if (this.school.getSession() === session) return item;
   }
 
-  private cache(studentId: string) {
-    let cache = this.caches.get(studentId);
-    if (!cache) {
-      const account = createHash("sha256").update(studentId).digest("hex");
-      cache = this.personalCaches.register(`assignments/${account}.json`, validSnapshot);
-      this.caches.set(studentId, cache);
-    }
-    return cache;
+  clear(session: SchoolSession | undefined) {
+    if (session) this.latest.delete(session);
+    if (this.running?.session === session) this.running = undefined;
   }
 
-  private async fetchWithRenewal(session: Session): Promise<AssignmentRefresh> {
-    const connection = session.connection;
-    const result = await this.fetch(session, connection);
-    if (!("error" in result) || result.error !== "session-expired") return result;
+  private async fetchWithRenewal(session: SchoolSession): Promise<AssignmentRefresh> {
     try {
+      const connection = session.connection ?? await this.school.renewSession(session);
+      if (!connection || this.school.getSession() !== session) return { error: "session-expired" };
+      const result = await this.fetch(session, connection);
+      if (this.school.getSession() !== session) return { error: "session-expired" };
+      if (!("error" in result) || result.error !== "session-expired") return result;
       const renewed = await this.school.renewSession(session, connection);
+      if (this.school.getSession() !== session) return { error: "session-expired" };
       return renewed ? this.fetch(session, renewed) : result;
     } catch (error) {
       return { error: assignmentError(error) };
     }
   }
 
-  private async fetch(session: Session, connection: Session["connection"]): Promise<AssignmentRefresh> {
+  private async fetch(session: SchoolSession, connection: NonNullable<SchoolSession["connection"]>): Promise<AssignmentRefresh> {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.endpoints.school);
+      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.schoolOrigin);
       const [term, info] = await Promise.all([
-        teachingTerm(this.endpoints.backend),
+        this.teachingTerms.current(),
         client.call("core_webservice_get_site_info"),
       ]);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const { userid } = record(info);
       if (!id(userid)) throw new AssignmentRequestError();
       const user = { userid: String(userid) };
-      const [roster, enrolled] = await Promise.all([
-        teachingTermRoster(connection.courseSelection, this.endpoints.school, term,
-          previous?.data.term === term ? previous.data.roster : []),
+      const [timetable, enrolled] = await Promise.all([
+        this.timetable.readCached(),
         client.call("core_enrol_get_users_courses", { ...user, returnusercount: "0" }),
       ]);
       if (this.school.getSession() !== session) return { error: "session-expired" };
+      const roster = timetable && semesterCode(timetable.data.semester) === term
+        ? timetable.data.courses.map(({ courseNo }) => courseNo) : [];
       const courses = relevantCourses(enrolled, term, roster);
       const items = courses.size ? assignmentRows(await client.call("mod_assign_get_assignments", {
         ...Object.fromEntries([...courses.keys()].map((courseId, index) => [`courseids[${index}]`, String(courseId)])),
         "capabilities[0]": "mod/assign:submit",
       }), courses) : [];
+      if (this.school.getSession() !== session) return { error: "session-expired" };
 
       const previousRows = new Map(previous?.data.items.map((item) => [item.id, item]));
       let error: AssignmentError | undefined;
@@ -206,6 +203,7 @@ export class Assignments {
         const batch = items.slice(start, start + 6);
         const statuses = await Promise.allSettled(batch.map(async ({ id }) => parseSubmission(
           await client.call("mod_assign_get_submission_status", { ...user, assignid: String(id) }))));
+        if (this.school.getSession() !== session) return { error: "session-expired" };
         for (const [index, result] of statuses.entries()) {
           const item = batch[index];
           if (result.status === "fulfilled") {
@@ -233,7 +231,7 @@ export class Assignments {
         }
         return { error, snapshot: snapshot(items, previous?.lastUpdatedAt ?? null) };
       }
-      await cache.write({ term, roster, items });
+      await cache.write({ items });
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };

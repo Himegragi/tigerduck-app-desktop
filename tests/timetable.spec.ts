@@ -526,10 +526,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }, testInfo, options);
 
-  schoolHandler.respond = (request, response) => {
-    if (request.url === "/ChooseList/D01/D01") return request.destroy();
-    return live(request, response);
-  };
+  schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
@@ -720,4 +717,59 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
+});
+
+test("Use Local resets the term and reuploads school courses without creating hides", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  let remoteOnly = false;
+  const mutations: string[] = [];
+  const uploads: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const reply = (value: unknown) => response.writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify(value));
+    if (url.pathname.endsWith("/preferences")) return reply({});
+    if (url.pathname === "/v4/sync/revision") return reply({ revision: remoteOnly ? 2 : 1 });
+    if (url.pathname === "/v4/sync") {
+      return reply({ returned_until_revision: 2, has_more: false, changes: [
+        { entity_type: "course", operation: "upsert", payload: {} },
+      ] });
+    }
+    if (url.pathname === "/v4/sync/full") return reply({
+      current_revision: remoteOnly ? 2 : 1,
+      courses: [
+        { course_key: "client:1232:CS1234567", course_name: "Software Engineering" },
+        ...remoteOnly ? [{ course_key: "client:1232:CS7654321", course_name: "Phone Elective" }] : [],
+      ],
+      course_overrides: [], assignments: [], assignment_overrides: [],
+    });
+    if (request.method === "DELETE") {
+      mutations.push(`${url.pathname}${url.search}`);
+      return reply({ applied: true, reset_hlc: 123 });
+    }
+    if (url.pathname === "/v4/sync/courses/upload") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      uploads.push(JSON.parse(Buffer.concat(chunks).toString()));
+      return reply({});
+    }
+    return response.writeHead(404).end();
+  });
+  await signIn(page);
+  await expect.poll(() => uploads.length).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const master = page.getByRole("switch", { name: "Sync course information" });
+  await master.click();
+  await expect(master).not.toBeChecked();
+  remoteOnly = true;
+  const uploadsBefore = uploads.length;
+  await master.click();
+  await page.getByRole("button", { name: "Use Local", exact: true }).click();
+  await expect.poll(() => uploads.length).toBeGreaterThan(uploadsBefore);
+  expect(mutations).toEqual(["/v4/sync/courses?semester=1232&age_ms=0"]);
+  expect(uploads.at(-1)).toMatchObject({
+    roster_terms: ["1232"], courses: [{ course_no: "CS1234567" }],
+  });
 });

@@ -1,3 +1,4 @@
+import { accountCacheKey } from "../account-cache-key";
 import {
   courseDisplayNameLimit, courseOverrideKey,
   type CourseLanguage, type CourseOverride, type CourseOverrideEdit, type CourseOverrideField, type CourseOverrides,
@@ -6,7 +7,6 @@ import type { LocalCache } from "../local-cache";
 import type { SchoolLogin } from "../school/school-login";
 import { courseNumberPattern, isRecord, isSemester } from "./course-selection";
 import type { SchoolTimetable } from "./timetable";
-import { timetableOwner } from "./timetable-cache";
 
 interface OwnedCourseOverrides {
   owner: string;
@@ -15,12 +15,12 @@ interface OwnedCourseOverrides {
 
 type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
-function isCourseDisplayName(value: unknown): value is string | null {
+export function isCourseDisplayName(value: unknown): value is string | null {
   return value === null || (typeof value === "string" && value.length <= courseDisplayNameLimit &&
     value.length > 0 && value === value.trim() && !/[\r\n]/.test(value));
 }
 
-function isCourseColor(value: unknown): value is string | null {
+export function isCourseColor(value: unknown): value is string | null {
   return value === null || (typeof value === "string" && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value));
 }
 
@@ -63,11 +63,11 @@ export class LocalCourseOverrides {
     if (!session) throw new Error("No school session");
     const current = await this.cache.read();
     if (session !== this.school.getSession()) throw new Error("School session changed");
-    return current?.data.owner === timetableOwner(session.studentId) ? current.data.courses : {};
+    return current?.data.owner === accountCacheKey(session.studentId) ? current.data.courses : {};
   }
 
   update(session: SchoolSession, isCurrent: () => boolean, apply: (courses: CourseOverrides) => void) {
-    const owner = timetableOwner(session.studentId);
+    const owner = accountCacheKey(session.studentId);
     return this.cache.update((current) => {
       if (session !== this.school.getSession() || !isCurrent()) return undefined;
       const courses = current?.owner === owner ? current.courses : {};
@@ -88,7 +88,7 @@ export class LocalCourseOverrides {
       throw new Error("Course is no longer in the timetable");
     }
 
-    const owner = timetableOwner(session.studentId);
+    const owner = accountCacheKey(session.studentId);
     const key = courseOverrideKey(semester, courseNo);
     let saved: CourseOverride | undefined;
     await this.cache.update((current) => {

@@ -31,7 +31,7 @@ async function openWindow() {
 
   window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  await registerDesktopIpc(window.webContents, localization);
+  registerDesktopIpc(window.webContents, localization);
 
   await window.loadURL(rendererUrl);
   window.show();

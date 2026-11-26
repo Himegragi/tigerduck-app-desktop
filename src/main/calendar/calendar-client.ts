@@ -1,6 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
 import { isNetworkUnavailable } from "../network-unavailable";
+import { academicCalendarPath, isTeachingTerm } from "./teaching-terms";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
 const backendOrigin = "https://api.tigerduck.app";
@@ -74,8 +75,10 @@ function parseAcademicCalendar(value: unknown): CalendarEvent[] {
     return { source: "holiday", id: `holiday:${id}`, start, end, nameZh: name_zh, nameEn: name_en };
   });
   const termEvents: CalendarEvent[] = semesters.flatMap((item: unknown) => {
-    const { code, start, end } = record(item);
-    if (typeof code !== "string" || !isCalendarDate(start) || !isCalendarDate(end) || end < start) {
+    if (!isTeachingTerm(item)) throw new Error("Invalid semester");
+    const { code, start } = item;
+    const { end } = record(item);
+    if (!isCalendarDate(end) || end < start) {
       throw new Error("Invalid semester");
     }
     return (["start", "end"] as const).map((boundary): CalendarEvent => {
@@ -117,7 +120,7 @@ export class CalendarClient {
   }
 
   private async academicEvents() {
-    const url = new URL("/v4/calendar/semesters", backendOrigin);
+    const url = new URL(academicCalendarPath, backendOrigin);
     const response = await this.request(url, this.endpoints.backend, AbortSignal.timeout(12_000));
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => {});

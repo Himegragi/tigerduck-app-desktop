@@ -1,9 +1,9 @@
+import { accountCacheKey } from "../account-cache-key";
 import {
   defaultTigerSyncPreferences, syncEnabled, tigerSyncSwitches, type TigerSyncCategory, type TigerSyncPreferences,
 } from "../../shared/tigersync";
 import type { LocalCache } from "../local-cache";
 import { isRecord } from "../timetable/course-selection";
-import { timetableOwner } from "../timetable/timetable-cache";
 
 interface OwnedPreferences {
   owner: string;
@@ -21,14 +21,15 @@ export function isTigerSyncPreferences(value: unknown): value is OwnedPreference
 export class TigerSyncSettings {
   constructor(private readonly cache: LocalCache<OwnedPreferences>) {}
 
-  async read(studentId: string): Promise<OwnedPreferences> {
-    const owner = timetableOwner(studentId);
+  async read(studentId: string, isCurrent: () => boolean): Promise<OwnedPreferences> {
+    const owner = accountCacheKey(studentId);
     const saved = (await this.cache.read())?.data;
+    if (!isCurrent()) throw new Error("School session changed");
     return saved?.owner === owner ? saved : { owner, value: defaultTigerSyncPreferences, reenabled: [] };
   }
 
   change(studentId: string, patch: Partial<TigerSyncPreferences>, isCurrent: () => boolean) {
-    const owner = timetableOwner(studentId);
+    const owner = accountCacheKey(studentId);
     return this.cache.update((saved) => {
       if (!isCurrent()) return undefined;
       const previous = saved?.owner === owner ? saved.value : defaultTigerSyncPreferences;
@@ -44,7 +45,7 @@ export class TigerSyncSettings {
   }
 
   finishChecks(studentId: string, checked: readonly TigerSyncCategory[], isCurrent: () => boolean) {
-    const owner = timetableOwner(studentId);
+    const owner = accountCacheKey(studentId);
     return this.cache.update((saved) => {
       if (saved?.owner !== owner || !isCurrent()) return undefined;
       return { ...saved, reenabled: saved.reenabled.filter((category) => !checked.includes(category)) };

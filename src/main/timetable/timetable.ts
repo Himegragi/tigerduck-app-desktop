@@ -1,10 +1,12 @@
+import { accountCacheKey } from "../account-cache-key";
 import type { CachedTimetable, TimetableRefresh } from "../../shared/timetable";
+import type { TeachingTerms } from "../calendar/teaching-terms";
 import type { LocalCache } from "../local-cache";
 import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
 import { CourseQuery, readEnrollment } from "./course-selection";
 import { SelectionTerm } from "./selection-term";
-import { timetableOwner, type OwnedTimetable } from "./timetable-cache";
+import { type OwnedTimetable } from "./timetable-cache";
 
 type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
@@ -17,17 +19,18 @@ export class SchoolTimetable {
     private readonly school: SchoolLogin,
     private readonly cache: LocalCache<OwnedTimetable>,
     cacheDirectory: string,
-    endpoints: { school?: string; backend?: string },
+    schoolOrigin: string | undefined,
+    teachingTerms: TeachingTerms,
   ) {
-    this.query = new CourseQuery(endpoints.school);
-    this.selectionTerm = new SelectionTerm(cacheDirectory, this.query, endpoints.backend);
+    this.query = new CourseQuery(schoolOrigin);
+    this.selectionTerm = new SelectionTerm(cacheDirectory, this.query, teachingTerms);
   }
 
   async readCached(): Promise<CachedTimetable | undefined> {
     const session = this.school.getSession();
     if (!session) return undefined;
     const snapshot = await this.cache.read();
-    if (session !== this.school.getSession() || snapshot?.data.owner !== timetableOwner(session.studentId)) {
+    if (session !== this.school.getSession() || snapshot?.data.owner !== accountCacheKey(session.studentId)) {
       return undefined;
     }
     return { data: snapshot.data.timetable, lastUpdatedAt: snapshot.lastUpdatedAt };
@@ -52,7 +55,9 @@ export class SchoolTimetable {
   }
 
   private async fetchAndSave(session: SchoolSession, language: "zh" | "en"): Promise<TimetableRefresh> {
-    const connection = session.connection;
+    const connection = session.connection ?? await this.school.renewSession(session);
+    if (session !== this.school.getSession()) return { status: "unavailable" };
+    if (!connection) return { status: "session-expired" };
     const courseNumbers = await readEnrollment(connection.courseSelection).catch(async (error: unknown) => {
       if (!(error instanceof SchoolSessionExpired)) throw error;
       const renewed = await this.school.renewSession(session, connection);
@@ -65,7 +70,7 @@ export class SchoolTimetable {
     const courses = await Promise.all(courseNumbers.map((courseNo) =>
       this.query.lookup(semester, courseNo, language)));
     if (session !== this.school.getSession()) return { status: "unavailable" };
-    await this.cache.write({ owner: timetableOwner(session.studentId), timetable: { semester, courses } });
+    await this.cache.write({ owner: accountCacheKey(session.studentId), timetable: { semester, courses } });
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const snapshot = await this.readCached();
     return snapshot && session === this.school.getSession()

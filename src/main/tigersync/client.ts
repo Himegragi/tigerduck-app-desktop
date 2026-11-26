@@ -10,6 +10,12 @@ export class TigerSyncError extends Error {
 export interface SyncAccount {
   studentId: string;
   signal: AbortSignal;
+  isCurrent(): boolean;
+}
+
+export function checkSyncAccount(account: SyncAccount) {
+  account.signal.throwIfAborted();
+  if (!account.isCurrent()) throw new Error("School session changed");
 }
 
 export interface SyncChange {
@@ -32,9 +38,10 @@ export class TigerSyncClient {
     account: SyncAccount, path: string | ((clientDeviceId: string) => string),
     options?: { method: "PATCH" | "POST" | "PUT" | "DELETE"; body?: () => object },
   ): Promise<Record<string, unknown>> {
+    checkSyncAccount(account);
     let authorization = await this.backend.getAuthorization();
     for (let attempt = 0; attempt < 2; attempt++) {
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       if (authorization?.studentId !== account.studentId) throw new Error("TigerDuck authorization unavailable");
       const endpoint = typeof path === "function" ? path(authorization.clientDeviceId) : path;
       const response = await fetch(new URL("/v4" + endpoint, this.origin), {
@@ -47,12 +54,15 @@ export class TigerSyncClient {
         redirect: "error",
         signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
       });
+      if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
+      checkSyncAccount(account);
       const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);
-      account.signal.throwIfAborted();
+      checkSyncAccount(account);
       if (response.ok && isRecord(value)) return value;
       const error = new TigerSyncError(response.status, isRecord(value) ? value.error : undefined);
       if (response.status !== 401 || error.code !== "invalid_access_token" || attempt !== 0) throw error;
       await this.backend.refreshAuthorization(authorization.accessToken, account);
+      checkSyncAccount(account);
       authorization = await this.backend.getAuthorization();
     }
     throw new Error("TigerDuck authorization unavailable");
@@ -64,6 +74,7 @@ export class TigerSyncClient {
   ): Promise<{ revision: number; snapshot?: Record<string, unknown> }> {
     if (since !== undefined) {
       const { revision } = await this.request(account, "/sync/revision");
+      checkSyncAccount(account);
       if (!isRevision(revision)) throw new Error("Invalid TigerSync revision");
       if (revision === since) return { revision };
       if (revision > since) {
@@ -77,8 +88,18 @@ export class TigerSyncClient {
       }
     }
     const snapshot = await this.request(account, "/sync/full");
+    checkSyncAccount(account);
     if (!isRevision(snapshot.current_revision)) throw new Error("Invalid TigerSync snapshot");
     return { revision: snapshot.current_revision, snapshot };
+  }
+
+  async pullForConflict(
+    account: SyncAccount, since: number | undefined,
+    needsSnapshot: (change: SyncChange) => boolean, checkConflict: boolean,
+  ) {
+    const pull = await this.pull(account, since, needsSnapshot);
+    checkSyncAccount(account);
+    return checkConflict && !pull.snapshot ? this.pull(account, undefined, needsSnapshot) : pull;
   }
 
   private async readChanges(
@@ -87,6 +108,7 @@ export class TigerSyncClient {
     let full = false;
     while (true) {
       const page = await this.request(account, `/sync?since_revision=${revision}&limit=100`);
+      checkSyncAccount(account);
       const { returned_until_revision: next, has_more: more, changes } = page;
       if (!isRevision(next) || next < revision || typeof more !== "boolean" || (more && next === revision) ||
           !Array.isArray(changes)) throw new Error("Invalid TigerSync change page");
