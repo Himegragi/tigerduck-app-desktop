@@ -21,6 +21,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "listBulletins",
       "openBulletinSource",
       "signInToSchool",
+      "signOut",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });
