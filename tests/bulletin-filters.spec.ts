@@ -1,3 +1,4 @@
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -33,7 +34,7 @@ test("公告可複選發布單位與內容標籤", async ({ page, backendHandler
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const rows = page.getByRole("region", { name: "公告", exact: true }).locator(".bulletin-row");
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/]);
   await page.getByText("篩選公告", { exact: true }).click({ timeout: 3000 });
@@ -65,7 +66,7 @@ test("公告篩選無結果時仍可載入更多，並可一次清除所有篩�
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   await page.getByText("篩選公告", { exact: true }).click();
   const library = page.getByRole("checkbox", { name: "圖書館" });
   const scholarship = page.getByRole("checkbox", { name: "獎助學金" });
@@ -97,7 +98,7 @@ test("篩選選項載入失敗時仍可瀏覽公告並重試", async ({ page, ba
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   await page.getByText("篩選公告", { exact: true }).click();
   const error = page.getByText("無法載入公告篩選選項。");
   await expect(error).toBeVisible();

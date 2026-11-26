@@ -1,4 +1,4 @@
-import { withDesktop } from "./fixtures/electron";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -28,7 +28,7 @@ test.beforeEach(({ backendHandler }) => {
 });
 
 test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toHaveAccessibleDescription("未讀");
 
@@ -39,7 +39,7 @@ test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
 });
 
 test("可逐則切換公告的已讀狀態", async ({ page }) => {
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const item = page.getByRole("listitem").filter({ hasText: "生活助學金申請" });
   const row = item.getByRole("button", { name: /生活助學金申請/ });
   await item.getByRole("button", { name: "標示為已讀" }).click({ timeout: 3000 });
@@ -52,7 +52,7 @@ test("可逐則切換公告的已讀狀態", async ({ page }) => {
 });
 
 test("只看未讀會隱藏已讀公告並保留開啟的內容", async ({ page }) => {
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const unreadOnly = page.getByRole("checkbox", { name: "只看未讀" });
   await expect(unreadOnly).toBeEnabled({ timeout: 3000 });
   await unreadOnly.check();
@@ -80,7 +80,7 @@ test("一併標為已讀只影響列表目前顯示的公告", async ({ backendH
         : { items: [grant, courses], next_cursor: 104 }));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   await page.getByRole("checkbox", { name: "只看未讀" }).check();
   const markAll = page.getByRole("button", { name: "將顯示的公告標為已讀" });
   await markAll.click({ timeout: 3000 });
@@ -95,7 +95,7 @@ test("一併標為已讀只影響列表目前顯示的公告", async ({ backendH
 test("重開桌面版後仍保留公告的已讀狀態", async ({ servers }, testInfo) => {
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await skipStartupLogin(page);
     await page.getByRole("button", { name: "將顯示的公告標為已讀" }).click();
     const courseItem = page.getByRole("listitem").filter({ hasText: "選課日程" });
     await courseItem.getByRole("button", { name: "標示為未讀" }).click();
@@ -104,7 +104,7 @@ test("重開桌面版後仍保留公告的已讀狀態", async ({ servers }, tes
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await skipStartupLogin(page);
     const grantRow = page.getByRole("button", { name: /生活助學金申請/ });
     await expect(grantRow).toHaveAccessibleDescription("已讀");
     await expect(page.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");

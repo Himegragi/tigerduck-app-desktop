@@ -1,4 +1,5 @@
 import type { AssignmentError } from "../../shared/assignments";
+import { isNetworkUnavailable } from "../network-unavailable";
 import { moodleOrigin, SchoolRequestError } from "../school/school-http";
 
 export class AssignmentRequestError extends Error {
@@ -26,17 +27,17 @@ export async function jsonRequest(url: URL, body?: URLSearchParams): Promise<unk
       redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
-    throw new AssignmentRequestError("unreachable");
+  } catch (error) {
+    throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
   }
   if (!response.ok) {
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => {});
     throw new AssignmentRequestError();
   }
   try {
     return await response.json();
   } catch (error) {
-    throw new AssignmentRequestError(error instanceof SyntaxError ? "unavailable" : "unreachable");
+    throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
   }
 }
 

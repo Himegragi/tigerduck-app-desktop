@@ -1,6 +1,26 @@
 import type { RequestListener } from "node:http";
 
 export const fakeStudentId = "FIXTURE-STUDENT";
+
+export const fakeTigerDuckSession = {
+  access_token: "fixture-access-token",
+  refresh_token: "fixture-refresh-token",
+  token_type: "Bearer",
+  expires_in: 3600,
+  user: { id: "fixture-user", student_id: fakeStudentId, display_name: null },
+  device_id: "fixture-server-device",
+};
+
+export function withFakeTigerDuckLogin(other: RequestListener): RequestListener {
+  return (request, response) => {
+    if (request.method === "POST" && request.url === "/v4/auth/login") {
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(fakeTigerDuckSession));
+    } else {
+      other(request, response);
+    }
+  };
+}
 export const fakePassword = " fake+密&=% ";
 
 const sso = "https://ssoam2.ntust.edu.tw";

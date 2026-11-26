@@ -1,5 +1,5 @@
 import type { RequestListener } from "node:http";
-import { fakeSchoolLogin } from "./school-login";
+import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./school-login";
 
 const course = (id: number, idnumber: string, fullname: string, startdate = 0) =>
   ({ id, idnumber, fullname, startdate });
@@ -75,11 +75,11 @@ export function fakeAssignmentSchool({
   };
 }
 
-export const fakeTeachingTerm: RequestListener = (request, response) => {
+export const fakeTeachingTerm = withFakeTigerDuckLogin((request, response) => {
   if (request.url !== "/v4/calendar/semesters") return response.writeHead(404).end();
   return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
     revision: 1,
     semesters: [{ code: "1142", start: "2026-02-01", end: "2026-07-31" }],
     holidays: [],
   }));
-};
+});

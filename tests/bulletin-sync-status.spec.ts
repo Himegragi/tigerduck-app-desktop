@@ -1,3 +1,4 @@
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -21,7 +22,7 @@ test("公告同步狀態顯示最後一次成功更新距今的時間", async ({
   };
 
   await page.clock.install();
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   try {
     await page.getByRole("button", { name: "同步狀態" }).click();
     await expect(page.getByText("上次更新", { exact: true })).toBeVisible();
@@ -55,7 +56,7 @@ test("公告離線重新整理保留資料與更新時間，恢復連線後可�
   };
 
   await page.clock.install();
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const firstBulletin = page.getByRole("button", { name: /生活助學金申請/ });
   const refresh = page.getByRole("button", { name: "重新整理", exact: true });
   const status = page.getByRole("button", { name: "同步狀態" });

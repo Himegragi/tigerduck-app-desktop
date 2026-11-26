@@ -1,6 +1,8 @@
 import { app, ipcMain, net, shell, type WebContents } from "electron";
 import { join } from "node:path";
+import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
+import type { CalendarRefreshResult } from "../shared/calendar";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
 import { Assignments } from "./assignments/assignments";
@@ -136,16 +138,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
     return calendar.read();
   });
-  handle(IPC_CHANNELS.refreshCalendar, (...args) => {
+  handle(IPC_CHANNELS.refreshCalendar, (...args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
+    if (!net.isOnline()) return { ok: false, error: "offline" };
     return calendar.refresh();
   });
   handle(IPC_CHANNELS.getCachedAssignments, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
     return assignments.read();
   });
-  handle(IPC_CHANNELS.refreshAssignments, (...args) => {
+  handle(IPC_CHANNELS.refreshAssignments, (...args): Promise<AssignmentRefresh> | AssignmentRefresh => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
+    if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
     return assignments.refresh();
   });
 }

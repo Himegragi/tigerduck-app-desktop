@@ -1,12 +1,11 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
+import { isNetworkUnavailable } from "../network-unavailable";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
 const backendOrigin = "https://api.tigerduck.app";
 const browserUserAgent = "Mozilla/5.0 AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 const redirects = new Set([301, 302, 303, 307, 308]);
-
-class CalendarConnectionError extends Error {}
 
 async function responseText(response: Response, limit: number) {
   const reader = response.body?.getReader();
@@ -16,7 +15,7 @@ async function responseText(response: Response, limit: number) {
   let text = "";
   try {
     for (;;) {
-      const chunk = await reader.read().catch(() => { throw new CalendarConnectionError(); });
+      const chunk = await reader.read();
       if (chunk.done) return text + decoder.decode();
       size += chunk.value.byteLength;
       if (size > limit) throw new Error("Calendar response is too large");
@@ -98,7 +97,7 @@ export class CalendarClient {
       const [school, academic] = await Promise.all([this.schoolEvents(), this.academicEvents()]);
       return { ok: true, events: [...school, ...academic] };
     } catch (error) {
-      return { ok: false, error: error instanceof CalendarConnectionError ? "offline" : "unavailable" };
+      return { ok: false, error: isNetworkUnavailable(error) ? "offline" : "unavailable" };
     }
   }
 
@@ -146,7 +145,6 @@ export class CalendarClient {
       target.pathname = url.pathname;
       target.search = url.search;
     }
-    return fetch(target, { headers: { "user-agent": browserUserAgent }, redirect: "manual", signal })
-      .catch(() => { throw new CalendarConnectionError(); });
+    return fetch(target, { headers: { "user-agent": browserUserAgent }, redirect: "manual", signal });
   }
 }

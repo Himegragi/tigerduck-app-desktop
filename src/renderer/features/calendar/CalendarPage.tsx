@@ -5,6 +5,7 @@ import {
 } from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import "./calendar.css";
 
@@ -78,7 +79,6 @@ function Calendar() {
     dateStyle: "full", calendar: "gregory", timeZone: "UTC",
   });
   const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: taipeiTimeZone });
-  const updateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const numbers = new Intl.NumberFormat(locale);
   const daysInMonth = monthDate(month, 1, 0).getUTCDate();
   const eventsOn = (date: string) => (snapshot?.data ?? []).filter(({ start, end }) => start <= date && date <= end);
@@ -88,25 +88,21 @@ function Calendar() {
   return (
     <div className="calendar-page">
       <div className="calendar-toolbar">
-        <div className="calendar-update">
-          {snapshot ? (
-            <>
-              <span>{messages.sync_status_last_updated}</span>{" "}
-              <time dateTime={snapshot.lastUpdatedAt}>{updateFormat.format(new Date(snapshot.lastUpdatedAt))}</time>
-            </>
-          ) : messages.sync_status_never_updated}
-        </div>
+        {error === "offline" && <NoNetworkNotice />}
         <button type="button" onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
         }}>{messages.calendar_today}</button>
-        <button type="button" disabled={loading} onClick={() => void refresh()}>
-          {loading ? messages.desktop_action_refreshing : messages.desktop_action_refresh}
-        </button>
+        <SyncControls
+          lastUpdatedAt={snapshot?.lastUpdatedAt}
+          isRefreshing={loading}
+          failed={error !== undefined}
+          onRefresh={() => void refresh()}
+        />
       </div>
-      {error && (
+      {error === "unavailable" && (
         <p className="calendar-error" role="alert">
-          {messages[error === "offline" ? "error_network_unavailable" : "error_invalid_server_response"]}
+          {messages.error_invalid_server_response}
         </p>
       )}
       <section className="calendar-card" aria-labelledby="calendar-month-title">

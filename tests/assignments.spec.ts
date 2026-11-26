@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { skipStartupLogin } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
@@ -10,6 +11,7 @@ async function openAssignments(page: Page) {
 }
 
 async function signInFromAssignments(page: Page) {
+  await skipStartupLogin(page, "Skip for now");
   await openAssignments(page);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = page.getByRole("dialog", { name: "Sign in to school system" });
@@ -43,9 +45,13 @@ test("a partial refresh shows changed assignments and keeps their last known sub
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInFromAssignments(page);
-  const lastUpdated = page.locator("p").filter({ hasText: "Last updated" }).locator("time");
-  await expect(lastUpdated).toBeVisible();
-  const savedTime = await lastUpdated.getAttribute("datetime");
+  const status = page.getByRole("button", { name: "Sync status" });
+  const oldAge = page.getByText("2 min ago", { exact: true });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await page.clock.setFixedTime(Date.now() + 150_000);
+  await status.click();
+  await expect(oldAge).toBeVisible();
+  await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeAssignmentSchool({
     reportTitle: "Revised network report",
@@ -56,7 +62,9 @@ test("a partial refresh shows changed assignments and keeps their last known sub
   const report = page.getByRole("listitem").filter({ hasText: "Revised network report" });
   await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText("Couldn't refresh");
-  await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await status.click();
+  await expect(oldAge).toBeVisible();
 });
 
 test("assignments open from the cache while offline and update when Moodle is reachable again", async ({
@@ -65,9 +73,8 @@ test("assignments open from the cache while offline and update when Moodle is re
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInFromAssignments(page);
-  const lastUpdated = page.locator("p").filter({ hasText: "Last updated" }).locator("time");
-  await expect(lastUpdated).toBeVisible();
-  const savedTime = await lastUpdated.getAttribute("datetime");
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await page.clock.setFixedTime(Date.now() + 150_000);
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const offlineRequest = Promise.withResolvers<void>();
@@ -78,23 +85,34 @@ test("assignments open from the cache while offline and update when Moodle is re
   };
 
   const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+  const status = page.getByRole("button", { name: "Sync status" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const oldAge = page.getByText("2 min ago", { exact: true });
   try {
     await openAssignments(page);
     await offlineRequest.promise;
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
-    await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+    await expect(refresh).toBeDisabled();
+    await status.click();
+    await expect(oldAge).toBeVisible();
   } finally {
     disconnect.resolve();
   }
   await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(report).toBeVisible();
-  await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+  await expect(refresh).toBeEnabled();
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await expect(oldAge).toBeVisible();
+  await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeAssignmentSchool({ reportTitle: "Revised network report" });
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.clock.setFixedTime(new Date());
+  await refresh.click();
   await expect(page.getByText("Revised network report", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(lastUpdated).not.toHaveAttribute("datetime", savedTime!);
+  await expect(status).toHaveAccessibleDescription("OK");
+  await status.click();
+  await expect(page.getByText("Just now", { exact: true })).toBeVisible();
 });
 
 test("a selection-term rollover keeps the teaching-term school roster", async ({

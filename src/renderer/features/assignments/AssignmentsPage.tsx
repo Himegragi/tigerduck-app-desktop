@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import type { Assignment, AssignmentError, AssignmentSnapshot } from "../../../shared/assignments";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import "./assignments.css";
 
 const errorMessages = {
-  unreachable: "error_network_unavailable",
   "session-expired": "error_session_expired",
   unavailable: "course_moodle_refresh_failed",
-} satisfies Record<AssignmentError, TranslationKey>;
+} satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
 export function AssignmentsPage({ studentId, onLogin }: SchoolPageProps) {
   return studentId
@@ -39,13 +39,19 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   useEffect(() => {
     let active = true;
     async function load() {
-      const saved = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
-      if (!active) return;
-      if (saved) setSnapshot(saved);
+      if (attempt === 0) {
+        const saved = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
+        if (!active) return;
+        if (saved) setSnapshot(saved);
+      }
       try {
         const result = await window.tigerDuck.refreshAssignments();
         if (!active) return;
-        if (result.snapshot) setSnapshot(result.snapshot);
+        if (result.snapshot) {
+          const refreshed = result.snapshot;
+          setSnapshot((previous) => "error" in result && result.error === "unreachable"
+            ? previous ?? refreshed : refreshed);
+        }
         if ("error" in result) setError(result.error);
       } catch {
         if (active) setError("unavailable");
@@ -69,26 +75,20 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   return (
     <section className="assignments">
       <div className="assignments-toolbar">
-        <div>
-          {snapshot && (
-            <strong>{`${messages.course_detail_incomplete_assignments} (${count})`}</strong>
-          )}
-          {snapshot?.lastUpdatedAt && (
-            <p className="assignments-meta">
-              {messages.sync_status_last_updated}{" "}
-              <time dateTime={snapshot.lastUpdatedAt}>{date.format(new Date(snapshot.lastUpdatedAt))}</time>
-            </p>
-          )}
-        </div>
-        <button type="button" disabled={loading} onClick={() => {
-          setError(undefined);
-          setLoading(true);
-          setAttempt(attempt + 1);
-        }}>
-          {messages[loading ? "desktop_action_refreshing" : "desktop_action_refresh"]}
-        </button>
+        {snapshot && <strong>{`${messages.course_detail_incomplete_assignments} (${count})`}</strong>}
+        {error === "unreachable" && <NoNetworkNotice />}
+        <SyncControls
+          lastUpdatedAt={snapshot?.lastUpdatedAt ?? undefined}
+          isRefreshing={loading}
+          failed={error !== undefined}
+          onRefresh={() => {
+            setError(undefined);
+            setLoading(true);
+            setAttempt((current) => current + 1);
+          }}
+        />
       </div>
-      {error && (
+      {error && error !== "unreachable" && (
         <p role="alert">
           {messages[errorMessages[error]]}
           {error === "session-expired" && (

@@ -17,15 +17,14 @@
 
 .calendar-toolbar {
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
-.calendar-update {
+.calendar-toolbar .sync-no-network {
   margin-inline-end: auto;
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 
-.calendar-page button {
+.calendar-page :where(.calendar-toolbar > button, .calendar-card button) {
   padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -35,16 +34,11 @@
   cursor: pointer;
 }
 
-.calendar-page button:hover:not(:disabled) {
+.calendar-page :where(.calendar-toolbar > button, .calendar-card button):hover {
   background: var(--hover);
 }
 
-.calendar-page button:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-
-.calendar-page button:focus-visible {
+.calendar-page :where(.calendar-toolbar > button, .calendar-card button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

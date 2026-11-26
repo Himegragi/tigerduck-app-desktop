@@ -3,19 +3,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
-
-const loginResponse = {
-  access_token: "fixture-access-token",
-  refresh_token: "fixture-refresh-token",
-  token_type: "Bearer",
-  expires_in: 3600,
-  user: { id: "fixture-user", student_id: fakeStudentId, display_name: null },
-  device_id: "fixture-server-device",
-};
+import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession as loginResponse } from "./fixtures/school-login";
 
 async function signIn(page: Page) {
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
   await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
   await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);

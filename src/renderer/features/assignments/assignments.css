@@ -11,7 +11,10 @@
   flex-wrap: wrap;
 }
 
-.assignments-toolbar button,
+.assignments-toolbar .sync-controls {
+  margin-inline-start: auto;
+}
+
 .assignments [role="alert"] button {
   padding: 6px 12px;
   border: 1px solid var(--border);

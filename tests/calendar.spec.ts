@@ -1,8 +1,8 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
-import { withDesktop } from "./fixtures/electron";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -60,6 +60,7 @@ function holidayFeed(name = holiday): RequestListener {
 
 async function openCalendar(page: Page) {
   await page.clock.setFixedTime(new Date("2027-01-15T02:00:00Z"));
+  await skipStartupLogin(page, "Skip for now");
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const login = page.getByRole("dialog");
@@ -72,7 +73,7 @@ test("the calendar shows school events and holidays on their Taipei dates", asyn
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = academicCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
   await openCalendar(page);
 
   await expect(page.getByRole("heading", { name: "January 2027" })).toBeVisible();
@@ -104,10 +105,8 @@ test("the calendar restores saved events before refreshing and keeps them offlin
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = academicCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
   const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin } };
-  let lastUpdatedAt: string | null = null;
-  const timestamp = (page: Page) => page.getByText("Last updated", { exact: true }).locator("..").locator("time");
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -115,39 +114,53 @@ test("the calendar restores saved events before refreshing and keeps them offlin
     await page.getByRole("button", { name: "Next month" }).click();
     await page.getByRole("button", { name: /February 4, 2027/ }).click();
     await expect(page.getByText(schoolEvent)).toBeVisible();
-    await expect(timestamp(page)).toBeVisible();
-    lastUpdatedAt = await timestamp(page).getAttribute("datetime");
-    expect(lastUpdatedAt).toBeTruthy();
+    const status = page.getByRole("button", { name: "Sync status" });
+    await expect(status).toHaveAccessibleDescription("OK");
+    await page.clock.setFixedTime(new Date());
+    await status.click();
+    await expect(page.getByText("Just now", { exact: true })).toBeVisible();
   }, testInfo, options);
 
   const pending = new Set<ServerResponse>();
   let offline = false;
-  backendHandler.respond = (request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (offline) request.socket.destroy();
     else pending.add(response);
-  };
+  });
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await openCalendar(page);
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("button", { name: /February 4, 2027/ }).click();
+      await page.clock.setFixedTime(Date.now() + 150_000);
+      const status = page.getByRole("button", { name: "Sync status" });
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      const notice = page.getByRole("alert");
+      const oldAge = page.getByText("2 min ago", { exact: true });
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await expect(page.getByText(holiday)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Refreshing…" })).toBeDisabled();
-      await expect(timestamp(page)).toHaveAttribute("datetime", lastUpdatedAt!);
+      await expect(refresh).toBeDisabled();
+      await status.click();
+      await expect(oldAge).toBeVisible();
 
       offline = true;
       for (const response of pending) response.destroy();
-      await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+      await expect(notice).toHaveText("Unable to connect. Please check your network connection.");
+      await expect(refresh).toBeEnabled();
+      await expect(status).toHaveAccessibleDescription("Failed");
       await expect(page.getByText(schoolEvent)).toBeVisible();
-      await expect(timestamp(page)).toHaveAttribute("datetime", lastUpdatedAt!);
+      await expect(oldAge).toBeVisible();
+      await page.keyboard.press("Escape");
 
       backendHandler.respond = holidayFeed("Rescheduled campus holiday");
-      await page.getByRole("button", { name: "Refresh", exact: true }).click();
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      await page.clock.setFixedTime(new Date());
+      await refresh.click();
+      await expect(notice).toHaveCount(0);
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
-      await expect(timestamp(page)).not.toHaveAttribute("datetime", lastUpdatedAt!);
+      await expect(status).toHaveAccessibleDescription("OK");
+      await status.click();
+      await expect(page.getByText("Just now", { exact: true })).toBeVisible();
     }, testInfo, options);
   } finally {
     for (const response of pending) response.destroy();
