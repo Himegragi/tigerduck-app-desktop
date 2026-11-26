@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { developmentLocale, translationKeys } from "../src/shared/localization.mts";
 
 const minimumLocales = 60;
+const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start"]);
 
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -21,9 +22,11 @@ export async function generateLocalizations() {
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
-    const { shared } = await readJson(`${source}/${file}`);
+    const { shared, apple } = await readJson(`${source}/${file}`);
     const messages = Object.fromEntries(translationKeys.map((key) => {
-      const value = shared[key] ?? pending[locale]?.[key] ?? pending.en[key];
+      const value = appleKeys.has(key)
+        ? apple?.[key]
+        : shared[key] ?? pending[locale]?.[key] ?? pending.en[key];
       if (typeof value !== "string" || !value.trim()) {
         throw new Error(`Missing translation ${key} in ${file}`);
       }
