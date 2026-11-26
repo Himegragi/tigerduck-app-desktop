@@ -1,0 +1,94 @@
+:root {
+  font-family: "Segoe UI", system-ui, "Microsoft JhengHei UI", sans-serif;
+  --surface: #ffffff;
+  --sidebar: #f4f5f7;
+  --text: #1b2536;
+  --muted: #566378;
+  --border: #dde2e9;
+  --accent: #174b91;
+  --selected: #dfeafa;
+  --hover: #e9edf3;
+  background: var(--surface);
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px 12px;
+  background: var(--sidebar);
+  border-inline-end: 1px solid var(--border);
+}
+
+.app-name {
+  padding: 8px 12px 22px;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.sidebar nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sidebar button:last-child {
+  margin-block-start: auto;
+}
+
+.sidebar button:hover {
+  background: var(--hover);
+}
+
+.sidebar button[aria-current="page"] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.sidebar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-header {
+  padding: 22px 28px;
+  border-block-end: 1px solid var(--border);
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+}
