@@ -47,6 +47,11 @@ const schoolCalendar: RequestListener = (request, response) => {
   void assignmentSchool(request, response);
 };
 
+const schoolCalendarWithMoodleOffline: RequestListener = (request, response) => {
+  if (request.url?.startsWith("/webservice/rest/server.php?")) request.socket.destroy();
+  else schoolCalendar(request, response);
+};
+
 const academicCalendar = holidayFeed();
 
 function holidayFeed(name = holiday): RequestListener {
@@ -141,10 +146,7 @@ test("a cached deadline stays openable when Moodle is offline", async ({
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  schoolHandler.respond = (request, response) => {
-    if (request.url?.startsWith("/webservice/rest/server.php?")) request.socket.destroy();
-    else schoolCalendar(request, response);
-  };
+  schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
 
   await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
@@ -226,7 +228,7 @@ test("the calendar restores events from the previous cache layout and keeps them
   }
 });
 
-test("signing out clears saved calendar events and their last successful update", async ({
+test("signing out clears saved calendar events, Moodle deadlines, and sync time", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
@@ -238,6 +240,10 @@ test("signing out clears saved calendar events and their last successful update"
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toBeVisible();
   await expect(page.getByText(holiday)).toBeVisible();
+  const dueDay = page.getByRole("button", { name: /February 5, 2027/ });
+  const deadline = page.getByRole("button", { name: /Graph traversal/ });
+  await dueDay.click();
+  await expect(deadline).toBeVisible();
 
   const requested = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -259,12 +265,16 @@ test("signing out clears saved calendar events and their last successful update"
   }
 
   backendHandler.respond = withFakeTigerDuckLogin((request) => request.destroy());
+  schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await openCalendar(page);
   await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toHaveCount(0);
   await expect(page.getByText(holiday)).toHaveCount(0);
+  await dueDay.click();
+  await expect(deadline).toHaveCount(0);
   await status.click();
   await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });

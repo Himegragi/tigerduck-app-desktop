@@ -71,3 +71,27 @@ test("personal marks survive relaunch and stay with their own assignment", async
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
   }, testInfo, options);
 });
+
+test("signing out clears personal marks even while edits are being saved", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInAndOpenAssignments(page);
+
+  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+  const mark = graph.getByRole("combobox", { name: "Assignment personal mark" });
+  await mark.selectOption({ label: "Completed locally" });
+  await expect(mark).toHaveValue("locally_completed");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).evaluate(async (button) => {
+    // Queue edits for Graph traversal and start sign-out in the same renderer turn.
+    const writes = Array.from({ length: 12 }, () => window.tigerDuck.setAssignmentPersonalMark(11, "archived"));
+    (button as HTMLButtonElement).click();
+    await Promise.allSettled(writes);
+  });
+  await signInAndOpenAssignments(page);
+
+  await expect(mark).toHaveValue("");
+});

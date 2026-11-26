@@ -13,7 +13,6 @@ import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bull
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
-import { LocalCache } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
@@ -43,10 +42,9 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
-  const assignmentPersonalMarks = new AssignmentPersonalMarkStore(new LocalCache(
-    join(userData, "feature-cache", "personal", assignmentPersonalMarksPath),
-    isSavedAssignmentPersonalMarks,
-  ));
+  const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
+    personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
+  );
   let signingOut: Promise<void> | undefined;
 
   async function clearAccount() {
