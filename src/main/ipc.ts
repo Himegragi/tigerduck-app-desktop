@@ -20,14 +20,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const school = new SchoolLogin(endpoints.school);
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
   const bulletinSources = new Map<number, string>();
-  let backendSigningIn: ReturnType<BackendSession["signIn"]> | undefined;
   let signingOut: Promise<void> | undefined;
 
   async function clearAccount() {
     school.clearSession();
     const outcomes = await Promise.allSettled([
       personalCaches.clear(),
-      Promise.resolve(backendSigningIn).then(() => backend.signOut()),
+      backend.signOut(),
     ]);
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
@@ -97,18 +96,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
-    if (signingOut || backendSigningIn) return { ok: false, error: "school-unavailable" } as const;
+    if (signingOut) return { ok: false, error: "school-unavailable" } as const;
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
-    backendSigningIn = backend.signIn(session);
-    try {
-      const backendError = await backendSigningIn;
-      if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
-      return backendError ? { ...result, backendError } : result;
-    } finally {
-      backendSigningIn = undefined;
-    }
+    const backendError = await backend.signIn(session);
+    if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
+    return backendError ? { ...result, backendError } : result;
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
