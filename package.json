@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "electron .",
+    "start": "node scripts/start.mjs",
     "test": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."

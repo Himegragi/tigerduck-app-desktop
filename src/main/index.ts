@@ -1,5 +1,7 @@
 import { app, BrowserWindow, Menu } from "electron";
 import { join } from "node:path";
+import { registerDesktopIpc } from "./ipc";
+import { createRendererSession, rendererUrl } from "./renderer-session";
 
 app.on("window-all-closed", () => app.quit());
 
@@ -14,13 +16,20 @@ async function openWindow() {
     minWidth: 700,
     minHeight: 480,
     webPreferences: {
+      preload: join(__dirname, "../preload/index.cjs"),
+      session: createRendererSession(),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      webviewTag: false,
     },
   });
 
-  await window.loadFile(join(__dirname, "../renderer/index.html"));
+  window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  registerDesktopIpc(window.webContents);
+
+  await window.loadURL(rendererUrl);
   window.show();
 }
 

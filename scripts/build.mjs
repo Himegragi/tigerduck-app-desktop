@@ -3,8 +3,10 @@ import { build } from "esbuild";
 
 await Promise.all([
   build({
-    entryPoints: ["src/main/index.ts"],
-    outfile: "dist/main/index.cjs",
+    entryPoints: ["src/main/index.ts", "src/preload/index.ts"],
+    outbase: "src",
+    outdir: "dist",
+    outExtension: { ".js": ".cjs" },
     bundle: true,
     platform: "node",
     target: "node24",

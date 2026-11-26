@@ -1,0 +1,36 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { version } from "../package.json";
+import { expect, test } from "./fixtures/electron";
+
+test("設定透過桌面介面顯示版本", async ({ page }) => {
+  await page.getByRole("button", { name: "設定" }).click();
+  await expect(page.getByText(version, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(window.tigerDuck))).toEqual(["getAppVersion"]);
+  expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
+});
+
+test("畫面無法直接呼叫網路端點", async ({ page }) => {
+  let requests = 0;
+  await using server = createServer((_request, response) => {
+    requests += 1;
+    response.setHeader("Access-Control-Allow-Origin", "*");
+    response.end("reachable");
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test server address");
+  const url = `http://127.0.0.1:${address.port}/`;
+
+  expect(await (await fetch(url)).text()).toBe("reachable");
+  const connected = await page.evaluate(async (target) => {
+    try {
+      await fetch(target, { mode: "no-cors" });
+      return true;
+    } catch {
+      return false;
+    }
+  }, url);
+  expect(connected).toBe(false);
+  expect(requests).toBe(1);
+});

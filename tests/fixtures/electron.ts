@@ -16,6 +16,7 @@ export const test = base.extend<{ desktop: ElectronApplication; page: Page }>({
     }
     const desktop = await _electron.launch({
       args: [resolve(__dirname, "../.."), `--user-data-dir=${profile}`],
+      chromiumSandbox: true,
       env,
     });
     const child = desktop.process();
