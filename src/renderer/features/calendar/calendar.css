@@ -19,6 +19,12 @@
   justify-content: flex-end;
 }
 
+.calendar-update {
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .calendar-page button {
   padding: 6px 12px;
   border: 1px solid var(--border);

@@ -73,6 +73,8 @@ export const translationKeys = [
   "settings_version",
   "sign_in_password",
   "sign_in_student_id",
+  "sync_status_last_updated",
+  "sync_status_never_updated",
   "weekday_fri_short",
   "weekday_mon_short",
   "weekday_sat_short",

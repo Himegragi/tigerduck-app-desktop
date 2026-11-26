@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { taipeiDate, taipeiTimeZone, type CalendarEvent, type CalendarRefreshResult } from "../../../shared/calendar";
+import {
+  taipeiDate, taipeiTimeZone, type CalendarEvent, type CalendarRefreshError, type CalendarSnapshot,
+} from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization } from "../../localization";
@@ -42,8 +44,8 @@ function Calendar() {
   const today = taipeiDate(new Date());
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(() => monthDate(new Date(today)));
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [error, setError] = useState<Extract<CalendarRefreshResult, { ok: false }>["error"]>();
+  const [snapshot, setSnapshot] = useState<CalendarSnapshot>();
+  const [error, setError] = useState<CalendarRefreshError>();
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
@@ -51,7 +53,7 @@ function Calendar() {
     setError(undefined);
     try {
       const result = await window.tigerDuck.refreshCalendar();
-      if (result.ok) setEvents(result.events);
+      if (result.ok) setSnapshot(result.snapshot);
       else setError(result.error);
     } catch {
       setError("unavailable");
@@ -59,7 +61,15 @@ function Calendar() {
       setLoading(false);
     }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    let mounted = true;
+    void window.tigerDuck.getCachedCalendar().catch(() => undefined).then((cached) => {
+      if (!mounted) return;
+      setSnapshot(cached);
+      return refresh();
+    });
+    return () => { mounted = false; };
+  }, [refresh]);
 
   const monthFormat = new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "long", calendar: "gregory", timeZone: "UTC",
@@ -68,15 +78,24 @@ function Calendar() {
     dateStyle: "full", calendar: "gregory", timeZone: "UTC",
   });
   const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: taipeiTimeZone });
+  const updateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const numbers = new Intl.NumberFormat(locale);
   const daysInMonth = monthDate(month, 1, 0).getUTCDate();
-  const eventsOn = (date: string) => events.filter(({ start, end }) => start <= date && date <= end);
+  const eventsOn = (date: string) => (snapshot?.data ?? []).filter(({ start, end }) => start <= date && date <= end);
   const dayEvents = eventsOn(selected);
   const monthTitle = monthFormat.format(month);
 
   return (
     <div className="calendar-page">
       <div className="calendar-toolbar">
+        <div className="calendar-update">
+          {snapshot ? (
+            <>
+              <span>{messages.sync_status_last_updated}</span>{" "}
+              <time dateTime={snapshot.lastUpdatedAt}>{updateFormat.format(new Date(snapshot.lastUpdatedAt))}</time>
+            </>
+          ) : messages.sync_status_never_updated}
+        </div>
         <button type="button" onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
@@ -136,7 +155,7 @@ function Calendar() {
                   <div>{eventTitle(event, locale, messages)}</div>
                   <small>{messages[sourceNames[event.source]]}</small>
                 </div>
-                {event.source === "school" && event.startsAt && <time>
+                {event.source === "school" && event.startsAt && <time dateTime={event.startsAt}>
                   {timeFormat.format(new Date(event.startsAt))}
                 </time>}
               </li>

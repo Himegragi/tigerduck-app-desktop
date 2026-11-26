@@ -1,5 +1,5 @@
 import type { BulletinDetail, BulletinPage, CachedBulletinPage } from "./bulletins";
-import type { CalendarRefreshResult } from "./calendar";
+import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { Localization } from "./localization.mjs";
 
 export const IPC_CHANNELS = {
@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   openBulletinSource: "bulletins:open-source",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getCachedCalendar: "calendar:cached",
   refreshCalendar: "calendar:refresh",
 } as const;
 
@@ -30,5 +31,6 @@ export interface DesktopApi {
   openBulletinSource(id: number): Promise<void>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
 }

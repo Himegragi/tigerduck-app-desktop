@@ -5,6 +5,7 @@ import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
+import { CalendarCache } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
@@ -15,7 +16,10 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
-  const calendar = new CalendarClient(endpoints);
+  const calendar = new CalendarCache(
+    join(app.getPath("userData"), "feature-cache", "calendar.json"),
+    new CalendarClient(endpoints),
+  );
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -86,6 +90,10 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
     return school.getSession()?.studentId ?? null;
+  });
+  handle(IPC_CHANNELS.getCachedCalendar, (...args) => {
+    if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
+    return calendar.read();
   });
   handle(IPC_CHANNELS.refreshCalendar, (...args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");

@@ -20,6 +20,13 @@ export type CalendarEvent = DateRange & (
   | { source: "semester"; term: string; boundary: "start" | "end" }
 );
 
+export interface CalendarSnapshot {
+  data: CalendarEvent[];
+  lastUpdatedAt: string;
+}
+
+export type CalendarRefreshError = "offline" | "unavailable";
+
 export type CalendarRefreshResult =
-  | { ok: true; events: CalendarEvent[] }
-  | { ok: false; error: "offline" | "unavailable" };
+  | { ok: true; snapshot: CalendarSnapshot }
+  | { ok: false; error: CalendarRefreshError };

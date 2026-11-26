@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import { taipeiDate, type CalendarEvent, type CalendarRefreshResult } from "../../shared/calendar";
+import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
 const backendOrigin = "https://api.tigerduck.app";
@@ -91,7 +91,9 @@ function parseAcademicCalendar(value: unknown): CalendarEvent[] {
 export class CalendarClient {
   constructor(private readonly endpoints: { backend?: string; school?: string }) {}
 
-  async refresh(): Promise<CalendarRefreshResult> {
+  async fetchEvents(): Promise<
+    { ok: true; events: CalendarEvent[] } | { ok: false; error: CalendarRefreshError }
+  > {
     try {
       const [school, academic] = await Promise.all([this.schoolEvents(), this.academicEvents()]);
       return { ok: true, events: [...school, ...academic] };
