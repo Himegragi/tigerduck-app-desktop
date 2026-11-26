@@ -224,3 +224,114 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
     .toContainText("TR-202");
 });
+
+test("the timetable resolves overlapping room, time, assessment, online and note changes for the next Taipei occurrence", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const monday = { course_no: courseNo, class_days: ["2026-07-20"] };
+    const saturday = { course_no: courseNo, class_days: ["2026-07-25"] };
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: semester,
+      changes: [
+        { ...monday, id: 1, kind: "room", room: "IB-401", periods: null },
+        { ...monday, id: 8, kind: "room", room: "IB-502", periods: ["2"] },
+        { ...monday, id: 9, kind: "room", room: "IB-999", periods: ["3"] },
+        { ...monday, id: 10, kind: "cancelled", periods: ["1"] },
+        { ...monday, id: 11, kind: "start", start: "08:30", periods: ["2"] },
+        { ...monday, id: 12, kind: "end", end: "09:45", periods: null },
+        { ...monday, id: 13, kind: "assessment", note_zh: "錯誤評量", note_en: "Wrong exam", periods: ["1"] },
+        { ...monday, id: 14, kind: "assessment", note_zh: "期中考", note_en: "Midterm exam", periods: ["2"] },
+        { ...monday, id: 15, kind: "note", note_zh: "請帶計算機", note_en: "Bring a calculator", periods: null },
+        { ...saturday, id: 16, kind: "room", room: "TR-303", periods: null },
+        { ...saturday, id: 17, kind: "online", periods: ["2"] },
+        { ...saturday, id: 18, kind: "online", periods: [], note_zh: "Wrong online class" },
+        { ...saturday, id: 19, kind: "start", start: "10:15", periods: null },
+        { ...saturday, id: 20, kind: "end", end: "09:45", periods: null },
+        { ...monday, id: 21, kind: "cancelled", class_days: ["2026-07-19", "2026-08-02"] },
+      ],
+    }));
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  await expect(monday).toContainText("IB-502");
+  await expect(monday).toContainText("08:30–09:45");
+  await expect(monday).toContainText("Assessment");
+  await expect(monday).not.toContainText(/Cancelled|IB-301|IB-401|IB-999/);
+  await monday.getByText("Course changes", { exact: true }).click();
+  await expect(monday.getByText("Bring a calculator")).toBeVisible();
+  await expect(monday.getByText("Midterm exam")).toBeVisible();
+  await expect(monday.getByText("Wrong exam")).toHaveCount(0);
+
+  const periodTwo = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell");
+  await expect(periodTwo.nth(5)).toContainText("Online");
+  await expect(periodTwo.nth(5)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
+  await expect(periodTwo.nth(6)).toContainText("TR-202");
+  await expect(periodTwo.nth(6)).not.toContainText("Cancelled");
+});
+
+test("saved course changes remain available offline and disappear when the current feed replaces them", async ({
+  backendOrigin, schoolOrigin, backendHandler, schoolHandler,
+}, testInfo) => {
+  const options = {
+    systemLanguages: ["en-US"],
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+  };
+  const etag = 'W/"first-feed"';
+  const path = "/v4/calendar/course-changes";
+  const monday = (page: Page) => page.getByRole("table", { name: "Class table" })
+    .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== path || request.headers.authorization) return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json", etag }).end(JSON.stringify({
+      term: semester,
+      changes: [{ id: 1, course_no: courseNo, kind: "room", room: "IB-502", class_days: ["2026-07-20"] }],
+    }));
+  });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+    await signIn(page);
+    await expect(monday(page)).toContainText("IB-502");
+  }, testInfo, options);
+
+  let observedTag: string | undefined;
+  let feedStatus = 304;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== path) return response.writeHead(404).end();
+    observedTag = request.headers["if-none-match"];
+    if (feedStatus === 503) return request.destroy();
+    if (feedStatus === 304 && observedTag === etag) return response.writeHead(304).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: "1241",
+      changes: [{ id: 2, course_no: courseNo, kind: "room", room: "IB-777", class_days: ["2026-07-20"] }],
+    }));
+  });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+    await signIn(page);
+    await expect.poll(() => observedTag).toBe(etag);
+    await expect(monday(page)).toContainText("IB-502");
+
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    feedStatus = 503;
+    observedTag = undefined;
+    await refresh.click();
+    await expect.poll(() => observedTag).toBe(etag);
+    await expect(monday(page)).toContainText("IB-502");
+
+    feedStatus = 200;
+    await refresh.click();
+    await expect(monday(page)).toContainText("IB-301");
+    await expect(monday(page)).not.toContainText(/IB-502|IB-777/);
+  }, testInfo, options);
+});

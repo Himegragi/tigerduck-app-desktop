@@ -7,8 +7,12 @@ const taipeiDate = new Intl.DateTimeFormat("en-CA", {
 
 const periodOrder = Object.keys(periods);
 
-function upcomingDays(now: Date) {
-  const day = new Date(taipeiDate.format(now));
+export function todayInTaipei() {
+  return taipeiDate.format(new Date());
+}
+
+function upcomingDays(today: string) {
+  const day = new Date(today);
   const dates = new Map<Weekday, string>();
   for (let ahead = 0; ahead < 7; ahead++) {
     dates.set(weekdays[(day.getUTCDay() + 6) % 7], day.toISOString().slice(0, 10));
@@ -43,20 +47,62 @@ export function meetingKey(courseNo: string, day: Weekday, period: string) {
   return `${courseNo}/${day}/${period}`;
 }
 
-export function meetingChanges(courses: TimetableCourse[], changes: CourseChange[], now: Date) {
-  const cancelled = new Set<string>();
-  if (!changes.length) return cancelled;
-  for (const [day, date] of upcomingDays(now)) {
+export interface MeetingChange {
+  cancelled: boolean;
+  assessment?: CourseChange;
+  location?: { kind: "room"; room: string } | { kind: "online"; change: CourseChange };
+  time?: string;
+  notes: CourseChange[];
+}
+
+function periodTimes(period: string) {
+  return periods[period as keyof typeof periods];
+}
+
+function changedTime(block: string[], changes: CourseChange[]) {
+  const [originalStart] = periodTimes(block[0]);
+  const [, originalEnd] = periodTimes(block[block.length - 1]);
+  const validTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  const start = changes.find((change) => change.kind === "start" && change.start)?.start;
+  const end = changes.find((change) => change.kind === "end" && change.end)?.end;
+  const newStart = start && validTime.test(start) ? start : originalStart;
+  const newEnd = end && validTime.test(end) ? end : originalEnd;
+  if (newEnd <= newStart) return undefined;
+  if (newStart !== originalStart) return newEnd !== originalEnd ? `${newStart}–${newEnd}` : newStart;
+  return newEnd !== originalEnd ? `–${newEnd}` : undefined;
+}
+
+function resolveBlock(block: string[], dayChanges: CourseChange[]): MeetingChange {
+  const applicable = dayChanges.filter((change) => block.some((period) => covers(change, period)));
+  const held = block.filter((period) => !applicable.some((change) =>
+    change.kind === "cancelled" && covers(change, period)));
+  const notes = applicable.filter((change) => change.kind === "note" && change.note_zh);
+  if (!held.length) return { cancelled: true, notes };
+
+  const assessment = applicable.find((change) => change.kind === "assessment" && change.note_zh &&
+    held.some((period) => covers(change, period)));
+  const locationChange = applicable.find((change) => (change.kind === "room" && change.room) ||
+    (change.kind === "online" && held.some((period) => covers(change, period))));
+  const location = locationChange?.kind === "online"
+    ? { kind: "online" as const, change: locationChange }
+    : locationChange?.room ? { kind: "room" as const, room: locationChange.room } : undefined;
+  return { cancelled: false, assessment, location, time: changedTime(block, applicable), notes };
+}
+
+export function meetingChanges(courses: TimetableCourse[], changes: CourseChange[], today: string) {
+  const result = new Map<string, MeetingChange>();
+  if (!changes.length) return result;
+  const newestFirst = changes.toSorted((a, b) => b.id - a.id);
+  for (const [day, date] of upcomingDays(today)) {
     for (const course of courses) {
-      const cancellations = changes.filter((change) => change.course_no === course.courseNo &&
-        change.kind === "cancelled" && change.class_days?.includes(date));
-      if (!cancellations.length) continue;
+      const dayChanges = newestFirst.filter((change) => change.course_no === course.courseNo &&
+        change.class_days?.includes(date));
+      if (!dayChanges.length) continue;
       for (const block of blocks(course, day)) {
-        if (block.every((period) => cancellations.some((change) => covers(change, period)))) {
-          for (const period of block) cancelled.add(meetingKey(course.courseNo, day, period));
-        }
+        const change = resolveBlock(block, dayChanges);
+        for (const period of block) result.set(meetingKey(course.courseNo, day, period), change);
       }
     }
   }
-  return cancelled;
+  return result;
 }

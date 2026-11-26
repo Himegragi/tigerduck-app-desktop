@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
-import { meetingChanges, meetingKey } from "./course-changes";
+import { meetingChanges, meetingKey, todayInTaipei } from "./course-changes";
+import { TimetableMeeting } from "./TimetableMeeting";
 
 const dayLabels = [
   "weekday_mon_short", "weekday_tue_short", "weekday_wed_short", "weekday_thu_short",
@@ -10,7 +12,16 @@ const dayLabels = [
 
 export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCourse[]; changes?: CourseChange[] }) {
   const messages = useMessages();
-  const cancelledMeetings = meetingChanges(courses, changes, new Date());
+  const [today, setToday] = useState(todayInTaipei);
+  const hasChanges = changes.length > 0;
+  useEffect(() => {
+    if (!hasChanges) return;
+    const update = () => setToday(todayInTaipei());
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, [hasChanges]);
+  const changesByMeeting = meetingChanges(courses, changes, today);
   const slots = new Map<string, { course: TimetableCourse; room: string }[]>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
@@ -54,16 +65,15 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
                     </th>
                     {weekdays.map((day) => (
                       <td key={day}>
-                        {slots.get(`${day}-${period}`)?.map(({ course, room }, _, entries) => {
-                          const cancelled = entries.length === 1 &&
-                            cancelledMeetings.has(meetingKey(course.courseNo, day, period));
-                          return (
-                            <div className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"} key={course.courseNo}>
-                              <strong>{course.schoolName}</strong>
-                              {cancelled ? <span>{messages.course_card_cancelled}</span> : room && <span>{room}</span>}
-                            </div>
-                          );
-                        })}
+                        {slots.get(`${day}-${period}`)?.map(({ course, room }, _, entries) => (
+                          <TimetableMeeting
+                            key={course.courseNo}
+                            name={course.schoolName}
+                            room={room}
+                            change={changesByMeeting.get(meetingKey(course.courseNo, day, period))}
+                            conflict={entries.length > 1}
+                          />
+                        ))}
                       </td>
                     ))}
                   </tr>
