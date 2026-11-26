@@ -71,3 +71,43 @@ test("the selected semester's school roster appears in the weekly timetable", as
   await expect(nextPeriod.getByRole("cell").nth(6)).toContainText("TR-202");
   await expect(table.getByText("Other semester")).toHaveCount(0);
 });
+
+test("the saved timetable stays visible during an offline refresh and can be refreshed after reconnecting", async ({
+  page, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  const lastUpdated = page.getByText("Last updated", { exact: true }).locator("..").locator("time");
+  await expect(lastUpdated).toHaveAttribute("datetime", /\d{4}-\d{2}-\d{2}T/);
+  const timestamp = await lastUpdated.getAttribute("datetime");
+
+  let failRosterRequest: (() => void) | undefined;
+  const live = schoolHandler.respond;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") {
+      failRosterRequest = () => request.destroy();
+      return;
+    }
+    return live(request, response);
+  };
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Class table", exact: true }).click();
+  try {
+    await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
+    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+    await expect(lastUpdated).toHaveAttribute("datetime", timestamp!);
+  } finally {
+    failRosterRequest?.();
+  }
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  await expect(lastUpdated).toHaveAttribute("datetime", timestamp!);
+
+  schoolHandler.respond = fakeTimetable("Distributed Systems");
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table.getByText("Distributed Systems").first()).toBeVisible();
+  await expect(lastUpdated).not.toHaveAttribute("datetime", timestamp!);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

@@ -35,6 +35,15 @@ export interface Timetable {
   courses: TimetableCourse[];
 }
 
+export interface CachedTimetable {
+  data: Timetable;
+  lastUpdatedAt: string;
+}
+
+export type TimetableRefresh =
+  | { status: "updated"; snapshot: CachedTimetable }
+  | { status: "offline" | "unavailable" };
+
 export function isWeekday(value: unknown): value is Weekday {
   return weekdays.some((day) => day === value);
 }

@@ -1,9 +1,8 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import type { TimetableCourse } from "../../shared/timetable";
-import { isWeekday, type ClassMeeting } from "../../shared/timetable";
+import { isWeekday, type ClassMeeting, type TimetableCourse } from "../../shared/timetable";
 import { schoolSourceUrl } from "../network-endpoints";
 import { hasCredentialFields, readSchoolPage } from "../school/school-forms";
-import { courseSelectionOrigin, type SchoolHttp } from "../school/school-http";
+import { courseSelectionOrigin, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
 const queryCourseOrigin = "https://querycourse.ntust.edu.tw";
 const rosterUrl = new URL("/ChooseList/D01/D01", courseSelectionOrigin);
@@ -111,7 +110,7 @@ export class CourseQuery {
       body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
-    });
+    }).catch(() => { throw new SchoolRequestError("unreachable"); });
     if (!response.ok) throw new Error("QueryCourse request failed");
     const value: unknown = await response.json();
     if (!Array.isArray(value)) throw new Error("Invalid QueryCourse response");

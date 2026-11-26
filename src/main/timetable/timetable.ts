@@ -1,27 +1,60 @@
-import type { Timetable } from "../../shared/timetable";
+import type { TimetableRefresh } from "../../shared/timetable";
+import { SchoolRequestError } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
 import { CourseQuery, readEnrollment } from "./course-selection";
+import { TimetableCache } from "./timetable-cache";
+
+type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
 export class SchoolTimetable {
   private readonly query: CourseQuery;
+  private readonly cache: TimetableCache;
+  private pending?: { session: SchoolSession; result: Promise<TimetableRefresh> };
 
   constructor(
     private readonly school: SchoolLogin,
+    cacheDirectory: string,
     schoolOrigin: string | undefined,
     private readonly language: "zh" | "en",
   ) {
     this.query = new CourseQuery(schoolOrigin);
+    this.cache = new TimetableCache(cacheDirectory);
   }
 
-  async refresh(): Promise<Timetable> {
+  async readCached() {
     const session = this.school.getSession();
-    if (!session) throw new Error("School sign-in required");
+    if (!session) return undefined;
+    const snapshot = await this.cache.forStudent(session.studentId).read();
+    return session === this.school.getSession() ? snapshot : undefined;
+  }
+
+  async refresh(): Promise<TimetableRefresh> {
+    const session = this.school.getSession();
+    if (!session) return { status: "unavailable" };
+    if (this.pending?.session === session) return this.pending.result;
+    const result = this.fetchAndSave(session).catch((error: unknown): TimetableRefresh => ({
+      status: error instanceof SchoolRequestError && error.kind === "unreachable" ? "offline" : "unavailable",
+    }));
+    this.pending = { session, result };
+    try {
+      return await result;
+    } finally {
+      if (this.pending?.result === result) this.pending = undefined;
+    }
+  }
+
+  private async fetchAndSave(session: SchoolSession): Promise<TimetableRefresh> {
     const courseNumbers = await readEnrollment(session.courseSelection);
     const semester = await this.query.openSemester();
     if (!semester) throw new Error("Missing school selection semester");
     const courses = await Promise.all(courseNumbers.map((courseNo) =>
       this.query.lookup(semester, courseNo, this.language)));
-    if (session !== this.school.getSession()) throw new Error("School session changed");
-    return { semester, courses };
+    if (session !== this.school.getSession()) return { status: "unavailable" };
+    const cache = this.cache.forStudent(session.studentId);
+    await cache.write({ semester, courses });
+    const snapshot = await cache.read();
+    return snapshot && session === this.school.getSession()
+      ? { status: "updated", snapshot }
+      : { status: "unavailable" };
   }
 }

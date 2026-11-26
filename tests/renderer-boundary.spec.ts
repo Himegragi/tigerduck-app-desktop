@@ -13,6 +13,7 @@ test("設定透過桌面介面顯示版本", async ({ page }) => {
       "getBulletin",
       "getCachedBulletin",
       "getCachedBulletinList",
+      "getCachedTimetable",
       "getLocalization",
       "getSchoolStudentId",
       "listBulletins",

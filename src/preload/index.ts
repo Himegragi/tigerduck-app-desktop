@@ -12,6 +12,7 @@ const api: DesktopApi = {
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);

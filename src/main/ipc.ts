@@ -15,7 +15,10 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
-  const timetable = new SchoolTimetable(school, endpoints.school, localization.locale.startsWith("zh") ? "zh" : "en");
+  const timetable = new SchoolTimetable(
+    school, join(app.getPath("userData"), "feature-cache"), endpoints.school,
+    localization.locale.startsWith("zh") ? "zh" : "en",
+  );
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -90,5 +93,9 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     return timetable.refresh();
+  });
+  handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid timetable cache request");
+    return timetable.readCached();
   });
 }

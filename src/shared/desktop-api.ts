@@ -1,6 +1,6 @@
 import type { BulletinDetail, BulletinPage, CachedBulletinPage } from "./bulletins";
 import type { Localization } from "./localization.mjs";
-import type { Timetable } from "./timetable";
+import type { CachedTimetable, TimetableRefresh } from "./timetable";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -13,6 +13,7 @@ export const IPC_CHANNELS = {
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
   refreshTimetable: "timetable:refresh",
+  getCachedTimetable: "timetable:cached",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -30,5 +31,6 @@ export interface DesktopApi {
   openBulletinSource(id: number): Promise<void>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
-  refreshTimetable(): Promise<Timetable>;
+  refreshTimetable(): Promise<TimetableRefresh>;
+  getCachedTimetable(): Promise<CachedTimetable | undefined>;
 }
