@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { expect, skipStartupLogin, test, withDesktop } from "./fixtures/electron";
-import { test as networkTest } from "./fixtures/network";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["nl-BE"] });
 
@@ -25,7 +25,8 @@ test("Settings offers every bundled locale and defaults to Follow system", async
   expect(options).toEqual(["system", ...Object.keys(catalog)].sort());
 });
 
-test("choosing an app language updates the interface and survives a relaunch", async ({ systemLanguages }, testInfo) => {
+test("choosing an app language updates the interface and survives a relaunch", async ({ systemLanguages, backendOrigin, schoolOrigin }, testInfo) => {
+  const testEndpoints = { backend: backendOrigin, school: schoolOrigin };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Voorlopig overslaan");
@@ -33,7 +34,7 @@ test("choosing an app language updates the interface and survives a relaunch", a
     await page.getByRole("combobox", { name: "Taal (Language)" }).selectOption("en");
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  }, testInfo, { systemLanguages });
+  }, testInfo, { systemLanguages, testEndpoints });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -45,16 +46,16 @@ test("choosing an app language updates the interface and survives a relaunch", a
 
     await picker.selectOption({ label: "Follow system" });
     await expect(page.getByRole("heading", { name: "Instellingen" })).toBeVisible();
-  }, testInfo, { systemLanguages });
+  }, testInfo, { systemLanguages, testEndpoints });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "ja");
-  }, testInfo, { systemLanguages: ["ja-JP"] });
+  }, testInfo, { systemLanguages: ["ja-JP"], testEndpoints });
 });
 
-networkTest("navigation and page content use the same system language", async ({ page, backendHandler }) => {
+test("navigation and page content use the same system language", async ({ page, backendHandler }) => {
   backendHandler.respond = (_request, response) => {
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ items: [], next_cursor: null }));

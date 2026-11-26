@@ -37,23 +37,28 @@ export async function withDesktop(
       env[name] = value;
     }
   }
+  // Xvfb sets DISPLAY but inherits WSLg's Wayland socket, where Electron can stop emitting frames.
+  if (process.platform === "linux" && env.DISPLAY) delete env.WAYLAND_DISPLAY;
   if (testKeystore) env.TIGERDUCK_TEST_KEYSTORE = testKeystore;
   const project = resolve(__dirname, "../..", build === "test" ? "dist-test" : ".");
-  let launcher = project;
-  if (systemLanguages) {
-    // Supply the OS language list before the built main entry point starts.
-    launcher = testInfo.outputPath("launcher");
-    await mkdir(launcher, { recursive: true });
-    const entry = resolve(project, build === "test" ? "main/index.cjs" : main);
-    await Promise.all([
-      writeFile(resolve(launcher, "package.json"), JSON.stringify({
-        name, productName, version, main: "index.cjs",
-      })),
-      writeFile(resolve(launcher, "index.cjs"),
-        `require("electron").app.getPreferredSystemLanguages = () => ${JSON.stringify(systemLanguages)};\n` +
-        `require(${JSON.stringify(entry)});\n`),
-    ]);
-  }
+  const launcher = testInfo.outputPath("launcher");
+  await mkdir(launcher, { recursive: true });
+  const entry = resolve(project, build === "test" ? "main/index.cjs" : main);
+  await Promise.all([
+    writeFile(resolve(launcher, "package.json"), JSON.stringify({ name, productName, version, main: "index.cjs" })),
+    writeFile(resolve(launcher, "index.cjs"), [
+      systemLanguages &&
+        `require("electron").app.getPreferredSystemLanguages = () => ${JSON.stringify(systemLanguages)};`,
+      // Launch production builds with their real endpoint selection, but block live traffic.
+      `const fetchNetwork = globalThis.fetch;
+      globalThis.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.hostname === "127.0.0.1") return fetchNetwork(input, init);
+        return Promise.reject(new Error("External HTTP is disabled in ordinary tests"));
+      };`,
+      `require(${JSON.stringify(entry)});`,
+    ].filter(Boolean).join("\n")),
+  ]);
   const desktop = await _electron.launch({
     args: [launcher, `--user-data-dir=${profile}`],
     chromiumSandbox: true,
