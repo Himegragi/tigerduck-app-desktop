@@ -85,4 +85,8 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 0) throw new Error("Invalid school login status request");
     return school.getSession()?.studentId ?? null;
   });
+  handle(IPC_CHANNELS.signOut, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid sign-out request");
+    school.clearSession();
+  });
 }

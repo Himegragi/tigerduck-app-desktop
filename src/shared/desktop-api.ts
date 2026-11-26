@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   openBulletinSource: "bulletins:open-source",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  signOut: "account:sign-out",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -28,4 +29,5 @@ export interface DesktopApi {
   openBulletinSource(id: number): Promise<void>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  signOut(): Promise<void>;
 }

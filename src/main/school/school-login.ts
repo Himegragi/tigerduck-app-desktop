@@ -129,6 +129,7 @@ async function obtainMoodleToken(http: SchoolHttp, credentials: Credentials): Pr
 export class SchoolLogin {
   private session: SchoolSession | undefined;
   private pending = false;
+  private sessionGeneration = 0;
 
   constructor(private readonly testOrigin?: string) {}
 
@@ -136,15 +137,22 @@ export class SchoolLogin {
     return this.session;
   }
 
+  clearSession(): void {
+    this.sessionGeneration += 1;
+    this.session = undefined;
+  }
+
   async signIn(credentials: Credentials): Promise<SchoolLoginResult> {
     if (this.pending) return { ok: false, error: "school-unavailable" };
     this.pending = true;
+    const generation = this.sessionGeneration;
     try {
       const studentId = credentials.studentId.trim().toUpperCase();
       const normalized = { studentId, password: credentials.password };
       const courseSelection = new SchoolHttp(this.testOrigin);
       await signInToCourseSelection(courseSelection, normalized);
       const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), normalized);
+      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
       this.session = { studentId, courseSelection, moodleToken };
       return { ok: true, studentId };
     } catch (error) {

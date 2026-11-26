@@ -4,6 +4,7 @@ export const translationKeys = [
   "action_cancel",
   "action_retry",
   "action_sign_in",
+  "action_sign_out",
   "app_name",
   "browser_sign_in_working",
   "bulletin_body_load_failed",

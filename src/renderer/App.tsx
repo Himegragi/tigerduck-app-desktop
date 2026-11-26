@@ -22,6 +22,15 @@ export function App() {
   const [studentId, setStudentId] = useState<string | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const { Page } = page;
+  const pageProps = {
+    studentId,
+    onLogin: () => setLoginOpen(true),
+    onSignedOut: () => {
+      setStudentId(null);
+      setPage(pages[0]);
+      setLoginOpen(true);
+    },
+  };
 
   useEffect(() => {
     void window.tigerDuck.getSchoolStudentId().then((id) => {
@@ -59,7 +68,7 @@ export function App() {
             </span>
           )}
         </header>
-        <Page studentId={studentId} onLogin={() => setLoginOpen(true)} />
+        <Page {...pageProps} />
       </main>
       {loginOpen && (
         <SchoolLoginDialog
