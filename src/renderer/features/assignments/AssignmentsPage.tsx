@@ -50,17 +50,25 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
 
   useEffect(() => {
     let active = true;
-    void window.tigerDuck.getAssignmentPersonalMarks().then((saved) => {
-      if (active) setMarks(saved);
-    }).catch(() => {
-      if (active) setMarkLoadFailed(true);
-    });
-    return () => { active = false; };
+    let latest = 0;
+    const load = () => {
+      const read = ++latest;
+      void window.tigerDuck.getAssignmentPersonalMarks().then((saved) => {
+        if (active && read === latest) {
+          setMarks(saved);
+          setMarkLoadFailed(false);
+        }
+      }).catch(() => {
+        if (active && read === latest) setMarkLoadFailed(true);
+      });
+    };
+    const unsubscribe = window.tigerDuck.onAssignmentMarksSynced(load);
+    load();
+    return () => { active = false; unsubscribe(); };
   }, [markLoadAttempt]);
 
   async function saveMark(id: number, mark: AssignmentPersonalMark | null) {
     await window.tigerDuck.setAssignmentPersonalMark(id, mark);
-    setMarks((previous) => ({ ...previous, [id]: mark ?? undefined }));
   }
 
   useEffect(() => {

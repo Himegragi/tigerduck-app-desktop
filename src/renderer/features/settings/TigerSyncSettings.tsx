@@ -17,12 +17,13 @@ export function TigerSyncSettings() {
         if (active) setConflict(value);
       }).catch(() => {});
     };
-    const unsubscribe = window.tigerDuck.onCoursesSynced(loadConflict);
+    const unsubscribeCourses = window.tigerDuck.onCoursesSynced(loadConflict);
+    const unsubscribeMarks = window.tigerDuck.onAssignmentMarksSynced(loadConflict);
     loadConflict();
     void window.tigerDuck.getTigerSyncPreferences().then((value) => {
       if (active) setPreferences(value);
     }, () => { if (active) setFailed(true); });
-    return () => { active = false; unsubscribe(); };
+    return () => { active = false; unsubscribeCourses(); unsubscribeMarks(); };
   }, []);
 
   async function change(patch: Partial<TigerSyncPreferences>) {
@@ -110,11 +111,13 @@ export function TigerSyncSettings() {
       {preferences?.cloud_sync_enabled && conflict && (
         <section className="tigersync-conflict" role="alert" aria-labelledby="tigersync-conflict">
           <h3 id="tigersync-conflict">{messages.sync_conflict_title}</h3>
-          <p>{messages.sync_conflict_reenable_message}</p>
+          <p>{conflict.categories.includes("sync_assignments")
+            ? messages.sync_conflict_message : messages.sync_conflict_reenable_message}</p>
           <ul>
             {courseCounts && <li>{courseCounts}</li>}
             {conflict.categories.includes("sync_course_colors") && <li>{messages.sync_conflict_reenable_colors_differ}</li>}
             {conflict.categories.includes("sync_course_names") && <li>{messages.sync_conflict_reenable_names_differ}</li>}
+            {conflict.categories.includes("sync_assignments") && <li>{messages.sync_conflict_reenable_assignments_differ}</li>}
           </ul>
           <button className="school-button" type="button" disabled={saving} onClick={() => void answer(false)}>
             {messages.sync_conflict_use_server}

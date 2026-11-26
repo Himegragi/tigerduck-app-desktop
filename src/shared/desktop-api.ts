@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
   setAssignmentPersonalMark: "assignments:set-personal-mark",
+  assignmentMarksSynced: "tigersync:assignment-marks-synced",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -85,4 +86,5 @@ export interface DesktopApi {
   saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
+  onAssignmentMarksSynced(listener: () => void): () => void;
 }

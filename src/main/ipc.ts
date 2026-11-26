@@ -6,7 +6,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
+import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments } from "./assignments/assignments";
@@ -28,6 +28,7 @@ import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } fr
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
+import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
@@ -68,6 +69,10 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
+  const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
+  function notifyAssignmentMarks() {
+    if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.assignmentMarksSynced);
+  }
   let signingOut: Promise<void> | undefined;
   let activeSync: AbortController | undefined;
   let syncRequested = false;
@@ -99,10 +104,14 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
         }
       }
       pass.signal.throwIfAborted();
-      await courseSync.sync(session, account, preferences, () => {
+      const finishChecks = (checked: typeof reenabled) => syncSettings.finishChecks(session.studentId, checked,
+        () => !pass.signal.aborted && session === school.getSession());
+      const courses = courseSync.sync(session, account, preferences, () => {
         if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.coursesSynced);
-      }, reenabled, (checked) => syncSettings.finishChecks(session.studentId, checked,
-        () => !pass.signal.aborted && session === school.getSession()));
+      }, reenabled, finishChecks);
+      const marks = syncEnabled(preferences, "sync_assignments")
+        ? assignmentMarkSync.sync(session, account, notifyAssignmentMarks, reenabled, finishChecks) : undefined;
+      await Promise.allSettled([courses, marks]);
     } catch {
       // Local school data and pending edits stay usable when TigerSync is unavailable.
     } finally {
@@ -121,11 +130,13 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     clearInterval(syncTimer);
     activeSync?.abort();
     courseSync.clear();
+    assignmentMarkSync.resetConflict();
   });
 
   async function clearAccount() {
     activeSync?.abort();
     courseSync.clear();
+    assignmentMarkSync.resetConflict();
     syncRequested = false;
     reported = undefined;
     const outcomes = await Promise.allSettled([
@@ -265,10 +276,13 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
     return assignments.read();
   });
-  handle(IPC_CHANNELS.refreshAssignments, (...args): Promise<AssignmentRefresh> | AssignmentRefresh => {
+  handle(IPC_CHANNELS.refreshAssignments, async (...args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
-    return assignments.refresh();
+    const session = school.getSession();
+    const result = await assignments.refresh();
+    if (session === school.getSession()) void requestTigerSync();
+    return result;
   });
   handle(IPC_CHANNELS.openAssignmentInMoodle, async (...args) => {
     const session = school.getSession();
@@ -320,6 +334,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     writingSyncPreferences = true;
     activeSync?.abort();
     courseSync.resetConflict();
+    assignmentMarkSync.resetConflict();
     try {
       await syncSettings.change(session.studentId, patch as Partial<TigerSyncPreferences>, () => school.getSession() === session);
       if (school.getSession() !== session) throw new Error("School session changed");
@@ -334,7 +349,13 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   handle(IPC_CHANNELS.getTigerSyncConflict, (...args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
-    return courseSync.conflict(session);
+    const courses = courseSync.conflict(session);
+    if (!assignmentMarkSync.conflict(session)) return courses;
+    return {
+      localOnlyCourses: courses?.localOnlyCourses ?? 0,
+      serverOnlyCourses: courses?.serverOnlyCourses ?? 0,
+      categories: [...courses?.categories ?? [], "sync_assignments"],
+    };
   });
   handle(IPC_CHANNELS.resolveTigerSyncConflict, (...args) => {
     const session = school.getSession();
@@ -342,6 +363,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
       throw new Error("Invalid TigerSync conflict answer");
     }
     courseSync.resolve(session, args[0]);
+    assignmentMarkSync.resolve(session, args[0]);
     void requestTigerSync();
   });
   handle(IPC_CHANNELS.refreshTimetable, async (...args) => {
@@ -403,5 +425,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     }
     await assignmentPersonalMarks.set(session.studentId, id, mark);
     if (school.getSession() !== session) throw new Error("School session changed");
+    notifyAssignmentMarks();
+    void requestTigerSync();
   });
 }

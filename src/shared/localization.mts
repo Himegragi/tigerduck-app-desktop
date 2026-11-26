@@ -16,6 +16,8 @@ export const translationKeys = [
   "cloud_sync_course_colours",
   "cloud_sync_custom_course_names",
   "cloud_sync_title",
+  "sync_conflict_message",
+  "sync_conflict_reenable_assignments_differ",
   "sync_conflict_reenable_colors_differ",
   "sync_conflict_reenable_courses",
   "sync_conflict_reenable_courses_local_only",

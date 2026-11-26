@@ -1,0 +1,219 @@
+import { isAssignmentPersonalMark, type AssignmentPersonalMarks } from "../../shared/assignment-personal-marks";
+import type { Assignment } from "../../shared/assignments";
+import type { TigerSyncCategory } from "../../shared/tigersync";
+import { AssignmentPersonalMarkStore, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
+import type { Assignments } from "../assignments/assignments";
+import type { SchoolLogin } from "../school/school-login";
+import { moodleOrigin } from "../school/school-http";
+import { isRecord } from "../timetable/course-selection";
+import { editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
+
+type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
+
+function assignmentId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function serverMark(value: unknown) {
+  if (value === "none") return null;
+  if (value === "ignored") return "archived";
+  if (isAssignmentPersonalMark(value)) return value;
+}
+
+function snapshotMarks(snapshot: Record<string, unknown>): AssignmentPersonalMarks {
+  const { assignments, assignment_overrides: overrides } = snapshot;
+  if (!Array.isArray(assignments) || !Array.isArray(overrides)) throw new Error("Invalid TigerSync assignment snapshot");
+  const moodleIds = new Map<number, number>();
+  for (const row of assignments as unknown[]) {
+    if (!isRecord(row)) throw new Error("Invalid TigerSync assignment");
+    if (assignmentId(row.id) && assignmentId(row.moodle_assignment_id)) moodleIds.set(row.id, row.moodle_assignment_id);
+  }
+  const stamps = new Map<number, number>();
+  const marks: AssignmentPersonalMarks = {};
+  for (const row of overrides as unknown[]) {
+    if (!isRecord(row)) throw new Error("Invalid TigerSync assignment override");
+    const id = assignmentId(row.moodle_assignment_id) ? row.moodle_assignment_id
+      : typeof row.user_assignment_id === "number" ? moodleIds.get(row.user_assignment_id) : undefined;
+    if (id === undefined) continue;
+    const mark = serverMark(row.local_status);
+    if (mark === undefined) throw new Error("Invalid TigerSync assignment mark");
+    const stamp = typeof row.local_status_hlc === "number" ? row.local_status_hlc : 0;
+    const previous = stamps.get(id) ?? -1;
+    if (stamp < previous || (stamp === previous && marks[id] === "archived" && mark === "locally_completed")) continue;
+    stamps.set(id, stamp);
+    if (mark === null) delete marks[id];
+    else marks[id] = mark;
+  }
+  return marks;
+}
+
+function assignmentUpload(assignment: Assignment) {
+  return {
+    moodle_assignment_id: assignment.id,
+    course_no: assignment.courseNo.slice(0, 64),
+    course_name: assignment.courseName.slice(0, 256),
+    title: assignment.title.slice(0, 512),
+    due_at: assignment.dueAt === null ? null : new Date(assignment.dueAt).toISOString(),
+    moodle_url: new URL(`/mod/assign/view.php?id=${assignment.cmid}`, moodleOrigin).href,
+    is_submitted: assignment.submission?.status === "submitted",
+  };
+}
+
+function missingAssignment(error: unknown) {
+  return error instanceof TigerSyncError && error.status === 404 && error.code === "assignment_not_found";
+}
+
+const category = "sync_assignments" satisfies TigerSyncCategory;
+
+interface MarkConflict {
+  session: SchoolSession;
+  // Re-enable choices apply to the whole category. Ordinary conflicts apply only to these marks.
+  ids?: number[];
+}
+
+export class AssignmentMarkSync {
+  private pendingConflict?: MarkConflict;
+  private answer?: MarkConflict & { keepLocal: boolean; answeredAt: string };
+
+  constructor(
+    private readonly client: TigerSyncClient,
+    private readonly assignments: Assignments,
+    private readonly store: AssignmentPersonalMarkStore,
+  ) {}
+
+  conflict(session: SchoolSession) {
+    return this.pendingConflict?.session === session ? this.pendingConflict : undefined;
+  }
+
+  resolve(session: SchoolSession, keepLocal: boolean) {
+    const conflict = this.conflict(session);
+    if (!conflict) return;
+    this.answer = { ...conflict, keepLocal, answeredAt: new Date().toISOString() };
+    this.pendingConflict = undefined;
+  }
+
+  resetConflict() {
+    this.pendingConflict = undefined;
+    this.answer = undefined;
+  }
+
+  async sync(
+    session: SchoolSession, account: SyncAccount, changed: () => void, reenabled: TigerSyncCategory[],
+    finishChecks: (checked: TigerSyncCategory[]) => Promise<void>,
+  ) {
+    const conflict = this.conflict(session);
+    if (conflict) {
+      if (conflict.ids) await this.sendEdits(session, account, changed);
+      return;
+    }
+    const previous = await this.store.readState(account.studentId);
+    const checking = reenabled.includes(category);
+    const answer = this.answer?.session === session ? this.answer : undefined;
+    let pull = await this.client.pull(account, previous.revision,
+      ({ entity_type }) => entity_type === "assignment_override" || entity_type === "assignment");
+    if ((checking || answer) && !pull.snapshot) pull = await this.client.pull(account, undefined, () => true);
+    const { revision, snapshot } = pull;
+    if (snapshot || revision !== previous.revision) {
+      const remote = snapshot && snapshotMarks(snapshot);
+      const editedAt = new Date().toISOString();
+      let nextConflict: MarkConflict | undefined;
+      account.signal.throwIfAborted();
+      await this.store.update(account.studentId, (current) => {
+        if (account.signal.aborted) return;
+        if (!remote) return { ...current, revision };
+        const ids = new Set([...Object.keys(remote), ...Object.keys(current.marks)]);
+        const differences = [...ids].map(Number).filter((id) => remote[id] !== current.marks[id]);
+        if (checking && current.revision !== undefined && !answer && differences.length) {
+          nextConflict = { session };
+          return;
+        }
+        const marks = { ...remote };
+        const pending = { ...current.pending };
+        if (answer?.keepLocal) {
+          for (const id of answer.ids ?? differences) {
+            if (!pending[id] || pending[id].editedAt <= answer.answeredAt) {
+              pending[id] = { mark: current.marks[id] ?? null, editedAt: answer.answeredAt };
+            }
+          }
+        } else if (answer && !answer.ids) {
+          for (const [id, edit] of Object.entries(pending)) {
+            if (edit.editedAt <= answer.answeredAt) delete pending[id];
+          }
+        } else if (current.revision === undefined && Object.keys(remote).length === 0) {
+          // Migrate pre-sync local marks into an empty cloud account.
+          for (const [id, mark] of Object.entries(current.marks)) {
+            if (mark) pending[id] ??= { mark, editedAt };
+          }
+        }
+        for (const [id, { mark }] of Object.entries(pending)) {
+          if (mark === null) delete marks[Number(id)];
+          else marks[Number(id)] = mark;
+        }
+        if (!answer) {
+          const differingMarks = differences.filter((id) => remote[id] && current.marks[id] && !pending[id]);
+          if (differingMarks.length) {
+            nextConflict = { session, ids: differingMarks };
+            for (const id of differingMarks) marks[id] = current.marks[id];
+            // Re-read this snapshot on relaunch if the choice has not been made.
+            return { ...current, marks, pending };
+          }
+        }
+        return { marks, pending, revision };
+      });
+      account.signal.throwIfAborted();
+      if (nextConflict) {
+        this.pendingConflict = nextConflict;
+        changed();
+        if (this.conflict(session)?.ids) await this.sendEdits(session, account, changed);
+        return;
+      }
+      if (checking) await finishChecks([category]);
+      if (this.answer === answer) this.answer = undefined;
+      if (remote && !account.signal.aborted) changed();
+    }
+    await this.sendEdits(session, account, changed);
+  }
+
+  private async sendEdits(session: SchoolSession, account: SyncAccount, changed: () => void) {
+    const { pending } = await this.store.readState(account.studentId);
+    for (const [id, edit] of Object.entries(pending)) {
+      const mark = await this.send(session, account, Number(id), edit);
+      if (mark === undefined) continue;
+      account.signal.throwIfAborted();
+      await this.store.update(account.studentId, (current) => {
+        const latest = current.pending[id];
+        if (account.signal.aborted || latest?.editedAt !== edit.editedAt || latest.mark !== edit.mark) return;
+        const pending = { ...current.pending };
+        delete pending[id];
+        return { ...current, pending, marks: withMark(current.marks, id, mark) };
+      });
+      if (!account.signal.aborted && mark !== edit.mark) changed();
+    }
+  }
+
+  private async send(session: SchoolSession, account: SyncAccount, id: number, edit: AssignmentMarkEdit) {
+    const patch = () => this.client.request(account, `/sync/assignments/${id}/override`, {
+      method: "PATCH", body: () => ({ local_status: edit.mark ?? "none", age_ms: editAge(edit.editedAt) }),
+    });
+    let reply: Awaited<ReturnType<typeof patch>>;
+    try {
+      reply = await patch();
+    } catch (error) {
+      if (!missingAssignment(error)) throw error;
+      const assignment = await this.assignments.find(id, session);
+      if (!assignment) return;
+      await this.client.request(account, "/sync/assignments/upload", {
+        method: "POST", body: () => ({ assignments: [assignmentUpload(assignment)] }),
+      });
+      try {
+        reply = await patch();
+      } catch (retryError) {
+        if (missingAssignment(retryError)) return;
+        throw retryError;
+      }
+    }
+    const mark = serverMark(reply.local_status);
+    if (mark === undefined) throw new Error("Invalid TigerSync assignment mark reply");
+    return mark;
+  }
+}
