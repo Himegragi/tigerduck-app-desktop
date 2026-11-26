@@ -23,8 +23,8 @@ const api: DesktopApi = {
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),
-  saveCourseOverride: (semester, courseNo, name) =>
-    ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, name),
+  saveCourseOverride: (semester, courseNo, edit) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
 };
 
 contextBridge.exposeInMainWorld("tigerDuck", api);

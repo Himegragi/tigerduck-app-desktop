@@ -13,6 +13,12 @@ export interface CourseOverrideField {
 
 export interface CourseOverride {
   names: Partial<Record<CourseLanguage, CourseOverrideField>>;
+  color?: CourseOverrideField;
+}
+
+export interface CourseOverrideEdit {
+  name?: string | null;
+  color?: string | null;
 }
 
 export type CourseOverrides = Record<string, CourseOverride>;

@@ -66,7 +66,7 @@
   gap: 2px;
   padding: 6px;
   border: 0;
-  border-inline-start: 2px solid var(--accent);
+  border-inline-start: 4px solid var(--accent);
   border-radius: 4px;
   background: var(--selected);
   color: var(--text);

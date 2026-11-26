@@ -38,10 +38,12 @@ export function TimetableGrid({ courses, language, courseOverride, onSelect }: T
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
 
   function courseTile(course: TimetableCourse, room?: string) {
+    const override = courseOverride(course.courseNo);
     return (
       <button type="button" className="timetable-meeting" key={course.courseNo}
-        disabled={!onSelect} onClick={() => onSelect?.(course.courseNo)}>
-        <strong>{courseOverride(course.courseNo)?.names[language]?.value ?? course.schoolName}</strong>
+        disabled={!onSelect} onClick={() => onSelect?.(course.courseNo)}
+        style={{ borderInlineStartColor: override?.color?.value ?? undefined }}>
+        <strong>{override?.names[language]?.value ?? course.schoolName}</strong>
         {room && <span>{room}</span>}
       </button>
     );

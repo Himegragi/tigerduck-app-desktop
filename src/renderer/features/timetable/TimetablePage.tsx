@@ -61,6 +61,7 @@ function SignedInTimetable() {
   const selectedCourse = semester === selection?.semester
     ? snapshot?.data.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
+  const selectedOverride = selection && overrides?.[courseOverrideKey(selection.semester, selection.courseNo)];
 
   return (
     <div className="timetable">
@@ -104,11 +105,12 @@ function SignedInTimetable() {
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
           course={selectedCourse}
-          name={overrides?.[courseOverrideKey(selection.semester, selectedCourse.courseNo)]?.names[language]?.value}
+          name={selectedOverride?.names[language]?.value ?? null}
+          color={selectedOverride?.color?.value ?? null}
           onClose={() => setSelection(undefined)}
-          onSave={async (name) => {
+          onSave={async (edit) => {
             const { semester, courseNo } = selection;
-            const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, name);
+            const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, edit);
             setOverrides((current) => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
             setSelection(undefined);
           }}

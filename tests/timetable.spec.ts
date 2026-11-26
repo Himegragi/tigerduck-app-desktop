@@ -221,3 +221,80 @@ test("a course display name applies to every meeting and can be restored to its 
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
 });
+
+test("a course color applies to every meeting and restoring it keeps the display name", async ({
+  page, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const course = table.getByRole("button", { name: /^Software Engineering/ });
+  const defaultColor = await course.first().evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
+  await course.first().click();
+  const editor = page.getByRole("dialog", { name: "Customize course" });
+  await editor.getByLabel("Course display name").fill("Software Lab");
+  await editor.getByLabel("Custom color").fill("#da5514");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  const renamed = table.getByRole("button", { name: /^Software Lab/ });
+  await expect(renamed).toHaveCount(4);
+  for (const tile of await renamed.all()) {
+    await expect(tile).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+  }
+  await renamed.first().click();
+  await editor.getByRole("button", { name: "Restore default color" }).click();
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(renamed.first()).toHaveCSS("border-inline-start-color", defaultColor);
+});
+
+test("course customizations survive an offline relaunch and are cleared on sign-out", async ({
+  backendOrigin, schoolOrigin, schoolHandler,
+}, testInfo) => {
+  const options = {
+    systemLanguages: ["en-US"],
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+  };
+  const live = fakeTimetable("Software Engineering");
+  schoolHandler.respond = live;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table", { name: "Class table" });
+    await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
+    const editor = page.getByRole("dialog", { name: "Customize course" });
+    await editor.getByLabel("Course display name").fill("Software Lab");
+    await editor.getByLabel("Custom color").fill("#da5514");
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
+      .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+  }, testInfo, options);
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") return request.destroy();
+    return live(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
+      .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    schoolHandler.respond = live;
+    await signIn(page);
+    const course = table.getByRole("button", { name: /^Software Engineering/ }).first();
+    await expect(course).toBeEnabled();
+    await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+    await course.click();
+    const editor = page.getByRole("dialog", { name: "Customize course" });
+    await expect(editor.getByRole("button", { name: "Restore default color" })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Restore original name" })).toBeDisabled();
+  }, testInfo, options);
+});

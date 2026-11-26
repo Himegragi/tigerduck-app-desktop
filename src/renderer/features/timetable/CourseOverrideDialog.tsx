@@ -1,21 +1,26 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { courseDisplayNameLimit } from "../../../shared/course-overrides";
+import { courseDisplayNameLimit, type CourseOverrideEdit } from "../../../shared/course-overrides";
 import type { TimetableCourse } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
 
 interface CourseOverrideDialogProps {
   course: TimetableCourse;
-  name?: string | null;
+  name: string | null;
+  color: string | null;
   onClose: () => void;
-  onSave: (name: string | null) => Promise<void>;
+  onSave: (edit: CourseOverrideEdit) => Promise<void>;
 }
 
-export function CourseOverrideDialog({ course, name, onClose, onSave }: CourseOverrideDialogProps) {
+export function CourseOverrideDialog({ course, name, color, onClose, onSave }: CourseOverrideDialogProps) {
   const messages = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [draftName, setDraftName] = useState(name ?? "");
+  const [draftColor, setDraftColor] = useState(color);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const selectedName = draftName.trim() || null;
+  const nameChanged = selectedName !== name;
+  const colorChanged = draftColor !== color;
 
   useEffect(() => {
     const element = dialog.current;
@@ -25,11 +30,14 @@ export function CourseOverrideDialog({ course, name, onClose, onSave }: CourseOv
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || (!nameChanged && !colorChanged)) return;
     setPending(true);
     setFailed(false);
     try {
-      await onSave(draftName.trim() || null);
+      await onSave({
+        ...(nameChanged && { name: selectedName }),
+        ...(colorChanged && { color: draftColor }),
+      });
     } catch {
       setFailed(true);
       setPending(false);
@@ -54,10 +62,18 @@ export function CourseOverrideDialog({ course, name, onClose, onSave }: CourseOv
               {messages.desktop_course_restore_name}
             </button>
           </div>
+          <label htmlFor="course-color">{messages.course_color_picker_custom_label}</label>
+          <div className="course-override-field">
+            <input id="course-color" type="color" value={draftColor ?? "#174b91"}
+              onChange={(event) => setDraftColor(event.target.value)} />
+            <button type="button" disabled={draftColor === null} onClick={() => setDraftColor(null)}>
+              {messages.desktop_course_restore_color}
+            </button>
+          </div>
           {failed && <p role="alert">{messages.desktop_course_overrides_save_failed}</p>}
           <div className="course-override-actions">
             <button type="button" onClick={onClose}>{messages.action_cancel}</button>
-            <button type="submit">{messages.action_save}</button>
+            <button type="submit" disabled={!nameChanged && !colorChanged}>{messages.action_save}</button>
           </div>
         </fieldset>
       </form>

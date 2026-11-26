@@ -18,7 +18,7 @@ import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
-import { isCourseDisplayName, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
+import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
@@ -210,11 +210,11 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     return courseOverrides.read();
   });
   handle(IPC_CHANNELS.saveCourseOverride, (...args) => {
-    const [semester, courseNo, name] = args;
+    const [semester, courseNo, edit] = args;
     if (args.length !== 3 || !isSemester(semester) || typeof courseNo !== "string" ||
-        !courseNumberPattern.test(courseNo) || !isCourseDisplayName(name)) {
+        !courseNumberPattern.test(courseNo) || !isCourseOverrideEdit(edit)) {
       throw new Error("Invalid course override request");
     }
-    return courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), name);
+    return courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit);
   });
 }
