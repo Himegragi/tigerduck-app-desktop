@@ -37,6 +37,8 @@ delete env.ELECTRON_RUN_AS_NODE;
 if (windows) {
   env.LOCALAPPDATA = join(scratch, "local-app-data");
 } else {
+  // Use Xvfb's X11 display even when WSLg exports a Wayland socket.
+  if (env.DISPLAY) delete env.WAYLAND_DISPLAY;
   env.APPIMAGE_EXTRACT_AND_RUN ??= "1";
   env.XDG_CACHE_HOME = join(scratch, "cache");
 }
@@ -102,8 +104,18 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     const page = await desktop.firstWindow();
     await beforeClose(() => logs);
     await page.waitForLoadState();
-    const settings = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages.feature_settings);
-    await page.getByRole("button", { name: settings, exact: true }).click();
+    await desktop.evaluate(() => {
+      const fetchNetwork = globalThis.fetch;
+      globalThis.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        return url.hostname === "127.0.0.1" ? fetchNetwork(input, init) : Promise.resolve(new Response(null, { status: 503 }));
+      };
+    });
+    const messages = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages);
+    await page.getByRole("dialog").getByRole("button", {
+      name: messages.desktop_school_skip_for_now, exact: true,
+    }).click();
+    await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
     await expect(page.getByText(version, { exact: true })).toBeVisible();
     const closed = desktop.waitForEvent("close");
     await page.close();
