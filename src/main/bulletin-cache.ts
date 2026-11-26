@@ -41,12 +41,12 @@ export class BulletinCache {
     return this.list.read().catch(() => undefined);
   }
 
-  async recordPage(cursor: number | null, result: BulletinPage) {
+  async recordPage(cursor: number | null, result: BulletinPage, lastUpdatedAt: string) {
     await this.list.update((previous) => {
       if (cursor === null) return mergeBulletinPages(undefined, result);
       // A refreshed list may have moved to a different cursor while this request was in flight.
       if (previous?.nextCursor === cursor) return mergeBulletinPages(previous, result);
-    }).catch(() => console.warn("Unable to save the bulletin list cache"));
+    }, lastUpdatedAt).catch(() => console.warn("Unable to save the bulletin list cache"));
   }
 
   async readDetail(id: number) {

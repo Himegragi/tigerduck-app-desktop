@@ -8,9 +8,11 @@ export const translationKeys = [
   "browser_sign_in_working",
   "bulletin_body_load_failed",
   "bulletin_load_failed_title",
+  "bulletin_push_status_unknown",
   "bulletin_source_link_label",
   "class_table_sign_in_required_message",
   "common_not_signed_in",
+  "desktop_action_refresh",
   "desktop_bulletin_org_academic_affairs",
   "desktop_bulletin_org_bilingual_office",
   "desktop_bulletin_org_computer_center",
@@ -60,6 +62,16 @@ export const translationKeys = [
   "settings_version",
   "sign_in_password",
   "sign_in_student_id",
+  "sync_status_days_ago_short",
+  "sync_status_failed",
+  "sync_status_hours_ago_short",
+  "sync_status_just_now",
+  "sync_status_last_updated",
+  "sync_status_minutes_ago_short",
+  "sync_status_never_updated",
+  "sync_status_ok",
+  "sync_status_syncing",
+  "sync_status_title",
 ] as const;
 
 export type TranslationKey = (typeof translationKeys)[number];

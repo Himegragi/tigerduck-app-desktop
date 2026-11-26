@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../../../shared/bulletins";
+import { SyncControls } from "../../components/SyncControls";
 import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinMetadata } from "./bulletin-metadata";
@@ -12,6 +13,7 @@ interface PageRequest {
 export function AnnouncementsPage() {
   const messages = useMessages();
   const [page, setPage] = useState<BulletinPage>();
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>();
   const [cacheLoaded, setCacheLoaded] = useState(false);
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
@@ -20,7 +22,9 @@ export function AnnouncementsPage() {
   useEffect(() => {
     let active = true;
     void window.tigerDuck.getCachedBulletinList().then((snapshot) => {
-      if (active) setPage(snapshot?.data);
+      if (!active || !snapshot) return;
+      setPage(snapshot.data);
+      setLastUpdatedAt(snapshot.lastUpdatedAt);
     }).finally(() => {
       if (active) setCacheLoaded(true);
     }).catch(() => {});
@@ -33,6 +37,7 @@ export function AnnouncementsPage() {
     void window.tigerDuck.listBulletins(request.cursor).then((result) => {
       if (!active) return;
       setPage((previous) => mergeBulletinPages(request.cursor === null ? undefined : previous, result));
+      setLastUpdatedAt(result.lastUpdatedAt);
       setRequest(null);
     }, () => {
       if (!active) return;
@@ -44,6 +49,17 @@ export function AnnouncementsPage() {
 
   return (
     <div className="bulletins">
+      <div className="bulletin-toolbar">
+        <SyncControls
+          lastUpdatedAt={lastUpdatedAt}
+          isRefreshing={request !== null}
+          failed={failedRequest !== null}
+          onRefresh={() => {
+            setFailedRequest(null);
+            setRequest({ cursor: null });
+          }}
+        />
+      </div>
       <section className="bulletin-list" aria-label={messages.feature_announcements}>
         {!page && request && <p role="status">{messages.desktop_bulletins_loading}</p>}
         {page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}

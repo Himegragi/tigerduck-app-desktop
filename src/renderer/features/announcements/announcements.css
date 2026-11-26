@@ -51,7 +51,15 @@
   min-height: 0;
   contain: size;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.bulletin-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  grid-column: 1 / -1;
+  padding: 4px 16px;
+  border-block-end: 1px solid var(--border);
 }
 
 .bulletin-list,

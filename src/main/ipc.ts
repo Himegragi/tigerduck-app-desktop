@@ -45,8 +45,9 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
       throw new Error("Invalid bulletin list request");
     }
     const page = await bulletins.list(cursor);
-    await bulletinCache.recordPage(cursor, page);
-    return page;
+    const lastUpdatedAt = new Date().toISOString();
+    await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
+    return { ...page, lastUpdatedAt };
   });
   function toDesktopDetail({ sourceUrl, ...detail }: FetchedBulletinDetail): BulletinDetail {
     const source = schoolSourceUrl(sourceUrl, endpoints.school);
