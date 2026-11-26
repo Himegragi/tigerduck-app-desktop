@@ -81,6 +81,61 @@ test("載入更多會加上下一頁並保留先前公告", async ({ page, backe
   await expect(more).toHaveCount(0);
 });
 
+test("公告列表載入失敗時可以重試，下一頁失敗時保留已載入的公告", async ({
+  page, backendHandler,
+}) => {
+  let available = false;
+  backendHandler.respond = (request, response) => {
+    if (!available) {
+      response.writeHead(503).end();
+      return;
+    }
+    const cursor = new URL(request.url!, "http://127.0.0.1").searchParams.get("cursor");
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cursor === "105"
+      ? { items: [{ ...sampleBulletin, id: 104, title_clean: "選課公告" }], next_cursor: null }
+      : { items: [sampleBulletin], next_cursor: 105 }));
+  };
+
+  await page.getByRole("button", { name: "公告", exact: true }).click();
+  const list = page.getByRole("region", { name: "公告列表" });
+  await expect(list.getByRole("alert")).toHaveText("無法載入公告列表。", { timeout: 3000 });
+  available = true;
+  const retry = list.getByRole("button", { name: "重試" });
+  await retry.click();
+  const first = list.getByRole("button", { name: /生活助學金申請/ });
+  await expect(first).toBeVisible();
+
+  available = false;
+  await list.getByRole("button", { name: "載入更多" }).click();
+  await expect(list.getByRole("alert")).toHaveText("無法載入更多公告。");
+  await expect(first).toBeVisible();
+  available = true;
+  await retry.click();
+  await expect(list.getByRole("button", { name: /選課公告/ })).toBeVisible();
+  await expect(list.getByRole("alert")).toHaveCount(0);
+});
+
+test("公告內容載入失敗時可以重試選取的公告", async ({ page, backendHandler }) => {
+  let detailAvailable = false;
+  backendHandler.respond = (request, response) => {
+    const data = bulletinResponses(request.url);
+    if (data === sampleDetail && !detailAvailable) {
+      response.writeHead(503).end();
+      return;
+    }
+    response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
+      .end(JSON.stringify(data));
+  };
+
+  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await page.getByRole("button", { name: /生活助學金申請/ }).click();
+  const detail = page.getByRole("region", { name: "公告內容" });
+  await expect(detail.getByRole("alert")).toHaveText("無法載入公告內容。");
+  detailAvailable = true;
+  await detail.getByRole("button", { name: "重試" }).click({ timeout: 3000 });
+  await expect(detail.getByRole("article")).toContainText("請在截止前繳交申請表。");
+});
+
 test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
   desktop, page, backendHandler, schoolOrigin,
 }) => {

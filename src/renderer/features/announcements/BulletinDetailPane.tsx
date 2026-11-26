@@ -6,6 +6,7 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
   const [detail, setDetail] = useState<BulletinDetail>();
   const [failed, setFailed] = useState(false);
   const [sourceFailed, setSourceFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { id } = selected;
 
   useEffect(() => {
@@ -16,9 +17,26 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
       if (active) setFailed(true);
     });
     return () => { active = false; };
-  }, [id]);
+  }, [id, attempt]);
 
-  if (failed) return <p role="alert">無法載入公告內容。</p>;
+  if (failed) {
+    return (
+      <>
+        <p role="alert">無法載入公告內容。</p>
+        <button
+          type="button"
+          className="bulletin-action"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((previous) => previous + 1);
+          }}
+        >
+          重試
+        </button>
+        {selected.summary && <p className="bulletin-body">{selected.summary}</p>}
+      </>
+    );
+  }
   if (!detail) return <p role="status">正在載入公告內容…</p>;
 
   const body = detail.body || selected.summary?.trim();

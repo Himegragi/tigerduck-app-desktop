@@ -4,10 +4,15 @@ import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinMetadata } from "./bulletin-metadata";
 import "./announcements.css";
 
+interface PageRequest {
+  cursor: number | null;
+}
+
 export function AnnouncementsPage() {
   const [page, setPage] = useState<BulletinPage>();
   const [selected, setSelected] = useState<BulletinSummary>();
-  const [request, setRequest] = useState<{ cursor: number | null } | null>({ cursor: null });
+  const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
+  const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
 
   useEffect(() => {
     if (!request) return;
@@ -22,7 +27,7 @@ export function AnnouncementsPage() {
       setRequest(null);
     }, () => {
       if (!active) return;
-      setPage((previous) => previous ?? { items: [], nextCursor: null });
+      setFailedRequest(request);
       setRequest(null);
     });
     return () => { active = false; };
@@ -48,7 +53,22 @@ export function AnnouncementsPage() {
             </li>
           ))}
         </ul>
-        {page?.nextCursor != null && (
+        {failedRequest && (
+          <div className="bulletin-list-footer">
+            <p role="alert">{failedRequest.cursor === null ? "無法載入公告列表。" : "無法載入更多公告。"}</p>
+            <button
+              type="button"
+              className="bulletin-action"
+              onClick={() => {
+                setFailedRequest(null);
+                setRequest(failedRequest);
+              }}
+            >
+              重試
+            </button>
+          </div>
+        )}
+        {!failedRequest && page?.nextCursor != null && (
           <div className="bulletin-list-footer">
             <button
               type="button"
