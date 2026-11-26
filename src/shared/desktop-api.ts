@@ -20,6 +20,7 @@ export const IPC_CHANNELS = {
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   refreshCalendar: "calendar:refresh",
+  signOut: "account:sign-out",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -45,4 +46,5 @@ export interface DesktopApi {
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
+  signOut(): Promise<void>;
 }

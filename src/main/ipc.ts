@@ -14,22 +14,38 @@ import { CalendarCache } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
+import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { SchoolLogin } from "./school/school-login";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
+  const userData = app.getPath("userData");
   const bulletins = new BulletinClient(endpoints.backend);
-  const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
+  const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
+  const personalCaches = new PersonalCaches(userData);
   const school = new SchoolLogin(endpoints.school);
   const calendar = new CalendarCache(
-    join(app.getPath("userData"), "feature-cache", "calendar.json"),
+    join(userData, "feature-cache", "calendar.json"),
     new CalendarClient(endpoints),
   );
-  const backend = new BackendSession(app.getPath("userData"), app.getVersion(), endpoints.backend);
-  const assignments = new Assignments(join(app.getPath("userData"), "feature-cache", "assignments"), school, endpoints);
+  const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
+  const assignments = new Assignments(join(userData, "feature-cache", "assignments"), school, endpoints);
   const bulletinSources = new Map<number, string>();
-  const bulletinReadState = new BulletinReadState(join(app.getPath("userData"), "bulletin-read-ids.json"));
+  const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
+  let signingOut: Promise<void> | undefined;
+
+  async function clearAccount() {
+    school.clearSession();
+    const outcomes = await Promise.allSettled([
+      personalCaches.clear(),
+      bulletinReadState.clear(),
+      backend.signOut(),
+    ]);
+    if (outcomes.some((outcome) => outcome.status === "rejected")) {
+      throw new Error("Unable to clear local account data");
+    }
+  }
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
@@ -108,6 +124,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.getReadBulletinIds, (...args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
+    if (signingOut) return [];
     return bulletinReadState.getReadIds();
   });
   handle(IPC_CHANNELS.setBulletinsRead, (...args) => {
@@ -115,6 +132,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
       throw new Error("Invalid bulletin read state update");
     }
+    if (signingOut) return [];
     return bulletinReadState.setRead(ids, isRead);
   });
   handle(IPC_CHANNELS.signInToSchool, async (...args) => {
@@ -124,10 +142,12 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
         typeof password !== "string" || !password || password.length > 4096) {
       throw new Error("Invalid school login request");
     }
+    if (signingOut) return { ok: false, error: "school-unavailable" } as const;
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
     const backendError = await backend.signIn(session);
+    if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
     return backendError ? { ...result, backendError } : result;
   });
   handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
@@ -151,5 +171,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
     return assignments.refresh();
+  });
+  handle(IPC_CHANNELS.signOut, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid sign-out request");
+    if (signingOut) return signingOut;
+    signingOut = clearAccount().finally(() => {
+      signingOut = undefined;
+    });
+    return signingOut;
   });
 }

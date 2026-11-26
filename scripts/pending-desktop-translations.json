@@ -33,7 +33,8 @@
     "desktop_school_skip_for_now": "Пропускане за сега",
     "desktop_school_signed_in_as": "Влезли сте като {studentId}",
     "desktop_settings_version_load_failed": "Версията не можа да се зареди",
-    "desktop_settings_version_loading": "Версията се зарежда…"
+    "desktop_settings_version_loading": "Версията се зарежда…",
+    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
   },
   "bn": {
     "calendar_semester_end": "%1$@-এর শেষ",
@@ -69,7 +70,8 @@
     "desktop_school_skip_for_now": "এখনের জন্য এড়িয়ে যান",
     "desktop_school_signed_in_as": "{studentId} হিসেবে সাইন ইন করা হয়েছে",
     "desktop_settings_version_load_failed": "সংস্করণ লোড করা যায়নি",
-    "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…"
+    "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…",
+    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
   },
   "ca": {
     "calendar_semester_end": "Fi de %1$@",
@@ -105,7 +107,8 @@
     "desktop_school_skip_for_now": "Omet de moment",
     "desktop_school_signed_in_as": "Sessió iniciada com a {studentId}",
     "desktop_settings_version_load_failed": "No s'ha pogut carregar la versió",
-    "desktop_settings_version_loading": "S'està carregant la versió…"
+    "desktop_settings_version_loading": "S'està carregant la versió…",
+    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
   },
   "cs": {
     "calendar_semester_end": "Konec %1$@",
@@ -141,7 +144,8 @@
     "desktop_school_skip_for_now": "Prozatím přeskočit",
     "desktop_school_signed_in_as": "Přihlášeno jako {studentId}",
     "desktop_settings_version_load_failed": "Verzi se nepodařilo načíst",
-    "desktop_settings_version_loading": "Načítání verze…"
+    "desktop_settings_version_loading": "Načítání verze…",
+    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
   },
   "da": {
     "calendar_semester_end": "Slut på %1$@",
@@ -177,7 +181,8 @@
     "desktop_school_skip_for_now": "Spring over for nu",
     "desktop_school_signed_in_as": "Logget ind som {studentId}",
     "desktop_settings_version_load_failed": "Versionen kunne ikke indlæses",
-    "desktop_settings_version_loading": "Indlæser version…"
+    "desktop_settings_version_loading": "Indlæser version…",
+    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
   },
   "de": {
     "calendar_semester_end": "Ende von %1$@",
@@ -213,7 +218,8 @@
     "desktop_school_skip_for_now": "Vorerst überspringen",
     "desktop_school_signed_in_as": "Angemeldet als {studentId}",
     "desktop_settings_version_load_failed": "Die Version konnte nicht geladen werden",
-    "desktop_settings_version_loading": "Version wird geladen…"
+    "desktop_settings_version_loading": "Version wird geladen…",
+    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
   },
   "el": {
     "calendar_semester_end": "Τέλος %1$@",
@@ -249,7 +255,8 @@
     "desktop_school_skip_for_now": "Παράλειψη προς το παρόν",
     "desktop_school_signed_in_as": "Συνδεθήκατε ως {studentId}",
     "desktop_settings_version_load_failed": "Δεν ήταν δυνατή η φόρτωση της έκδοσης",
-    "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
+    "desktop_settings_version_loading": "Φόρτωση έκδοσης…",
+    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
     "calendar_semester_end": "End of %1$@",
@@ -296,7 +303,8 @@
     "desktop_school_skip_for_now": "Skip for now",
     "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
-    "desktop_settings_version_loading": "Loading version…"
+    "desktop_settings_version_loading": "Loading version…",
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "en-GB": {
     "calendar_semester_end": "End of %1$@",
@@ -332,7 +340,8 @@
     "desktop_school_skip_for_now": "Skip for now",
     "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
-    "desktop_settings_version_loading": "Loading version…"
+    "desktop_settings_version_loading": "Loading version…",
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "es": {
     "calendar_semester_end": "Fin de %1$@",
@@ -368,7 +377,8 @@
     "desktop_school_skip_for_now": "Omitir por ahora",
     "desktop_school_signed_in_as": "Sesión iniciada como {studentId}",
     "desktop_settings_version_load_failed": "No se pudo cargar la versión",
-    "desktop_settings_version_loading": "Cargando la versión…"
+    "desktop_settings_version_loading": "Cargando la versión…",
+    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
   },
   "et": {
     "calendar_semester_end": "%1$@ lõpp",
@@ -404,7 +414,8 @@
     "desktop_school_skip_for_now": "Jäta praegu vahele",
     "desktop_school_signed_in_as": "Sisse logitud kasutajana {studentId}",
     "desktop_settings_version_load_failed": "Versiooni laadimine ebaõnnestus",
-    "desktop_settings_version_loading": "Versiooni laadimine…"
+    "desktop_settings_version_loading": "Versiooni laadimine…",
+    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
   },
   "fi": {
     "calendar_semester_end": "%1$@ päättyy",
@@ -440,7 +451,8 @@
     "desktop_school_skip_for_now": "Ohita toistaiseksi",
     "desktop_school_signed_in_as": "Kirjautuneena tunnuksella {studentId}",
     "desktop_settings_version_load_failed": "Version lataaminen epäonnistui",
-    "desktop_settings_version_loading": "Ladataan versiota…"
+    "desktop_settings_version_loading": "Ladataan versiota…",
+    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
   },
   "fil": {
     "calendar_semester_end": "Katapusan ng %1$@",
@@ -476,7 +488,8 @@
     "desktop_school_skip_for_now": "Laktawan muna",
     "desktop_school_signed_in_as": "Naka-sign in bilang {studentId}",
     "desktop_settings_version_load_failed": "Hindi ma-load ang bersyon",
-    "desktop_settings_version_loading": "Nilo-load ang bersyon…"
+    "desktop_settings_version_loading": "Nilo-load ang bersyon…",
+    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
   },
   "fr": {
     "calendar_semester_end": "Fin de %1$@",
@@ -512,7 +525,8 @@
     "desktop_school_skip_for_now": "Passer pour l'instant",
     "desktop_school_signed_in_as": "Connecté avec l’identifiant {studentId}",
     "desktop_settings_version_load_failed": "Impossible de charger la version",
-    "desktop_settings_version_loading": "Chargement de la version…"
+    "desktop_settings_version_loading": "Chargement de la version…",
+    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
   },
   "gu": {
     "calendar_semester_end": "%1$@ નો અંત",
@@ -548,7 +562,8 @@
     "desktop_school_skip_for_now": "હમણાં છોડો",
     "desktop_school_signed_in_as": "{studentId} તરીકે સાઇન ઇન કર્યું છે",
     "desktop_settings_version_load_failed": "સંસ્કરણ લોડ થઈ શક્યું નથી",
-    "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…"
+    "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…",
+    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
   },
   "hi": {
     "calendar_semester_end": "%1$@ की समाप्ति",
@@ -584,7 +599,8 @@
     "desktop_school_skip_for_now": "अभी के लिए छोड़ें",
     "desktop_school_signed_in_as": "{studentId} के रूप में साइन इन किया है",
     "desktop_settings_version_load_failed": "संस्करण लोड नहीं हो सका",
-    "desktop_settings_version_loading": "संस्करण लोड हो रहा है…"
+    "desktop_settings_version_loading": "संस्करण लोड हो रहा है…",
+    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
   },
   "hr": {
     "calendar_semester_end": "Kraj %1$@",
@@ -620,7 +636,8 @@
     "desktop_school_skip_for_now": "Preskoči za sada",
     "desktop_school_signed_in_as": "Prijavljeni ste kao {studentId}",
     "desktop_settings_version_load_failed": "Verzija se nije mogla učitati",
-    "desktop_settings_version_loading": "Učitavanje verzije…"
+    "desktop_settings_version_loading": "Učitavanje verzije…",
+    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
   },
   "hu": {
     "calendar_semester_end": "%1$@ vége",
@@ -656,7 +673,8 @@
     "desktop_school_skip_for_now": "Kihagyás egyelőre",
     "desktop_school_signed_in_as": "Bejelentkezve ezzel az azonosítóval: {studentId}",
     "desktop_settings_version_load_failed": "Nem sikerült betölteni a verziót",
-    "desktop_settings_version_loading": "Verzió betöltése…"
+    "desktop_settings_version_loading": "Verzió betöltése…",
+    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
   },
   "id": {
     "calendar_semester_end": "Akhir %1$@",
@@ -692,7 +710,8 @@
     "desktop_school_skip_for_now": "Lewati untuk sekarang",
     "desktop_school_signed_in_as": "Masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuat",
-    "desktop_settings_version_loading": "Memuat versi…"
+    "desktop_settings_version_loading": "Memuat versi…",
+    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
   },
   "is": {
     "calendar_semester_end": "Lok %1$@",
@@ -728,7 +747,8 @@
     "desktop_school_skip_for_now": "Sleppa í bili",
     "desktop_school_signed_in_as": "Skráð inn sem {studentId}",
     "desktop_settings_version_load_failed": "Ekki tókst að sækja útgáfuna",
-    "desktop_settings_version_loading": "Sæki útgáfu…"
+    "desktop_settings_version_loading": "Sæki útgáfu…",
+    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
   },
   "it": {
     "calendar_semester_end": "Fine %1$@",
@@ -764,7 +784,8 @@
     "desktop_school_skip_for_now": "Salta per ora",
     "desktop_school_signed_in_as": "Accesso effettuato come {studentId}",
     "desktop_settings_version_load_failed": "Impossibile caricare la versione",
-    "desktop_settings_version_loading": "Caricamento della versione…"
+    "desktop_settings_version_loading": "Caricamento della versione…",
+    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
   },
   "ja": {
     "calendar_semester_end": "%1$@ 終了",
@@ -800,7 +821,8 @@
     "desktop_school_skip_for_now": "今はスキップ",
     "desktop_school_signed_in_as": "{studentId} でログイン中",
     "desktop_settings_version_load_failed": "バージョンを読み込めませんでした",
-    "desktop_settings_version_loading": "バージョンを読み込み中…"
+    "desktop_settings_version_loading": "バージョンを読み込み中…",
+    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
   },
   "kk": {
     "calendar_semester_end": "%1$@ соңы",
@@ -836,7 +858,8 @@
     "desktop_school_skip_for_now": "Қазіргіше өткізіп жіберу",
     "desktop_school_signed_in_as": "{studentId} ретінде кірдіңіз",
     "desktop_settings_version_load_failed": "Нұсқаны жүктеу мүмкін болмады",
-    "desktop_settings_version_loading": "Нұсқа жүктелуде…"
+    "desktop_settings_version_loading": "Нұсқа жүктелуде…",
+    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
   },
   "kn": {
     "calendar_semester_end": "%1$@ ಅಂತ್ಯ",
@@ -872,7 +895,8 @@
     "desktop_school_skip_for_now": "ಈಗ ಬಿಟ್ಟುಬಿಡಿ",
     "desktop_school_signed_in_as": "{studentId} ಆಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿದ್ದೀರಿ",
     "desktop_settings_version_load_failed": "ಆವೃತ್ತಿಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
-    "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"
+    "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…",
+    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
   },
   "ko": {
     "calendar_semester_end": "%1$@ 종료",
@@ -908,7 +932,8 @@
     "desktop_school_skip_for_now": "건너뛰기",
     "desktop_school_signed_in_as": "{studentId}(으)로 로그인됨",
     "desktop_settings_version_load_failed": "버전을 불러올 수 없음",
-    "desktop_settings_version_loading": "버전 불러오는 중…"
+    "desktop_settings_version_loading": "버전 불러오는 중…",
+    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
   },
   "lt": {
     "calendar_semester_end": "%1$@ pabaiga",
@@ -944,7 +969,8 @@
     "desktop_school_skip_for_now": "Praleisti dabar",
     "desktop_school_signed_in_as": "Prisijungta kaip {studentId}",
     "desktop_settings_version_load_failed": "Nepavyko įkelti versijos",
-    "desktop_settings_version_loading": "Įkeliama versija…"
+    "desktop_settings_version_loading": "Įkeliama versija…",
+    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
   },
   "lv": {
     "calendar_semester_end": "%1$@ beigas",
@@ -980,7 +1006,8 @@
     "desktop_school_skip_for_now": "Pagaidām izlaist",
     "desktop_school_signed_in_as": "Pierakstījāties kā {studentId}",
     "desktop_settings_version_load_failed": "Neizdevās ielādēt versiju",
-    "desktop_settings_version_loading": "Notiek versijas ielāde…"
+    "desktop_settings_version_loading": "Notiek versijas ielāde…",
+    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
   },
   "ml": {
     "calendar_semester_end": "%1$@ അവസാനം",
@@ -1016,7 +1043,8 @@
     "desktop_school_skip_for_now": "ഇപ്പോൾ ഒഴിവാക്കുക",
     "desktop_school_signed_in_as": "{studentId} ആയി സൈൻ ഇൻ ചെയ്തു",
     "desktop_settings_version_load_failed": "പതിപ്പ് ലോഡ് ചെയ്യാനായില്ല",
-    "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…"
+    "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…",
+    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
   },
   "mr": {
     "calendar_semester_end": "%1$@ चा शेवट",
@@ -1052,7 +1080,8 @@
     "desktop_school_skip_for_now": "आत्तासाठी वगळा",
     "desktop_school_signed_in_as": "{studentId} म्हणून साइन इन केले आहे",
     "desktop_settings_version_load_failed": "आवृत्ती लोड करता आली नाही",
-    "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…"
+    "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…",
+    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
   },
   "ms": {
     "calendar_semester_end": "Akhir %1$@",
@@ -1088,7 +1117,8 @@
     "desktop_school_skip_for_now": "Langkau buat masa ini",
     "desktop_school_signed_in_as": "Log masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuatkan",
-    "desktop_settings_version_loading": "Memuatkan versi…"
+    "desktop_settings_version_loading": "Memuatkan versi…",
+    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
   },
   "nl": {
     "calendar_semester_end": "Einde van %1$@",
@@ -1124,7 +1154,8 @@
     "desktop_school_skip_for_now": "Voorlopig overslaan",
     "desktop_school_signed_in_as": "Aangemeld als {studentId}",
     "desktop_settings_version_load_failed": "De versie kon niet worden geladen",
-    "desktop_settings_version_loading": "Versie laden…"
+    "desktop_settings_version_loading": "Versie laden…",
+    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
   },
   "no": {
     "calendar_semester_end": "Slutt på %1$@",
@@ -1160,7 +1191,8 @@
     "desktop_school_skip_for_now": "Hopp over for nå",
     "desktop_school_signed_in_as": "Logget inn som {studentId}",
     "desktop_settings_version_load_failed": "Kunne ikke laste inn versjonen",
-    "desktop_settings_version_loading": "Laster inn versjon…"
+    "desktop_settings_version_loading": "Laster inn versjon…",
+    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
   },
   "pa": {
     "calendar_semester_end": "%1$@ ਦਾ ਅੰਤ",
@@ -1196,7 +1228,8 @@
     "desktop_school_skip_for_now": "ਹੁਣੇ ਛੱਡੋ",
     "desktop_school_signed_in_as": "{studentId} ਵਜੋਂ ਸਾਈਨ ਇਨ ਕੀਤਾ ਹੋਇਆ ਹੈ",
     "desktop_settings_version_load_failed": "ਵਰਜਨ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕਿਆ",
-    "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"
+    "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…",
+    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
   },
   "pl": {
     "calendar_semester_end": "Koniec %1$@",
@@ -1232,7 +1265,8 @@
     "desktop_school_skip_for_now": "Pomiń na razie",
     "desktop_school_signed_in_as": "Zalogowano jako {studentId}",
     "desktop_settings_version_load_failed": "Nie udało się wczytać wersji",
-    "desktop_settings_version_loading": "Wczytywanie wersji…"
+    "desktop_settings_version_loading": "Wczytywanie wersji…",
+    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
   },
   "pt-BR": {
     "calendar_semester_end": "Fim de %1$@",
@@ -1268,7 +1302,8 @@
     "desktop_school_skip_for_now": "Pular por enquanto",
     "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
-    "desktop_settings_version_loading": "Carregando a versão…"
+    "desktop_settings_version_loading": "Carregando a versão…",
+    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
   },
   "pt-PT": {
     "calendar_semester_end": "Fim de %1$@",
@@ -1304,7 +1339,8 @@
     "desktop_school_skip_for_now": "Ignorar por agora",
     "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
-    "desktop_settings_version_loading": "A carregar a versão…"
+    "desktop_settings_version_loading": "A carregar a versão…",
+    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
   },
   "ro": {
     "calendar_semester_end": "Sfârșit: %1$@",
@@ -1340,7 +1376,8 @@
     "desktop_school_skip_for_now": "Sari deocamdată",
     "desktop_school_signed_in_as": "Autentificat ca {studentId}",
     "desktop_settings_version_load_failed": "Versiunea nu a putut fi încărcată",
-    "desktop_settings_version_loading": "Se încarcă versiunea…"
+    "desktop_settings_version_loading": "Se încarcă versiunea…",
+    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
   },
   "ru": {
     "calendar_semester_end": "Конец %1$@",
@@ -1376,7 +1413,8 @@
     "desktop_school_skip_for_now": "Пропустить пока",
     "desktop_school_signed_in_as": "Вы вошли как {studentId}",
     "desktop_settings_version_load_failed": "Не удалось загрузить версию",
-    "desktop_settings_version_loading": "Загрузка версии…"
+    "desktop_settings_version_loading": "Загрузка версии…",
+    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
   },
   "sk": {
     "calendar_semester_end": "Koniec %1$@",
@@ -1412,7 +1450,8 @@
     "desktop_school_skip_for_now": "Preskočiť teraz",
     "desktop_school_signed_in_as": "Prihlásenie ako {studentId}",
     "desktop_settings_version_load_failed": "Verziu sa nepodarilo načítať",
-    "desktop_settings_version_loading": "Načítava sa verzia…"
+    "desktop_settings_version_loading": "Načítava sa verzia…",
+    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
   },
   "sl": {
     "calendar_semester_end": "Konec %1$@",
@@ -1448,7 +1487,8 @@
     "desktop_school_skip_for_now": "Preskoči za zdaj",
     "desktop_school_signed_in_as": "Prijavljeni ste kot {studentId}",
     "desktop_settings_version_load_failed": "Različice ni bilo mogoče naložiti",
-    "desktop_settings_version_loading": "Nalaganje različice…"
+    "desktop_settings_version_loading": "Nalaganje različice…",
+    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
   },
   "sr": {
     "calendar_semester_end": "Крај %1$@",
@@ -1484,7 +1524,8 @@
     "desktop_school_skip_for_now": "Прескочи за сада",
     "desktop_school_signed_in_as": "Пријављени сте као {studentId}",
     "desktop_settings_version_load_failed": "Верзија није могла да се учита",
-    "desktop_settings_version_loading": "Учитавање верзије…"
+    "desktop_settings_version_loading": "Учитавање верзије…",
+    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
   },
   "sv": {
     "calendar_semester_end": "Slut på %1$@",
@@ -1520,7 +1561,8 @@
     "desktop_school_skip_for_now": "Hoppa över för nu",
     "desktop_school_signed_in_as": "Inloggad som {studentId}",
     "desktop_settings_version_load_failed": "Det gick inte att läsa in versionen",
-    "desktop_settings_version_loading": "Läser in version…"
+    "desktop_settings_version_loading": "Läser in version…",
+    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
   },
   "ta": {
     "calendar_semester_end": "%1$@ முடிவு",
@@ -1556,7 +1598,8 @@
     "desktop_school_skip_for_now": "இப்போதைக்கு தவிர்க்கவும்",
     "desktop_school_signed_in_as": "{studentId} ஆக உள்நுழைந்துள்ளீர்கள்",
     "desktop_settings_version_load_failed": "பதிப்பை ஏற்ற முடியவில்லை",
-    "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…"
+    "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…",
+    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
   },
   "te": {
     "calendar_semester_end": "%1$@ ముగింపు",
@@ -1592,7 +1635,8 @@
     "desktop_school_skip_for_now": "ఇప్పటికి వదిలేయండి",
     "desktop_school_signed_in_as": "{studentId}గా సైన్ ఇన్ చేశారు",
     "desktop_settings_version_load_failed": "వెర్షన్‌ను లోడ్ చేయలేకపోయాము",
-    "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…"
+    "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…",
+    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
   },
   "th": {
     "calendar_semester_end": "สิ้นสุด %1$@",
@@ -1628,7 +1672,8 @@
     "desktop_school_skip_for_now": "ข้ามไปก่อน",
     "desktop_school_signed_in_as": "ลงชื่อเข้าใช้ด้วยรหัส {studentId}",
     "desktop_settings_version_load_failed": "โหลดเวอร์ชันไม่ได้",
-    "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…"
+    "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…",
+    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
   },
   "tr": {
     "calendar_semester_end": "Bitiş: %1$@",
@@ -1664,7 +1709,8 @@
     "desktop_school_skip_for_now": "Şimdilik atla",
     "desktop_school_signed_in_as": "{studentId} olarak oturum açıldı",
     "desktop_settings_version_load_failed": "Sürüm yüklenemedi",
-    "desktop_settings_version_loading": "Sürüm yükleniyor…"
+    "desktop_settings_version_loading": "Sürüm yükleniyor…",
+    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
   },
   "uk": {
     "calendar_semester_end": "Кінець %1$@",
@@ -1700,7 +1746,8 @@
     "desktop_school_skip_for_now": "Пропустити поки що",
     "desktop_school_signed_in_as": "Ви ввійшли як {studentId}",
     "desktop_settings_version_load_failed": "Не вдалося завантажити версію",
-    "desktop_settings_version_loading": "Завантаження версії…"
+    "desktop_settings_version_loading": "Завантаження версії…",
+    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
   },
   "vi": {
     "calendar_semester_end": "Kết thúc %1$@",
@@ -1736,7 +1783,8 @@
     "desktop_school_skip_for_now": "Tạm bỏ qua",
     "desktop_school_signed_in_as": "Đã đăng nhập bằng mã {studentId}",
     "desktop_settings_version_load_failed": "Không thể tải phiên bản",
-    "desktop_settings_version_loading": "Đang tải phiên bản…"
+    "desktop_settings_version_loading": "Đang tải phiên bản…",
+    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
   },
   "yue-HK": {
     "calendar_semester_end": "%1$@ 結束",
@@ -1772,7 +1820,8 @@
     "desktop_school_skip_for_now": "暫時跳過",
     "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "載入唔到版本",
-    "desktop_settings_version_loading": "載入緊版本…"
+    "desktop_settings_version_loading": "載入緊版本…",
+    "desktop_sign_out_failed": "未能完成登出。請再試一次。"
   },
   "zh-Hans": {
     "calendar_semester_end": "%1$@ 结束",
@@ -1819,7 +1868,8 @@
     "desktop_school_skip_for_now": "暂时跳过",
     "desktop_school_signed_in_as": "已登录 {studentId}",
     "desktop_settings_version_load_failed": "无法获取版本",
-    "desktop_settings_version_loading": "正在加载版本…"
+    "desktop_settings_version_loading": "正在加载版本…",
+    "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
     "calendar_semester_end": "%1$@ 結束",
@@ -1866,6 +1916,7 @@
     "desktop_school_skip_for_now": "先跳過",
     "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "無法取得版本",
-    "desktop_settings_version_loading": "載入中…"
+    "desktop_settings_version_loading": "載入中…",
+    "desktop_sign_out_failed": "未能完成登出，請再試一次。"
   }
 }

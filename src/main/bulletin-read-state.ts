@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { glob, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { isBulletinId } from "./bulletin-client";
 
 const maxRetainedIds = 1000;
@@ -40,7 +40,18 @@ export class BulletinReadState {
     });
   }
 
-  private run(operation: () => Promise<number[]>) {
+  clear(): Promise<void> {
+    return this.run(async () => {
+      this.readIds = [];
+      const directory = dirname(this.file);
+      await rm(this.file, { force: true });
+      for await (const temporary of glob(`${basename(this.file)}.*.tmp`, { cwd: directory })) {
+        await rm(join(directory, temporary), { force: true });
+      }
+    });
+  }
+
+  private run<T>(operation: () => Promise<T>) {
     const result = this.pending.then(operation);
     this.pending = result.then(() => {}, () => {});
     return result;
