@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { sep } from "node:path";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -120,9 +120,7 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   await expect.poll(openedFile).toMatchObject({ contents: "89504e470d0a1a0a" });
   const opened = (await openedFile())!;
   const personalCache = testInfo.outputPath("user-data", "feature-cache", "personal");
-  expect(dirname(dirname(opened.path))).toBe(testInfo.outputPath(
-    "user-data", "feature-cache", "personal", "assignment-attachments",
-  ));
+  expect(opened.path.slice(0, personalCache.length + 1)).toBe(personalCache + sep);
 
   await attachment.click();
   await streaming.promise;

@@ -2,7 +2,7 @@ import { app, dialog, shell } from "electron";
 import { createHash } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, rm } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { basename, extname, join, toNamespacedPath } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { AssignmentAttachment } from "../../shared/assignments";
 import type { PersonalCaches } from "../personal-caches";
@@ -71,7 +71,7 @@ export class AssignmentAttachments {
   private account = new AbortController();
 
   constructor(personalCaches: PersonalCaches, private readonly schoolOrigin = moodleOrigin) {
-    this.directory = personalCaches.registerDirectory("assignment-attachments", async () => {
+    this.directory = personalCaches.registerDirectory("attachments", async () => {
       this.account.abort();
       this.account = new AbortController();
       await Promise.allSettled(this.pending);
@@ -91,7 +91,7 @@ export class AssignmentAttachments {
     const viewer = viewerFormats.get(extension);
     const signal = AbortSignal.any([this.account.signal, AbortSignal.timeout(60_000)]);
     const { directory, path, served } = await this.track(this.download(
-      attachment, token, viewer ? `attachment${extension}` : "download", signal,
+      attachment, token, viewer ? `file${extension}` : "download", signal,
     ));
     let opened = false;
     try {
@@ -124,7 +124,10 @@ export class AssignmentAttachments {
 
   private async download(attachment: StoredAttachment, token: string, filename: string, signal: AbortSignal) {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    const directory = await mkdtemp(join(this.directory, "download-"));
+    // Windows mkdtemp needs an extended-length path for deep profiles.
+    const staging = await mkdtemp(toNamespacedPath(join(this.directory, "d")));
+    // Pass a compact, ordinary path to the system viewer.
+    const directory = join(this.directory, basename(staging));
     const path = join(directory, filename);
     try {
       const response = await fetch(new URL(attachment.path, this.schoolOrigin), {
