@@ -31,7 +31,8 @@ test("公告同步狀態顯示最後一次成功更新距今的時間", async ({
   }
   await expect(page.getByText("剛剛", { exact: true })).toBeVisible();
 
-  await page.clock.fastForward(120_000);
+  // Leave room for skew between the renderer clock and the main-process timestamp.
+  await page.clock.fastForward(150_000);
   await expect(page.getByText("2 分鐘前", { exact: true })).toBeVisible();
 
   await page.clock.fastForward(7_200_000);
@@ -60,7 +61,7 @@ test("公告離線重新整理保留資料與更新時間，恢復連線後可�
   const status = page.getByRole("button", { name: "同步狀態" });
   await expect(firstBulletin).toBeVisible();
 
-  await page.clock.fastForward(120_000);
+  await page.clock.fastForward(150_000);
   connected = false;
   await refresh.click();
   const error = page.getByRole("alert");
