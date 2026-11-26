@@ -118,7 +118,8 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     }).click();
     await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
     await expect(page.getByText(version, { exact: true })).toBeVisible();
-    const closed = desktop.waitForEvent("close");
+    // Quitting with a pending update starts the installer first; slow ARM64 runners exceed 30 s.
+    const closed = desktop.waitForEvent("close", { timeout: 120_000 });
     await page.close();
     await closed;
     assert.equal(child.exitCode, 0);
