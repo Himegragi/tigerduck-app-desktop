@@ -1,0 +1,19 @@
+appId: com.tigerduck.desktop
+directories:
+  output: artifacts/windows
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+publish: null
+win:
+  signExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+nsis:
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+  buildUniversalInstaller: false
+  perMachine: false

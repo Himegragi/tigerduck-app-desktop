@@ -12,7 +12,8 @@
     "start": "node scripts/start.mjs",
     "test": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win"
   },
   "dependencies": {
     "lucide-react": "^1.81.0",
@@ -26,6 +27,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "electron": "^45.5.0",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "typescript": "~6.0.3",
