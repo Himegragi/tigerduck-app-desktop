@@ -2,6 +2,7 @@ export interface BulletinSummary {
   id: number;
   title: string;
   canonicalOrg: string | null;
+  contentTags: string[];
   postedAt: string | null;
   summary: string | null;
 }
@@ -15,4 +16,14 @@ export interface BulletinDetail extends BulletinSummary {
 export interface BulletinPage {
   items: BulletinSummary[];
   nextCursor: number | null;
+}
+
+export interface BulletinTaxonomyOption {
+  id: string;
+  label: string;
+}
+
+export interface BulletinTaxonomy {
+  orgs: BulletinTaxonomyOption[];
+  tags: BulletinTaxonomyOption[];
 }

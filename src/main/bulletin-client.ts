@@ -1,4 +1,4 @@
-import type { BulletinPage, BulletinSummary } from "../shared/bulletins";
+import type { BulletinPage, BulletinSummary, BulletinTaxonomy, BulletinTaxonomyOption } from "../shared/bulletins";
 
 const productionOrigin = "https://api.tigerduck.app";
 
@@ -14,10 +14,11 @@ export function isBulletinId(value: unknown): value is number {
 }
 
 function parseSummary(value: unknown): BulletinSummary {
-  const { id, title, title_clean, canonical_org, posted_at, summary } = record(value);
+  const { id, title, title_clean, canonical_org, content_tags = [], posted_at, summary } = record(value);
   if (!isBulletinId(id) || typeof title !== "string" ||
       (title_clean !== null && typeof title_clean !== "string") ||
       (canonical_org !== null && typeof canonical_org !== "string") ||
+      !Array.isArray(content_tags) || !content_tags.every((tag) => typeof tag === "string") ||
       (summary !== null && typeof summary !== "string") ||
       (posted_at !== null && (typeof posted_at !== "string" || !Number.isFinite(Date.parse(posted_at))))) {
     throw new Error("Invalid bulletin summary");
@@ -26,9 +27,21 @@ function parseSummary(value: unknown): BulletinSummary {
     id,
     title: title_clean?.trim() || title,
     canonicalOrg: canonical_org,
+    contentTags: content_tags,
     postedAt: posted_at,
     summary,
   };
+}
+
+function parseTaxonomyOptions(value: unknown): BulletinTaxonomyOption[] {
+  if (!Array.isArray(value)) throw new Error("Invalid bulletin taxonomy options");
+  return value.map((option: unknown) => {
+    const { id, label } = record(option);
+    if (typeof id !== "string" || typeof label !== "string") {
+      throw new Error("Invalid bulletin taxonomy option");
+    }
+    return { id, label };
+  });
 }
 
 export class BulletinClient {
@@ -60,6 +73,11 @@ export class BulletinClient {
       rawPublisher: raw_publisher,
       sourceUrl: source_url,
     };
+  }
+
+  async taxonomy(): Promise<BulletinTaxonomy> {
+    const { orgs, tags } = record(await this.get("/v4/bulletins/taxonomy"));
+    return { orgs: parseTaxonomyOptions(orgs), tags: parseTaxonomyOptions(tags) };
   }
 
   private async get(path: string): Promise<unknown> {

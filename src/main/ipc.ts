@@ -32,6 +32,10 @@ export function registerDesktopIpc(contents: WebContents) {
     }
     return bulletins.list(cursor);
   });
+  handle(IPC_CHANNELS.getBulletinTaxonomy, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
+    return bulletins.taxonomy();
+  });
   handle(IPC_CHANNELS.getBulletin, async (...args): Promise<BulletinDetail> => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
     const id = args[0];
