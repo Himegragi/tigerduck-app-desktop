@@ -15,6 +15,7 @@
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win"
   },
   "dependencies": {
