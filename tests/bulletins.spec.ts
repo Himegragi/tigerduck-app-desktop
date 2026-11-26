@@ -232,7 +232,7 @@ test.describe("production bulletin endpoints", () => {
       };
     }, { firstPage, sampleDetail });
 
-    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await skipStartupLogin(page);
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
     await page.getByRole("button", { name: "原文公告" }).click();
 
