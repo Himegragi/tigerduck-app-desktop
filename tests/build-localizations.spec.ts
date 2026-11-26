@@ -77,7 +77,7 @@ for (const { label, locale, value, shippedKey } of [
     shippedKey: "library_virtual_pass_action_hint" },
   { label: "Traditional Chinese copy", locale: "zh-Hant", value: "開啟虛擬入館證",
     shippedKey: "library_virtual_pass_action_hint" },
-]) {
+] as const) {
   // eslint-disable-next-line no-empty-pattern
   test(`the build rejects pending ${label}`, async ({}, testInfo) => {
     const project = testInfo.outputPath("project");
