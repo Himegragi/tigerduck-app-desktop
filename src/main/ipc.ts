@@ -4,6 +4,7 @@ import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
+import { courseLanguage } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
@@ -21,6 +22,8 @@ import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
 import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
+import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
+import { courseNumberPattern, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 
@@ -43,6 +46,8 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const cacheDirectory = join(userData, "feature-cache");
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
+  const courseOverrides = new LocalCourseOverrides(school, timetable,
+    personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
@@ -226,11 +231,23 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (school.getSession() && !net.isOnline()) return { status: "offline" } as const;
-    return timetable.refresh(localization.getCurrent().locale.startsWith("zh") ? "zh" : "en");
+    return timetable.refresh(courseLanguage(localization.getCurrent().locale));
   });
   handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     return timetable.readCached();
+  });
+  handle(IPC_CHANNELS.getCourseOverrides, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid course overrides request");
+    return courseOverrides.read();
+  });
+  handle(IPC_CHANNELS.saveCourseOverride, (...args) => {
+    const [semester, courseNo, edit] = args;
+    if (args.length !== 3 || !isSemester(semester) || typeof courseNo !== "string" ||
+        !courseNumberPattern.test(courseNo) || !isCourseOverrideEdit(edit)) {
+      throw new Error("Invalid course override request");
+    }
+    return courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit);
   });
   handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (...args) => {
     const session = school.getSession();

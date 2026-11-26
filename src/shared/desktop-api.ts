@@ -2,6 +2,7 @@ import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignme
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
+import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 
@@ -28,6 +29,8 @@ export const IPC_CHANNELS = {
   signOut: "account:sign-out",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
+  getCourseOverrides: "timetable:course-overrides",
+  saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
   setAssignmentPersonalMark: "assignments:set-personal-mark",
 } as const;
@@ -61,6 +64,8 @@ export interface DesktopApi {
   signOut(): Promise<void>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
+  getCourseOverrides(): Promise<CourseOverrides>;
+  saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
 }

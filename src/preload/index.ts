@@ -24,6 +24,9 @@ const api: DesktopApi = {
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
+  getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),
+  saveCourseOverride: (semester, courseNo, edit) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
   getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
   setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
 };
