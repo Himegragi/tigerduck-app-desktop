@@ -17,7 +17,7 @@ await Promise.all([
     bundle: true,
     platform: "node",
     target: "node24",
-    external: ["electron"],
+    external: ["electron", "electron-updater"],
     define: { TIGERDUCK_TEST_BUILD: String(testBuild) },
     minifySyntax: true,
   }),

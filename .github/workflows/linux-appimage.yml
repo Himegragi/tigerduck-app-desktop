@@ -13,6 +13,7 @@ on:
       - scripts/**
       - src/**
       - tests/linux-appimage.*
+      - tests/packaged-updates.mjs
 
 permissions:
   contents: read
@@ -42,9 +43,12 @@ jobs:
             export APPIMAGE_EXTRACT_AND_RUN=1
           fi
           xvfb-run -a bash tests/linux-appimage.sh artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
+      - run: xvfb-run -a node tests/packaged-updates.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: tigerduck-linux-x64
-          path: artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
+          path: |
+            artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
+            artifacts/linux/latest-linux.yml
           if-no-files-found: error
           compression-level: 0
