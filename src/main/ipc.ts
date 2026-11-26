@@ -4,7 +4,6 @@ import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import type { Localization } from "../shared/localization.mjs";
 import { Assignments } from "./assignments/assignments";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
@@ -13,6 +12,7 @@ import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
 import { LocalCache } from "./local-cache";
+import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
@@ -21,7 +21,7 @@ import { SchoolLogin } from "./school/school-login";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 
-export function registerDesktopIpc(contents: WebContents, localization: Localization) {
+export function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
   const bulletins = new BulletinClient(endpoints.backend);
@@ -38,7 +38,6 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const timetableCache = new LocalCache(join(cacheDirectory, "personal", "timetable", "current.json"), isOwnedTimetable);
   const timetable = new SchoolTimetable(
     school, timetableCache, cacheDirectory, endpoints,
-    localization.locale.startsWith("zh") ? "zh" : "en",
   );
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
@@ -73,7 +72,11 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.getLocalization, (...args) => {
     if (args.length !== 0) throw new Error("Invalid localization request");
-    return localization;
+    return localization.getCurrent();
+  });
+  handle(IPC_CHANNELS.setAppLanguage, (...args) => {
+    if (args.length !== 1) throw new Error("Invalid app language request");
+    return localization.setLanguage(args[0]);
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
@@ -191,7 +194,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
-    return timetable.refresh();
+    return timetable.refresh(localization.getCurrent().locale.startsWith("zh") ? "zh" : "en");
   });
   handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");

@@ -302,6 +302,7 @@
     "desktop_school_sign_in_unavailable": "The school system is undergoing maintenance or returned an unexpected response. Please try again later.",
     "desktop_school_skip_for_now": "Skip for now",
     "desktop_school_signed_in_as": "Signed in as {studentId}",
+    "desktop_settings_language_save_failed": "Could not save the language preference.",
     "desktop_settings_version_load_failed": "Unable to load the version",
     "desktop_settings_version_loading": "Loading version…",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
@@ -1153,6 +1154,7 @@
     "desktop_school_sign_in_unavailable": "Het schoolsysteem is in onderhoud of gaf een onverwacht antwoord. Probeer het later opnieuw.",
     "desktop_school_skip_for_now": "Voorlopig overslaan",
     "desktop_school_signed_in_as": "Aangemeld als {studentId}",
+    "desktop_settings_language_save_failed": "De taalvoorkeur kon niet worden opgeslagen.",
     "desktop_settings_version_load_failed": "De versie kon niet worden geladen",
     "desktop_settings_version_loading": "Versie laden…",
     "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
@@ -1867,6 +1869,7 @@
     "desktop_school_sign_in_unavailable": "学校系统正在维护或响应异常，请稍后重试。",
     "desktop_school_skip_for_now": "暂时跳过",
     "desktop_school_signed_in_as": "已登录 {studentId}",
+    "desktop_settings_language_save_failed": "无法保存语言设置。",
     "desktop_settings_version_load_failed": "无法获取版本",
     "desktop_settings_version_loading": "正在加载版本…",
     "desktop_sign_out_failed": "未能完成退出登录，请重试。"
@@ -1915,6 +1918,7 @@
     "desktop_school_sign_in_unavailable": "學校系統維護中或回應異常，請稍後再試。",
     "desktop_school_skip_for_now": "先跳過",
     "desktop_school_signed_in_as": "已登入 {studentId}",
+    "desktop_settings_language_save_failed": "無法儲存語言設定。",
     "desktop_settings_version_load_failed": "無法取得版本",
     "desktop_settings_version_loading": "載入中…",
     "desktop_sign_out_failed": "未能完成登出，請再試一次。"

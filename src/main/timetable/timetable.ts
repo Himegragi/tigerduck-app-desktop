@@ -18,7 +18,6 @@ export class SchoolTimetable {
     private readonly cache: LocalCache<OwnedTimetable>,
     cacheDirectory: string,
     endpoints: { school?: string; backend?: string },
-    private readonly language: "zh" | "en",
   ) {
     this.query = new CourseQuery(endpoints.school);
     this.selectionTerm = new SelectionTerm(cacheDirectory, this.query, endpoints.backend);
@@ -34,11 +33,11 @@ export class SchoolTimetable {
     return { data: snapshot.data.timetable, lastUpdatedAt: snapshot.lastUpdatedAt };
   }
 
-  async refresh(): Promise<TimetableRefresh> {
+  async refresh(language: "zh" | "en"): Promise<TimetableRefresh> {
     const session = this.school.getSession();
     if (!session) return { status: "unavailable" };
     if (this.pending?.session === session) return this.pending.result;
-    const result = this.fetchAndSave(session).catch((error: unknown): TimetableRefresh => ({
+    const result = this.fetchAndSave(session, language).catch((error: unknown): TimetableRefresh => ({
       status: error instanceof SchoolRequestError && error.kind === "unreachable" ? "offline" : "unavailable",
     }));
     this.pending = { session, result };
@@ -49,13 +48,13 @@ export class SchoolTimetable {
     }
   }
 
-  private async fetchAndSave(session: SchoolSession): Promise<TimetableRefresh> {
+  private async fetchAndSave(session: SchoolSession, language: "zh" | "en"): Promise<TimetableRefresh> {
     const courseNumbers = await readEnrollment(session.courseSelection);
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const semester = await this.selectionTerm.resolve();
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const courses = await Promise.all(courseNumbers.map((courseNo) =>
-      this.query.lookup(semester, courseNo, this.language)));
+      this.query.lookup(semester, courseNo, language)));
     if (session !== this.school.getSession()) return { status: "unavailable" };
     await this.cache.write({ owner: timetableOwner(session.studentId), timetable: { semester, courses } });
     if (session !== this.school.getSession()) return { status: "unavailable" };
