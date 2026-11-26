@@ -7,7 +7,7 @@ const previousLocations = [
   { name: "calendar.json", recursive: false },
 ];
 
-/** Owns all account data snapshots for this app profile. */
+/** Owns account data snapshots and downloaded files for this app profile. */
 export class PersonalCaches {
   private readonly caches = new Map<string, { clear(): Promise<void> }>();
   private readonly featureDirectory: string;
@@ -46,6 +46,14 @@ export class PersonalCaches {
     const cache = new LocalCache(join(this.directory, name), isValid);
     this.caches.set(name, cache);
     return cache;
+  }
+
+  registerDirectory(name: string, drain: () => Promise<void>): string {
+    if (!/^[a-z0-9-]+$/.test(name) || this.caches.has(name)) {
+      throw new Error("Invalid or duplicate personal cache directory");
+    }
+    this.caches.set(name, { clear: drain });
+    return join(this.directory, name);
   }
 
   async clear(): Promise<void> {

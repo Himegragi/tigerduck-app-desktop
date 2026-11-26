@@ -1,6 +1,6 @@
 import type { CachedTimetable, TimetableRefresh } from "../../shared/timetable";
 import type { LocalCache } from "../local-cache";
-import { SchoolRequestError } from "../school/school-http";
+import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
 import { CourseQuery, readEnrollment } from "./course-selection";
 import { SelectionTerm } from "./selection-term";
@@ -49,7 +49,13 @@ export class SchoolTimetable {
   }
 
   private async fetchAndSave(session: SchoolSession, language: "zh" | "en"): Promise<TimetableRefresh> {
-    const courseNumbers = await readEnrollment(session.courseSelection);
+    const connection = session.connection;
+    const courseNumbers = await readEnrollment(connection.courseSelection).catch(async (error: unknown) => {
+      if (!(error instanceof SchoolSessionExpired)) throw error;
+      const renewed = await this.school.renewSession(session, connection);
+      if (!renewed || session !== this.school.getSession()) throw error;
+      return readEnrollment(renewed.courseSelection);
+    });
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const semester = await this.selectionTerm.resolve();
     if (session !== this.school.getSession()) return { status: "unavailable" };

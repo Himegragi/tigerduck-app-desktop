@@ -3,6 +3,7 @@ import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
+import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 
@@ -23,12 +24,16 @@ export const IPC_CHANNELS = {
   getCachedAssignments: "assignments:cached-list",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
+  openAssignmentInMoodle: "assignments:open-in-moodle",
+  openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
+  getCourseOverrides: "timetable:course-overrides",
+  saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
   setAssignmentPersonalMark: "assignments:set-personal-mark",
 } as const;
@@ -56,12 +61,16 @@ export interface DesktopApi {
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
+  openAssignmentInMoodle(id: number): Promise<void>;
+  openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;
+  getCourseOverrides(): Promise<CourseOverrides>;
+  saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
 }

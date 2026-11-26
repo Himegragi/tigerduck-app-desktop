@@ -17,6 +17,7 @@ const assignmentSchool = fakeAssignmentSchool({
   selectionTerm: "1152",
   rosterCourse: "CS100001",
   graphDueAt: Date.parse("2027-02-04T18:00:00Z") / 1000,
+  graphIntro: "<p>Show each step of the traversal.</p>",
 });
 
 const schoolCalendar: RequestListener = (request, response) => {
@@ -134,7 +135,11 @@ test("a Moodle deadline marks its Taipei date and opens the matching assignment"
   await deadline.click();
 
   await expect(page.getByRole("heading", { name: "Assignments", exact: true })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeFocused();
+  const row = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+  await expect(row).toBeFocused();
+  await expect(row.getByRole("article", { name: "Graph traversal" }))
+    .toContainText("Show each step of the traversal.");
+  await expect(row.getByRole("combobox", { name: "Assignment personal mark" })).toBeVisible();
 });
 
 test("a cached deadline stays openable when Moodle is offline", async ({
@@ -154,7 +159,8 @@ test("a cached deadline stays openable when Moodle is offline", async ({
   await page.getByRole("button", { name: /February 5, 2027/ }).click();
   await expect(page.getByText(timedEvent)).toBeVisible();
   await page.getByRole("button", { name: /Graph traversal/ }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeFocused();
+  await expect(page.getByRole("article", { name: "Graph traversal" }))
+    .toContainText("Show each step of the traversal.");
 });
 
 test("the calendar restores events from the previous cache layout and keeps them offline", async ({
@@ -162,7 +168,11 @@ test("the calendar restores events from the previous cache layout and keeps them
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
-  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin } };
+  const options = {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const,
+  };
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -191,7 +201,8 @@ test("the calendar restores events from the previous cache layout and keeps them
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await openCalendar(page);
+      await page.clock.setFixedTime(new Date("2027-01-15T02:00:00Z"));
+      await page.getByRole("button", { name: "Calendar", exact: true }).click();
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("button", { name: /February 4, 2027/ }).click();
       await page.clock.setFixedTime(Date.now() + 150_000);

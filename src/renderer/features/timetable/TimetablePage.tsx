@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
-import { useMessages } from "../../localization";
+import { useLocalization } from "../../localization";
+import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
@@ -13,12 +15,26 @@ export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
 }
 
 function SignedInTimetable() {
-  const messages = useMessages();
+  const { locale, messages } = useLocalization();
+  const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [refreshing, setRefreshing] = useState(true);
   const [requestNumber, setRequestNumber] = useState(0);
   const changes = useCourseChanges(requestNumber);
+  const [overrides, setOverrides] = useState<CourseOverrides>();
+  const [overridesFailed, setOverridesFailed] = useState(false);
+  const [overrideRequest, setOverrideRequest] = useState(0);
+  const [selection, setSelection] = useState<{ semester: string; courseNo: string }>();
+
+  useEffect(() => {
+    let active = true;
+    void window.tigerDuck.getCourseOverrides().then(
+      (result) => { if (active) setOverrides(result); },
+      () => { if (active) setOverridesFailed(true); },
+    );
+    return () => { active = false; };
+  }, [overrideRequest]);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +59,12 @@ function SignedInTimetable() {
     setRequestNumber((current) => current + 1);
   }
 
+  const semester = snapshot?.data.semester;
+  const selectedCourse = semester === selection?.semester
+    ? snapshot?.data.courses.find((course) => course.courseNo === selection?.courseNo)
+    : undefined;
+  const selectedOverride = selection && overrides?.[courseOverrideKey(selection.semester, selection.courseNo)];
+
   return (
     <div className="timetable">
       <div className="timetable-toolbar">
@@ -64,10 +86,39 @@ function SignedInTimetable() {
           {messages.course_moodle_refresh_failed}
         </p>
       )}
-      {snapshot && <TimetableGrid
-        courses={snapshot.data.courses}
-        changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
-      />}
+      {overridesFailed && (
+        <div className="timetable-message">
+          <span role="alert">{messages.desktop_course_overrides_load_failed}</span>{" "}
+          <button type="button" onClick={() => {
+            setOverridesFailed(false);
+            setOverrideRequest((current) => current + 1);
+          }}>{messages.action_retry}</button>
+        </div>
+      )}
+      {snapshot && (
+        <TimetableGrid
+          courses={snapshot.data.courses}
+          changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
+          courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
+          language={language}
+          onSelect={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo }))}
+        />
+      )}
+      {selection && selectedCourse && (
+        <CourseOverrideDialog
+          key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
+          course={selectedCourse}
+          name={selectedOverride?.names[language]?.value ?? null}
+          color={selectedOverride?.color?.value ?? null}
+          onClose={() => setSelection(undefined)}
+          onSave={async (edit) => {
+            const { semester, courseNo } = selection;
+            const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, edit);
+            setOverrides((current) => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
+            setSelection(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

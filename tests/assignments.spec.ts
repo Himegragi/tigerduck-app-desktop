@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import { skipStartupLogin } from "./fixtures/electron";
+import { stat } from "node:fs/promises";
+import { dirname } from "node:path";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
@@ -20,6 +22,117 @@ async function signInFromAssignments(page: Page) {
   await login.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+test("opening an assignment shows its Moodle instructions and formal submission status", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool({
+    graphIntro: "<p>Use <strong>breadth-first search</strong> &amp; explain the traversal order.</p>" +
+      "<script>hidden script content</script>",
+  });
+  await signInFromAssignments(page);
+
+  await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+  const detail = page.getByRole("article", { name: "Graph traversal" });
+  await expect(detail.getByText("Use breadth-first search & explain the traversal order.")).toBeVisible();
+  await expect(detail.getByText("Not submitted yet")).toBeVisible();
+  await expect(detail).not.toContainText("hidden script content");
+});
+
+test("Open in Moodle hands the assignment activity page to the system browser", async ({
+  desktop, page, backendHandler, schoolHandler, schoolOrigin,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/mod/assign/view.php?id=1011") return response.end("Graph traversal on Moodle");
+    school(request, response);
+  };
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async (url) => {
+      const address = new URL(url);
+      if (address.hostname !== "127.0.0.1") throw new Error("Expected the fake school host");
+      const result = await fetch(address);
+      Reflect.set(shell, "testMoodlePage", { url, body: await result.text() });
+    };
+  });
+  await signInFromAssignments(page);
+
+  await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+  await page.getByRole("button", { name: "Open in Moodle", exact: true }).click({ timeout: 2500 });
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testMoodlePage"))).toEqual({
+    url: `${schoolOrigin}/mod/assign/view.php?id=1011`,
+    body: "Graph traversal on Moodle",
+  });
+});
+
+test("Moodle attachments open from the personal cache and sign-out clears it during another download", async ({
+  desktop, page, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  let downloads = 0;
+  const streaming = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  const school = fakeAssignmentSchool({
+    graphAttachments: [
+      {
+        filename: "Traversal notes.txt",
+        fileurl: "https://moodle2.ntust.edu.tw/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20notes.txt?token=stale",
+        mimetype: "text/plain",
+      },
+      { filename: "Untrusted notes.txt", fileurl: "https://example.org/pluginfile.php/notes.txt" },
+    ],
+  });
+  schoolHandler.respond = async (request, response) => {
+    if (!request.url?.startsWith("/webservice/pluginfile.php/")) return school(request, response);
+    const body = [];
+    for await (const chunk of request) body.push(chunk);
+    if (request.url !== "/webservice/pluginfile.php/87/mod_assign/introattachment/0/Traversal%20notes.txt" ||
+        request.method !== "POST" || new URLSearchParams(Buffer.concat(body).toString()).get("token") !==
+        "fixture-webservice-token") {
+      return response.writeHead(400).end();
+    }
+    response.writeHead(200, { "content-type": "text/plain" });
+    if (++downloads === 1) {
+      response.end("Start at the root node.");
+    } else {
+      response.once("close", disconnected.resolve);
+      response.write("Incomplete attachment");
+      streaming.resolve();
+    }
+  };
+  await desktop.evaluate(({ shell }) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    shell.openPath = async (path) => {
+      Reflect.set(shell, "testOpenedAttachment", { path, contents: await fs.readFile(path, "utf8") });
+      return "";
+    };
+  });
+  await signInFromAssignments(page);
+
+  await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+  await expect(page.getByText("Attachments", { exact: true })).toBeVisible({ timeout: 2500 });
+  await expect(page.getByText("Untrusted notes.txt")).toHaveCount(0);
+  const attachment = page.getByRole("button", { name: "Traversal notes.txt", exact: true });
+  await attachment.click();
+  const openedFile = () => desktop.evaluate(({ shell }) =>
+    Reflect.get(shell, "testOpenedAttachment") as { path: string; contents: string } | undefined);
+  await expect.poll(openedFile).toMatchObject({ contents: "Start at the root node." });
+  const opened = (await openedFile())!;
+  const personalCache = testInfo.outputPath("user-data", "feature-cache", "personal");
+  expect(dirname(dirname(opened.path))).toBe(testInfo.outputPath(
+    "user-data", "feature-cache", "personal", "assignment-attachments",
+  ));
+
+  await attachment.click();
+  await streaming.promise;
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+  await disconnected.promise;
+  await expect(stat(personalCache)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 test("assignments show the teaching term and school roster with formal Moodle submission status", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -37,6 +150,31 @@ test("assignments show the teaching term and school roster with formal Moodle su
   await expect(group.getByText("Submitted", { exact: true })).toBeVisible();
   await expect(rows).toHaveCount(2);
   await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+});
+
+test("refreshing assignments after Moodle expires signs in again and uses the new token", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInFromAssignments(page);
+    await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+    schoolHandler.respond = fakeAssignmentSchool({
+      webserviceToken: "fixture-replacement-token",
+      reportTitle: "Updated group network report",
+    });
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available",
+  });
 });
 
 test("a partial refresh shows changed assignments and keeps their last known submission status", async ({
@@ -71,7 +209,7 @@ test("assignments open from the cache while offline and update when Moodle is re
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
-  schoolHandler.respond = fakeAssignmentSchool();
+  schoolHandler.respond = fakeAssignmentSchool({ graphIntro: "<p>Start at the root node.</p>" });
   await signInFromAssignments(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
   await page.clock.setFixedTime(Date.now() + 150_000);
@@ -92,6 +230,8 @@ test("assignments open from the cache while offline and update when Moodle is re
     await openAssignments(page);
     await offlineRequest.promise;
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
+    await expect(page.getByRole("article", { name: "Graph traversal" })).toContainText("Start at the root node.");
     await expect(refresh).toBeDisabled();
     await status.click();
     await expect(oldAge).toBeVisible();

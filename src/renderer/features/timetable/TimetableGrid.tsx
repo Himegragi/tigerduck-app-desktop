@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
+import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
 import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
-import { meetingChanges, meetingKey, todayInTaipei } from "./course-changes";
+import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
 import { TimetableMeeting } from "./TimetableMeeting";
 
 const dayLabels = [
@@ -10,7 +11,15 @@ const dayLabels = [
   "weekday_fri_short", "weekday_sat_short", "weekday_sun_short",
 ] as const;
 
-export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCourse[]; changes?: CourseChange[] }) {
+interface TimetableGridProps {
+  courses: TimetableCourse[];
+  changes?: CourseChange[];
+  language: CourseLanguage;
+  courseOverride: (courseNo: string) => CourseOverride | undefined;
+  onSelect?: (courseNo: string) => void;
+}
+
+export function TimetableGrid({ courses, changes = [], language, courseOverride, onSelect }: TimetableGridProps) {
   const messages = useMessages();
   const [today, setToday] = useState(todayInTaipei);
   const hasChanges = changes.length > 0;
@@ -44,6 +53,20 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
 
+  function courseTile(course: TimetableCourse, room?: string, change?: MeetingChange) {
+    const override = courseOverride(course.courseNo);
+    return (
+      <TimetableMeeting
+        key={course.courseNo}
+        name={override?.names[language]?.value ?? course.schoolName}
+        color={override?.color?.value ?? undefined}
+        room={room}
+        change={change}
+        onSelect={onSelect && (() => onSelect(course.courseNo))}
+      />
+    );
+  }
+
   return (
     <>
       {visiblePeriods.length > 0 && (
@@ -66,13 +89,8 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
                     </th>
                     {weekdays.map((day) => (
                       <td key={day}>
-                        {slots.get(`${day}-${period}`)?.map(({ course, room }) => (
-                          <TimetableMeeting
-                            key={course.courseNo}
-                            name={course.schoolName}
-                            room={room}
-                            change={changesByMeeting.get(meetingKey(course.courseNo, day, period))}
-                          />
+                        {slots.get(`${day}-${period}`)?.map(({ course, room }) => courseTile(
+                          course, room, changesByMeeting.get(meetingKey(course.courseNo, day, period)),
                         ))}
                       </td>
                     ))}
@@ -85,7 +103,7 @@ export function TimetableGrid({ courses, changes = [] }: { courses: TimetableCou
       )}
       {unscheduledCourses.length > 0 && (
         <ul className="timetable-unscheduled">
-          {unscheduledCourses.map((course) => <li key={course.courseNo}>{course.schoolName}</li>)}
+          {unscheduledCourses.map((course) => <li key={course.courseNo}>{courseTile(course)}</li>)}
         </ul>
       )}
     </>

@@ -160,7 +160,7 @@ test("TigerDuck can refresh in memory when OS credential storage is unavailable"
   const options = {
     systemLanguages,
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
-    testKeystoreUnavailable: true,
+    testKeystore: "unavailable" as const,
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();

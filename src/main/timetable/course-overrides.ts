@@ -1,0 +1,92 @@
+import {
+  courseDisplayNameLimit, courseOverrideKey,
+  type CourseLanguage, type CourseOverride, type CourseOverrideEdit, type CourseOverrideField, type CourseOverrides,
+} from "../../shared/course-overrides";
+import type { LocalCache } from "../local-cache";
+import type { SchoolLogin } from "../school/school-login";
+import { courseNumberPattern, isRecord, isSemester } from "./course-selection";
+import type { SchoolTimetable } from "./timetable";
+import { timetableOwner } from "./timetable-cache";
+
+interface OwnedCourseOverrides {
+  owner: string;
+  courses: CourseOverrides;
+}
+
+function isCourseDisplayName(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.length <= courseDisplayNameLimit &&
+    value.length > 0 && value === value.trim() && !/[\r\n]/.test(value));
+}
+
+function isCourseColor(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value));
+}
+
+export function isCourseOverrideEdit(value: unknown): value is CourseOverrideEdit {
+  return isRecord(value) && (value.name !== undefined || value.color !== undefined) &&
+    Object.keys(value).every((key) => key === "name" || key === "color") &&
+    (value.name === undefined || isCourseDisplayName(value.name)) &&
+    (value.color === undefined || isCourseColor(value.color));
+}
+
+function isField(
+  value: unknown, isValue: (value: unknown) => value is string | null,
+): value is CourseOverrideField {
+  return isRecord(value) && isValue(value.value) &&
+    typeof value.editedAt === "string" && Number.isFinite(Date.parse(value.editedAt));
+}
+
+export function isOwnedCourseOverrides(value: unknown): value is OwnedCourseOverrides {
+  if (!isRecord(value) || typeof value.owner !== "string" || !/^[a-f\d]{64}$/.test(value.owner) ||
+      !isRecord(value.courses)) return false;
+  return Object.entries(value.courses).every(([key, course]) => {
+    const [namespace, semester, courseNo] = key.split(":");
+    return namespace === "client" && isSemester(semester) && courseNumberPattern.test(courseNo ?? "") &&
+      key === courseOverrideKey(semester, courseNo) && isRecord(course) && isRecord(course.names) &&
+      (course.color === undefined || isField(course.color, isCourseColor)) &&
+      Object.entries(course.names).every(([locale, field]) =>
+        (locale === "en" || locale === "zh") && isField(field, isCourseDisplayName));
+  });
+}
+
+export class LocalCourseOverrides {
+  constructor(
+    private readonly school: SchoolLogin,
+    private readonly timetable: SchoolTimetable,
+    private readonly cache: LocalCache<OwnedCourseOverrides>,
+  ) {}
+
+  async read(): Promise<CourseOverrides> {
+    const session = this.school.getSession();
+    if (!session) throw new Error("No school session");
+    const current = await this.cache.read();
+    if (session !== this.school.getSession()) throw new Error("School session changed");
+    return current?.data.owner === timetableOwner(session.studentId) ? current.data.courses : {};
+  }
+
+  async save(semester: string, courseNo: string, locale: CourseLanguage, edit: CourseOverrideEdit): Promise<CourseOverride> {
+    const session = this.school.getSession();
+    if (!session) throw new Error("No school session");
+    const snapshot = await this.timetable.readCached();
+    if (session !== this.school.getSession() || snapshot?.data.semester !== semester ||
+        !snapshot.data.courses.some((course) => course.courseNo === courseNo)) {
+      throw new Error("Course is no longer in the timetable");
+    }
+
+    const owner = timetableOwner(session.studentId);
+    const key = courseOverrideKey(semester, courseNo);
+    let saved: CourseOverride | undefined;
+    await this.cache.update((current) => {
+      if (session !== this.school.getSession()) return undefined;
+      const courses = current?.owner === owner ? current.courses : {};
+      const previous = courses[key];
+      const editedAt = new Date().toISOString();
+      saved = { ...previous, names: { ...previous?.names } };
+      if (edit.name !== undefined) saved.names[locale] = { value: edit.name, editedAt };
+      if (edit.color !== undefined) saved.color = { value: edit.color?.toLowerCase() ?? null, editedAt };
+      return { owner, courses: { ...courses, [key]: saved } };
+    });
+    if (!saved || session !== this.school.getSession()) throw new Error("School session changed");
+    return saved;
+  }
+}

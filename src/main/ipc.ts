@@ -4,7 +4,9 @@ import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
+import { courseLanguage } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
+import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments } from "./assignments/assignments";
 import { BackendSession } from "./backend-session";
@@ -18,8 +20,11 @@ import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { rendererUrl } from "./renderer-session";
+import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
 import { CourseChangesFeed } from "./timetable/course-changes";
+import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
+import { courseNumberPattern, isSemester } from "./timetable/course-selection";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 
@@ -30,18 +35,26 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   await personalCaches.migratePreviousLayout();
-  const school = new SchoolLogin(endpoints.school);
+  const school = new SchoolLogin(userData, endpoints.school);
   const calendar = new CalendarCache(
     personalCaches.register("calendar.json", isCalendarEvents),
     new CalendarClient(endpoints),
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
+  const restoringSchool = school.restore().then((session) => {
+    if (session && school.getSession() === session) {
+      void backend.resume({ studentId: session.studentId, moodleToken: session.connection.moodleToken });
+    }
+  });
   const assignments = new Assignments(personalCaches, school, endpoints);
+  const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
   const courseChanges = new CourseChangesFeed(cacheDirectory, endpoints.backend);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
+  const courseOverrides = new LocalCourseOverrides(school, timetable,
+    personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
@@ -50,8 +63,8 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   let signingOut: Promise<void> | undefined;
 
   async function clearAccount() {
-    school.clearSession();
     const outcomes = await Promise.allSettled([
+      school.signOut(),
       personalCaches.clear(),
       bulletinReadState.clear(),
       backend.signOut(),
@@ -164,12 +177,13 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session) return result;
-    const backendError = await backend.signIn(session);
+    const backendError = await backend.signIn({ studentId: session.studentId, moodleToken: session.connection.moodleToken });
     if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
     return backendError ? { ...result, backendError } : result;
   });
-  handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
+  handle(IPC_CHANNELS.getSchoolStudentId, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
+    await restoringSchool;
     return school.getSession()?.studentId ?? null;
   });
   handle(IPC_CHANNELS.getCachedCalendar, (...args) => {
@@ -190,6 +204,30 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
     return assignments.refresh();
   });
+  handle(IPC_CHANNELS.openAssignmentInMoodle, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 1 || !session) throw new Error("Invalid Moodle assignment request");
+    const assignment = await assignments.find(args[0], session);
+    if (!assignment || school.getSession() !== session) throw new Error("Assignment unavailable");
+    const url = new URL("/mod/assign/view.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("id", String(assignment.cmid));
+    await shell.openExternal(url.href);
+  });
+  handle(IPC_CHANNELS.openAssignmentAttachment, async (...args) => {
+    const session = school.getSession();
+    const [assignmentId, attachmentId] = args;
+    if (args.length !== 2 || !session || typeof attachmentId !== "string") {
+      throw new Error("Invalid assignment attachment request");
+    }
+    const assignment = await assignments.find(assignmentId, session);
+    const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
+    if (!attachment) throw new Error("Attachment unavailable");
+    try {
+      await assignmentAttachments.open(attachment, session.connection.moodleToken.wstoken, () => school.getSession() === session);
+    } catch {
+      throw new Error("Attachment unavailable");
+    }
+  });
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
     if (signingOut) return signingOut;
@@ -201,7 +239,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (school.getSession() && !net.isOnline()) return { status: "offline" } as const;
-    return timetable.refresh(localization.getCurrent().locale.startsWith("zh") ? "zh" : "en");
+    return timetable.refresh(courseLanguage(localization.getCurrent().locale));
   });
   handle(IPC_CHANNELS.getCachedCourseChanges, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
@@ -214,6 +252,18 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     return timetable.readCached();
+  });
+  handle(IPC_CHANNELS.getCourseOverrides, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid course overrides request");
+    return courseOverrides.read();
+  });
+  handle(IPC_CHANNELS.saveCourseOverride, (...args) => {
+    const [semester, courseNo, edit] = args;
+    if (args.length !== 3 || !isSemester(semester) || typeof courseNo !== "string" ||
+        !courseNumberPattern.test(courseNo) || !isCourseOverrideEdit(edit)) {
+      throw new Error("Invalid course override request");
+    }
+    return courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit);
   });
   handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (...args) => {
     const session = school.getSession();

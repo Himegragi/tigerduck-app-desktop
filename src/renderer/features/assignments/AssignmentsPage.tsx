@@ -5,6 +5,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
+import { AssignmentDetail } from "./AssignmentDetail";
 import { AssignmentPersonalMarkSelect } from "./AssignmentPersonalMarkSelect";
 import "./assignments.css";
 
@@ -41,6 +42,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   const [error, setError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState(initialAssignmentId);
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
@@ -135,6 +137,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
         <ul className="assignment-list">
           {items.map((item) => {
             const status = statusLabel(item, now);
+            const expanded = selectedId === item.id;
             const isDestination = item.id === initialAssignmentId;
             return (
               <li
@@ -143,7 +146,15 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                 ref={isDestination ? focusAssignment : undefined}
               >
                 <div>
-                  <strong>{item.title}</strong>
+                  <button
+                    type="button"
+                    className="assignment-title"
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? `assignment-detail-${item.id}` : undefined}
+                    onClick={() => setSelectedId(expanded ? undefined : item.id)}
+                  >
+                    {item.title}
+                  </button>
                   <p className="assignments-meta">{item.courseName || item.courseNo}</p>
                 </div>
                 <div className="assignment-deadline">
@@ -163,6 +174,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                 {marks && (
                   <AssignmentPersonalMarkSelect mark={marks[item.id]} onChange={(mark) => saveMark(item.id, mark)} />
                 )}
+                {expanded && <AssignmentDetail key={item.id} item={item} status={status} />}
               </li>
             );
           })}

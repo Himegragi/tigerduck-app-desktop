@@ -79,6 +79,13 @@ export class BackendSession {
     return this.enqueue(() => this.exchangeMoodleToken(credentials));
   }
 
+  resume(credentials: MoodleSignIn): Promise<BackendSignInError | undefined> {
+    return this.enqueue(() => {
+      if (this.session?.studentId === credentials.studentId) return Promise.resolve(undefined);
+      return this.exchangeMoodleToken(credentials);
+    });
+  }
+
   getAuthorization() {
     return this.enqueue(async () => {
       const session = this.session;

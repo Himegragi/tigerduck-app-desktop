@@ -7,10 +7,12 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, room, change }: {
+export function TimetableMeeting({ name, color, room, change, onSelect }: {
   name: string;
-  room: string;
+  color?: string;
+  room?: string;
   change?: MeetingChange;
+  onSelect?: () => void;
 }) {
   const { locale, messages } = useLocalization();
   const language = new Intl.Locale(locale).language;
@@ -25,15 +27,19 @@ export function TimetableMeeting({ name, room, change }: {
   ].filter(Boolean);
 
   return (
-    <div className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}>
-      {changedTime && <span className="timetable-change"><Clock aria-hidden="true" />{changedTime}</span>}
-      <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
-      {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
-      {cancelled ? <span>{messages.course_card_cancelled}</span> : displayedRoom && (
-        <span className={location ? "timetable-change" : undefined}>
-          {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
-        </span>
-      )}
+    <div className="timetable-slot">
+      <button type="button"
+        className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}
+        disabled={!onSelect} onClick={onSelect} style={{ borderInlineStartColor: color }}>
+        {changedTime && <span className="timetable-change"><Clock aria-hidden="true" />{changedTime}</span>}
+        <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
+        {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
+        {cancelled ? <span>{messages.course_card_cancelled}</span> : displayedRoom && (
+          <span className={location ? "timetable-change" : undefined}>
+            {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
+          </span>
+        )}
+      </button>
       {notes.length > 0 && (
         <details className="timetable-change-notes">
           <summary><MessageSquare aria-hidden="true" />{messages.course_detail_changes}</summary>
