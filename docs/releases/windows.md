@@ -5,7 +5,7 @@ Use the version in `package.json` for the build and `v<version>` for its public 
 
 ## Build and verify
 
-On Windows with Node.js 24 LTS, run `npm ci` and `npm run package:win`.
+On Windows with Node.js 24 LTS, initialize the shared translations with `git submodule update --init --recursive`, then run `npm ci` and `npm run package:win`.
 The command uses the lockfile's electron-builder and builds both installers in `artifacts/windows/`.
 Pass `-- nsis:x64` or `-- nsis:arm64` to build one installer.
 The **Windows installers** GitHub Actions workflow builds and smoke-tests each architecture and keeps the two installers as workflow artifacts.
