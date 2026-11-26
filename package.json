@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "start": "node scripts/start.mjs",
     "test": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
@@ -26,6 +27,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "electron": "^45.5.0",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "typescript": "~6.0.3",
