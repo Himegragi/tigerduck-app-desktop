@@ -1,0 +1,63 @@
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+
+type Node = DefaultTreeAdapterTypes.Node;
+type Element = DefaultTreeAdapterTypes.Element;
+const loginErrorClasses = new Set(["field-validation-error", "validation-summary-errors", "alert-danger", "text-danger"]);
+
+interface SchoolForm {
+  id: string | undefined;
+  action: string | undefined;
+  fields: URLSearchParams;
+}
+
+function* elements(root: Node) {
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if ("tagName" in node) yield node;
+    if ("childNodes" in node) {
+      for (let index = node.childNodes.length - 1; index >= 0; index -= 1) {
+        pending.push(node.childNodes[index]);
+      }
+    }
+  }
+}
+
+function attr(element: Element, name: string) {
+  return element.attrs.find((attribute) => attribute.name === name)?.value;
+}
+
+export function readSchoolPage(html: string) {
+  const forms: SchoolForm[] = [];
+  let hasLoginError = false;
+  for (const element of elements(parse(html))) {
+    if (!hasLoginError && attr(element, "class")?.split(/\s+/).some((name) => loginErrorClasses.has(name))) {
+      hasLoginError = element.childNodes.some((child) => "tagName" in child || ("value" in child && child.value.trim()));
+    }
+    if (element.tagName !== "form") continue;
+    const fields = new URLSearchParams();
+    for (const input of elements(element)) {
+      if (input.tagName !== "input" || attr(input, "disabled") !== undefined) continue;
+      const name = attr(input, "name");
+      if (name) fields.append(name, attr(input, "value") ?? "");
+    }
+    forms.push({ id: attr(element, "id"), action: attr(element, "action"), fields });
+  }
+  return { forms, hasLoginError };
+}
+
+export function hasCredentialFields({ fields }: SchoolForm) {
+  return fields.has("Username") && fields.has("Password");
+}
+
+export function isOidcBridge({ fields }: SchoolForm) {
+  return fields.has("code") && fields.has("state") && fields.has("iss");
+}
+
+export function isServiceBridge(form: SchoolForm) {
+  const { action, fields } = form;
+  return action && !action.toLowerCase().includes("logout") &&
+    !fields.has("Username") && !fields.has("Password") &&
+    (isOidcBridge(form) || ["id_token", "SAMLResponse", "RelayState", "wresult", "wctx"]
+      .some((name) => fields.has(name)));
+}

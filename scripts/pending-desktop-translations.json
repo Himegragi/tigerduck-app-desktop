@@ -27,6 +27,8 @@
     "desktop_bulletins_open_source_failed": "Оригиналното съобщение не може да се отвори.",
     "desktop_calendar_sign_in_required_message": "Влезте с училищния си акаунт, за да видите календара.",
     "desktop_navigation_label": "Основна навигация",
+    "desktop_school_sign_in_unavailable": "Училищната система е в поддръжка или връща неочакван отговор. Опитайте отново по-късно.",
+    "desktop_school_signed_in_as": "Влезли сте като {studentId}",
     "desktop_settings_version_load_failed": "Версията не можа да се зареди",
     "desktop_settings_version_loading": "Версията се зарежда…"
   },
@@ -58,6 +60,8 @@
     "desktop_bulletins_open_source_failed": "মূল বিজ্ঞপ্তি খোলা যায়নি।",
     "desktop_calendar_sign_in_required_message": "ক্যালেন্ডার দেখতে আপনার স্কুল অ্যাকাউন্টে সাইন ইন করুন।",
     "desktop_navigation_label": "প্রধান নেভিগেশন",
+    "desktop_school_sign_in_unavailable": "স্কুলের সিস্টেমে রক্ষণাবেক্ষণ চলছে অথবা অপ্রত্যাশিত উত্তর পাওয়া গেছে। পরে আবার চেষ্টা করুন।",
+    "desktop_school_signed_in_as": "{studentId} হিসেবে সাইন ইন করা হয়েছে",
     "desktop_settings_version_load_failed": "সংস্করণ লোড করা যায়নি",
     "desktop_settings_version_loading": "সংস্করণ লোড হচ্ছে…"
   },
@@ -89,6 +93,8 @@
     "desktop_bulletins_open_source_failed": "No s’ha pogut obrir l’avís original.",
     "desktop_calendar_sign_in_required_message": "Inicia la sessió amb el teu compte del centre per veure el calendari.",
     "desktop_navigation_label": "Navegació principal",
+    "desktop_school_sign_in_unavailable": "El sistema de l’escola està en manteniment o ha retornat una resposta inesperada. Torna-ho a provar més tard.",
+    "desktop_school_signed_in_as": "Sessió iniciada com a {studentId}",
     "desktop_settings_version_load_failed": "No s'ha pogut carregar la versió",
     "desktop_settings_version_loading": "S'està carregant la versió…"
   },
@@ -120,6 +126,8 @@
     "desktop_bulletins_open_source_failed": "Původní oznámení se nepodařilo otevřít.",
     "desktop_calendar_sign_in_required_message": "Chcete-li zobrazit kalendář, přihlaste se pomocí školního účtu.",
     "desktop_navigation_label": "Hlavní navigace",
+    "desktop_school_sign_in_unavailable": "Školní systém prochází údržbou nebo vrátil neočekávanou odpověď. Zkuste to znovu později.",
+    "desktop_school_signed_in_as": "Přihlášeno jako {studentId}",
     "desktop_settings_version_load_failed": "Verzi se nepodařilo načíst",
     "desktop_settings_version_loading": "Načítání verze…"
   },
@@ -151,6 +159,8 @@
     "desktop_bulletins_open_source_failed": "Kunne ikke åbne det oprindelige opslag.",
     "desktop_calendar_sign_in_required_message": "Log ind med din skolekonto for at se kalenderen.",
     "desktop_navigation_label": "Hovednavigation",
+    "desktop_school_sign_in_unavailable": "Skolesystemet er under vedligeholdelse eller gav et uventet svar. Prøv igen senere.",
+    "desktop_school_signed_in_as": "Logget ind som {studentId}",
     "desktop_settings_version_load_failed": "Versionen kunne ikke indlæses",
     "desktop_settings_version_loading": "Indlæser version…"
   },
@@ -182,6 +192,8 @@
     "desktop_bulletins_open_source_failed": "Die ursprüngliche Mitteilung konnte nicht geöffnet werden.",
     "desktop_calendar_sign_in_required_message": "Melde dich mit deinem Schulkonto an, um den Kalender zu sehen.",
     "desktop_navigation_label": "Hauptnavigation",
+    "desktop_school_sign_in_unavailable": "Das Schulsystem wird gewartet oder hat unerwartet geantwortet. Versuche es später erneut.",
+    "desktop_school_signed_in_as": "Angemeldet als {studentId}",
     "desktop_settings_version_load_failed": "Die Version konnte nicht geladen werden",
     "desktop_settings_version_loading": "Version wird geladen…"
   },
@@ -213,6 +225,8 @@
     "desktop_bulletins_open_source_failed": "Δεν ήταν δυνατό το άνοιγμα της αρχικής ανακοίνωσης.",
     "desktop_calendar_sign_in_required_message": "Συνδέσου με τον σχολικό σου λογαριασμό για να δεις το ημερολόγιο.",
     "desktop_navigation_label": "Κύρια πλοήγηση",
+    "desktop_school_sign_in_unavailable": "Το σχολικό σύστημα βρίσκεται υπό συντήρηση ή έδωσε μη αναμενόμενη απάντηση. Δοκιμάστε ξανά αργότερα.",
+    "desktop_school_signed_in_as": "Συνδεθήκατε ως {studentId}",
     "desktop_settings_version_load_failed": "Δεν ήταν δυνατή η φόρτωση της έκδοσης",
     "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
   },
@@ -244,6 +258,8 @@
     "desktop_bulletins_open_source_failed": "Unable to open the original bulletin.",
     "desktop_calendar_sign_in_required_message": "Sign in with your school account to view the calendar.",
     "desktop_navigation_label": "Main navigation",
+    "desktop_school_sign_in_unavailable": "The school system is undergoing maintenance or returned an unexpected response. Please try again later.",
+    "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
     "desktop_settings_version_loading": "Loading version…"
   },
@@ -275,6 +291,8 @@
     "desktop_bulletins_open_source_failed": "Unable to open the original bulletin.",
     "desktop_calendar_sign_in_required_message": "Sign in with your school account to view the calendar.",
     "desktop_navigation_label": "Main navigation",
+    "desktop_school_sign_in_unavailable": "The school system is undergoing maintenance or returned an unexpected response. Please try again later.",
+    "desktop_school_signed_in_as": "Signed in as {studentId}",
     "desktop_settings_version_load_failed": "Unable to load the version",
     "desktop_settings_version_loading": "Loading version…"
   },
@@ -306,6 +324,8 @@
     "desktop_bulletins_open_source_failed": "No se pudo abrir el anuncio original.",
     "desktop_calendar_sign_in_required_message": "Inicia sesión con tu cuenta escolar para ver el calendario.",
     "desktop_navigation_label": "Navegación principal",
+    "desktop_school_sign_in_unavailable": "El sistema de la universidad está en mantenimiento o devolvió una respuesta inesperada. Inténtalo de nuevo más tarde.",
+    "desktop_school_signed_in_as": "Sesión iniciada como {studentId}",
     "desktop_settings_version_load_failed": "No se pudo cargar la versión",
     "desktop_settings_version_loading": "Cargando la versión…"
   },
@@ -337,6 +357,8 @@
     "desktop_bulletins_open_source_failed": "Algset teadet ei õnnestunud avada.",
     "desktop_calendar_sign_in_required_message": "Kalendri vaatamiseks logi sisse oma koolikontoga.",
     "desktop_navigation_label": "Põhinavigeerimine",
+    "desktop_school_sign_in_unavailable": "Kooli süsteemis tehakse hooldust või see andis ootamatu vastuse. Proovi hiljem uuesti.",
+    "desktop_school_signed_in_as": "Sisse logitud kasutajana {studentId}",
     "desktop_settings_version_load_failed": "Versiooni laadimine ebaõnnestus",
     "desktop_settings_version_loading": "Versiooni laadimine…"
   },
@@ -368,6 +390,8 @@
     "desktop_bulletins_open_source_failed": "Alkuperäistä tiedotetta ei voitu avata.",
     "desktop_calendar_sign_in_required_message": "Kirjaudu koulutililläsi nähdäksesi kalenterin.",
     "desktop_navigation_label": "Päävalikko",
+    "desktop_school_sign_in_unavailable": "Oppilaitoksen järjestelmä on huollossa tai palautti odottamattoman vastauksen. Yritä myöhemmin uudelleen.",
+    "desktop_school_signed_in_as": "Kirjautuneena tunnuksella {studentId}",
     "desktop_settings_version_load_failed": "Version lataaminen epäonnistui",
     "desktop_settings_version_loading": "Ladataan versiota…"
   },
@@ -399,6 +423,8 @@
     "desktop_bulletins_open_source_failed": "Hindi mabuksan ang orihinal na anunsyo.",
     "desktop_calendar_sign_in_required_message": "Mag-sign in gamit ang iyong account sa paaralan para makita ang kalendaryo.",
     "desktop_navigation_label": "Pangunahing nabigasyon",
+    "desktop_school_sign_in_unavailable": "Kasalukuyang nasa maintenance ang sistema ng paaralan o nagbalik ito ng hindi inaasahang tugon. Subukan ulit mamaya.",
+    "desktop_school_signed_in_as": "Naka-sign in bilang {studentId}",
     "desktop_settings_version_load_failed": "Hindi ma-load ang bersyon",
     "desktop_settings_version_loading": "Nilo-load ang bersyon…"
   },
@@ -430,6 +456,8 @@
     "desktop_bulletins_open_source_failed": "Impossible d’ouvrir l’annonce originale.",
     "desktop_calendar_sign_in_required_message": "Connecte-toi avec ton compte scolaire pour voir le calendrier.",
     "desktop_navigation_label": "Navigation principale",
+    "desktop_school_sign_in_unavailable": "Le système de l’établissement est en maintenance ou a renvoyé une réponse inattendue. Réessayez plus tard.",
+    "desktop_school_signed_in_as": "Connecté avec l’identifiant {studentId}",
     "desktop_settings_version_load_failed": "Impossible de charger la version",
     "desktop_settings_version_loading": "Chargement de la version…"
   },
@@ -461,6 +489,8 @@
     "desktop_bulletins_open_source_failed": "મૂળ સૂચના ખોલી શકાઈ નહીં.",
     "desktop_calendar_sign_in_required_message": "કૅલેન્ડર જોવા માટે તમારા શાળા ખાતાથી સાઇન ઇન કરો.",
     "desktop_navigation_label": "મુખ્ય નેવિગેશન",
+    "desktop_school_sign_in_unavailable": "શાળાની સિસ્ટમની જાળવણી ચાલી રહી છે અથવા તેનો જવાબ અનપેક્ષિત હતો. કૃપા કરીને પછી ફરી પ્રયાસ કરો.",
+    "desktop_school_signed_in_as": "{studentId} તરીકે સાઇન ઇન કર્યું છે",
     "desktop_settings_version_load_failed": "સંસ્કરણ લોડ થઈ શક્યું નથી",
     "desktop_settings_version_loading": "સંસ્કરણ લોડ થઈ રહ્યું છે…"
   },
@@ -492,6 +522,8 @@
     "desktop_bulletins_open_source_failed": "मूल सूचना नहीं खुल सकी।",
     "desktop_calendar_sign_in_required_message": "कैलेंडर देखने के लिए अपने स्कूल खाते से साइन इन करें।",
     "desktop_navigation_label": "मुख्य नेविगेशन",
+    "desktop_school_sign_in_unavailable": "शिक्षण संस्थान के सिस्टम का रखरखाव चल रहा है या उससे अनपेक्षित जवाब मिला है। कृपया बाद में फिर कोशिश करें।",
+    "desktop_school_signed_in_as": "{studentId} के रूप में साइन इन किया है",
     "desktop_settings_version_load_failed": "संस्करण लोड नहीं हो सका",
     "desktop_settings_version_loading": "संस्करण लोड हो रहा है…"
   },
@@ -523,6 +555,8 @@
     "desktop_bulletins_open_source_failed": "Nije moguće otvoriti izvornu obavijest.",
     "desktop_calendar_sign_in_required_message": "Prijavi se školskim računom za prikaz kalendara.",
     "desktop_navigation_label": "Glavna navigacija",
+    "desktop_school_sign_in_unavailable": "Školski sustav je u održavanju ili je vratio neočekivan odgovor. Pokušajte ponovno kasnije.",
+    "desktop_school_signed_in_as": "Prijavljeni ste kao {studentId}",
     "desktop_settings_version_load_failed": "Verzija se nije mogla učitati",
     "desktop_settings_version_loading": "Učitavanje verzije…"
   },
@@ -554,6 +588,8 @@
     "desktop_bulletins_open_source_failed": "Nem sikerült megnyitni az eredeti közleményt.",
     "desktop_calendar_sign_in_required_message": "A naptár megtekintéséhez jelentkezz be az iskolai fiókoddal.",
     "desktop_navigation_label": "Fő navigáció",
+    "desktop_school_sign_in_unavailable": "Az egyetemi rendszer karbantartás alatt áll, vagy váratlan választ adott. Próbálkozz később újra.",
+    "desktop_school_signed_in_as": "Bejelentkezve ezzel az azonosítóval: {studentId}",
     "desktop_settings_version_load_failed": "Nem sikerült betölteni a verziót",
     "desktop_settings_version_loading": "Verzió betöltése…"
   },
@@ -585,6 +621,8 @@
     "desktop_bulletins_open_source_failed": "Tidak dapat membuka pengumuman asli.",
     "desktop_calendar_sign_in_required_message": "Masuk dengan akun sekolah untuk melihat kalender.",
     "desktop_navigation_label": "Navigasi utama",
+    "desktop_school_sign_in_unavailable": "Sistem kampus sedang dalam pemeliharaan atau memberikan respons yang tidak terduga. Coba lagi nanti.",
+    "desktop_school_signed_in_as": "Masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuat",
     "desktop_settings_version_loading": "Memuat versi…"
   },
@@ -616,6 +654,8 @@
     "desktop_bulletins_open_source_failed": "Ekki tókst að opna upprunalegu tilkynninguna.",
     "desktop_calendar_sign_in_required_message": "Skráðu þig inn með skólareikningnum þínum til að sjá dagatalið.",
     "desktop_navigation_label": "Aðalvalmynd",
+    "desktop_school_sign_in_unavailable": "Skólakerfið er í viðhaldi eða skilaði óvæntu svari. Reyndu aftur síðar.",
+    "desktop_school_signed_in_as": "Skráð inn sem {studentId}",
     "desktop_settings_version_load_failed": "Ekki tókst að sækja útgáfuna",
     "desktop_settings_version_loading": "Sæki útgáfu…"
   },
@@ -647,6 +687,8 @@
     "desktop_bulletins_open_source_failed": "Impossibile aprire l’avviso originale.",
     "desktop_calendar_sign_in_required_message": "Accedi con il tuo account scolastico per visualizzare il calendario.",
     "desktop_navigation_label": "Navigazione principale",
+    "desktop_school_sign_in_unavailable": "Il sistema dell’università è in manutenzione o ha restituito una risposta imprevista. Riprova più tardi.",
+    "desktop_school_signed_in_as": "Accesso effettuato come {studentId}",
     "desktop_settings_version_load_failed": "Impossibile caricare la versione",
     "desktop_settings_version_loading": "Caricamento della versione…"
   },
@@ -678,6 +720,8 @@
     "desktop_bulletins_open_source_failed": "元のお知らせを開けませんでした。",
     "desktop_calendar_sign_in_required_message": "カレンダーを表示するには、学校のアカウントでサインインしてください。",
     "desktop_navigation_label": "メインナビゲーション",
+    "desktop_school_sign_in_unavailable": "学校のシステムがメンテナンス中か、予期しない応答を返しました。しばらくしてからもう一度お試しください。",
+    "desktop_school_signed_in_as": "{studentId} でログイン中",
     "desktop_settings_version_load_failed": "バージョンを読み込めませんでした",
     "desktop_settings_version_loading": "バージョンを読み込み中…"
   },
@@ -709,6 +753,8 @@
     "desktop_bulletins_open_source_failed": "Бастапқы хабарландыруды ашу мүмкін болмады.",
     "desktop_calendar_sign_in_required_message": "Күнтізбені көру үшін оқу орнының аккаунтымен кіріңіз.",
     "desktop_navigation_label": "Негізгі навигация",
+    "desktop_school_sign_in_unavailable": "Оқу орнының жүйесінде техникалық қызмет көрсетіліп жатыр немесе ол күтпеген жауап қайтарды. Кейінірек қайталап көріңіз.",
+    "desktop_school_signed_in_as": "{studentId} ретінде кірдіңіз",
     "desktop_settings_version_load_failed": "Нұсқаны жүктеу мүмкін болмады",
     "desktop_settings_version_loading": "Нұсқа жүктелуде…"
   },
@@ -740,6 +786,8 @@
     "desktop_bulletins_open_source_failed": "ಮೂಲ ಸೂಚನೆಯನ್ನು ತೆರೆಯಲಾಗಲಿಲ್ಲ.",
     "desktop_calendar_sign_in_required_message": "ಕ್ಯಾಲೆಂಡರ್ ನೋಡಲು ನಿಮ್ಮ ಶಾಲೆಯ ಖಾತೆಯೊಂದಿಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
     "desktop_navigation_label": "ಮುಖ್ಯ ನ್ಯಾವಿಗೇಶನ್",
+    "desktop_school_sign_in_unavailable": "ಶಿಕ್ಷಣ ಸಂಸ್ಥೆಯ ವ್ಯವಸ್ಥೆಯಲ್ಲಿ ನಿರ್ವಹಣೆ ನಡೆಯುತ್ತಿದೆ ಅಥವಾ ಅನಿರೀಕ್ಷಿತ ಪ್ರತಿಕ್ರಿಯೆ ಬಂದಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "desktop_school_signed_in_as": "{studentId} ಆಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿದ್ದೀರಿ",
     "desktop_settings_version_load_failed": "ಆವೃತ್ತಿಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
     "desktop_settings_version_loading": "ಆವೃತ್ತಿ ಲೋಡ್ ಆಗುತ್ತಿದೆ…"
   },
@@ -771,6 +819,8 @@
     "desktop_bulletins_open_source_failed": "원본 공지를 열 수 없습니다.",
     "desktop_calendar_sign_in_required_message": "캘린더를 보려면 학교 계정으로 로그인하세요.",
     "desktop_navigation_label": "기본 탐색",
+    "desktop_school_sign_in_unavailable": "학교 시스템이 점검 중이거나 예상치 못한 응답을 반환했습니다. 잠시 후 다시 시도해 주세요.",
+    "desktop_school_signed_in_as": "{studentId}(으)로 로그인됨",
     "desktop_settings_version_load_failed": "버전을 불러올 수 없음",
     "desktop_settings_version_loading": "버전 불러오는 중…"
   },
@@ -802,6 +852,8 @@
     "desktop_bulletins_open_source_failed": "Nepavyko atverti originalaus skelbimo.",
     "desktop_calendar_sign_in_required_message": "Prisijunk su mokyklos paskyra, kad galėtum peržiūrėti kalendorių.",
     "desktop_navigation_label": "Pagrindinė navigacija",
+    "desktop_school_sign_in_unavailable": "Vykdoma mokymo įstaigos sistemos priežiūra arba gautas netikėtas atsakymas. Bandykite dar kartą vėliau.",
+    "desktop_school_signed_in_as": "Prisijungta kaip {studentId}",
     "desktop_settings_version_load_failed": "Nepavyko įkelti versijos",
     "desktop_settings_version_loading": "Įkeliama versija…"
   },
@@ -833,6 +885,8 @@
     "desktop_bulletins_open_source_failed": "Neizdevās atvērt sākotnējo paziņojumu.",
     "desktop_calendar_sign_in_required_message": "Pieraksties ar skolas kontu, lai skatītu kalendāru.",
     "desktop_navigation_label": "Galvenā navigācija",
+    "desktop_school_sign_in_unavailable": "Izglītības iestādes sistēmā notiek apkope vai tā sniedza negaidītu atbildi. Vēlāk mēģiniet vēlreiz.",
+    "desktop_school_signed_in_as": "Pierakstījāties kā {studentId}",
     "desktop_settings_version_load_failed": "Neizdevās ielādēt versiju",
     "desktop_settings_version_loading": "Notiek versijas ielāde…"
   },
@@ -864,6 +918,8 @@
     "desktop_bulletins_open_source_failed": "യഥാർഥ അറിയിപ്പ് തുറക്കാനായില്ല.",
     "desktop_calendar_sign_in_required_message": "കലണ്ടർ കാണാൻ സ്കൂൾ അക്കൗണ്ട് ഉപയോഗിച്ച് സൈൻ ഇൻ ചെയ്യുക.",
     "desktop_navigation_label": "പ്രധാന നാവിഗേഷൻ",
+    "desktop_school_sign_in_unavailable": "വിദ്യാഭ്യാസ സ്ഥാപനത്തിന്റെ സിസ്റ്റത്തിൽ അറ്റകുറ്റപ്പണി നടക്കുകയോ അപ്രതീക്ഷിത പ്രതികരണം ലഭിക്കുകയോ ചെയ്തു. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
+    "desktop_school_signed_in_as": "{studentId} ആയി സൈൻ ഇൻ ചെയ്തു",
     "desktop_settings_version_load_failed": "പതിപ്പ് ലോഡ് ചെയ്യാനായില്ല",
     "desktop_settings_version_loading": "പതിപ്പ് ലോഡ് ചെയ്യുന്നു…"
   },
@@ -895,6 +951,8 @@
     "desktop_bulletins_open_source_failed": "मूळ सूचना उघडता आली नाही.",
     "desktop_calendar_sign_in_required_message": "कॅलेंडर पाहण्यासाठी तुमच्या शाळेच्या खात्याने साइन इन करा.",
     "desktop_navigation_label": "मुख्य नेव्हिगेशन",
+    "desktop_school_sign_in_unavailable": "शैक्षणिक संस्थेच्या प्रणालीची देखभाल सुरू आहे किंवा अनपेक्षित प्रतिसाद मिळाला आहे. कृपया नंतर पुन्हा प्रयत्न करा.",
+    "desktop_school_signed_in_as": "{studentId} म्हणून साइन इन केले आहे",
     "desktop_settings_version_load_failed": "आवृत्ती लोड करता आली नाही",
     "desktop_settings_version_loading": "आवृत्ती लोड होत आहे…"
   },
@@ -926,6 +984,8 @@
     "desktop_bulletins_open_source_failed": "Tidak dapat membuka pengumuman asal.",
     "desktop_calendar_sign_in_required_message": "Log masuk dengan akaun sekolah untuk melihat kalendar.",
     "desktop_navigation_label": "Navigasi utama",
+    "desktop_school_sign_in_unavailable": "Sistem institusi sedang diselenggara atau memberikan respons yang tidak dijangka. Cuba lagi kemudian.",
+    "desktop_school_signed_in_as": "Log masuk sebagai {studentId}",
     "desktop_settings_version_load_failed": "Versi tidak dapat dimuatkan",
     "desktop_settings_version_loading": "Memuatkan versi…"
   },
@@ -957,6 +1017,8 @@
     "desktop_bulletins_open_source_failed": "De oorspronkelijke mededeling kon niet worden geopend.",
     "desktop_calendar_sign_in_required_message": "Log in met je schoolaccount om de agenda te bekijken.",
     "desktop_navigation_label": "Hoofdnavigatie",
+    "desktop_school_sign_in_unavailable": "Het schoolsysteem is in onderhoud of gaf een onverwacht antwoord. Probeer het later opnieuw.",
+    "desktop_school_signed_in_as": "Aangemeld als {studentId}",
     "desktop_settings_version_load_failed": "De versie kon niet worden geladen",
     "desktop_settings_version_loading": "Versie laden…"
   },
@@ -988,6 +1050,8 @@
     "desktop_bulletins_open_source_failed": "Kunne ikke åpne den opprinnelige kunngjøringen.",
     "desktop_calendar_sign_in_required_message": "Logg på med skolekontoen din for å se kalenderen.",
     "desktop_navigation_label": "Hovednavigasjon",
+    "desktop_school_sign_in_unavailable": "Skolesystemet er under vedlikehold eller ga et uventet svar. Prøv igjen senere.",
+    "desktop_school_signed_in_as": "Logget inn som {studentId}",
     "desktop_settings_version_load_failed": "Kunne ikke laste inn versjonen",
     "desktop_settings_version_loading": "Laster inn versjon…"
   },
@@ -1019,6 +1083,8 @@
     "desktop_bulletins_open_source_failed": "ਮੂਲ ਸੂਚਨਾ ਖੋਲ੍ਹੀ ਨਹੀਂ ਜਾ ਸਕੀ।",
     "desktop_calendar_sign_in_required_message": "ਕੈਲੰਡਰ ਦੇਖਣ ਲਈ ਆਪਣੇ ਸਕੂਲ ਖਾਤੇ ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ।",
     "desktop_navigation_label": "ਮੁੱਖ ਨੈਵੀਗੇਸ਼ਨ",
+    "desktop_school_sign_in_unavailable": "ਵਿਦਿਅਕ ਸੰਸਥਾ ਦੇ ਸਿਸਟਮ ਦੀ ਸਾਂਭ-ਸੰਭਾਲ ਚੱਲ ਰਹੀ ਹੈ ਜਾਂ ਅਣਕਿਆਸਿਆ ਜਵਾਬ ਮਿਲਿਆ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "desktop_school_signed_in_as": "{studentId} ਵਜੋਂ ਸਾਈਨ ਇਨ ਕੀਤਾ ਹੋਇਆ ਹੈ",
     "desktop_settings_version_load_failed": "ਵਰਜਨ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕਿਆ",
     "desktop_settings_version_loading": "ਵਰਜਨ ਲੋਡ ਹੋ ਰਿਹਾ ਹੈ…"
   },
@@ -1050,6 +1116,8 @@
     "desktop_bulletins_open_source_failed": "Nie udało się otworzyć oryginalnego ogłoszenia.",
     "desktop_calendar_sign_in_required_message": "Zaloguj się na konto szkolne, aby wyświetlić kalendarz.",
     "desktop_navigation_label": "Nawigacja główna",
+    "desktop_school_sign_in_unavailable": "Trwa konserwacja systemu uczelni lub system zwrócił nieoczekiwaną odpowiedź. Spróbuj ponownie później.",
+    "desktop_school_signed_in_as": "Zalogowano jako {studentId}",
     "desktop_settings_version_load_failed": "Nie udało się wczytać wersji",
     "desktop_settings_version_loading": "Wczytywanie wersji…"
   },
@@ -1081,6 +1149,8 @@
     "desktop_bulletins_open_source_failed": "Não foi possível abrir o aviso original.",
     "desktop_calendar_sign_in_required_message": "Entre com sua conta escolar para ver o calendário.",
     "desktop_navigation_label": "Navegação principal",
+    "desktop_school_sign_in_unavailable": "O sistema da instituição está em manutenção ou retornou uma resposta inesperada. Tente novamente mais tarde.",
+    "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
     "desktop_settings_version_loading": "Carregando a versão…"
   },
@@ -1112,6 +1182,8 @@
     "desktop_bulletins_open_source_failed": "Não foi possível abrir o aviso original.",
     "desktop_calendar_sign_in_required_message": "Inicia sessão com a tua conta escolar para veres o calendário.",
     "desktop_navigation_label": "Navegação principal",
+    "desktop_school_sign_in_unavailable": "O sistema da instituição está em manutenção ou devolveu uma resposta inesperada. Tente novamente mais tarde.",
+    "desktop_school_signed_in_as": "Sessão iniciada como {studentId}",
     "desktop_settings_version_load_failed": "Não foi possível carregar a versão",
     "desktop_settings_version_loading": "A carregar a versão…"
   },
@@ -1143,6 +1215,8 @@
     "desktop_bulletins_open_source_failed": "Nu s-a putut deschide anunțul original.",
     "desktop_calendar_sign_in_required_message": "Conectează-te cu contul de la școală pentru a vedea calendarul.",
     "desktop_navigation_label": "Navigare principală",
+    "desktop_school_sign_in_unavailable": "Sistemul instituției este în mentenanță sau a trimis un răspuns neașteptat. Încearcă din nou mai târziu.",
+    "desktop_school_signed_in_as": "Autentificat ca {studentId}",
     "desktop_settings_version_load_failed": "Versiunea nu a putut fi încărcată",
     "desktop_settings_version_loading": "Se încarcă versiunea…"
   },
@@ -1174,6 +1248,8 @@
     "desktop_bulletins_open_source_failed": "Не удалось открыть исходное объявление.",
     "desktop_calendar_sign_in_required_message": "Войдите в учебную учётную запись, чтобы открыть календарь.",
     "desktop_navigation_label": "Основная навигация",
+    "desktop_school_sign_in_unavailable": "В системе учебного заведения ведутся технические работы или получен неожиданный ответ. Попробуйте позже.",
+    "desktop_school_signed_in_as": "Вы вошли как {studentId}",
     "desktop_settings_version_load_failed": "Не удалось загрузить версию",
     "desktop_settings_version_loading": "Загрузка версии…"
   },
@@ -1205,6 +1281,8 @@
     "desktop_bulletins_open_source_failed": "Pôvodné oznámenie sa nepodarilo otvoriť.",
     "desktop_calendar_sign_in_required_message": "Prihlás sa školským účtom, aby sa zobrazil kalendár.",
     "desktop_navigation_label": "Hlavná navigácia",
+    "desktop_school_sign_in_unavailable": "Školský systém prechádza údržbou alebo vrátil neočakávanú odpoveď. Skúste to znova neskôr.",
+    "desktop_school_signed_in_as": "Prihlásenie ako {studentId}",
     "desktop_settings_version_load_failed": "Verziu sa nepodarilo načítať",
     "desktop_settings_version_loading": "Načítava sa verzia…"
   },
@@ -1236,6 +1314,8 @@
     "desktop_bulletins_open_source_failed": "Izvirnega obvestila ni bilo mogoče odpreti.",
     "desktop_calendar_sign_in_required_message": "Za ogled koledarja se prijavi s šolskim računom.",
     "desktop_navigation_label": "Glavna navigacija",
+    "desktop_school_sign_in_unavailable": "Šolski sistem je v vzdrževanju ali je vrnil nepričakovan odgovor. Poskusite znova pozneje.",
+    "desktop_school_signed_in_as": "Prijavljeni ste kot {studentId}",
     "desktop_settings_version_load_failed": "Različice ni bilo mogoče naložiti",
     "desktop_settings_version_loading": "Nalaganje različice…"
   },
@@ -1267,6 +1347,8 @@
     "desktop_bulletins_open_source_failed": "Није могуће отворити изворно обавештење.",
     "desktop_calendar_sign_in_required_message": "Пријави се школским налогом да би видео календар.",
     "desktop_navigation_label": "Главна навигација",
+    "desktop_school_sign_in_unavailable": "Школски систем је у одржавању или је вратио неочекиван одговор. Покушајте поново касније.",
+    "desktop_school_signed_in_as": "Пријављени сте као {studentId}",
     "desktop_settings_version_load_failed": "Верзија није могла да се учита",
     "desktop_settings_version_loading": "Учитавање верзије…"
   },
@@ -1298,6 +1380,8 @@
     "desktop_bulletins_open_source_failed": "Det gick inte att öppna det ursprungliga meddelandet.",
     "desktop_calendar_sign_in_required_message": "Logga in med ditt skolkonto för att se kalendern.",
     "desktop_navigation_label": "Huvudnavigering",
+    "desktop_school_sign_in_unavailable": "Skolans system genomgår underhåll eller gav ett oväntat svar. Försök igen senare.",
+    "desktop_school_signed_in_as": "Inloggad som {studentId}",
     "desktop_settings_version_load_failed": "Det gick inte att läsa in versionen",
     "desktop_settings_version_loading": "Läser in version…"
   },
@@ -1329,6 +1413,8 @@
     "desktop_bulletins_open_source_failed": "அசல் அறிவிப்பைத் திறக்க முடியவில்லை.",
     "desktop_calendar_sign_in_required_message": "நாட்காட்டியைப் பார்க்க உங்கள் பள்ளிக் கணக்கில் உள்நுழையவும்.",
     "desktop_navigation_label": "முதன்மை வழிசெலுத்தல்",
+    "desktop_school_sign_in_unavailable": "கல்வி நிறுவனத்தின் அமைப்பில் பராமரிப்புப் பணி நடைபெறுகிறது அல்லது எதிர்பாராத பதில் கிடைத்துள்ளது. பிறகு மீண்டும் முயலவும்.",
+    "desktop_school_signed_in_as": "{studentId} ஆக உள்நுழைந்துள்ளீர்கள்",
     "desktop_settings_version_load_failed": "பதிப்பை ஏற்ற முடியவில்லை",
     "desktop_settings_version_loading": "பதிப்பு ஏற்றப்படுகிறது…"
   },
@@ -1360,6 +1446,8 @@
     "desktop_bulletins_open_source_failed": "అసలు ప్రకటనను తెరవలేకపోయాము.",
     "desktop_calendar_sign_in_required_message": "క్యాలెండర్ చూడటానికి మీ పాఠశాల ఖాతాతో సైన్ ఇన్ చేయండి.",
     "desktop_navigation_label": "ప్రధాన నావిగేషన్",
+    "desktop_school_sign_in_unavailable": "విద్యా సంస్థ వ్యవస్థలో నిర్వహణ జరుగుతోంది లేదా ఊహించని ప్రతిస్పందన వచ్చింది. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
+    "desktop_school_signed_in_as": "{studentId}గా సైన్ ఇన్ చేశారు",
     "desktop_settings_version_load_failed": "వెర్షన్‌ను లోడ్ చేయలేకపోయాము",
     "desktop_settings_version_loading": "వెర్షన్ లోడ్ అవుతోంది…"
   },
@@ -1391,6 +1479,8 @@
     "desktop_bulletins_open_source_failed": "ไม่สามารถเปิดประกาศต้นฉบับได้",
     "desktop_calendar_sign_in_required_message": "ลงชื่อเข้าใช้ด้วยบัญชีสถานศึกษาเพื่อดูปฏิทิน",
     "desktop_navigation_label": "การนำทางหลัก",
+    "desktop_school_sign_in_unavailable": "ระบบของสถาบันกำลังปิดปรับปรุงหรือตอบกลับผิดปกติ โปรดลองอีกครั้งในภายหลัง",
+    "desktop_school_signed_in_as": "ลงชื่อเข้าใช้ด้วยรหัส {studentId}",
     "desktop_settings_version_load_failed": "โหลดเวอร์ชันไม่ได้",
     "desktop_settings_version_loading": "กำลังโหลดเวอร์ชัน…"
   },
@@ -1422,6 +1512,8 @@
     "desktop_bulletins_open_source_failed": "Özgün duyuru açılamadı.",
     "desktop_calendar_sign_in_required_message": "Takvimi görüntülemek için okul hesabınla oturum aç.",
     "desktop_navigation_label": "Ana gezinme",
+    "desktop_school_sign_in_unavailable": "Okul sistemi bakımda veya beklenmeyen bir yanıt verdi. Lütfen daha sonra tekrar deneyin.",
+    "desktop_school_signed_in_as": "{studentId} olarak oturum açıldı",
     "desktop_settings_version_load_failed": "Sürüm yüklenemedi",
     "desktop_settings_version_loading": "Sürüm yükleniyor…"
   },
@@ -1453,6 +1545,8 @@
     "desktop_bulletins_open_source_failed": "Не вдалося відкрити оригінал оголошення.",
     "desktop_calendar_sign_in_required_message": "Увійди в обліковий запис навчального закладу, щоб переглянути календар.",
     "desktop_navigation_label": "Основна навігація",
+    "desktop_school_sign_in_unavailable": "У системі навчального закладу тривають технічні роботи або отримано неочікувану відповідь. Спробуйте ще раз пізніше.",
+    "desktop_school_signed_in_as": "Ви ввійшли як {studentId}",
     "desktop_settings_version_load_failed": "Не вдалося завантажити версію",
     "desktop_settings_version_loading": "Завантаження версії…"
   },
@@ -1484,6 +1578,8 @@
     "desktop_bulletins_open_source_failed": "Không thể mở thông báo gốc.",
     "desktop_calendar_sign_in_required_message": "Đăng nhập bằng tài khoản trường để xem lịch.",
     "desktop_navigation_label": "Điều hướng chính",
+    "desktop_school_sign_in_unavailable": "Hệ thống của trường đang bảo trì hoặc trả về phản hồi không mong đợi. Vui lòng thử lại sau.",
+    "desktop_school_signed_in_as": "Đã đăng nhập bằng mã {studentId}",
     "desktop_settings_version_load_failed": "Không thể tải phiên bản",
     "desktop_settings_version_loading": "Đang tải phiên bản…"
   },
@@ -1515,6 +1611,8 @@
     "desktop_bulletins_open_source_failed": "開唔到原文公告。",
     "desktop_calendar_sign_in_required_message": "用學校帳戶登入就可以睇行事曆。",
     "desktop_navigation_label": "主要導覽",
+    "desktop_school_sign_in_unavailable": "學校系統維護緊或回應異常，請遲啲再試。",
+    "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "載入唔到版本",
     "desktop_settings_version_loading": "載入緊版本…"
   },
@@ -1546,6 +1644,8 @@
     "desktop_bulletins_open_source_failed": "无法打开原文公告。",
     "desktop_calendar_sign_in_required_message": "登录学校账号即可查看行事历。",
     "desktop_navigation_label": "主要导航",
+    "desktop_school_sign_in_unavailable": "学校系统正在维护或响应异常，请稍后重试。",
+    "desktop_school_signed_in_as": "已登录 {studentId}",
     "desktop_settings_version_load_failed": "无法获取版本",
     "desktop_settings_version_loading": "正在加载版本…"
   },
@@ -1577,6 +1677,8 @@
     "desktop_bulletins_open_source_failed": "無法開啟原文公告。",
     "desktop_calendar_sign_in_required_message": "登入學校帳號即可查看行事曆。",
     "desktop_navigation_label": "主要導覽",
+    "desktop_school_sign_in_unavailable": "學校系統維護中或回應異常，請稍後再試。",
+    "desktop_school_signed_in_as": "已登入 {studentId}",
     "desktop_settings_version_load_failed": "無法取得版本",
     "desktop_settings_version_loading": "載入中…"
   }

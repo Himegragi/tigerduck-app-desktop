@@ -7,11 +7,13 @@ import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
+import { SchoolLogin } from "./school/school-login";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
   const endpoints = readTestNetworkEndpoints();
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
+  const school = new SchoolLogin(endpoints.school);
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -69,5 +71,18 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     const source = bulletinSources.get(args[0]);
     if (!source) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
+  });
+  handle(IPC_CHANNELS.signInToSchool, (...args) => {
+    const [studentId, password] = args;
+    if (args.length !== 2 ||
+        typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
+        typeof password !== "string" || !password || password.length > 4096) {
+      throw new Error("Invalid school login request");
+    }
+    return school.signIn({ studentId, password });
+  });
+  handle(IPC_CHANNELS.getSchoolStudentId, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid school login status request");
+    return school.getSession()?.studentId ?? null;
   });
 }

@@ -49,8 +49,8 @@ test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await page.getByRole("button", { name: "公告", exact: true }).click();
-    const list = page.getByRole("region", { name: "公告列表" });
-    await expect(list.getByRole("alert")).toHaveText("無法載入公告列表。");
+    const list = page.getByRole("region", { name: "公告", exact: true });
+    await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
@@ -85,7 +85,7 @@ test("關閉伺服器後重開仍可閱讀已開啟的公告全文", async ({}, 
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
     const article = page.getByRole("article");
     await expect(article).toContainText(body);
-    await expect(article.getByRole("button", { name: "開啟原始公告" })).toBeVisible();
+    await expect(article.getByRole("button", { name: "原文公告" })).toBeVisible();
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
 });
 

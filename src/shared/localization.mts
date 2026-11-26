@@ -1,8 +1,11 @@
 export const developmentLocale = "zh-Hant";
 
 export const translationKeys = [
+  "action_cancel",
   "action_retry",
+  "action_sign_in",
   "app_name",
+  "browser_sign_in_working",
   "bulletin_body_load_failed",
   "bulletin_load_failed_title",
   "bulletin_source_link_label",
@@ -38,15 +41,25 @@ export const translationKeys = [
   "desktop_bulletins_select_one",
   "desktop_calendar_sign_in_required_message",
   "desktop_navigation_label",
+  "desktop_school_sign_in_unavailable",
+  "desktop_school_signed_in_as",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
+  "error_network_unavailable",
+  "error_sso_sign_in_failed",
   "feature_announcements",
   "feature_calendar",
   "feature_class_table",
   "feature_settings",
   "home_assignments_sign_in_required_message",
   "home_section_upcoming_assignments",
+  "onboarding_sign_in_button",
+  "password_hide",
+  "password_show",
+  "settings_account_ntust_system",
   "settings_version",
+  "sign_in_password",
+  "sign_in_student_id",
 ] as const;
 
 export type TranslationKey = (typeof translationKeys)[number];

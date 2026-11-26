@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import type { SchoolPageProps } from "../../components/LoginRequired";
 import { useMessages } from "../../localization";
 
-export function SettingsPage() {
+export function SettingsPage({ studentId, onLogin }: SchoolPageProps) {
   const messages = useMessages();
   const [version, setVersion] = useState<string | null>();
 
@@ -14,9 +15,15 @@ export function SettingsPage() {
     : version ?? messages.desktop_settings_version_load_failed;
 
   return (
-    <dl className="settings-list">
-      <dt>{messages.settings_version}</dt>
-      <dd>{value}</dd>
-    </dl>
+    <>
+      <dl className="settings-list">
+        <dt>{messages.settings_account_ntust_system}</dt>
+        <dd>{studentId ?? <button className="school-button" type="button" onClick={onLogin}>{messages.action_sign_in}</button>}</dd>
+      </dl>
+      <dl className="settings-list">
+        <dt>{messages.settings_version}</dt>
+        <dd>{value}</dd>
+      </dl>
+    </>
   );
 }
