@@ -56,7 +56,7 @@ for (const [status, error, message] of [
 
     await signIn(page);
     await expect(page.getByRole("status")).toHaveText(`Signed in as ${fakeStudentId}`);
-    await expect(page.getByRole("alert")).toHaveText(message);
+    await expect(page.getByRole("alert").filter({ hasText: message })).toHaveText(message);
   });
 }
 

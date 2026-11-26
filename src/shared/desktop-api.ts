@@ -2,10 +2,12 @@ import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { Localization } from "./localization.mjs";
+import type { CachedTimetable, TimetableRefresh } from "./timetable";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
   getLocalization: "app:get-localization",
+  setAppLanguage: "app:set-language",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -22,6 +24,9 @@ export const IPC_CHANNELS = {
   openAssignmentInMoodle: "assignments:open-in-moodle",
   openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
+  signOut: "account:sign-out",
+  refreshTimetable: "timetable:refresh",
+  getCachedTimetable: "timetable:cached",
 } as const;
 
 export type SchoolLoginError = "invalid-credentials" | "school-unavailable" | "unreachable";
@@ -33,6 +38,7 @@ export type SchoolLoginResult =
 export interface DesktopApi {
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
+  setAppLanguage(language: string): Promise<Localization>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;
@@ -49,4 +55,7 @@ export interface DesktopApi {
   openAssignmentInMoodle(id: number): Promise<void>;
   openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
+  signOut(): Promise<void>;
+  refreshTimetable(): Promise<TimetableRefresh>;
+  getCachedTimetable(): Promise<CachedTimetable | undefined>;
 }

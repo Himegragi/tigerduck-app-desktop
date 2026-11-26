@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
 import type { Localization } from "../shared/localization.mjs";
 
-export const LocalizationContext = createContext<Localization | null>(null);
+export const LocalizationContext = createContext<(Localization & {
+  onLanguageChanged: (localization: Localization) => void;
+}) | null>(null);
 
 export function useMessages() {
   return useLocalization().messages;

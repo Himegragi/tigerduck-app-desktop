@@ -1,4 +1,5 @@
 export const developmentLocale = "zh-Hant";
+export const systemLanguage = "system";
 
 export const translationKeys = [
   "a11y_calendar_day",
@@ -6,6 +7,7 @@ export const translationKeys = [
   "action_open_in_moodle",
   "action_retry",
   "action_sign_in",
+  "action_sign_out",
   "app_name",
   "assignment_detail_description",
   "assignment_detail_due",
@@ -36,9 +38,11 @@ export const translationKeys = [
   "calendar_source_school",
   "calendar_source_semester",
   "calendar_today",
+  "class_table_semester_picker_label",
   "class_table_sign_in_required_message",
   "common_not_signed_in",
   "course_detail_incomplete_assignments",
+  "course_detail_time_label",
   "course_moodle_refresh_failed",
   "desktop_action_refresh",
   "desktop_assignment_open_attachment_failed",
@@ -83,12 +87,15 @@ export const translationKeys = [
   "desktop_bulletins_read_state_failed",
   "desktop_bulletins_select_one",
   "desktop_calendar_sign_in_required_message",
+  "desktop_class_table_empty_title",
   "desktop_navigation_label",
   "desktop_school_sign_in_unavailable",
   "desktop_school_skip_for_now",
   "desktop_school_signed_in_as",
+  "desktop_settings_language_save_failed",
   "desktop_settings_version_load_failed",
   "desktop_settings_version_loading",
+  "desktop_sign_out_failed",
   "error_invalid_server_response",
   "error_moodle_invalid_token",
   "error_moodle_site_maintenance",
@@ -108,6 +115,8 @@ export const translationKeys = [
   "password_show",
   "school_mail_attachments",
   "settings_account_ntust_system",
+  "settings_language",
+  "settings_theme_system",
   "settings_version",
   "sign_in_password",
   "sign_in_student_id",
@@ -134,6 +143,8 @@ export type TranslationKey = (typeof translationKeys)[number];
 export type Messages = Record<TranslationKey, string>;
 
 export interface Localization {
+  language: string;
   locale: string;
   messages: Messages;
+  supportedLocales: string[];
 }

@@ -94,6 +94,26 @@ export class BackendSession {
     return this.enqueue(() => this.clearSession());
   }
 
+  async signOut(): Promise<void> {
+    const accessToken = await this.detach();
+    if (!accessToken) return;
+
+    try {
+      // Auth logout is mounted in v3 and accepts the same session tokens as v4.
+      const response = await fetch(new URL("/v3/auth/logout", this.origin), {
+        method: "POST",
+        headers: { authorization: `Bearer ${accessToken}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(5_000),
+      });
+      await response.body?.cancel();
+      if (!response.ok) console.warn("TigerDuck session revocation failed");
+    } catch {
+      // Local sign-out still succeeds when the server is unreachable.
+      console.warn("TigerDuck session revocation failed");
+    }
+  }
+
   private async clearSession() {
     const accessToken = this.session?.accessToken;
     this.session = undefined;

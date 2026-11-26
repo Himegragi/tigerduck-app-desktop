@@ -2,19 +2,19 @@ import { app, BrowserWindow, Menu } from "electron";
 import { join } from "node:path";
 import { checkForAppUpdate } from "./app-updates";
 import { registerDesktopIpc } from "./ipc";
-import { getSystemLocalization } from "./localization";
+import { AppLocalization } from "./localization";
 import { createRendererSession, rendererUrl } from "./renderer-session";
 
 app.on("window-all-closed", () => app.quit());
 
 async function openWindow() {
   await app.whenReady();
-  const localization = await getSystemLocalization();
+  const localization = await AppLocalization.load();
   Menu.setApplicationMenu(null);
 
   const window = new BrowserWindow({
     show: false,
-    title: localization.messages.app_name,
+    title: localization.getCurrent().messages.app_name,
     width: 1050,
     height: 700,
     minWidth: 700,
@@ -31,7 +31,7 @@ async function openWindow() {
 
   window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  registerDesktopIpc(window.webContents, localization);
+  await registerDesktopIpc(window.webContents, localization);
 
   await window.loadURL(rendererUrl);
   window.show();

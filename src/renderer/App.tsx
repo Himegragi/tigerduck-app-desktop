@@ -34,7 +34,6 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [backendError, setBackendError] = useState<BackendSignInError>();
   const { Page } = page;
-
   useEffect(() => {
     void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
   }, []);
@@ -58,6 +57,18 @@ export function App() {
       />
     );
   }
+
+  const pageProps = {
+    studentId,
+    onLogin: () => setLoginOpen(true),
+    onSignedOut: () => {
+      setStudentId(null);
+      setBackendError(undefined);
+      setPage(pages[0]);
+      setLoginOpen(false);
+      setDidSkipLogin(false);
+    },
+  };
 
   return (
     <div className="app-shell">
@@ -92,7 +103,7 @@ export function App() {
         {studentId && backendError && (
           <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
         )}
-        <Page studentId={studentId} onLogin={() => setLoginOpen(true)} />
+        <Page {...pageProps} />
       </main>
       {loginOpen && (
         <SchoolLoginDialog

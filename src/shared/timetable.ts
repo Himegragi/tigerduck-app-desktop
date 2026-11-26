@@ -1,0 +1,49 @@
+export const weekdays = ["M", "T", "W", "R", "F", "S", "U"] as const;
+export type Weekday = (typeof weekdays)[number];
+
+export const periods = {
+  "1": ["08:10", "09:00"],
+  "2": ["09:10", "10:00"],
+  "3": ["10:20", "11:10"],
+  "4": ["11:20", "12:10"],
+  "5": ["12:20", "13:10"],
+  "6": ["13:20", "14:10"],
+  "7": ["14:20", "15:10"],
+  "8": ["15:30", "16:20"],
+  "9": ["16:30", "17:20"],
+  "10": ["17:30", "18:20"],
+  A: ["18:25", "19:15"],
+  B: ["19:20", "20:10"],
+  C: ["20:15", "21:05"],
+  D: ["21:10", "22:00"],
+} as const;
+
+export interface ClassMeeting {
+  weekday: Weekday;
+  period: string;
+  room: string;
+}
+
+export interface TimetableCourse {
+  courseNo: string;
+  schoolName: string;
+  meetings: ClassMeeting[];
+}
+
+export interface Timetable {
+  semester: string;
+  courses: TimetableCourse[];
+}
+
+export interface CachedTimetable {
+  data: Timetable;
+  lastUpdatedAt: string;
+}
+
+export type TimetableRefresh =
+  | { status: "updated"; snapshot: CachedTimetable }
+  | { status: "offline" | "unavailable" };
+
+export function isWeekday(value: unknown): value is Weekday {
+  return weekdays.some((day) => day === value);
+}

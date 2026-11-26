@@ -54,6 +54,13 @@ export function isStoredAttachment(value: unknown): value is StoredAttachment {
 }
 
 const openedDirectories = new Set<string>();
+export async function clearOpenedAssignmentAttachments() {
+  await Promise.all([...openedDirectories].map(async (directory) => {
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    openedDirectories.delete(directory);
+  }));
+}
+
 app.once("will-quit", () => {
   for (const directory of openedDirectories) {
     try {
@@ -68,6 +75,7 @@ export async function openAssignmentAttachment(
   attachment: StoredAttachment,
   token: string,
   testSchoolOrigin: string | undefined,
+  accountSignal: AbortSignal,
   isCurrent: () => boolean,
 ) {
   const url = new URL(attachment.path, testSchoolOrigin ?? moodleOrigin);
@@ -82,7 +90,7 @@ export async function openAssignmentAttachment(
       method: "POST",
       body: new URLSearchParams({ token }),
       redirect: "error",
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.any([accountSignal, AbortSignal.timeout(60_000)]),
     });
     const served = mimeType(response.headers.get("content-type"));
     const expected = attachment.mimeType === "document/unknown" ? "" : attachment.mimeType;
@@ -94,8 +102,13 @@ export async function openAssignmentAttachment(
     await pipeline(response.body, createWriteStream(path, { flags: "wx", mode: 0o600 }));
     if (!isCurrent()) throw new Error("Assignment unavailable");
     if (openInViewer) {
-      if (await shell.openPath(path)) throw new Error("Attachment unavailable");
       openedDirectories.add(directory);
+      try {
+        if (await shell.openPath(path)) throw new Error("Attachment unavailable");
+      } catch (error) {
+        openedDirectories.delete(directory);
+        throw error;
+      }
     } else {
       const destination = await dialog.showSaveDialog({ defaultPath: filename || "attachment" });
       if (!destination.canceled && destination.filePath && isCurrent()) {

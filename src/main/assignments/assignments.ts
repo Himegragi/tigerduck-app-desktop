@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { join } from "node:path";
 import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot } from "../../shared/assignments";
-import { LocalCache } from "../local-cache";
+import type { LocalCache } from "../local-cache";
+import type { PersonalCaches } from "../personal-caches";
 import type { SchoolLogin } from "../school/school-login";
 import { assignmentAttachments, isStoredAttachment, type StoredAttachment } from "./assignment-attachments";
 import { relevantCourses, teachingTerm, teachingTermRoster } from "./assignment-courses";
@@ -116,7 +116,7 @@ export class Assignments {
   private readonly latest = new WeakMap<Session, StoredAssignment[]>();
 
   constructor(
-    private readonly directory: string,
+    private readonly personalCaches: PersonalCaches,
     private readonly school: SchoolLogin,
     private readonly endpoints: { backend?: string; school?: string },
   ) {}
@@ -154,7 +154,7 @@ export class Assignments {
     let cache = this.caches.get(studentId);
     if (!cache) {
       const account = createHash("sha256").update(studentId).digest("hex");
-      cache = new LocalCache(join(this.directory, account + ".json"), validSnapshot);
+      cache = this.personalCaches.register(`assignments/${account}.json`, validSnapshot);
       this.caches.set(studentId, cache);
     }
     return cache;
@@ -164,11 +164,13 @@ export class Assignments {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
+      if (this.school.getSession() !== session) return { error: "session-expired" };
       const client = new AssignmentMoodleClient(session.moodleToken.wstoken, this.endpoints.school);
       const [term, info] = await Promise.all([
         teachingTerm(this.endpoints.backend),
         client.call("core_webservice_get_site_info"),
       ]);
+      if (this.school.getSession() !== session) return { error: "session-expired" };
       const { userid } = record(info);
       if (!id(userid)) throw new AssignmentRequestError();
       const user = { userid: String(userid) };
@@ -177,6 +179,7 @@ export class Assignments {
           previous?.data.term === term ? previous.data.roster : []),
         client.call("core_enrol_get_users_courses", { ...user, returnusercount: "0" }),
       ]);
+      if (this.school.getSession() !== session) return { error: "session-expired" };
       const courses = relevantCourses(enrolled, term, roster);
       const items = courses.size ? assignmentRows(await client.call("mod_assign_get_assignments", {
         ...Object.fromEntries([...courses.keys()].map((courseId, index) => [`courseids[${index}]`, String(courseId)])),
@@ -219,6 +222,7 @@ export class Assignments {
         return { error, snapshot: snapshot(items, previous?.lastUpdatedAt ?? null) };
       }
       await cache.write({ term, roster, items });
+      if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
       this.latest.set(session, items);

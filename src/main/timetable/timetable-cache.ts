@@ -1,0 +1,38 @@
+import { createHash } from "node:crypto";
+import { isWeekday, type ClassMeeting, type Timetable, type TimetableCourse } from "../../shared/timetable";
+import { courseNumberPattern, isSemester } from "./course-selection";
+
+export interface OwnedTimetable {
+  owner: string;
+  timetable: Timetable;
+}
+
+export function timetableOwner(studentId: string) {
+  return createHash("sha256").update(studentId).digest("hex");
+}
+
+function isMeeting(value: unknown): value is ClassMeeting {
+  return typeof value === "object" && value !== null &&
+    "weekday" in value && isWeekday(value.weekday) &&
+    "period" in value && typeof value.period === "string" && value.period.length > 0 &&
+    "room" in value && typeof value.room === "string";
+}
+
+function isCourse(value: unknown): value is TimetableCourse {
+  return typeof value === "object" && value !== null &&
+    "courseNo" in value && typeof value.courseNo === "string" && courseNumberPattern.test(value.courseNo) &&
+    "schoolName" in value && typeof value.schoolName === "string" && Boolean(value.schoolName.trim()) &&
+    "meetings" in value && Array.isArray(value.meetings) && value.meetings.every(isMeeting);
+}
+
+function isTimetable(value: unknown): value is Timetable {
+  return typeof value === "object" && value !== null &&
+    "semester" in value && isSemester(value.semester) &&
+    "courses" in value && Array.isArray(value.courses) && value.courses.every(isCourse);
+}
+
+export function isOwnedTimetable(value: unknown): value is OwnedTimetable {
+  return typeof value === "object" && value !== null &&
+    "owner" in value && typeof value.owner === "string" && /^[a-f\d]{64}$/.test(value.owner) &&
+    "timetable" in value && isTimetable(value.timetable);
+}

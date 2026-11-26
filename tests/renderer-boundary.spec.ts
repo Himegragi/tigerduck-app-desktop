@@ -19,6 +19,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "getCachedBulletin",
       "getCachedBulletinList",
       "getCachedCalendar",
+      "getCachedTimetable",
       "getLocalization",
       "getReadBulletinIds",
       "getSchoolStudentId",
@@ -28,8 +29,11 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "openBulletinSource",
       "refreshAssignments",
       "refreshCalendar",
+      "refreshTimetable",
+      "setAppLanguage",
       "setBulletinsRead",
       "signInToSchool",
+      "signOut",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });

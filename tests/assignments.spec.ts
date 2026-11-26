@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { stat } from "node:fs/promises";
 import { skipStartupLogin } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -92,7 +93,7 @@ test("an assignment attachment opens with the file downloaded from Moodle", asyn
   await desktop.evaluate(({ shell }) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
     shell.openPath = async (path) => {
-      Reflect.set(shell, "testOpenedAttachment", await fs.readFile(path, "utf8"));
+      Reflect.set(shell, "testOpenedAttachment", { path, contents: await fs.readFile(path, "utf8") });
       return "";
     };
   });
@@ -102,8 +103,15 @@ test("an assignment attachment opens with the file downloaded from Moodle", asyn
   await expect(page.getByText("Attachments", { exact: true })).toBeVisible({ timeout: 2500 });
   await expect(page.getByText("Untrusted notes.txt")).toHaveCount(0);
   await page.getByRole("button", { name: "Traversal notes.txt", exact: true }).click();
-  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedAttachment")))
-    .toBe("Start at the root node.");
+  const openedFile = () => desktop.evaluate(({ shell }) =>
+    Reflect.get(shell, "testOpenedAttachment") as { path: string; contents: string } | undefined);
+  await expect.poll(openedFile).toMatchObject({ contents: "Start at the root node." });
+  const opened = (await openedFile())!;
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+  await expect(stat(opened.path)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("assignments show the teaching term and school roster with formal Moodle submission status", async ({
@@ -220,4 +228,29 @@ test("a selection-term rollover keeps the teaching-term school roster", async ({
 
   await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
   await expect(page.getByText("Old history homework", { exact: true })).toHaveCount(0);
+});
+
+test("signing out clears saved assignments and their last successful update", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const live = fakeAssignmentSchool();
+  schoolHandler.respond = live;
+  await signInFromAssignments(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php")) return request.destroy();
+    return live(request, response);
+  };
+
+  await signInFromAssignments(page);
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(page.getByText("Group network report", { exact: true })).toHaveCount(0);
+  await status.click();
+  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
