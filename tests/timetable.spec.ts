@@ -8,7 +8,8 @@ test.use({ systemLanguages: ["en-US"] });
 const courseNo = "CS1234567";
 const semester = "1232";
 
-function fakeTimetable(courseName: string): RequestListener {
+function fakeTimetable(courseName: string, options: { term?: string; closed?: boolean } = {}): RequestListener {
+  const term = options.term ?? semester;
   const login = fakeSchoolLogin();
   return async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -24,8 +25,9 @@ function fakeTimetable(courseName: string): RequestListener {
     if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
         { Semester: "1241", LoginEnable: false },
-        { Semester: semester, LoginEnable: true },
-        { Semester: "1222", LoginEnable: true },
+        { Semester: "unrecognized", LoginEnable: true },
+        { Semester: term, LoginEnable: !options.closed },
+        { Semester: "1222", LoginEnable: !options.closed },
       ]));
     }
     if (path === "/QueryCourse/api//courses" && request.method === "POST") {
@@ -33,14 +35,14 @@ function fakeTimetable(courseName: string): RequestListener {
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
       if (request.headers["content-type"] !== "application/json" ||
-          body.Semester !== semester || body.CourseNo !== courseNo || body.Language !== "en" ||
+          body.Semester !== term || body.CourseNo !== courseNo || body.Language !== "en" ||
           body.OnleyNTUST !== 0) {
         return response.writeHead(400).end();
       }
       const rows = [
         { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
-        { Semester: semester, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
-        { Semester: semester, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
+        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
+        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
       ];
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
     }
@@ -105,9 +107,29 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await expect(table.getByText("Software Engineering").first()).toBeVisible();
   await expect(lastUpdated).toHaveAttribute("datetime", timestamp!);
 
-  schoolHandler.respond = fakeTimetable("Distributed Systems");
+  schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(table.getByText("Distributed Systems").first()).toBeVisible();
   await expect(lastUpdated).not.toHaveAttribute("datetime", timestamp!);
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("without an open or remembered selection term, the latest started academic term supplies the roster term", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Distributed Systems", { term: "113H", closed: true });
+  backendHandler.respond = (request, response) => {
+    if (request.url !== "/v4/calendar/semesters") return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      semesters: [
+        { code: "1751", start: "2086-09-01", end: "2087-01-18" },
+        { code: "113H", start: "2025-07-01", end: "2025-08-19" },
+        { code: "1132", start: "2025-02-17", end: "2025-06-20" },
+      ],
+      holidays: [],
+    }));
+  };
+  await signIn(page);
+  await expect(page.getByText("Semester 113H", { exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Class table" }).getByText("Distributed Systems").first()).toBeVisible();
 });

@@ -16,7 +16,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   const bulletinCache = new BulletinCache(join(app.getPath("userData"), "feature-cache", "bulletins"));
   const school = new SchoolLogin(endpoints.school);
   const timetable = new SchoolTimetable(
-    school, join(app.getPath("userData"), "feature-cache"), endpoints.school,
+    school, join(app.getPath("userData"), "feature-cache"), endpoints,
     localization.locale.startsWith("zh") ? "zh" : "en",
   );
   const bulletinSources = new Map<number, string>();

@@ -44,7 +44,7 @@ export async function readEnrollment(http: SchoolHttp) {
   return parseRoster(html);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -119,5 +119,5 @@ export class CourseQuery {
 }
 
 export function isSemester(value: unknown): value is string {
-  return typeof value === "string" && /^\d{2}(?:\d| )?[12H]$/.test(value);
+  return typeof value === "string" && /^\d{1,3} *[12Hh]$/.test(value);
 }
