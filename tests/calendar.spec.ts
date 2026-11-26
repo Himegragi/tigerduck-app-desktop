@@ -139,7 +139,7 @@ test("a Moodle deadline marks its Taipei date and opens the matching assignment"
   await expect(row).toBeFocused();
   await expect(row.getByRole("article", { name: "Graph traversal" }))
     .toContainText("Show each step of the traversal.");
-  await expect(row.getByRole("combobox", { name: "Assignment personal mark" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Mark complete", exact: true })).toBeVisible();
 });
 
 test("a cached deadline stays openable when Moodle is offline", async ({

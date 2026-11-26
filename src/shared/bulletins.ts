@@ -29,8 +29,10 @@ export type BulletinListResult =
 
 export function mergeBulletinPages(previous: BulletinPage | undefined, next: BulletinPage): BulletinPage {
   const items = new Map(previous?.items.map((bulletin) => [bulletin.id, bulletin]));
+  // If a cursor row disappeared, the server may return to a page we've already fetched.
+  const nextCursor = next.nextCursor !== null && items.has(next.nextCursor) ? null : next.nextCursor;
   for (const bulletin of next.items) items.set(bulletin.id, bulletin);
-  return { items: [...items.values()], nextCursor: next.nextCursor };
+  return { items: [...items.values()], nextCursor };
 }
 
 export interface BulletinTaxonomyOption {

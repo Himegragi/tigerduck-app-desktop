@@ -6,6 +6,12 @@ import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/
 
 test.use({ systemLanguages: ["en-US"] });
 
+const markAction = (row: ReturnType<Page["getByRole"]>, mark: "" | "archived" | "locally_completed") =>
+  row.getByRole("button", {
+    name: { "": "Mark complete", archived: "Undo ignore", locally_completed: "Undo mark as complete" }[mark],
+    exact: true,
+  });
+
 async function signInAndOpenAssignments(page: Page) {
   const login = page.getByRole("dialog", { name: "Sign in to school system" });
   await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
@@ -61,12 +67,11 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await signInAndOpenAssignments(page);
 
   const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-  await expect(report.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("archived");
+  await expect(markAction(report, "archived")).toBeVisible();
   await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
 
   const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const mark = graph.getByRole("combobox", { name: "Assignment personal mark" });
-  await mark.selectOption("locally_completed");
+  await markAction(graph, "").click();
   await expect.poll(() => sent).toEqual({ local_status: "locally_completed", age_ms: expect.any(Number) });
   expect(uploaded).toEqual([expect.objectContaining({
     moodle_assignment_id: 11,
@@ -77,23 +82,22 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
 
-  await mark.selectOption("");
+  await markAction(graph, "locally_completed").click();
   await expect.poll(() => sent).toEqual({ local_status: "none", age_ms: expect.any(Number) });
-  await expect(mark).toHaveValue("");
+  await expect(markAction(graph, "")).toBeVisible();
 
   rejectEdit = true;
-  await mark.selectOption("locally_completed");
-  await expect(mark).toHaveValue("archived");
+  await markAction(graph, "").click();
+  await expect(markAction(graph, "archived")).toBeVisible();
 
   phoneMark = "locally_completed";
   revision++;
-  const reportMark = report.getByRole("combobox", { name: "Assignment personal mark" });
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use Server", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
-  await expect(reportMark).toHaveValue("locally_completed");
+  await expect(markAction(report, "locally_completed")).toBeVisible();
 });
 
 for (const keepLocal of [false, true]) {
@@ -135,11 +139,9 @@ for (const keepLocal of [false, true]) {
     });
 
     await signInAndOpenAssignments(page);
-    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" })
-      .getByRole("combobox", { name: "Assignment personal mark" });
-    const report = page.getByRole("listitem").filter({ hasText: "Group network report" })
-      .getByRole("combobox", { name: "Assignment personal mark" });
-    await expect(graph).toHaveValue("archived");
+    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+    await expect(markAction(graph, "archived")).toBeVisible();
     const settings = page.getByRole("button", { name: "Settings", exact: true });
     const assignments = page.getByRole("button", { name: "Assignments", exact: true });
     await settings.click();
@@ -150,9 +152,10 @@ for (const keepLocal of [false, true]) {
     phoneMarks.set(31, "archived");
     revision++;
     await assignments.click();
-    await graph.selectOption("locally_completed");
-    await expect(graph).toHaveValue("locally_completed");
-    await expect(report).toHaveValue("");
+    await markAction(graph, "archived").click();
+    await markAction(graph, "").click();
+    await expect(markAction(graph, "locally_completed")).toBeVisible();
+    await expect(markAction(report, "")).toBeVisible();
     await settings.click();
     await expect(syncAssignments).not.toBeChecked();
     expect(patches).toEqual([]);
@@ -167,8 +170,8 @@ for (const keepLocal of [false, true]) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
     }
     await assignments.click();
-    await expect(graph).toHaveValue(keepLocal ? "locally_completed" : "archived");
-    await expect(report).toHaveValue(keepLocal ? "" : "archived");
+    await expect(markAction(graph, keepLocal ? "locally_completed" : "archived")).toBeVisible();
+    await expect(markAction(report, keepLocal ? "" : "archived")).toBeVisible();
     if (!keepLocal) expect(patches).toEqual([]);
   });
 }
@@ -181,17 +184,16 @@ test("students set and clear a personal completion mark alongside formal Moodle 
   await signInAndOpenAssignments(page);
 
   const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const mark = graph.getByRole("combobox", { name: "Assignment personal mark" });
   const incomplete = page.getByText("Incomplete assignments (1)", { exact: true });
-  await expect(mark).toHaveValue("");
-  await mark.selectOption({ label: "Completed locally" });
-  await expect(mark).toHaveValue("locally_completed");
-  await expect(graph.getByText("Formal submission status", { exact: true })).toBeVisible();
+  await expect(markAction(graph, "")).toBeVisible();
+  await markAction(graph, "").click();
+  await expect(markAction(graph, "locally_completed")).toBeVisible();
+  await expect(graph.getByText("Submission", { exact: true })).toBeVisible();
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(incomplete).toBeVisible();
 
-  await mark.selectOption({ label: "No mark" });
-  await expect(mark).toHaveValue("");
+  await markAction(graph, "locally_completed").click();
+  await expect(markAction(graph, "")).toBeVisible();
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(incomplete).toBeVisible();
 });
@@ -235,12 +237,10 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
     await signInAndOpenAssignments(page);
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-    const graphMark = graph.getByRole("combobox", { name: "Assignment personal mark" });
-    const reportMark = report.getByRole("combobox", { name: "Assignment personal mark" });
-    await graphMark.selectOption({ label: "Completed locally" });
-    await reportMark.selectOption({ label: "Archived" });
-    await expect(graphMark).toHaveValue("locally_completed");
-    await expect(reportMark).toHaveValue("archived");
+      await markAction(graph, "").click();
+    await report.getByRole("button", { name: "Ignore", exact: true }).click();
+    await expect(markAction(graph, "locally_completed")).toBeVisible();
+    await expect(markAction(report, "archived")).toBeVisible();
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
   }, testInfo, options);
 
@@ -250,8 +250,8 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
     await page.getByRole("button", { name: "Assignments", exact: true }).click();
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-    await expect(graph.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("locally_completed");
-    await expect(report.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("archived");
+    await expect(markAction(graph, "locally_completed")).toBeVisible();
+    await expect(markAction(report, "archived")).toBeVisible();
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
     await expect.poll(() => uploadedMarks).toEqual({ 11: "locally_completed", 31: "archived" });
   }, testInfo, options);
@@ -265,9 +265,8 @@ test("signing out clears personal marks even while edits are being saved", async
   await signInAndOpenAssignments(page);
 
   const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const mark = graph.getByRole("combobox", { name: "Assignment personal mark" });
-  await mark.selectOption({ label: "Completed locally" });
-  await expect(mark).toHaveValue("locally_completed");
+  await markAction(graph, "").click();
+  await expect(markAction(graph, "locally_completed")).toBeVisible();
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).evaluate(async (button) => {
@@ -278,5 +277,5 @@ test("signing out clears personal marks even while edits are being saved", async
   });
   await signInAndOpenAssignments(page);
 
-  await expect(mark).toHaveValue("");
+  await expect(markAction(graph, "")).toBeVisible();
 });

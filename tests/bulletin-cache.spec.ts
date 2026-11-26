@@ -29,7 +29,7 @@ async function withBulletinBackend(respond: RequestListener, run: (endpoints: {
 }
 
 // eslint-disable-next-line no-empty-pattern
-test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀", async ({}, testInfo) => {
+test("離線重開後仍可篩選快取公告並全部已讀", async ({}, testInfo) => {
   const endpoints = await withBulletinBackend((request, response) => {
     const query = new URLSearchParams(request.url?.split("?")[1]);
     const result = request.url === "/v4/bulletins/taxonomy"
@@ -43,9 +43,8 @@ test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀",
       const page = await desktop.firstWindow();
       await skipStartupLogin(page);
       await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
-      await page.getByRole("button", { name: "載入更多" }).click();
       await expect(page.getByRole("button", { name: /選課日程/ })).toBeVisible();
-      await page.getByText("篩選公告", { exact: true }).click();
+      await page.getByText("類別", { exact: true }).click();
       await expect(page.getByRole("checkbox", { name: "獎助學金" })).toBeVisible();
     }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
   });
@@ -59,16 +58,16 @@ test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀",
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
     await page.getByRole("button", { name: "同步狀態" }).click();
     await expect(page.getByText("剛剛", { exact: true })).toBeVisible();
-    await page.getByText("篩選公告", { exact: true }).click();
+    await page.getByText("類別", { exact: true }).click();
     await page.getByRole("checkbox", { name: "獎助學金" }).check();
     const grantRow = list.getByRole("button", { name: /生活助學金申請/ });
     const courseRow = list.getByRole("button", { name: /選課日程/ });
     await expect(courseRow).toHaveCount(0);
-    await page.getByRole("button", { name: "將顯示的公告標為已讀" }).click();
-    await expect(grantRow).toHaveAccessibleDescription("已讀");
+    await page.getByRole("button", { name: "全部已讀" }).click();
+    await expect(grantRow).toHaveAccessibleDescription("");
     await page.getByRole("checkbox", { name: "只看未讀" }).check();
     await expect(grantRow).toHaveCount(0);
-    await page.getByRole("button", { name: "清除所有篩選" }).click();
+    await page.getByRole("button", { name: "清除選取 (1)" }).click();
     await expect(courseRow).toHaveAccessibleDescription("未讀");
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
 });

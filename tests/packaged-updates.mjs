@@ -114,7 +114,7 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     });
     const messages = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages);
     await page.getByRole("dialog").getByRole("button", {
-      name: messages.desktop_school_skip_for_now, exact: true,
+      name: messages.onboarding_skip_for_now, exact: true,
     }).click();
     await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
     await expect(page.getByText(version, { exact: true })).toBeVisible();

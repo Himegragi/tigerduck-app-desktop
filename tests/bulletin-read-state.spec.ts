@@ -34,7 +34,7 @@ test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
 
   await row.click();
   await expect(page.getByRole("article")).toContainText("請在截止前繳交申請表。");
-  await expect(row).toHaveAccessibleDescription("已讀");
+  await expect(row).toHaveAccessibleDescription("");
   await expect(page.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
 });
 
@@ -43,7 +43,7 @@ test("可逐則切換公告的已讀狀態", async ({ page }) => {
   const item = page.getByRole("listitem").filter({ hasText: "生活助學金申請" });
   const row = item.getByRole("button", { name: /生活助學金申請/ });
   await item.getByRole("button", { name: "標示為已讀" }).click({ timeout: 3000 });
-  await expect(row).toHaveAccessibleDescription("已讀");
+  await expect(row).toHaveAccessibleDescription("");
   await expect(page.getByText("請選擇一則公告")).toBeVisible();
   await expect(page.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
 
@@ -64,30 +64,40 @@ test("只看未讀會隱藏已讀公告並保留開啟的內容", async ({ page 
   await expect(page.getByRole("button", { name: /選課日程/ })).toBeVisible();
 
   await unreadOnly.uncheck();
-  await expect(row).toHaveAccessibleDescription("已讀");
+  await expect(row).toHaveAccessibleDescription("");
 });
 
 test("一併標為已讀只影響列表目前顯示的公告", async ({ backendHandler, page }) => {
   backendHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname === "/v4/bulletins/taxonomy") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        orgs: [{ id: "academic_affairs", label: "教務處" }, { id: "student_affairs", label: "學務處" }],
+        tags: [],
+      }));
+      return;
+    }
     if (url.pathname !== "/v4/bulletins") {
       response.writeHead(404).end();
       return;
     }
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify(url.searchParams.has("cursor")
-        ? { items: [next], next_cursor: null }
+        ? { items: [{ ...next, canonical_org: "academic_affairs" }], next_cursor: null }
         : { items: [grant, courses], next_cursor: 104 }));
   };
 
   await skipStartupLogin(page);
   await page.getByRole("checkbox", { name: "只看未讀" }).check();
-  const markAll = page.getByRole("button", { name: "將顯示的公告標為已讀" });
+  await page.getByRole("button", { name: /校園講座/ }).waitFor();
+  await page.getByText("處室", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "學務處" }).check();
+  const markAll = page.getByRole("button", { name: "全部已讀" });
   await markAll.click({ timeout: 3000 });
   await expect(page.getByRole("listitem")).toHaveCount(0);
   await expect(markAll).toBeDisabled();
 
-  await page.getByRole("button", { name: "載入更多" }).click();
+  await page.getByRole("button", { name: "清除選取 (1)" }).click();
   await expect(page.getByRole("button", { name: /校園講座/ })).toHaveAccessibleDescription("未讀");
   await expect(page.getByRole("listitem")).toHaveCount(1);
 });
@@ -96,7 +106,7 @@ test("重開桌面版後仍保留公告的已讀狀態", async ({ servers }, tes
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page);
-    await page.getByRole("button", { name: "將顯示的公告標為已讀" }).click();
+    await page.getByRole("button", { name: "全部已讀" }).click();
     const courseItem = page.getByRole("listitem").filter({ hasText: "選課日程" });
     await courseItem.getByRole("button", { name: "標示為未讀" }).click();
     await expect(courseItem.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
@@ -106,7 +116,7 @@ test("重開桌面版後仍保留公告的已讀狀態", async ({ servers }, tes
     const page = await desktop.firstWindow();
     await skipStartupLogin(page);
     const grantRow = page.getByRole("button", { name: /生活助學金申請/ });
-    await expect(grantRow).toHaveAccessibleDescription("已讀");
+    await expect(grantRow).toHaveAccessibleDescription("");
     await expect(page.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
     await page.getByRole("checkbox", { name: "只看未讀" }).check();
     await expect(grantRow).toHaveCount(0);

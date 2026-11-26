@@ -85,7 +85,7 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="app-name">{messages.app_name}</div>
-        <nav aria-label={messages.desktop_navigation_label}>
+        <nav aria-label={messages.app_name}>
           {pages.map((item) => {
             const { id, label, Icon } = item;
             return (
@@ -110,7 +110,7 @@ export function App() {
           <h1 id="page-title">{messages[page.label]}</h1>
           {studentId && (
             <span className="school-login-status" role="status">
-              {messages.desktop_school_signed_in_as.replace("{studentId}", () => studentId)}
+              {messages.desktop_settings_signed_in_ntust}
             </span>
           )}
         </header>

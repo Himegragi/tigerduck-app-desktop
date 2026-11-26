@@ -61,10 +61,10 @@ test("navigation and page content use the same system language", async ({ page, 
       .end(JSON.stringify({ items: [], next_cursor: null }));
   };
   await skipStartupLogin(page, "Voorlopig overslaan");
-  const sidebar = page.getByRole("navigation", { name: "Hoofdnavigatie" });
+  const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await sidebar.getByRole("button", { name: "Agenda" }).click();
   await expect(page.getByRole("heading", { name: "Niet ingelogd" })).toBeVisible();
-  await expect(page.getByText("Log in met je schoolaccount om de agenda te bekijken.")).toBeVisible();
+  await expect(page.getByText("Log in om deze functie te gebruiken")).toBeVisible();
 
   await sidebar.getByRole("button", { name: "Mededelingen" }).click();
   await expect(page.getByText("Nog geen mededelingen")).toBeVisible();

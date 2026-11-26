@@ -6,7 +6,7 @@ import { test as networkTest } from "./fixtures/network";
 
 networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
   const messages = await page.evaluate(async () => (await window.tigerDuck.getLocalization()).messages);
-  await skipStartupLogin(page, messages.desktop_school_skip_for_now);
+  await skipStartupLogin(page, messages.onboarding_skip_for_now);
   const settings = messages.feature_settings;
   await page.getByRole("button", { name: settings, exact: true }).click();
   await expect(page.getByText(version, { exact: true })).toBeVisible();

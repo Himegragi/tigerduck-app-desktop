@@ -29,18 +29,15 @@ const sampleDetail = {
 function bulletinResponses(requestUrl: string | undefined) {
   switch (requestUrl?.split("?")[0]) {
     case "/v4/bulletins": return firstPage;
+    case "/v4/bulletins/taxonomy": return { orgs: [{ id: "student_affairs", label: "學務處" }], tags: [] };
     case "/v4/bulletins/105": return sampleDetail;
   }
 }
 
 test("匿名裝置可瀏覽公告標題、發布單位與日期", async ({ page, backendHandler }) => {
   backendHandler.respond = (request, response) => {
-    if (request.url?.split("?")[0] !== "/v4/bulletins") {
-      response.writeHead(404).end();
-      return;
-    }
-    response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify(firstPage));
+    const data = bulletinResponses(request.url);
+    response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
   await skipStartupLogin(page);
@@ -76,7 +73,7 @@ test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHand
   expect(articleBounds!.x).toBeGreaterThanOrEqual(listBounds!.x + listBounds!.width);
 });
 
-test("載入更多會加上下一頁並保留先前公告", async ({ page, backendHandler }) => {
+test("自動載入下一頁並保留先前公告", async ({ page, backendHandler }) => {
   backendHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const cursor = url.searchParams.get("cursor");
@@ -93,22 +90,45 @@ test("載入更多會加上下一頁並保留先前公告", async ({ page, backe
 
   await skipStartupLogin(page);
   const more = page.getByRole("button", { name: "載入更多" });
-  await more.click({ timeout: 3000 });
   await expect(page.getByRole("button", { name: /查看選課日程/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
   await expect(more).toHaveCount(0);
+});
+
+test("自動載入遇到重複的分頁游標時停止", async ({ page, backendHandler }) => {
+  backendHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const cursor = url.searchParams.get("cursor");
+    const data = url.pathname === "/v4/bulletins/taxonomy"
+      ? { orgs: [{ id: "library", label: "圖書館" }], tags: [] }
+      : {
+        items: [cursor === "105" ? { ...sampleBulletin, id: 104 } : sampleBulletin],
+        next_cursor: cursor === "105" ? 104 : 105,
+      };
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
+  };
+
+  await skipStartupLogin(page);
+  await page.getByText("處室", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "圖書館" }).check();
+  await expect(page.getByText("沒有符合條件的公告", { exact: true })).toBeVisible();
 });
 
 test("公告列表載入失敗時可以重試，下一頁失敗時保留已載入的公告", async ({
   page, backendHandler,
 }) => {
   let available = false;
+  let nextPageAvailable = false;
   backendHandler.respond = (request, response) => {
     if (!available) {
       response.writeHead(503).end();
       return;
     }
     const cursor = new URL(request.url ?? "/", "http://127.0.0.1").searchParams.get("cursor");
+    if (cursor === "105" && !nextPageAvailable) {
+      response.writeHead(503).end();
+      return;
+    }
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cursor === "105"
       ? { items: [{ ...sampleBulletin, id: 104, title_clean: "選課公告" }], next_cursor: null }
       : { items: [sampleBulletin], next_cursor: 105 }));
@@ -123,11 +143,9 @@ test("公告列表載入失敗時可以重試，下一頁失敗時保留已載�
   const first = list.getByRole("button", { name: /生活助學金申請/ });
   await expect(first).toBeVisible();
 
-  available = false;
-  await list.getByRole("button", { name: "載入更多" }).click();
-  await expect(list.getByRole("alert")).toHaveText("無法載入更多公告。");
+  await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
   await expect(first).toBeVisible();
-  available = true;
+  nextPageAvailable = true;
   await retry.click();
   await expect(list.getByRole("button", { name: /選課公告/ })).toBeVisible();
   await expect(list.getByRole("alert")).toHaveCount(0);
@@ -147,7 +165,7 @@ test("公告內容載入失敗時可以重試選取的公告", async ({ page, ba
 
   await skipStartupLogin(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
-  const detail = page.getByRole("region", { name: "公告內容" });
+  const detail = page.getByRole("region", { name: "生活助學金申請" });
   await expect(detail.getByRole("alert")).toHaveText("無法載入內文");
   detailAvailable = true;
   await detail.getByRole("button", { name: "重試" }).click({ timeout: 3000 });
@@ -183,7 +201,7 @@ test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
 test.describe("English bulletins", () => {
   test.use({ systemLanguages: ["en-US"] });
 
-  test("publisher and date follow the UI locale while the date stays in Taipei", async ({ page, backendHandler }) => {
+  test("publisher uses the server taxonomy and the date uses the UI locale in Taipei", async ({ page, backendHandler }) => {
     backendHandler.respond = (request, response) => {
       const data = bulletinResponses(request.url);
       response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
@@ -191,12 +209,12 @@ test.describe("English bulletins", () => {
     };
 
     await skipStartupLogin(page, "Skip for now");
-    const detail = page.getByRole("region", { name: "Bulletin content" });
-    await expect(detail.getByText("Select a bulletin")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Select a bulletin" })).toBeVisible();
     const row = page.getByRole("button", { name: /生活助學金申請/ });
-    await expect(row).toContainText("Office of Student Affairs");
+    await expect(row).toContainText("學務處");
     await expect(row.locator("time")).toHaveText("11/26/2026");
     await row.click();
+    const detail = page.getByRole("region", { name: "生活助學金申請" });
     await expect(detail.getByRole("button", { name: "View original" })).toBeVisible();
   });
 });

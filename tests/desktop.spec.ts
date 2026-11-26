@@ -5,7 +5,7 @@ test.use({ systemLanguages: ["zh-TW"] });
 
 test("五個頁面可透過側邊欄切換", async ({ page }) => {
   await skipStartupLogin(page);
-  const sidebar = page.getByRole("navigation", { name: "主要導覽" });
+  const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await expect(page.getByRole("heading", { name: "公告" })).toBeVisible();
 
   for (const name of ["作業", "行事曆", "公告", "設定", "課表"]) {
@@ -18,13 +18,13 @@ test("五個頁面可透過側邊欄切換", async ({ page }) => {
 
 test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ page }) => {
   await skipStartupLogin(page);
-  const sidebar = page.getByRole("navigation", { name: "主要導覽" });
+  const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   const explanation = page.getByRole("heading", { name: "尚未登入" });
   const login = page.getByRole("dialog", { name: "登入校務系統" });
   const features = [
     ["課表", "尚未登入，無法查看課表"],
     ["作業", "請登入以查看作業。"],
-    ["行事曆", "登入學校帳號即可查看行事曆。"],
+    ["行事曆", "請先登入以使用這項功能"],
   ];
 
   for (const [name, message] of features) {
@@ -33,7 +33,7 @@ test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ pa
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "登入", exact: true }).click();
     await expect(login).toBeVisible();
-    await expect(login.getByRole("button", { name: "先跳過" })).toHaveCount(0);
+    await expect(login.getByRole("button", { name: "暫時跳過" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(login).toHaveCount(0);
   }

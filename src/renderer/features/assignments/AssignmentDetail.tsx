@@ -41,7 +41,7 @@ export function AssignmentDetail({ item, status }: { item: Assignment; status: T
                   className="assignment-action"
                   disabled={opening}
                   onClick={() => open(() => window.tigerDuck.openAssignmentAttachment(item.id, id),
-                    "desktop_assignment_open_attachment_failed")}
+                    "browser_download_failed")}
                 >
                   {name}
                 </button>
@@ -55,7 +55,7 @@ export function AssignmentDetail({ item, status }: { item: Assignment; status: T
         className="assignment-action"
         disabled={opening}
         onClick={() => open(() => window.tigerDuck.openAssignmentInMoodle(item.id),
-          "desktop_assignment_open_moodle_failed")}
+          "error_link_no_app")}
       >
         {messages.action_open_in_moodle}
       </button>

@@ -50,27 +50,27 @@ export function CourseOverrideDialog({ course, name, color, onClose, onSave }: C
         event.preventDefault();
         if (!pending) onClose();
       }}>
-      <h2 id="course-override-title">{messages.desktop_course_customize}</h2>
-      <p>{messages.desktop_course_original_name.replace("{name}", () => course.schoolName)}</p>
+      <h2 id="course-override-title">{messages.class_table_rename_title}</h2>
+      <p>{messages.class_table_rename_default_label.replace("%1$s", () => course.schoolName)}</p>
       <form onSubmit={submit}>
         <fieldset disabled={pending}>
-          <label htmlFor="course-display-name">{messages.desktop_course_display_name}</label>
+          <label htmlFor="course-display-name">{messages.class_table_course_name}</label>
           <div className="course-override-field">
             <input id="course-display-name" value={draftName} placeholder={course.schoolName}
               maxLength={courseDisplayNameLimit} onChange={(event) => setDraftName(event.target.value)} />
             <button type="button" disabled={!draftName} onClick={() => setDraftName("")}>
-              {messages.desktop_course_restore_name}
+              {messages.class_table_rename_revert}
             </button>
           </div>
-          <label htmlFor="course-color">{messages.course_color_picker_custom_label}</label>
+          <label id="course-color-label" htmlFor="course-color">{messages.course_color_picker_custom_label}</label>
           <div className="course-override-field">
             <input id="course-color" type="color" value={draftColor ?? "#174b91"}
               onChange={(event) => setDraftColor(event.target.value)} />
-            <button type="button" disabled={draftColor === null} onClick={() => setDraftColor(null)}>
-              {messages.desktop_course_restore_color}
+            <button type="button" aria-describedby="course-color-label" disabled={draftColor === null} onClick={() => setDraftColor(null)}>
+              {messages.action_reset}
             </button>
           </div>
-          {failed && <p role="alert">{messages.desktop_course_overrides_save_failed}</p>}
+          {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
           <div className="course-override-actions">
             <button type="button" onClick={onClose}>{messages.action_cancel}</button>
             <button type="submit" disabled={!nameChanged && !colorChanged}>{messages.action_save}</button>

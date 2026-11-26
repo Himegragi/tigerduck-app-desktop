@@ -26,7 +26,7 @@ async function signInFromSettings(page: Page) {
   await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
   await login.getByLabel("Password", { exact: true }).fill(fakePassword);
   await login.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText(`Signed in as ${fakeStudentId}`);
+  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   return login;
 }
 
@@ -107,7 +107,7 @@ test("signing out removes a feature's saved personal data and preserves offline 
     const login = await signInFromSettings(page);
     await page.getByRole("button", { name: "Announcements", exact: true }).click();
     await page.getByRole("button", { name: "Mark as read", exact: true }).click();
-    await expect(bulletin(page)).toHaveAccessibleDescription("Read");
+    await expect(bulletin(page)).toHaveAccessibleDescription("");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     backendHandler.respond = (request) => request.socket.destroy();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();

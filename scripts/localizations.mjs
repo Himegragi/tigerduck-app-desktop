@@ -4,6 +4,8 @@ import { developmentLocale, translationKeys } from "../src/shared/localization.m
 
 const minimumLocales = 60;
 const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start"]);
+// These warnings explain desktop credential storage and incomplete local cleanup.
+const desktopWarningKeys = new Set(["desktop_school_password_not_saved", "desktop_sign_out_failed"]);
 
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -15,18 +17,16 @@ export async function generateLocalizations() {
     if (error.code !== "ENOENT") throw error;
     throw new Error("Translation source is missing. Run git submodule update --init --recursive.");
   });
-  // These additions have their own translation-repo commit. Remove this input
-  // when the submodule can be pinned to a published commit that contains them.
-  // Pending desktop strings can use English while their translations are being prepared.
   const pending = await readJson(new URL("./pending-desktop-translations.json", import.meta.url));
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
     const { shared, apple } = await readJson(`${source}/${file}`);
     const messages = Object.fromEntries(translationKeys.map((key) => {
-      const value = appleKeys.has(key)
-        ? apple?.[key]
-        : shared[key] ?? pending[locale]?.[key] ?? pending.en[key];
+      const shipped = appleKeys.has(key) ? apple?.[key] : shared?.[key];
+      const value = desktopWarningKeys.has(key)
+        ? shipped ?? pending[locale]?.[key] ?? pending.en?.[key]
+        : shipped;
       if (typeof value !== "string" || !value.trim()) {
         throw new Error(`Missing translation ${key} in ${file}`);
       }

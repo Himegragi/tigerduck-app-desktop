@@ -4,6 +4,7 @@ import {
   type BulletinListResult,
   type BulletinPage,
   type BulletinSummary,
+  type BulletinTaxonomy,
 } from "../../../shared/bulletins";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useMessages } from "../../localization";
@@ -28,6 +29,8 @@ export function AnnouncementsPage() {
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failure, setFailure] = useState<{ request: PageRequest; reason: ListFailure["reason"] } | null>(null);
   const [filters, setFilters] = useState<BulletinFilterSelection>({ orgs: [], tags: [] });
+  const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
+  const [taxonomyAttempt, setTaxonomyAttempt] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { readIds, readStateFailed, setRead } = useBulletinReadState();
 
@@ -36,6 +39,18 @@ export function AnnouncementsPage() {
     (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
     (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
   ));
+
+  useEffect(() => {
+    let active = true;
+    void window.tigerDuck.getBulletinTaxonomy().then((result) => {
+      if (active) setTaxonomy(result);
+    }, () => {
+      if (active) setTaxonomy(null);
+    });
+    return () => { active = false; };
+  }, [taxonomyAttempt]);
+
+  const publisherLabels = new Map(taxonomy?.orgs.map(({ id, label }) => [id, label]));
 
   useEffect(() => {
     let active = true;
@@ -67,6 +82,13 @@ export function AnnouncementsPage() {
     return () => { active = false; };
   }, [cacheLoaded, request]);
 
+  useEffect(() => {
+    const cursor = page?.nextCursor;
+    if (request || failure || cursor == null) return;
+    const timeout = window.setTimeout(() => setRequest({ cursor }), 200);
+    return () => window.clearTimeout(timeout);
+  }, [failure, page?.nextCursor, request]);
+
   const unreadItems = items.filter(({ id }) => !readIds?.has(id));
   const visibleItems = unreadOnly ? unreadItems : items;
 
@@ -85,7 +107,10 @@ export function AnnouncementsPage() {
         />
       </div>
       <section className="bulletin-list" aria-label={messages.feature_announcements}>
-        <BulletinFilters selection={filters} onChange={setFilters} />
+        <BulletinFilters taxonomy={taxonomy} selection={filters} onChange={setFilters} onRetry={() => {
+          setTaxonomy(undefined);
+          setTaxonomyAttempt((previous) => previous + 1);
+        }} />
         <div className="bulletin-read-controls">
           <label>
             <input
@@ -102,29 +127,28 @@ export function AnnouncementsPage() {
             disabled={readIds === undefined || unreadItems.length === 0}
             onClick={() => setRead(unreadItems.map(({ id }) => id), true)}
           >
-            {messages.desktop_bulletins_mark_displayed_read}
+            {messages.bulletin_mark_all_read_action}
           </button>
         </div>
-        {readStateFailed && <p role="alert">{messages.desktop_bulletins_read_state_failed}</p>}
-        {!page && request && <p role="status">{messages.desktop_bulletins_loading}</p>}
-        {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
-        {hasFilters && page && items.length === 0 && (
-          <p role="status">
-            {page.nextCursor === null
-              ? messages.bulletin_no_match_message
-              : messages.desktop_bulletins_no_filter_matches_loaded}
-          </p>
+        {readStateFailed && <p role="alert">{messages.sync_status_failed}</p>}
+        {!page && request && (
+          <div className="bulletin-list-footer">
+            <progress aria-label={messages.feature_announcements} />
+          </div>
         )}
-        {unreadOnly && items.length > 0 && visibleItems.length === 0 && (
-          <p>{page?.nextCursor != null
-            ? messages.desktop_bulletins_no_unread_loaded
-            : messages.bulletin_no_unread_title}</p>
+        {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
+        {hasFilters && page?.nextCursor === null && items.length === 0 && (
+          <p role="status">{messages.bulletin_no_match_message}</p>
+        )}
+        {unreadOnly && page?.nextCursor === null && items.length > 0 && visibleItems.length === 0 && (
+          <p>{messages.bulletin_no_unread_title}</p>
         )}
         <ul>
           {visibleItems.map((bulletin) => (
             <BulletinListRow
               key={bulletin.id}
               bulletin={bulletin}
+              publisherLabels={publisherLabels}
               selected={selected?.id === bulletin.id}
               isRead={readIds?.has(bulletin.id)}
               onOpen={() => {
@@ -138,9 +162,7 @@ export function AnnouncementsPage() {
         {failure && (
           <div className="bulletin-list-footer">
             {failure.reason === "failed" && (
-              <p role="alert">{failure.request.cursor === null
-                ? messages.bulletin_load_failed_title
-                : messages.desktop_bulletins_load_more_failed}</p>
+              <p role="alert">{messages.bulletin_load_failed_title}</p>
             )}
             <button
               type="button"
@@ -154,22 +176,15 @@ export function AnnouncementsPage() {
             </button>
           </div>
         )}
-        {!failure && page?.nextCursor != null && (
+        {request?.cursor != null && (
           <div className="bulletin-list-footer">
-            <button
-              type="button"
-              className="bulletin-action"
-              onClick={() => setRequest({ cursor: page.nextCursor })}
-              disabled={request !== null}
-            >
-              {request ? messages.desktop_bulletins_loading : messages.desktop_bulletins_load_more}
-            </button>
+            <progress aria-label={messages.feature_announcements} />
           </div>
         )}
       </section>
-      <section className="bulletin-detail" aria-label={messages.desktop_bulletins_detail_label}>
+      <section className="bulletin-detail" aria-label={selected?.title ?? messages.desktop_bulletins_select_one}>
         {selected
-          ? <BulletinDetailPane key={selected.id} selected={selected} />
+          ? <BulletinDetailPane key={selected.id} selected={selected} publisherLabels={publisherLabels} />
           : <p>{messages.desktop_bulletins_select_one}</p>}
       </section>
     </div>

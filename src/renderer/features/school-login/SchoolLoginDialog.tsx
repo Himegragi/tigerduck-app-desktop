@@ -6,7 +6,7 @@ import "./school-login.css";
 
 const errorKeys: Record<SchoolLoginError, TranslationKey> = {
   "invalid-credentials": "error_sso_sign_in_failed",
-  "school-unavailable": "desktop_school_sign_in_unavailable",
+  "school-unavailable": "error_invalid_server_response",
   unreachable: "error_network_unavailable",
 };
 
@@ -83,7 +83,7 @@ export function SchoolLoginDialog({ initialStudentId, onClose, onSignedIn, onSki
         {error && <p className="school-login-error" role="alert">{messages[errorKeys[error]]}</p>}
         <div className="school-login-actions">
           <button type="button" className="school-button" onClick={onSkip ?? onClose} disabled={pending}>
-            {onSkip ? messages.desktop_school_skip_for_now : messages.action_cancel}
+            {onSkip ? messages.onboarding_skip_for_now : messages.action_cancel}
           </button>
           <button type="submit" className="school-button primary" disabled={pending}>
             {pending ? messages.browser_sign_in_working : messages.action_sign_in}

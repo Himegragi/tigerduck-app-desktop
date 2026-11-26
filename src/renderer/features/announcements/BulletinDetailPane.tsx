@@ -4,7 +4,10 @@ import type { BulletinDetail, BulletinSummary } from "../../../shared/bulletins"
 import { useMessages } from "../../localization";
 import { BulletinMetadata } from "./bulletin-metadata";
 
-export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) {
+export function BulletinDetailPane({ selected, publisherLabels }: {
+  selected: BulletinSummary;
+  publisherLabels: ReadonlyMap<string, string>;
+}) {
   const messages = useMessages();
   const [detail, setDetail] = useState<BulletinDetail>();
   const [failed, setFailed] = useState(false);
@@ -50,7 +53,7 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
       </>
     );
   }
-  if (!detail) return <p role="status">{messages.desktop_bulletins_detail_loading}</p>;
+  if (!detail) return <progress aria-label={selected.title} />;
 
   const body = detail.body || selected.summary?.trim();
 
@@ -62,7 +65,7 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
   return (
     <article>
       <h2>{detail.title}</h2>
-      <BulletinMetadata bulletin={detail} rawPublisher={detail.rawPublisher} />
+      <BulletinMetadata bulletin={detail} publisherLabels={publisherLabels} />
       {body ? <p className="bulletin-body">{body}</p> : <p>{messages.desktop_bulletins_no_body}</p>}
       {detail.hasSource && (
         <button type="button" className="bulletin-action" onClick={openSource}>
@@ -70,7 +73,7 @@ export function BulletinDetailPane({ selected }: { selected: BulletinSummary }) 
           {messages.bulletin_source_link_label}
         </button>
       )}
-      {sourceFailed && <p role="alert">{messages.desktop_bulletins_open_source_failed}</p>}
+      {sourceFailed && <p role="alert">{messages.error_link_no_app}</p>}
     </article>
   );
 }

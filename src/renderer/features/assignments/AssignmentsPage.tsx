@@ -6,7 +6,7 @@ import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequi
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import { AssignmentDetail } from "./AssignmentDetail";
-import { AssignmentPersonalMarkSelect } from "./AssignmentPersonalMarkSelect";
+import { AssignmentPersonalMarkActions } from "./AssignmentPersonalMarkActions";
 import "./assignments.css";
 
 const errorMessages = {
@@ -134,7 +134,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
       {snapshot && items.length === 0 && <p>{messages.home_assignments_none}</p>}
       {markLoadFailed && (
         <p role="alert">
-          {messages.desktop_assignment_personal_mark_load_failed}{" "}
+          {messages.bulletin_rules_load_failed}{" "}
           <button type="button" onClick={() => {
             setMarkLoadFailed(false);
             setMarkLoadAttempt((current) => current + 1);
@@ -168,7 +168,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                 <div className="assignment-deadline">
                   {status && (
                     <>
-                      <div className="assignment-field-label">{messages.desktop_assignment_formal_status}</div>
+                      <div className="assignment-field-label">{messages.assignment_detail_submission}</div>
                       <span className="assignment-status">{messages[status]}</span>
                     </>
                   )}
@@ -180,7 +180,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                   )}
                 </div>
                 {marks && (
-                  <AssignmentPersonalMarkSelect mark={marks[item.id]} onChange={(mark) => saveMark(item.id, mark)} />
+                  <AssignmentPersonalMarkActions mark={marks[item.id]} onChange={(mark) => saveMark(item.id, mark)} />
                 )}
                 {expanded && <AssignmentDetail key={item.id} item={item} status={status} />}
               </li>

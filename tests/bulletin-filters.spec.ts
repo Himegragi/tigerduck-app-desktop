@@ -37,11 +37,12 @@ test("公告可複選發布單位與內容標籤", async ({ page, backendHandler
   await skipStartupLogin(page);
   const rows = page.getByRole("region", { name: "公告", exact: true }).locator(".bulletin-row");
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/]);
-  await page.getByText("篩選公告", { exact: true }).click({ timeout: 3000 });
+  await page.getByText("類別", { exact: true }).click({ timeout: 3000 });
   await page.getByRole("checkbox", { name: "講座" }).check();
   await expect(rows).toHaveText([/^職涯講座/, /^圖書館導覽/, /^校園講座/]);
   await page.getByRole("checkbox", { name: "獎助學金" }).check();
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^校園講座/]);
+  await page.getByText("處室", { exact: true }).click();
   await page.getByRole("checkbox", { name: "學務處" }).check();
   await page.getByRole("checkbox", { name: "教務處" }).check();
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/]);
@@ -50,7 +51,7 @@ test("公告可複選發布單位與內容標籤", async ({ page, backendHandler
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^辦公時間異動/]);
 });
 
-test("公告篩選無結果時仍可載入更多，並可一次清除所有篩選", async ({ page, backendHandler }) => {
+test("公告自動載入更多，並可清除各類篩選", async ({ page, backendHandler }) => {
   backendHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const nextPage = {
@@ -67,20 +68,19 @@ test("公告篩選無結果時仍可載入更多，並可一次清除所有篩�
   };
 
   await skipStartupLogin(page);
-  await page.getByText("篩選公告", { exact: true }).click();
+  await page.getByText("處室", { exact: true }).click();
+  await page.getByText("類別", { exact: true }).click();
   const library = page.getByRole("checkbox", { name: "圖書館" });
   const scholarship = page.getByRole("checkbox", { name: "獎助學金" });
   await library.check();
   await scholarship.check();
-  await expect(page.getByText("已載入的公告中，沒有符合篩選條件的公告。", { exact: true })).toBeVisible();
-
-  await page.getByRole("button", { name: "載入更多" }).click();
   await expect(page.getByText("沒有符合條件的公告", { exact: true })).toBeVisible();
   const list = page.getByRole("region", { name: "公告", exact: true });
   const rows = list.locator(".bulletin-row");
   await expect(rows).toHaveCount(0);
 
-  await page.getByRole("button", { name: "清除所有篩選" }).click();
+  await page.getByRole("button", { name: "清除選取 (1)" }).first().click();
+  await page.getByRole("button", { name: "清除選取 (1)" }).click();
   await expect(library).not.toBeChecked();
   await expect(scholarship).not.toBeChecked();
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/, /^圖書借閱須知/]);
@@ -99,12 +99,12 @@ test("篩選選項載入失敗時仍可瀏覽公告並重試", async ({ page, ba
   };
 
   await skipStartupLogin(page);
-  await page.getByText("篩選公告", { exact: true }).click();
-  const error = page.getByText("無法載入公告篩選選項。");
+  await page.getByText("類別", { exact: true }).click();
+  const error = page.getByRole("status").filter({ hasText: "載入失敗" });
   await expect(error).toBeVisible();
   await expect(page.getByRole("button", { name: /助學金申請/ })).toBeVisible();
   taxonomyAvailable = true;
-  await page.getByRole("button", { name: "重試載入篩選選項" }).click({ timeout: 3000 });
+  await page.getByRole("button", { name: "重試" }).click({ timeout: 3000 });
   await expect(page.getByRole("checkbox", { name: "獎助學金" })).toBeVisible();
   await expect(error).toHaveCount(0);
 });

@@ -344,11 +344,11 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await expect(monday.getByText("Bring a calculator")).toBeVisible();
   await expect(monday.getByText("Midterm exam")).toBeVisible();
   await expect(monday.getByText("Wrong exam")).toHaveCount(0);
-  const editor = page.getByRole("dialog", { name: "Customize course" });
+  const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor).toBeHidden();
   await monday.getByRole("button", { name: /Software Engineering/ }).click();
-  await expect(editor.getByText("Original course name: Software Engineering")).toBeVisible();
-  await editor.getByLabel("Course display name").fill("Software Lab");
+  await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
+  await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByLabel("Custom color").fill("#da5514");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(monday.getByRole("button", { name: /Software Lab.*Assessment.*IB-502/ }))
@@ -460,16 +460,16 @@ test("a course display name applies to every meeting and can be restored to its 
 
   const table = page.getByRole("table", { name: "Class table" });
   await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
-  const editor = page.getByRole("dialog", { name: "Customize course" });
-  await expect(editor.getByText("Original course name: Software Engineering")).toBeVisible();
-  await editor.getByLabel("Course display name").fill("Software Lab");
+  const editor = page.getByRole("dialog", { name: "Rename" });
+  await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
+  await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
 
   await table.getByRole("button", { name: /^Software Lab/ }).first().click();
-  await expect(editor.getByText("Original course name: Software Engineering")).toBeVisible();
-  await editor.getByRole("button", { name: "Restore original name" }).click();
+  await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
+  await editor.getByRole("button", { name: "Revert to default" }).click();
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
 });
@@ -484,8 +484,8 @@ test("a course color applies to every meeting and restoring it keeps the display
   const course = table.getByRole("button", { name: /^Software Engineering/ });
   const defaultColor = await course.first().evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
   await course.first().click();
-  const editor = page.getByRole("dialog", { name: "Customize course" });
-  await editor.getByLabel("Course display name").fill("Software Lab");
+  const editor = page.getByRole("dialog", { name: "Rename" });
+  await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByLabel("Custom color").fill("#da5514");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
@@ -496,7 +496,7 @@ test("a course color applies to every meeting and restoring it keeps the display
     await expect(tile).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }
   await renamed.first().click();
-  await editor.getByRole("button", { name: "Restore default color" }).click();
+  await editor.getByRole("button", { name: "Reset" }).click();
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(renamed.first()).toHaveCSS("border-inline-start-color", defaultColor);
@@ -518,8 +518,8 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
     await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
-    const editor = page.getByRole("dialog", { name: "Customize course" });
-    await editor.getByLabel("Course display name").fill("Software Lab");
+    const editor = page.getByRole("dialog", { name: "Rename" });
+    await editor.getByLabel("Course name").fill("Software Lab");
     await editor.getByLabel("Custom color").fill("#da5514");
     await editor.getByRole("button", { name: "Save", exact: true }).click();
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
@@ -545,9 +545,9 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(course).toBeEnabled();
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
     await course.click();
-    const editor = page.getByRole("dialog", { name: "Customize course" });
-    await expect(editor.getByRole("button", { name: "Restore default color" })).toBeDisabled();
-    await expect(editor.getByRole("button", { name: "Restore original name" })).toBeDisabled();
+    const editor = page.getByRole("dialog", { name: "Rename" });
+    await expect(editor.getByRole("button", { name: "Reset" })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Revert to default" })).toBeDisabled();
   }, testInfo, options);
 });
 
@@ -620,8 +620,8 @@ test("TigerSync uploads school meetings and reconciles independent course edits"
   }));
 
   await table.getByRole("button", { name: /^Phone Name/ }).first().click();
-  const editor = page.getByRole("dialog", { name: "Customize course" });
-  await editor.getByLabel("Course display name").fill("Desktop Name");
+  const editor = page.getByRole("dialog", { name: "Rename" });
+  await editor.getByLabel("Course name").fill("Desktop Name");
   await editor.getByLabel("Custom color").fill("#da5514");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => payloads).toContainEqual({ custom_name: "Desktop Name", locale: "en", age_ms: expect.any(Number) });
@@ -698,8 +698,8 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await table.getByRole("button", { name: /^Shared Name/ }).first().click();
-  const editor = page.getByRole("dialog", { name: "Customize course" });
-  await editor.getByLabel("Course display name").fill("Local While Off");
+  const editor = page.getByRole("dialog", { name: "Rename" });
+  await editor.getByLabel("Course name").fill("Local While Off");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(table.getByRole("button", { name: /^Local While Off/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();

@@ -20,10 +20,6 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
     void window.tigerDuck.getAppVersion().then(setVersion, () => setVersion(null));
   }, []);
 
-  const value = version === undefined
-    ? messages.desktop_settings_version_loading
-    : version ?? messages.desktop_settings_version_load_failed;
-
   async function signOut() {
     setSigningOut(true);
     setSignOutFailed(false);
@@ -66,7 +62,7 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
               <option key={tag} value={tag} lang={tag}>{name}</option>
             ))}
           </select>
-          {languageSaveFailed && <p role="alert">{messages.desktop_settings_language_save_failed}</p>}
+          {languageSaveFailed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
         </dd>
       </dl>
       <dl className="settings-list">
@@ -88,10 +84,12 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
         </dd>
       </dl>
       {studentId && <TigerSyncSettings key={studentId} />}
-      <dl className="settings-list">
-        <dt>{messages.settings_version}</dt>
-        <dd>{value}</dd>
-      </dl>
+      {version && (
+        <dl className="settings-list">
+          <dt>{messages.settings_version}</dt>
+          <dd>{version}</dd>
+        </dl>
+      )}
     </>
   );
 }

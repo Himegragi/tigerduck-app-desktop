@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
 import type { BulletinTaxonomy } from "../../../shared/bulletins";
 import { useLocalization } from "../../localization";
-import { localizedBulletinPublisher } from "./bulletin-metadata";
 import "./bulletin-filters.css";
 
 export interface BulletinFilterSelection {
@@ -14,51 +12,31 @@ const groups = [
   { key: "tags", label: "bulletin_filter_tag" },
 ] as const;
 
-export function BulletinFilters({ selection, onChange }: {
+export function BulletinFilters({ taxonomy, selection, onChange, onRetry }: {
+  taxonomy: BulletinTaxonomy | null | undefined;
   selection: BulletinFilterSelection;
   onChange: (selection: BulletinFilterSelection) => void;
+  onRetry: () => void;
 }) {
   const { locale, messages } = useLocalization();
-  const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
-  const [attempt, setAttempt] = useState(0);
-  const selectedCount = selection.orgs.length + selection.tags.length;
-
-  useEffect(() => {
-    let active = true;
-    void window.tigerDuck.getBulletinTaxonomy().then((result) => {
-      if (active) setTaxonomy(result);
-    }, () => {
-      if (active) setTaxonomy(null);
-    });
-    return () => { active = false; };
-  }, [attempt]);
+  const formatCount = new Intl.NumberFormat(locale);
 
   return (
-    <details className="bulletin-filters">
-      <summary>{selectedCount > 0
-        ? messages.desktop_bulletins_filter_count.replace("{count}", new Intl.NumberFormat(locale).format(selectedCount))
-        : messages.desktop_bulletins_filter}</summary>
-      {taxonomy === null && (
-        <>
-          <p role="status">{messages.desktop_bulletins_filter_load_failed}</p>
-          <button
-            type="button"
-            className="bulletin-action"
-            onClick={() => {
-              setTaxonomy(undefined);
-              setAttempt((previous) => previous + 1);
-            }}
-          >
-            {messages.desktop_bulletins_filter_retry}
-          </button>
-        </>
-      )}
-      {taxonomy === undefined && <p role="status">{messages.desktop_bulletins_filter_loading}</p>}
-      {taxonomy && groups.map(({ key, label }) => (
-        <fieldset key={key}>
-          <legend>{messages[label]}</legend>
+    <div className="bulletin-filters">
+      {groups.map(({ key, label }) => (
+        <details key={key}>
+          <summary>{messages[label]}</summary>
+          {taxonomy === undefined && <progress aria-label={messages[label]} />}
+          {taxonomy === null && (
+            <>
+              <p role="status">{messages.bulletin_rules_load_failed}</p>
+              <button type="button" className="bulletin-action" onClick={onRetry}>
+                {messages.action_retry}
+              </button>
+            </>
+          )}
           <div className="bulletin-filter-options">
-            {taxonomy[key].map((option) => {
+            {taxonomy?.[key].map((option) => {
               const chosen = selection[key];
               return (
                 <label key={option.id}>
@@ -72,23 +50,22 @@ export function BulletinFilters({ selection, onChange }: {
                         : chosen.filter((id) => id !== option.id),
                     })}
                   />
-                  {(key === "orgs" && localizedBulletinPublisher(option.id, messages)) || option.label}
+                  {option.label}
                 </label>
               );
             })}
           </div>
-        </fieldset>
+          {selection[key].length > 0 && (
+            <button
+              type="button"
+              className="bulletin-action bulletin-filter-clear"
+              onClick={() => onChange({ ...selection, [key]: [] })}
+            >
+              {messages.bulletin_taxonomy_clear_selection.replace("%1$d", () => formatCount.format(selection[key].length))}
+            </button>
+          )}
+        </details>
       ))}
-      {taxonomy && (
-        <button
-          type="button"
-          className="bulletin-action bulletin-filter-clear"
-          disabled={selectedCount === 0}
-          onClick={() => onChange({ orgs: [], tags: [] })}
-        >
-          {messages.desktop_bulletins_filter_clear}
-        </button>
-      )}
-    </details>
+    </div>
   );
 }

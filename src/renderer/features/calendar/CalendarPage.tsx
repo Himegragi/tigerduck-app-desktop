@@ -53,7 +53,7 @@ function eventTitle(event: DayEvent, locale: string, messages: Messages) {
         ? event.nameZh || event.nameEn : event.nameEn || event.nameZh;
     case "semester":
       return messages[event.boundary === "start" ? "calendar_semester_start" : "calendar_semester_end"]
-        .replace(/%(?:1\$)?[@s]/, () => event.term);
+        .replace("%1$@", () => event.term);
   }
 }
 
@@ -233,5 +233,5 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
 
 export function CalendarPage({ studentId, onLogin, onOpenAssignment }: CalendarPageProps) {
   if (studentId) return <Calendar key={studentId} onLogin={onLogin} onOpenAssignment={onOpenAssignment} />;
-  return <LoginRequired messageKey="desktop_calendar_sign_in_required_message" onLogin={onLogin} />;
+  return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
 }

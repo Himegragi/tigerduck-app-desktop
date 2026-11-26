@@ -107,7 +107,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       )}
       {overridesFailed && (
         <div className="timetable-message">
-          <span role="alert">{messages.desktop_course_overrides_load_failed}</span>{" "}
+          <span role="alert">{messages.bulletin_rules_load_failed}</span>{" "}
           <button type="button" onClick={() => {
             setOverridesFailed(false);
             setOverrideRequest((current) => current + 1);
