@@ -16,13 +16,14 @@ export async function generateLocalizations() {
   });
   // These additions have their own translation-repo commit. Remove this input
   // when the submodule can be pinned to a published commit that contains them.
+  // Pending desktop strings can use English while their translations are being prepared.
   const pending = await readJson(new URL("./pending-desktop-translations.json", import.meta.url));
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
     const { shared } = await readJson(`${source}/${file}`);
     const messages = Object.fromEntries(translationKeys.map((key) => {
-      const value = shared[key] ?? pending[locale]?.[key];
+      const value = shared[key] ?? pending[locale]?.[key] ?? pending.en[key];
       if (typeof value !== "string" || !value.trim()) {
         throw new Error(`Missing translation ${key} in ${file}`);
       }

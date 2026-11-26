@@ -12,6 +12,7 @@ on:
       - scripts/**
       - src/**
       - tests/windows-installer.ps1
+      - tests/packaged-updates.mjs
 
 permissions:
   contents: read
@@ -41,9 +42,13 @@ jobs:
       - run: npm ci
       - run: npm run package:win -- nsis:${{ matrix.arch }}
       - run: ./tests/windows-installer.ps1 -Architecture ${{ matrix.arch }}
+      - run: node tests/packaged-updates.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: tigerduck-windows-${{ matrix.arch }}
-          path: artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe
+          path: |
+            artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe
+            artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe.blockmap
+            artifacts/windows/latest-${{ matrix.arch }}.yml
           if-no-files-found: error
           compression-level: 0

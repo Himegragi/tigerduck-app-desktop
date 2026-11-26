@@ -28,7 +28,28 @@ Use a dedicated public binary distribution repository named `Himegragi/tigerduck
 For each approved release:
 
 1. Build from the reviewed commit and record its SHA with the two verified CI artifacts.
-2. In the public repository, prepare a GitHub Release with the matching desktop version tag, attach the two standalone `.exe` files, and include the [Windows installation instructions](windows-download.zh-TW.md) in the release notes.
-3. After publication, open the public release page signed out of GitHub and verify that both downloads work.
+2. In the public repository, prepare a GitHub Release with the matching desktop version tag. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows installation instructions](windows-download.zh-TW.md) in the release notes.
+3. Publish the complete release as the latest stable release. Verify the installers, AppImage, and manifests can be downloaded signed out of GitHub. Keep the builder-generated asset names and bytes so the paths and SHA-512 checksums in the manifests match.
 
 The first version ships unsigned. Resolve code signing before broader promotion.
+
+## Automatic updates
+
+Installed Windows and Linux builds check the configured feed at startup. A verified update downloads in the background and applies on normal quit. On Linux the AppImage is replaced at its current path.
+
+```mermaid
+flowchart LR
+    A["Open TigerDuck"] --> B["Check release manifest"]
+    B -->|Newer version| C["Download and verify SHA-512"]
+    B -->|Current version or feed error| D["Continue using installed version"]
+    C -->|Download or verification error| D
+    C -->|Verified| E["Apply when TigerDuck closes"]
+```
+
+The feed defaults to the proposed public repository's `releases/latest/download/` URL. To use another HTTPS feed, pass its base URL to the packaging command. The URL is embedded in the package.
+
+```powershell
+npm run package:win -- nsis:x64 --config.publish.url=https://updates.example.org/desktop/
+```
+
+To verify the update flow on a native Windows runner, run `npm run build` followed by `node tests/packaged-updates.mjs`. The test uses isolated unsigned installations and a loopback feed.

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, Menu } from "electron";
 import { join } from "node:path";
+import { checkForAppUpdate } from "./app-updates";
 import { registerDesktopIpc } from "./ipc";
 import { getSystemLocalization } from "./localization";
 import { createRendererSession, rendererUrl } from "./renderer-session";
@@ -34,6 +35,7 @@ async function openWindow() {
 
   await window.loadURL(rendererUrl);
   window.show();
+  void checkForAppUpdate();
 }
 
 void openWindow().catch((error: unknown) => {

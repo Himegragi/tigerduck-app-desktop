@@ -12,7 +12,7 @@ const bulletin = {
   posted_at: "2026-11-26T00:00:00Z",
   is_deleted: false,
 };
-const olderBulletin = { ...bulletin, id: 104, title: "選課日程" };
+const olderBulletin = { ...bulletin, id: 104, title: "選課日程", content_tags: [] };
 
 async function withBulletinBackend(respond: RequestListener, run: (endpoints: {
   backend: string;
@@ -29,12 +29,14 @@ async function withBulletinBackend(respond: RequestListener, run: (endpoints: {
 }
 
 // eslint-disable-next-line no-empty-pattern
-test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({}, testInfo) => {
+test("離線重開後仍可篩選快取公告並將顯示的公告標為已讀", async ({}, testInfo) => {
   const endpoints = await withBulletinBackend((request, response) => {
     const query = new URLSearchParams(request.url?.split("?")[1]);
-    const result = query.has("cursor")
-      ? { items: [olderBulletin], next_cursor: null }
-      : { items: [bulletin], next_cursor: bulletin.id };
+    const result = request.url === "/v4/bulletins/taxonomy"
+      ? { orgs: [], tags: [{ id: "scholarship", label: "獎助學金" }] }
+      : query.has("cursor")
+        ? { items: [olderBulletin], next_cursor: null }
+        : { items: [bulletin], next_cursor: bulletin.id };
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
   }, async (endpoints) => {
     await withDesktop(async (desktop) => {
@@ -43,6 +45,8 @@ test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({
       await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
       await page.getByRole("button", { name: "載入更多" }).click();
       await expect(page.getByRole("button", { name: /選課日程/ })).toBeVisible();
+      await page.getByText("篩選公告", { exact: true }).click();
+      await expect(page.getByRole("checkbox", { name: "獎助學金" })).toBeVisible();
     }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
   });
 
@@ -53,6 +57,17 @@ test("關閉伺服器後重開仍可查看上次載入的公告列表", async ({
     await expect(list.getByRole("alert")).toHaveText("公告載入失敗");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
+    await page.getByText("篩選公告", { exact: true }).click();
+    await page.getByRole("checkbox", { name: "獎助學金" }).check();
+    const grantRow = list.getByRole("button", { name: /生活助學金申請/ });
+    const courseRow = list.getByRole("button", { name: /選課日程/ });
+    await expect(courseRow).toHaveCount(0);
+    await page.getByRole("button", { name: "將顯示的公告標為已讀" }).click();
+    await expect(grantRow).toHaveAccessibleDescription("已讀");
+    await page.getByRole("checkbox", { name: "只看未讀" }).check();
+    await expect(grantRow).toHaveCount(0);
+    await page.getByRole("button", { name: "清除所有篩選" }).click();
+    await expect(courseRow).toHaveAccessibleDescription("未讀");
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
 });
 

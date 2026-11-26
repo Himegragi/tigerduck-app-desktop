@@ -22,10 +22,11 @@ export const test = base.extend<{
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
-  { systemLanguages, testEndpoints }: {
-    systemLanguages: string[] | null;
+  { systemLanguages = null, testEndpoints, build = testEndpoints ? "test" : "production" }: {
+    systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
-  },
+    build?: "production" | "test";
+  } = {},
 ) {
   const profile = testInfo.outputPath("user-data");
   await mkdir(profile, { recursive: true });
@@ -35,13 +36,13 @@ export async function withDesktop(
       env[name] = value;
     }
   }
-  const project = resolve(__dirname, "../..", testEndpoints ? "dist-test" : ".");
+  const project = resolve(__dirname, "../..", build === "test" ? "dist-test" : ".");
   let launcher = project;
   if (systemLanguages) {
     // Supply the OS language list before the built main entry point starts.
     launcher = testInfo.outputPath("launcher");
     await mkdir(launcher, { recursive: true });
-    const entry = resolve(project, testEndpoints ? "main/index.cjs" : main);
+    const entry = resolve(project, build === "test" ? "main/index.cjs" : main);
     await Promise.all([
       writeFile(resolve(launcher, "package.json"), JSON.stringify({
         name, productName, version, main: "index.cjs",
