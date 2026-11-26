@@ -34,7 +34,7 @@ export function AnnouncementsPage() {
   const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
   const [taxonomyAttempt, setTaxonomyAttempt] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const { readIds, readStateFailed, setRead } = useBulletinReadState();
+  const { readIds, setRead } = useBulletinReadState();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
   const items = (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
@@ -140,7 +140,6 @@ export function AnnouncementsPage() {
             {messages.bulletin_mark_all_read_action}
           </button>
         </div>
-        {readStateFailed && <p role="alert">{messages.sync_status_failed}</p>}
         {!page && refreshing && (
           <div className="bulletin-list-footer">
             <progress aria-label={messages.feature_announcements} />

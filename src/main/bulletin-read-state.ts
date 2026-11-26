@@ -11,6 +11,7 @@ function retainedIds(ids: Set<number>) {
 export class BulletinReadState {
   private pending = Promise.resolve();
   private readIds: number[] | undefined;
+  private needsSave = false;
 
   constructor(private readonly file: string) {}
 
@@ -27,15 +28,22 @@ export class BulletinReadState {
         else updated.delete(id);
       }
       const next = retainedIds(updated);
-      if (next.length === previous.length && next.every((id, index) => id === previous[index])) {
+      if (!this.needsSave && next.length === previous.length && next.every((id, index) => id === previous[index])) {
         return previous;
       }
 
-      await mkdir(dirname(this.file), { recursive: true });
-      const temporary = `${this.file}.${process.pid}.tmp`;
-      await writeFile(temporary, JSON.stringify(next));
-      await rename(temporary, this.file);
       this.readIds = next;
+      const temporary = `${this.file}.${process.pid}.tmp`;
+      try {
+        await mkdir(dirname(this.file), { recursive: true });
+        await writeFile(temporary, JSON.stringify(next));
+        await rename(temporary, this.file);
+        this.needsSave = false;
+      } catch {
+        this.needsSave = true;
+        console.warn("Unable to save bulletin read state");
+        await rm(temporary, { force: true }).catch(() => {});
+      }
       return next;
     });
   }
@@ -43,6 +51,7 @@ export class BulletinReadState {
   clear(): Promise<void> {
     return this.run(async () => {
       this.readIds = [];
+      this.needsSave = false;
       const directory = dirname(this.file);
       await rm(this.file, { force: true });
       for await (const temporary of glob(`${basename(this.file)}.*.tmp`, { cwd: directory })) {
@@ -62,8 +71,10 @@ export class BulletinReadState {
       const stored: unknown = JSON.parse(await readFile(this.file, "utf8"));
       return Array.isArray(stored) ? retainedIds(new Set(stored.filter(isBulletinId))) : [];
     } catch (error) {
-      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+        console.warn("Unable to load bulletin read state");
+      }
+      return [];
     }
   }
 }

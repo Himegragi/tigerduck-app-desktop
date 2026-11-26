@@ -1,4 +1,6 @@
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -49,6 +51,16 @@ test("可逐則切換公告的已讀狀態", async ({ page }) => {
 
   await item.getByRole("button", { name: "標示為未讀" }).click();
   await expect(row).toHaveAccessibleDescription("未讀");
+});
+
+test("已讀狀態無法儲存時仍可在本次使用期間標示已讀", async ({ page }, testInfo) => {
+  await mkdir(join(desktopProfilePath(testInfo), "bulletin-read-ids.json"));
+  await skipStartupLogin(page);
+  const row = page.getByRole("button", { name: /生活助學金申請/ });
+  await expect(row).toHaveAccessibleDescription("未讀");
+  await row.click();
+  await expect(row).toHaveAccessibleDescription("");
+  await expect(page.getByRole("region", { name: "公告", exact: true }).getByRole("alert")).toHaveCount(0);
 });
 
 test("只看未讀會隱藏已讀公告並保留開啟的內容", async ({ page }) => {
