@@ -19,6 +19,8 @@ export const IPC_CHANNELS = {
   getCachedAssignments: "assignments:cached-list",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
+  openAssignmentInMoodle: "assignments:open-in-moodle",
+  openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
 } as const;
 
@@ -44,5 +46,7 @@ export interface DesktopApi {
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
+  openAssignmentInMoodle(id: number): Promise<void>;
+  openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
 }

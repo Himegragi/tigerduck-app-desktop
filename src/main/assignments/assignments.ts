@@ -3,15 +3,18 @@ import { join } from "node:path";
 import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot } from "../../shared/assignments";
 import { LocalCache } from "../local-cache";
 import type { SchoolLogin } from "../school/school-login";
+import { assignmentAttachments, isStoredAttachment, type StoredAttachment } from "./assignment-attachments";
 import { relevantCourses, teachingTerm, teachingTermRoster } from "./assignment-courses";
+import { assignmentDescription } from "./assignment-description";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignment-http";
 
 type Session = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
+type StoredAssignment = Omit<Assignment, "attachments"> & { attachments?: StoredAttachment[] };
 
 interface SavedAssignments {
   term: string;
   roster: string[];
-  items: Assignment[];
+  items: StoredAssignment[];
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -30,12 +33,14 @@ function savedDate(value: unknown) {
   return value === null || (id(value) && value <= 8_640_000_000_000_000);
 }
 
-function validAssignment(item: unknown): item is Assignment {
+function validAssignment(item: unknown): item is StoredAssignment {
   if (!object(item)) return false;
   const { submission } = item;
   return id(item.id) && id(item.cmid) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
+    (item.description === undefined || typeof item.description === "string") &&
+    (item.attachments === undefined || (Array.isArray(item.attachments) && item.attachments.every(isStoredAttachment))) &&
     object(submission) && (submission.status === "submitted" || submission.status === "unsubmitted") &&
     savedDate(submission.submittedAt) && savedDate(submission.extensionDueAt);
 }
@@ -49,18 +54,22 @@ function validSnapshot(value: unknown): value is SavedAssignments {
 function assignmentRows(value: unknown, courses: ReturnType<typeof relevantCourses>) {
   const response = record(value);
   if (!Array.isArray(response.courses)) throw new AssignmentRequestError();
-  const rows = new Map<number, Assignment>();
+  const rows = new Map<number, StoredAssignment>();
   for (const entry of response.courses) {
     const { id: courseId, assignments } = record(entry);
     if (!id(courseId) || !Array.isArray(assignments)) throw new AssignmentRequestError();
     const course = courses.get(courseId);
     if (!course) continue;
     for (const entry of assignments) {
-      const { id: assignmentId, cmid, name, duedate, cutoffdate, nosubmissions } = record(entry);
+      const {
+        id: assignmentId, cmid, name, duedate, cutoffdate, nosubmissions, intro, introformat, introattachments,
+      } = record(entry);
       if (typeof nosubmissions === "number" && nosubmissions !== 0) continue;
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
       rows.set(assignmentId, {
         ...course, id: assignmentId, cmid, title: name,
+        description: assignmentDescription(intro, introformat),
+        attachments: assignmentAttachments(introattachments),
         dueAt: date(duedate), cutoffAt: date(cutoffdate), submission: null,
       });
     }
@@ -81,7 +90,7 @@ function parseSubmission(response: unknown): NonNullable<Assignment["submission"
   };
 }
 
-function withSubmission(row: Assignment, submission: Assignment["submission"]): Assignment {
+function withSubmission(row: StoredAssignment, submission: Assignment["submission"]): StoredAssignment {
   const extension = submission?.extensionDueAt ?? null;
   if (extension === null) return { ...row, submission };
   return {
@@ -92,9 +101,19 @@ function withSubmission(row: Assignment, submission: Assignment["submission"]): 
   };
 }
 
+function snapshot(items: StoredAssignment[], lastUpdatedAt: string | null): AssignmentSnapshot {
+  return {
+    items: items.map(({ attachments, ...item }) => ({
+      ...item, attachments: attachments?.map(({ id, name }) => ({ id, name })),
+    })),
+    lastUpdatedAt,
+  };
+}
+
 export class Assignments {
   private readonly caches = new Map<string, LocalCache<SavedAssignments>>();
   private running?: { session: Session; refresh: Promise<AssignmentRefresh> };
+  private readonly latest = new WeakMap<Session, StoredAssignment[]>();
 
   constructor(
     private readonly directory: string,
@@ -107,7 +126,7 @@ export class Assignments {
     if (!session) return undefined;
     const saved = await this.cache(session.studentId).read();
     if (this.school.getSession() === session && saved) {
-      return { items: saved.data.items, lastUpdatedAt: saved.lastUpdatedAt };
+      return snapshot(saved.data.items, saved.lastUpdatedAt);
     }
   }
 
@@ -122,6 +141,13 @@ export class Assignments {
     } finally {
       if (this.running?.refresh === refresh) this.running = undefined;
     }
+  }
+
+  async find(assignmentId: unknown, session: Session): Promise<StoredAssignment | undefined> {
+    if (!id(assignmentId) || this.school.getSession() !== session) return undefined;
+    const current = this.latest.get(session)?.find((item) => item.id === assignmentId);
+    const item = current ?? (await this.cache(session.studentId).read())?.data.items.find(({ id }) => id === assignmentId);
+    if (this.school.getSession() === session) return item;
   }
 
   private cache(studentId: string) {
@@ -186,11 +212,17 @@ export class Assignments {
         }
       }
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      if (error) return { error, snapshot: { items, lastUpdatedAt: previous?.lastUpdatedAt ?? null } };
+      if (error) {
+        if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
+          this.latest.set(session, items);
+        }
+        return { error, snapshot: snapshot(items, previous?.lastUpdatedAt ?? null) };
+      }
       await cache.write({ term, roster, items });
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      return { snapshot: { items, lastUpdatedAt: saved?.lastUpdatedAt ?? null } };
+      this.latest.set(session, items);
+      return { snapshot: snapshot(items, saved?.lastUpdatedAt ?? null) };
     } catch (error) {
       return { error: assignmentError(error) };
     }

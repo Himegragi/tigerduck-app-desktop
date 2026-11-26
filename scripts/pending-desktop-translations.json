@@ -252,6 +252,8 @@
     "desktop_settings_version_loading": "Φόρτωση έκδοσης…"
   },
   "en": {
+    "desktop_assignment_open_attachment_failed": "Couldn’t open the attachment.",
+    "desktop_assignment_open_moodle_failed": "Couldn’t open the assignment in Moodle.",
     "calendar_semester_end": "End of %1$@",
     "calendar_semester_start": "Start of %1$@",
     "desktop_bulletin_org_academic_affairs": "Office of Academic Affairs",
@@ -1775,6 +1777,8 @@
     "desktop_settings_version_loading": "載入緊版本…"
   },
   "zh-Hans": {
+    "desktop_assignment_open_attachment_failed": "无法打开附件。",
+    "desktop_assignment_open_moodle_failed": "无法在 Moodle 中打开作业。",
     "calendar_semester_end": "%1$@ 结束",
     "calendar_semester_start": "%1$@ 开始",
     "desktop_bulletin_org_academic_affairs": "教务处",
@@ -1822,6 +1826,8 @@
     "desktop_settings_version_loading": "正在加载版本…"
   },
   "zh-Hant": {
+    "desktop_assignment_open_attachment_failed": "無法開啟附件。",
+    "desktop_assignment_open_moodle_failed": "無法在 Moodle 開啟作業。",
     "calendar_semester_end": "%1$@ 結束",
     "calendar_semester_start": "%1$@ 開始",
     "desktop_bulletin_org_academic_affairs": "教務處",

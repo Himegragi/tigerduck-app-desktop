@@ -11,6 +11,8 @@ export function fakeAssignmentSchool({
   failReportStatus = false,
   selectionTerm = "1142",
   rosterCourse = "CS200001",
+  graphIntro = "",
+  graphAttachments = [] as unknown[],
 } = {}): RequestListener {
   const signIn = fakeSchoolLogin();
   return async (request, response) => {
@@ -46,7 +48,13 @@ export function fakeAssignmentSchool({
       case "mod_assign_get_assignments": {
         if (fields.get("capabilities[0]") !== "mod/assign:submit") break;
         const courses = new Map([
-          [1, [assignment(11, "Graph traversal", 2_050_272_000), assignment(12, "Read-only instructions", 0, 1)]],
+          [1, [
+            {
+              ...assignment(11, "Graph traversal", 2_050_272_000),
+              intro: graphIntro, introformat: 1, introattachments: graphAttachments,
+            },
+            assignment(12, "Read-only instructions", 0, 1),
+          ]],
           [2, [assignment(21, "Old algorithms homework")]],
           [3, [assignment(31, reportTitle)]],
           [4, [assignment(41, "Old networks homework")]],

@@ -4,6 +4,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
+import { AssignmentDetail } from "./AssignmentDetail";
 import "./assignments.css";
 
 const errorMessages = {
@@ -11,9 +12,11 @@ const errorMessages = {
   unavailable: "course_moodle_refresh_failed",
 } satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
-export function AssignmentsPage({ studentId, onLogin }: SchoolPageProps) {
+type AssignmentPageProps = SchoolPageProps & { initialAssignmentId?: number };
+
+export function AssignmentsPage({ studentId, onLogin, initialAssignmentId }: AssignmentPageProps) {
   return studentId
-    ? <AssignmentList key={studentId} onLogin={onLogin} />
+    ? <AssignmentList key={studentId} onLogin={onLogin} initialAssignmentId={initialAssignmentId} />
     : <LoginRequired messageKey="home_assignments_sign_in_required_message" onLogin={onLogin} />;
 }
 
@@ -29,12 +32,13 @@ function statusLabel({ submission, dueAt, cutoffAt }: Assignment, now: number): 
   return "assignment_detail_not_submitted";
 }
 
-function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentPageProps, "studentId">) {
   const { locale, messages } = useLocalization();
   const [snapshot, setSnapshot] = useState<AssignmentSnapshot>();
   const [error, setError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState(initialAssignmentId);
 
   useEffect(() => {
     let active = true;
@@ -101,10 +105,19 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
         <ul className="assignment-list">
           {items.map((item) => {
             const status = statusLabel(item, now);
+            const expanded = selectedId === item.id;
             return (
               <li key={item.id}>
                 <div>
-                  <strong>{item.title}</strong>
+                  <button
+                    type="button"
+                    className="assignment-title"
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? `assignment-detail-${item.id}` : undefined}
+                    onClick={() => setSelectedId(expanded ? undefined : item.id)}
+                  >
+                    {item.title}
+                  </button>
                   <p className="assignments-meta">{item.courseName || item.courseNo}</p>
                 </div>
                 <div className="assignment-deadline">
@@ -116,6 +129,7 @@ function AssignmentList({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                     </div>
                   )}
                 </div>
+                {expanded && <AssignmentDetail key={item.id} item={item} status={status} />}
               </li>
             );
           })}

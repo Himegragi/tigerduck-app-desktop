@@ -17,6 +17,8 @@ const api: DesktopApi = {
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
+  openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
+  openAssignmentAttachment: (id, attachmentId) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentAttachment, id, attachmentId),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
 };
 

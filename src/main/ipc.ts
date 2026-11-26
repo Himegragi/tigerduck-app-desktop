@@ -5,6 +5,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import { openAssignmentAttachment } from "./assignments/assignment-attachments";
 import { Assignments } from "./assignments/assignments";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
@@ -15,6 +16,7 @@ import { CalendarClient } from "./calendar/calendar-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { rendererUrl } from "./renderer-session";
+import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
 
 export function registerDesktopIpc(contents: WebContents, localization: Localization) {
@@ -151,5 +153,30 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
     return assignments.refresh();
+  });
+  handle(IPC_CHANNELS.openAssignmentInMoodle, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 1 || !session) throw new Error("Invalid Moodle assignment request");
+    const assignment = await assignments.find(args[0], session);
+    if (!assignment || school.getSession() !== session) throw new Error("Assignment unavailable");
+    const url = new URL("/mod/assign/view.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("id", String(assignment.cmid));
+    await shell.openExternal(url.href);
+  });
+  handle(IPC_CHANNELS.openAssignmentAttachment, async (...args) => {
+    const session = school.getSession();
+    const [assignmentId, attachmentId] = args;
+    if (args.length !== 2 || !session || typeof attachmentId !== "string") {
+      throw new Error("Invalid assignment attachment request");
+    }
+    const assignment = await assignments.find(assignmentId, session);
+    const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
+    if (!attachment) throw new Error("Attachment unavailable");
+    try {
+      await openAssignmentAttachment(attachment, session.moodleToken.wstoken, endpoints.school,
+        () => school.getSession() === session);
+    } catch {
+      throw new Error("Attachment unavailable");
+    }
   });
 }

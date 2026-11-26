@@ -3,7 +3,7 @@
 }
 
 .assignments-toolbar,
-.assignment-list li {
+.assignment-list > li {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -15,7 +15,8 @@
   margin-inline-start: auto;
 }
 
-.assignments [role="alert"] button {
+.assignments [role="alert"] button,
+.assignment-action {
   padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -31,7 +32,7 @@
   list-style: none;
 }
 
-.assignment-list li {
+.assignment-list > li {
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -54,4 +55,44 @@
   color: var(--accent);
   font-size: 0.875rem;
   font-weight: 650;
+}
+
+.assignment-title {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.assignment-detail {
+  flex: 1 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-block-start: 12px;
+}
+
+.assignment-detail h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.assignment-detail h3 {
+  font-size: 1rem;
+}
+
+.assignment-description {
+  white-space: pre-wrap;
+}
+
+.assignment-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
 }
