@@ -107,8 +107,9 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     await desktop.evaluate(() => {
       const fetchNetwork = globalThis.fetch;
       globalThis.fetch = (input, init) => {
-        const url = new URL(input instanceof Request ? input.url : input);
-        return url.hostname === "127.0.0.1" ? fetchNetwork(input, init) : Promise.resolve(new Response(null, { status: 503 }));
+        const url = new URL(input instanceof globalThis.Request ? input.url : input);
+        if (url.hostname === "127.0.0.1") return fetchNetwork(input, init);
+        return Promise.resolve(new globalThis.Response(null, { status: 503 }));
       };
     });
     const messages = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages);
