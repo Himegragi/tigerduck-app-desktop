@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { BackendSignInError } from "../shared/desktop-api";
 import { LocalCache } from "./local-cache";
+import { SecureStore } from "./secure-store";
 
 const productionOrigin = "https://api.tigerduck.app";
 const deviceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const maxRefreshSends = 2;
+const refreshRetryDelay = 60_000;
+const maxTimerDelay = 2_147_483_647;
 
 interface MoodleSignIn {
   studentId: string;
@@ -15,6 +19,23 @@ interface TokenPair {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+  refreshSends: number;
+}
+
+interface Session extends TokenPair {
+  studentId: string;
+  deviceId: string;
+}
+
+function isSession(value: unknown): value is Session {
+  if (typeof value !== "object" || value === null) return false;
+  const { accessToken, refreshToken, expiresAt, refreshSends, studentId, deviceId } = value as Partial<Session>;
+  return typeof accessToken === "string" && !!accessToken &&
+    typeof refreshToken === "string" && !!refreshToken &&
+    typeof expiresAt === "number" && Number.isSafeInteger(expiresAt) && expiresAt > 0 &&
+    typeof refreshSends === "number" && Number.isInteger(refreshSends) &&
+    refreshSends >= 0 && refreshSends <= maxRefreshSends &&
+    typeof studentId === "string" && !!studentId && typeof deviceId === "string" && !!deviceId;
 }
 
 function parseTokenPair(value: Record<string, unknown>): TokenPair {
@@ -25,16 +46,23 @@ function parseTokenPair(value: Record<string, unknown>): TokenPair {
       token_type !== "Bearer") {
     throw new Error("Invalid TigerDuck session response");
   }
+  const expiresAt = Date.now() + expires_in * 1_000;
+  if (!Number.isSafeInteger(expiresAt)) throw new Error("Invalid TigerDuck token expiry");
   return {
     accessToken: access_token,
     refreshToken: refresh_token,
-    expiresAt: Date.now() + expires_in * 1_000,
+    expiresAt,
+    refreshSends: 0,
   };
 }
 
 export class BackendSession {
   private readonly installId: LocalCache<string>;
-  private session: (TokenPair & { studentId: string; deviceId: string }) | undefined;
+  private readonly storage: SecureStore<Session>;
+  private hasStoredSession = false;
+  private session: Session | undefined;
+  private pending: Promise<void>;
+  private refreshTimer: NodeJS.Timeout | undefined;
 
   constructor(
     profile: string,
@@ -43,10 +71,49 @@ export class BackendSession {
   ) {
     this.installId = new LocalCache(join(profile, "client-device-id.json"),
       (value): value is string => typeof value === "string" && deviceIdPattern.test(value));
+    this.storage = new SecureStore(join(profile, "tigerduck-session.json"), isSession);
+    this.pending = this.restore();
   }
 
-  async signIn({ studentId, moodleToken }: MoodleSignIn): Promise<BackendSignInError | undefined> {
+  signIn(credentials: MoodleSignIn): Promise<BackendSignInError | undefined> {
+    return this.enqueue(() => this.exchangeMoodleToken(credentials));
+  }
+
+  getAuthorization() {
+    return this.enqueue(async () => {
+      const session = this.session;
+      if (!session || session.expiresAt <= Date.now()) return undefined;
+      const clientDeviceId = (await this.installId.read())?.data;
+      if (!clientDeviceId) return undefined;
+      const { accessToken, studentId, deviceId } = session;
+      return { accessToken, studentId, deviceId, clientDeviceId };
+    });
+  }
+
+  detach(): Promise<string | undefined> {
+    return this.enqueue(() => this.clearSession());
+  }
+
+  private async clearSession() {
+    const accessToken = this.session?.accessToken;
+    this.session = undefined;
+    clearTimeout(this.refreshTimer);
+    await this.storage.clear();
+    this.hasStoredSession = false;
+    return accessToken;
+  }
+
+  private async restore() {
+    const session = await this.storage.read();
+    if (!session) return;
+    this.session = session;
+    this.hasStoredSession = true;
+    this.scheduleRefresh(session);
+  }
+
+  private async exchangeMoodleToken({ studentId, moodleToken }: MoodleSignIn): Promise<BackendSignInError | undefined> {
     try {
+      await this.clearSession();
       await this.installId.update((id) => id ? undefined : randomUUID());
       const clientDeviceId = (await this.installId.read())?.data;
       if (!clientDeviceId) return "backend-unavailable";
@@ -69,18 +136,65 @@ export class BackendSession {
       }
       if (typeof value.device_id !== "string" || !value.device_id) return "backend-unavailable";
       this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id };
+      this.hasStoredSession = await this.storage.write(this.session).catch(() => false);
+      this.scheduleRefresh(this.session);
     } catch {
       return "backend-unavailable";
     }
   }
 
-  async detach(): Promise<string | undefined> {
-    const accessToken = this.session?.accessToken;
-    this.session = undefined;
-    return accessToken;
+  private scheduleRefresh(session: Session, minimumDelay = 0) {
+    clearTimeout(this.refreshTimer);
+    if (session.refreshSends >= maxRefreshSends) return;
+    const delay = Math.min(maxTimerDelay, Math.max(minimumDelay, session.expiresAt - Date.now()));
+    this.refreshTimer = setTimeout(() => {
+      void this.enqueue(async () => {
+        if (this.session !== session) return;
+        if (session.expiresAt > Date.now()) this.scheduleRefresh(session);
+        else await this.refresh(session);
+      });
+    }, delay);
+    this.refreshTimer.unref();
   }
 
-  private postAuth(operation: "login", body: object) {
+  private async refresh(session: Session) {
+    // A failed or interrupted request may already have been delivered.
+    // Save the reservation before sending so a restart cannot reset the limit.
+    const reserved = { ...session, refreshSends: session.refreshSends + 1 };
+    const stored = await this.storage.write(reserved).catch(() => false);
+    if (!stored && this.hasStoredSession) {
+      this.scheduleRefresh(session, refreshRetryDelay);
+      return;
+    }
+    this.hasStoredSession = stored;
+    session.refreshSends = reserved.refreshSends;
+    try {
+      const response = await this.postAuth("refresh", { refresh_token: session.refreshToken });
+      if (response.ok) {
+        const tokens = parseTokenPair(await response.json());
+        if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
+        this.session = { ...session, ...tokens };
+        if (await this.storage.write(this.session).catch(() => false)) this.hasStoredSession = true;
+        this.scheduleRefresh(this.session);
+        return;
+      }
+      if (response.status === 401) {
+        await this.clearSession();
+        return;
+      }
+    } catch {
+      // A later request may recover a rotated pair whose response was lost.
+    }
+    this.scheduleRefresh(session, refreshRetryDelay);
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.pending.then(operation);
+    this.pending = result.then(() => {}, () => {});
+    return result;
+  }
+
+  private postAuth(operation: "login" | "refresh", body: object) {
     return fetch(new URL(`/v4/auth/${operation}`, this.origin), {
       method: "POST",
       headers: { "content-type": "application/json" },

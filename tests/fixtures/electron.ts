@@ -22,9 +22,10 @@ export const test = base.extend<{
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
-  { systemLanguages, testEndpoints }: {
+  { systemLanguages, testEndpoints, testKeystoreUnavailable }: {
     systemLanguages: string[] | null;
     testEndpoints?: { backend: string; school: string };
+    testKeystoreUnavailable?: boolean;
   },
 ) {
   const profile = testInfo.outputPath("user-data");
@@ -35,6 +36,7 @@ export async function withDesktop(
       env[name] = value;
     }
   }
+  if (testKeystoreUnavailable) env.TIGERDUCK_TEST_KEYSTORE = "unavailable";
   const project = resolve(__dirname, "../..", testEndpoints ? "dist-test" : ".");
   let launcher = project;
   if (systemLanguages) {
