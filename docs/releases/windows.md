@@ -7,7 +7,7 @@ Use the version in `package.json` for the build and `v<version>` for its public 
 
 On Windows with Node.js 24 LTS, run `npm ci` and `npm run package:win`.
 The command uses the lockfile's electron-builder and builds both installers in `artifacts/windows/`.
-Pass `-- --x64` or `-- --arm64` to build one installer.
+Pass `-- nsis:x64` or `-- nsis:arm64` to build one installer.
 The **Windows installers** GitHub Actions workflow builds and smoke-tests each architecture and keeps the two installers as workflow artifacts.
 Once the workflow is on the default branch, maintainers can dispatch it from Actions and select the ref to build.
 

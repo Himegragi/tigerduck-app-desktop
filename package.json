@@ -13,7 +13,7 @@
     "test": "npm run build && playwright test",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "package:win": "npm run build && electron-builder --config packaging/windows.yml --win --publish never"
+    "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win"
   },
   "dependencies": {
     "lucide-react": "^1.81.0",
