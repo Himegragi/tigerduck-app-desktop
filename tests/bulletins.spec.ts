@@ -199,3 +199,44 @@ test.describe("English bulletins", () => {
     await expect(detail.getByRole("button", { name: "View original" })).toBeVisible();
   });
 });
+
+test.describe("production bulletin endpoints", () => {
+  test.use({ desktopBuild: "production" });
+
+  test("ignores both test origins when browsing bulletins", async ({ desktop, page, backendHandler }) => {
+    const backendRequests: string[] = [];
+    backendHandler.respond = (request, response) => {
+      backendRequests.push(request.url ?? "");
+      const data = bulletinResponses(request.url);
+      response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
+        .end(JSON.stringify(data));
+    };
+
+    await desktop.evaluate(({ shell }, { firstPage, sampleDetail }) => {
+      const fetchNetwork = globalThis.fetch;
+      // Serve the public API offline. Requests to the fake backend still hit its listener.
+      globalThis.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        switch (url.href) {
+          case "https://api.tigerduck.app/v4/bulletins?limit=30":
+            return Promise.resolve(Response.json(firstPage));
+          case "https://api.tigerduck.app/v4/bulletins/105":
+            return Promise.resolve(Response.json(sampleDetail));
+        }
+        if (url.hostname === "127.0.0.1") return fetchNetwork(input, init);
+        throw new Error(`Unexpected bulletin request: ${url.href}`);
+      };
+      shell.openExternal = async (url) => {
+        Reflect.set(shell, "testBrowserNavigation", url);
+      };
+    }, { firstPage, sampleDetail });
+
+    await page.getByRole("button", { name: "公告", exact: true }).click();
+    await page.getByRole("button", { name: /生活助學金申請/ }).click();
+    await page.getByRole("button", { name: "開啟原始公告" }).click();
+
+    expect.soft(backendRequests).toEqual([]);
+    await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
+      .toBe("https://bulletin.ntust.edu.tw/p/bulletin-105");
+  });
+});
