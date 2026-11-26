@@ -1,10 +1,12 @@
 import { app, ipcMain, net, shell, type WebContents } from "electron";
 import { join } from "node:path";
+import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import { clearOpenedAssignmentAttachments, openAssignmentAttachment } from "./assignments/assignment-attachments";
+import { AssignmentAttachments } from "./assignments/assignment-attachments";
+import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments } from "./assignments/assignments";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
@@ -37,21 +39,21 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   );
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
   const assignments = new Assignments(personalCaches, school, endpoints);
+  const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
+  const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
+    personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
+  );
   let signingOut: Promise<void> | undefined;
-  let attachmentTransfers = new AbortController();
 
   async function clearAccount() {
     school.clearSession();
-    attachmentTransfers.abort();
-    attachmentTransfers = new AbortController();
     const outcomes = await Promise.allSettled([
       personalCaches.clear(),
-      clearOpenedAssignmentAttachments(),
       bulletinReadState.clear(),
       backend.signOut(),
     ]);
@@ -200,7 +202,6 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   });
   handle(IPC_CHANNELS.openAssignmentAttachment, async (...args) => {
     const session = school.getSession();
-    const signal = attachmentTransfers.signal;
     const [assignmentId, attachmentId] = args;
     if (args.length !== 2 || !session || typeof attachmentId !== "string") {
       throw new Error("Invalid assignment attachment request");
@@ -209,8 +210,7 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
     const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
     if (!attachment) throw new Error("Attachment unavailable");
     try {
-      await openAssignmentAttachment(attachment, session.moodleToken.wstoken, endpoints.school,
-        signal, () => school.getSession() === session);
+      await assignmentAttachments.open(attachment, session.moodleToken.wstoken, () => school.getSession() === session);
     } catch {
       throw new Error("Attachment unavailable");
     }
@@ -231,5 +231,22 @@ export async function registerDesktopIpc(contents: WebContents, localization: Ap
   handle(IPC_CHANNELS.getCachedTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     return timetable.readCached();
+  });
+  handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid assignment personal marks request");
+    const marks = await assignmentPersonalMarks.read(session.studentId);
+    if (school.getSession() !== session) throw new Error("School session changed");
+    return marks;
+  });
+  handle(IPC_CHANNELS.setAssignmentPersonalMark, async (...args) => {
+    const [id, mark] = args;
+    const session = school.getSession();
+    if (args.length !== 2 || !session || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 ||
+        (mark !== null && !isAssignmentPersonalMark(mark))) {
+      throw new Error("Invalid assignment personal mark update");
+    }
+    await assignmentPersonalMarks.set(session.studentId, id, mark);
+    if (school.getSession() !== session) throw new Error("School session changed");
   });
 }

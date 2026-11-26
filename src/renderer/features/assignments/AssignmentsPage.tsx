@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentError, AssignmentSnapshot } from "../../../shared/assignments";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
 import { AssignmentDetail } from "./AssignmentDetail";
+import { AssignmentPersonalMarkSelect } from "./AssignmentPersonalMarkSelect";
 import "./assignments.css";
 
 const errorMessages = {
@@ -12,9 +14,11 @@ const errorMessages = {
   unavailable: "course_moodle_refresh_failed",
 } satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
-type AssignmentPageProps = SchoolPageProps & { initialAssignmentId?: number };
+interface AssignmentsPageProps extends SchoolPageProps {
+  initialAssignmentId?: number;
+}
 
-export function AssignmentsPage({ studentId, onLogin, initialAssignmentId }: AssignmentPageProps) {
+export function AssignmentsPage({ studentId, onLogin, initialAssignmentId }: AssignmentsPageProps) {
   return studentId
     ? <AssignmentList key={studentId} onLogin={onLogin} initialAssignmentId={initialAssignmentId} />
     : <LoginRequired messageKey="home_assignments_sign_in_required_message" onLogin={onLogin} />;
@@ -32,13 +36,32 @@ function statusLabel({ submission, dueAt, cutoffAt }: Assignment, now: number): 
   return "assignment_detail_not_submitted";
 }
 
-function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentPageProps, "studentId">) {
+function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPageProps, "studentId">) {
   const { locale, messages } = useLocalization();
   const [snapshot, setSnapshot] = useState<AssignmentSnapshot>();
   const [error, setError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(initialAssignmentId);
+  const [marks, setMarks] = useState<AssignmentPersonalMarks>();
+  const [markLoadFailed, setMarkLoadFailed] = useState(false);
+  const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
+  const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
+
+  useEffect(() => {
+    let active = true;
+    void window.tigerDuck.getAssignmentPersonalMarks().then((saved) => {
+      if (active) setMarks(saved);
+    }).catch(() => {
+      if (active) setMarkLoadFailed(true);
+    });
+    return () => { active = false; };
+  }, [markLoadAttempt]);
+
+  async function saveMark(id: number, mark: AssignmentPersonalMark | null) {
+    await window.tigerDuck.setAssignmentPersonalMark(id, mark);
+    setMarks((previous) => ({ ...previous, [id]: mark ?? undefined }));
+  }
 
   useEffect(() => {
     let active = true;
@@ -101,13 +124,27 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentPagePro
         </p>
       )}
       {snapshot && items.length === 0 && <p>{messages.home_assignments_none}</p>}
+      {markLoadFailed && (
+        <p role="alert">
+          {messages.desktop_assignment_personal_mark_load_failed}{" "}
+          <button type="button" onClick={() => {
+            setMarkLoadFailed(false);
+            setMarkLoadAttempt((current) => current + 1);
+          }}>{messages.action_retry}</button>
+        </p>
+      )}
       {items.length > 0 && (
         <ul className="assignment-list">
           {items.map((item) => {
             const status = statusLabel(item, now);
             const expanded = selectedId === item.id;
+            const isDestination = item.id === initialAssignmentId;
             return (
-              <li key={item.id}>
+              <li
+                key={item.id}
+                tabIndex={isDestination ? -1 : undefined}
+                ref={isDestination ? focusAssignment : undefined}
+              >
                 <div>
                   <button
                     type="button"
@@ -121,7 +158,12 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentPagePro
                   <p className="assignments-meta">{item.courseName || item.courseNo}</p>
                 </div>
                 <div className="assignment-deadline">
-                  {status && <span className="assignment-status">{messages[status]}</span>}
+                  {status && (
+                    <>
+                      <div className="assignment-field-label">{messages.desktop_assignment_formal_status}</div>
+                      <span className="assignment-status">{messages[status]}</span>
+                    </>
+                  )}
                   {item.dueAt !== null && (
                     <div className="assignments-meta">
                       {messages.assignment_detail_due}{" "}
@@ -129,6 +171,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentPagePro
                     </div>
                   )}
                 </div>
+                {marks && (
+                  <AssignmentPersonalMarkSelect mark={marks[item.id]} onChange={(mark) => saveMark(item.id, mark)} />
+                )}
                 {expanded && <AssignmentDetail key={item.id} item={item} status={status} />}
               </li>
             );

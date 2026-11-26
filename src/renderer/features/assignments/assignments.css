@@ -40,6 +40,11 @@
   overflow-wrap: anywhere;
 }
 
+.assignment-list li:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .assignments-meta {
   margin: 4px 0 0;
   color: var(--muted);
@@ -95,4 +100,25 @@
   gap: 8px;
   padding: 0;
   list-style: none;
+}
+
+.assignment-field-label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.assignment-personal-mark label {
+  display: grid;
+  gap: 4px;
+}
+
+.assignment-personal-mark select {
+  max-inline-size: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
 }

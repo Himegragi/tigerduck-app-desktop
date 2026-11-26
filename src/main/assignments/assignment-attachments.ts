@@ -1,11 +1,11 @@
 import { app, dialog, shell } from "electron";
 import { createHash } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { AssignmentAttachment } from "../../shared/assignments";
+import type { PersonalCaches } from "../personal-caches";
 import { moodleOrigin } from "../school/school-http";
 
 export interface StoredAttachment extends AssignmentAttachment {
@@ -53,69 +53,84 @@ export function isStoredAttachment(value: unknown): value is StoredAttachment {
     "mimeType" in value && typeof value.mimeType === "string";
 }
 
-const openedDirectories = new Set<string>();
-export async function clearOpenedAssignmentAttachments() {
-  await Promise.all([...openedDirectories].map(async (directory) => {
-    await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-    openedDirectories.delete(directory);
-  }));
-}
+export class AssignmentAttachments {
+  private readonly directory: string;
+  private readonly pending = new Set<Promise<unknown>>();
+  private account = new AbortController();
 
-app.once("will-quit", () => {
-  for (const directory of openedDirectories) {
+  constructor(personalCaches: PersonalCaches, private readonly schoolOrigin = moodleOrigin) {
+    this.directory = personalCaches.registerDirectory("assignment-attachments", async () => {
+      this.account.abort();
+      this.account = new AbortController();
+      await Promise.allSettled(this.pending);
+    });
+    app.once("will-quit", () => {
+      try {
+        rmSync(this.directory, { recursive: true, force: true });
+      } catch {
+        // Sign-out can retry files still locked by a viewer.
+      }
+    });
+  }
+
+  async open(attachment: StoredAttachment, token: string, isCurrent: () => boolean) {
+    if (!isCurrent()) throw new Error("Assignment unavailable");
+    const extension = extname(attachment.name).toLowerCase();
+    const openInViewer = documentExtensions.has(extension);
+    const signal = AbortSignal.any([this.account.signal, AbortSignal.timeout(60_000)]);
+    const { directory, path } = await this.track(this.download(
+      attachment, token, openInViewer ? `attachment${extension}` : "download", signal,
+    ));
+    let opened = false;
     try {
-      rmSync(directory, { recursive: true, force: true });
-    } catch {
-      // A viewer can keep its file locked after TigerDuck exits.
+      if (!isCurrent()) throw new Error("Assignment unavailable");
+      if (openInViewer) {
+        if (await shell.openPath(path)) throw new Error("Attachment unavailable");
+        opened = true;
+      } else {
+        const filename = attachment.name.replace(/[^\p{L}\p{M}\p{N} ._()-]/gu, "_").replace(/[. ]+$/, "");
+        const destination = await dialog.showSaveDialog({ defaultPath: filename || "attachment" });
+        if (!destination.canceled && destination.filePath && isCurrent()) {
+          await this.track(copyFile(path, destination.filePath));
+        }
+      }
+    } finally {
+      if (!opened) await rm(directory, { recursive: true, force: true }).catch(() => {});
     }
   }
-});
 
-export async function openAssignmentAttachment(
-  attachment: StoredAttachment,
-  token: string,
-  testSchoolOrigin: string | undefined,
-  accountSignal: AbortSignal,
-  isCurrent: () => boolean,
-) {
-  const url = new URL(attachment.path, testSchoolOrigin ?? moodleOrigin);
-  const directory = await mkdtemp(join(tmpdir(), "tigerduck-assignment-"));
-  const extension = extname(attachment.name).toLowerCase();
-  const filename = attachment.name.replace(/[^\p{L}\p{M}\p{N} ._()-]/gu, "_").replace(/[. ]+$/, "");
-  const openInViewer = documentExtensions.has(extension);
-  const path = join(directory, openInViewer ? `attachment${extension}` : "download");
-  try {
-    if (!isCurrent()) throw new Error("Assignment unavailable");
-    const response = await fetch(url, {
-      method: "POST",
-      body: new URLSearchParams({ token }),
-      redirect: "error",
-      signal: AbortSignal.any([accountSignal, AbortSignal.timeout(60_000)]),
-    });
-    const served = mimeType(response.headers.get("content-type"));
-    const expected = attachment.mimeType === "document/unknown" ? "" : attachment.mimeType;
-    const isFile = expected ? served === expected : served !== "text/html" && served !== "application/json";
-    if (response.status !== 200 || !response.body || !isFile) {
-      await response.body?.cancel();
-      throw new Error("Attachment unavailable");
+  private async track<T>(transfer: Promise<T>): Promise<T> {
+    this.pending.add(transfer);
+    try {
+      return await transfer;
+    } finally {
+      this.pending.delete(transfer);
     }
-    await pipeline(response.body, createWriteStream(path, { flags: "wx", mode: 0o600 }));
-    if (!isCurrent()) throw new Error("Assignment unavailable");
-    if (openInViewer) {
-      openedDirectories.add(directory);
-      try {
-        if (await shell.openPath(path)) throw new Error("Attachment unavailable");
-      } catch (error) {
-        openedDirectories.delete(directory);
-        throw error;
+  }
+
+  private async download(attachment: StoredAttachment, token: string, filename: string, signal: AbortSignal) {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const directory = await mkdtemp(join(this.directory, "download-"));
+    const path = join(directory, filename);
+    try {
+      const response = await fetch(new URL(attachment.path, this.schoolOrigin), {
+        method: "POST",
+        body: new URLSearchParams({ token }),
+        redirect: "error",
+        signal,
+      });
+      const served = mimeType(response.headers.get("content-type"));
+      const expected = attachment.mimeType === "document/unknown" ? "" : attachment.mimeType;
+      const isFile = expected ? served === expected : served !== "text/html" && served !== "application/json";
+      if (response.status !== 200 || !response.body || !isFile) {
+        await response.body?.cancel();
+        throw new Error("Attachment unavailable");
       }
-    } else {
-      const destination = await dialog.showSaveDialog({ defaultPath: filename || "attachment" });
-      if (!destination.canceled && destination.filePath && isCurrent()) {
-        await copyFile(path, destination.filePath);
-      }
+      await pipeline(response.body, createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
+      return { directory, path };
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => {});
+      throw error;
     }
-  } finally {
-    if (!openedDirectories.has(directory)) await rm(directory, { recursive: true, force: true }).catch(() => {});
   }
 }

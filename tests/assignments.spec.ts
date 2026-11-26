@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { skipStartupLogin } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -65,10 +66,13 @@ test("Open in Moodle hands the assignment activity page to the system browser", 
   });
 });
 
-test("an assignment attachment opens with the file downloaded from Moodle", async ({
+test("Moodle attachments open from the personal cache and sign-out clears it during another download", async ({
   desktop, page, backendHandler, schoolHandler,
-}) => {
+}, testInfo) => {
   backendHandler.respond = fakeTeachingTerm;
+  let downloads = 0;
+  const streaming = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
   const school = fakeAssignmentSchool({
     graphAttachments: [
       {
@@ -88,7 +92,14 @@ test("an assignment attachment opens with the file downloaded from Moodle", asyn
         "fixture-webservice-token") {
       return response.writeHead(400).end();
     }
-    response.writeHead(200, { "content-type": "text/plain" }).end("Start at the root node.");
+    response.writeHead(200, { "content-type": "text/plain" });
+    if (++downloads === 1) {
+      response.end("Start at the root node.");
+    } else {
+      response.once("close", disconnected.resolve);
+      response.write("Incomplete attachment");
+      streaming.resolve();
+    }
   };
   await desktop.evaluate(({ shell }) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
@@ -102,16 +113,24 @@ test("an assignment attachment opens with the file downloaded from Moodle", asyn
   await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
   await expect(page.getByText("Attachments", { exact: true })).toBeVisible({ timeout: 2500 });
   await expect(page.getByText("Untrusted notes.txt")).toHaveCount(0);
-  await page.getByRole("button", { name: "Traversal notes.txt", exact: true }).click();
+  const attachment = page.getByRole("button", { name: "Traversal notes.txt", exact: true });
+  await attachment.click();
   const openedFile = () => desktop.evaluate(({ shell }) =>
     Reflect.get(shell, "testOpenedAttachment") as { path: string; contents: string } | undefined);
   await expect.poll(openedFile).toMatchObject({ contents: "Start at the root node." });
   const opened = (await openedFile())!;
+  const personalCache = testInfo.outputPath("user-data", "feature-cache", "personal");
+  expect(dirname(dirname(opened.path))).toBe(testInfo.outputPath(
+    "user-data", "feature-cache", "personal", "assignment-attachments",
+  ));
 
+  await attachment.click();
+  await streaming.promise;
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
-  await expect(stat(opened.path)).rejects.toMatchObject({ code: "ENOENT" });
+  await disconnected.promise;
+  await expect(stat(personalCache)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("assignments show the teaching term and school roster with formal Moodle submission status", async ({
