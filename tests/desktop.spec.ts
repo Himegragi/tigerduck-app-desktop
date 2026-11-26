@@ -1,10 +1,12 @@
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
 test("五個頁面可透過側邊欄切換", async ({ page }) => {
+  await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "主要導覽" });
-  await expect(page.getByRole("heading", { name: "課表" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "公告" })).toBeVisible();
 
   for (const name of ["作業", "行事曆", "公告", "設定", "課表"]) {
     const item = sidebar.getByRole("button", { name });
@@ -15,8 +17,10 @@ test("五個頁面可透過側邊欄切換", async ({ page }) => {
 });
 
 test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ page }) => {
+  await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "主要導覽" });
   const explanation = page.getByRole("heading", { name: "尚未登入" });
+  const login = page.getByRole("dialog", { name: "登入校務系統" });
   const features = [
     ["課表", "尚未登入，無法查看課表"],
     ["作業", "請登入以查看作業。"],
@@ -27,6 +31,11 @@ test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ pa
     await sidebar.getByRole("button", { name }).click();
     await expect(explanation).toBeVisible();
     await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "登入", exact: true }).click();
+    await expect(login).toBeVisible();
+    await expect(login.getByRole("button", { name: "暫時跳過" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(login).toHaveCount(0);
   }
 
   await sidebar.getByRole("button", { name: "公告" }).click();
@@ -57,7 +66,7 @@ test("外觀隨系統淺色與深色變更", async ({ desktop, page }) => {
 });
 
 test("關閉最後一個視窗即結束程序", async ({ desktop, page }) => {
-  await expect(page.getByRole("heading", { name: "課表" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
   const child = desktop.process();
   const closed = desktop.waitForEvent("close");
   await page.close();

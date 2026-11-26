@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 
@@ -9,6 +10,7 @@ test.describe("English school sign-in", () => {
 
   test("Settings opens a localized sign-in dialog and displays the signed-in student", async ({ page, schoolHandler }) => {
     schoolHandler.respond = (_request, response) => response.writeHead(503).end();
+    await skipStartupLogin(page, "Skip for now");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
@@ -29,18 +31,17 @@ test.describe("English school sign-in", () => {
   });
 });
 
-async function openLogin(page: Page) {
-  await page.getByRole("button", { name: "登入", exact: true }).click();
+function startupLogin(page: Page) {
   return page.getByRole("dialog", { name: "登入校務系統" });
 }
 
-async function submitLogin(login: Awaited<ReturnType<typeof openLogin>>, password = fakePassword) {
+async function submitLogin(login: ReturnType<typeof startupLogin>, password = fakePassword) {
   await login.getByLabel("學號", { exact: true }).fill(fakeStudentId);
   await login.getByLabel("密碼", { exact: true }).fill(password);
   await login.getByRole("button", { name: "登入", exact: true }).click();
 }
 
-test("學生可從需要登入開啟表單，切換密碼顯示並登入學校", async ({ page, schoolHandler, backendHandler }) => {
+test("學生可在啟動時切換密碼顯示並登入學校", async ({ page, schoolHandler, backendHandler }) => {
   schoolHandler.respond = fakeSchoolLogin();
   let backendRequests = 0;
   backendHandler.respond = (_request, response) => {
@@ -48,7 +49,7 @@ test("學生可從需要登入開啟表單，切換密碼顯示並登入學校",
     response.writeHead(400).end();
   };
 
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   const password = login.getByLabel("密碼", { exact: true });
   await login.getByLabel("學號", { exact: true }).fill(`  ${fakeStudentId.toLowerCase()}  `);
   await password.fill(fakePassword);
@@ -68,7 +69,7 @@ test("學生可從需要登入開啟表單，切換密碼顯示並登入學校",
 
 test("學校拒絕密碼時顯示帳密錯誤，學生可重新登入", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin();
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login, "wrong-fixture-password");
   await expect(login.getByRole("alert")).toHaveText("登入失敗，請確認您的帳號與密碼。");
   await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
@@ -79,7 +80,7 @@ test("學校拒絕密碼時顯示帳密錯誤，學生可重新登入", async ({
 
 test("Moodle 的 SSO 登入頁回報拒絕時顯示帳密錯誤", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ rejectMoodleLogin: true });
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("登入失敗，請確認您的帳號與密碼。");
 });
@@ -88,7 +89,7 @@ test("學校維護時顯示學校系統錯誤", async ({ page, schoolHandler }) 
   schoolHandler.respond = (_request, response) => {
     response.writeHead(503, { "content-type": "text/html" }).end("<h1>Maintenance</h1>");
   };
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("學校系統維護中或回應異常，請稍後再試。");
 });
@@ -96,14 +97,14 @@ test("學校維護時顯示學校系統錯誤", async ({ page, schoolHandler }) 
 test("Moodle token 格式異常時不會登入", async ({ page, schoolHandler }) => {
   const encoded = Buffer.from("fixture-signature:::fixture-webservice-token:::").toString("base64url");
   schoolHandler.respond = fakeSchoolLogin({ mobileToken: `${encoded}==` });
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("學校系統維護中或回應異常，請稍後再試。");
 });
 
 test("連不上學校時顯示網路錯誤", async ({ page, schoolHandler }) => {
   schoolHandler.respond = (request) => request.socket.destroy();
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
 });
@@ -117,7 +118,7 @@ test("SSO 表單無法將密碼送往 TigerDuck 後端", async ({
     response.end();
   };
   schoolHandler.respond = fakeSchoolLogin({ credentialAction: `${backendOrigin}/receive` });
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("學校系統維護中或回應異常，請稍後再試。");
   expect(requests).toBe(0);
@@ -134,7 +135,7 @@ test("SSO 的 307 轉址不會重送密碼", async ({ page, schoolHandler }) => 
       respond(request, response);
     }
   };
-  const login = await openLogin(page);
+  const login = startupLogin(page);
   await submitLogin(login);
   await expect(login.getByRole("alert")).toHaveText("學校系統維護中或回應異常，請稍後再試。");
   expect(replays).toBe(0);

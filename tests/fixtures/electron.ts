@@ -70,4 +70,8 @@ export async function withDesktop(
   }
 }
 
+export async function skipStartupLogin(page: Page, label = "暫時跳過") {
+  await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
+}
+
 export { expect } from "@playwright/test";

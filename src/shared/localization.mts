@@ -54,6 +54,7 @@ export const translationKeys = [
   "home_assignments_sign_in_required_message",
   "home_section_upcoming_assignments",
   "onboarding_sign_in_button",
+  "onboarding_skip_for_now",
   "password_hide",
   "password_show",
   "settings_account_ntust_system",

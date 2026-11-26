@@ -1,10 +1,13 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { version } from "../package.json";
-import { expect, test } from "./fixtures/electron";
+import { expect, skipStartupLogin, test } from "./fixtures/electron";
+import { test as networkTest } from "./fixtures/network";
 
-test("設定透過桌面介面顯示版本", async ({ page }) => {
-  const settings = await page.evaluate(async () => (await window.tigerDuck.getLocalization()).messages.feature_settings);
+networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
+  const messages = await page.evaluate(async () => (await window.tigerDuck.getLocalization()).messages);
+  await skipStartupLogin(page, messages.onboarding_skip_for_now);
+  const settings = messages.feature_settings;
   await page.getByRole("button", { name: settings, exact: true }).click();
   await expect(page.getByText(version, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))

@@ -1,3 +1,4 @@
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -42,7 +43,7 @@ test("匿名裝置可瀏覽公告標題、發布單位與日期", async ({ page,
     response.end(JSON.stringify(firstPage));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toBeVisible({ timeout: 3000 });
   await expect(row).toContainText("學務處");
@@ -61,7 +62,7 @@ test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHand
     response.end(JSON.stringify(data));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await row.click();
   const article = page.getByRole("article");
@@ -90,7 +91,7 @@ test("載入更多會加上下一頁並保留先前公告", async ({ page, backe
       : { items: [next], next_cursor: null }));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const more = page.getByRole("button", { name: "載入更多" });
   await more.click({ timeout: 3000 });
   await expect(page.getByRole("button", { name: /查看選課日程/ })).toBeVisible();
@@ -113,7 +114,7 @@ test("公告列表載入失敗時可以重試，下一頁失敗時保留已載�
       : { items: [sampleBulletin], next_cursor: 105 }));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   await expect(list.getByRole("alert")).toHaveText("公告載入失敗", { timeout: 3000 });
   available = true;
@@ -144,7 +145,7 @@ test("公告內容載入失敗時可以重試選取的公告", async ({ page, ba
       .end(JSON.stringify(data));
   };
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   const detail = page.getByRole("region", { name: "公告內容" });
   await expect(detail.getByRole("alert")).toHaveText("無法載入內文");
@@ -172,7 +173,7 @@ test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
     };
   });
 
-  await page.getByRole("button", { name: "公告", exact: true }).click();
+  await skipStartupLogin(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   await page.getByRole("button", { name: "原文公告" }).click({ timeout: 3000 });
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
@@ -189,7 +190,7 @@ test.describe("English bulletins", () => {
         .end(JSON.stringify(data));
     };
 
-    await page.getByRole("button", { name: "Announcements", exact: true }).click();
+    await skipStartupLogin(page, "Skip for now");
     const detail = page.getByRole("region", { name: "Bulletin content" });
     await expect(detail.getByText("Select a bulletin")).toBeVisible();
     const row = page.getByRole("button", { name: /生活助學金申請/ });
