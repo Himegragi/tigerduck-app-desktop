@@ -22,6 +22,19 @@ export async function generateLocalizations() {
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
     const { shared, apple } = await readJson(`${source}/${file}`);
+    if (locale === "en") {
+      const readable = {
+        ...shared,
+        ...Object.fromEntries([...appleKeys].map((key) => [key, apple?.[key]])),
+      };
+      const shippedKeysByValue = new Map(Object.entries(readable).map(([key, value]) => [value, key]));
+      for (const [key, value] of Object.entries(pending.en ?? {})) {
+        const shippedKey = shippedKeysByValue.get(value);
+        if (shippedKey !== undefined) {
+          throw new Error(`Pending English translation ${key} duplicates shipped translation ${shippedKey}`);
+        }
+      }
+    }
     const messages = Object.fromEntries(translationKeys.map((key) => {
       const shipped = appleKeys.has(key) ? apple?.[key] : shared?.[key];
       const value = desktopWarningKeys.has(key)

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import pending from "../scripts/pending-desktop-translations.json";
 
 // Playwright requires a destructured fixtures parameter.
 // eslint-disable-next-line no-empty-pattern
@@ -44,4 +45,27 @@ test("the build requires the Apple semester format even when Android ships the s
   });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Missing translation calendar_semester_start in en.json");
+});
+
+// eslint-disable-next-line no-empty-pattern
+test("the build rejects pending desktop copy that duplicates a shipped English string", async ({}, testInfo) => {
+  const project = testInfo.outputPath("project");
+  await Promise.all([
+    cp("app-translation/source", resolve(project, "app-translation/source"), { recursive: true }),
+    cp("app-translation/config", resolve(project, "app-translation/config"), { recursive: true }),
+    cp("src", resolve(project, "src"), { recursive: true }),
+  ]);
+  const english = resolve(project, "app-translation/source/en.json");
+  const catalog = JSON.parse(await readFile(english, "utf8"));
+  catalog.shared.existing_sign_out_warning = pending.en.desktop_sign_out_failed;
+  await writeFile(english, JSON.stringify(catalog));
+
+  const result = spawnSync(process.execPath, [resolve("scripts/build.mjs")], {
+    cwd: project,
+    encoding: "utf8",
+  });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    "Pending English translation desktop_sign_out_failed duplicates shipped translation existing_sign_out_warning",
+  );
 });
