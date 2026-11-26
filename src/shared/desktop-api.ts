@@ -5,6 +5,8 @@ export const IPC_CHANNELS = {
   listBulletins: "bulletins:list",
   getBulletin: "bulletins:detail",
   openBulletinSource: "bulletins:open-source",
+  getReadBulletinIds: "bulletins:get-read-ids",
+  setBulletinsRead: "bulletins:set-read",
 } as const;
 
 export interface DesktopApi {
@@ -12,4 +14,6 @@ export interface DesktopApi {
   listBulletins(cursor: number | null): Promise<BulletinPage>;
   getBulletin(id: number): Promise<BulletinDetail>;
   openBulletinSource(id: number): Promise<void>;
+  getReadBulletinIds(): Promise<number[]>;
+  setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
 }

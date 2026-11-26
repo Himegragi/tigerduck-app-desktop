@@ -38,6 +38,25 @@
   outline-offset: -2px;
 }
 
+.bulletin-row > strong {
+  font-weight: 400;
+}
+
+.bulletin-row[data-unread] > strong {
+  font-weight: 600;
+}
+
+.bulletin-row[data-unread] > strong::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.5em;
+  block-size: 0.5em;
+  margin-inline-end: 0.5em;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.15em;
+}
+
 .bulletin-metadata {
   display: flex;
   flex-wrap: wrap;

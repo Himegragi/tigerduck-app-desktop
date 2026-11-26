@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { BulletinPage, BulletinSummary } from "../../../shared/bulletins";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinMetadata } from "./bulletin-metadata";
+import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
 interface PageRequest {
@@ -13,6 +14,7 @@ export function AnnouncementsPage() {
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
+  const { readIds, readStateFailed, setRead } = useBulletinReadState();
 
   useEffect(() => {
     if (!request) return;
@@ -36,6 +38,7 @@ export function AnnouncementsPage() {
   return (
     <div className="bulletins">
       <section className="bulletin-list" aria-label="公告列表">
+        {readStateFailed && <p role="alert">無法存取公告已讀狀態。</p>}
         {!page && request && <p role="status">正在載入公告…</p>}
         {page?.items.length === 0 && <p>目前沒有公告。</p>}
         <ul>
@@ -45,7 +48,12 @@ export function AnnouncementsPage() {
                 type="button"
                 className="bulletin-row"
                 aria-current={selected?.id === bulletin.id}
-                onClick={() => setSelected(bulletin)}
+                aria-description={readIds && (readIds.has(bulletin.id) ? "已讀" : "未讀")}
+                data-unread={readIds && !readIds.has(bulletin.id) ? "" : undefined}
+                onClick={() => {
+                  setSelected(bulletin);
+                  setRead([bulletin.id], true);
+                }}
               >
                 <strong>{bulletin.title}</strong>
                 <BulletinMetadata bulletin={bulletin} />
