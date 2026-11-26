@@ -22,20 +22,25 @@ function accountKey(studentId: string) {
 }
 
 export class AssignmentPersonalMarkStore {
+  private pendingWrite = Promise.resolve();
+
   constructor(private readonly cache: LocalCache<SavedMarks>) {}
 
   async read(studentId: string): Promise<AssignmentPersonalMarks> {
+    await this.pendingWrite.catch(() => {});
     const saved = await this.cache.read();
     return saved?.data[accountKey(studentId)] ?? {};
   }
 
   set(studentId: string, id: number, mark: AssignmentPersonalMark | null): Promise<void> {
     const account = accountKey(studentId);
-    return this.cache.update((previous) => {
+    const write = this.cache.update((previous) => {
       const marks = { ...previous?.[account] };
       if (mark === null) delete marks[id];
       else marks[id] = mark;
       return { ...previous, [account]: marks };
     });
+    this.pendingWrite = write;
+    return write;
   }
 }

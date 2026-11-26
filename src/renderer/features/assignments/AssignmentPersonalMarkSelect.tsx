@@ -31,6 +31,7 @@ export function AssignmentPersonalMarkSelect({ mark, onChange }: Props) {
         <select value={mark ?? ""} disabled={saving} onChange={(event) => void save(event.target.value)}>
           <option value="">{messages.desktop_assignment_personal_mark_none}</option>
           <option value="locally_completed">{messages.desktop_assignment_personal_mark_completed}</option>
+          <option value="archived">{messages.desktop_assignment_personal_mark_archived}</option>
         </select>
       </label>
       {failed && <p role="alert">{messages.desktop_assignment_personal_mark_save_failed}</p>}

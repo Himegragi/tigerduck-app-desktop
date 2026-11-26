@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
+import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -16,7 +17,7 @@ async function signInAndOpenAssignments(page: Page) {
 test("students set and clear a personal completion mark alongside formal Moodle status", async ({
   page, backendHandler, schoolHandler,
 }) => {
-  backendHandler.respond = withFakeTigerDuckLogin(fakeTeachingTerm);
+  backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInAndOpenAssignments(page);
 
@@ -34,4 +35,39 @@ test("students set and clear a personal completion mark alongside formal Moodle 
   await expect(mark).toHaveValue("");
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
   await expect(incomplete).toBeVisible();
+});
+
+test("personal marks survive relaunch and stay with their own assignment", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  const options = {
+    systemLanguages: ["en-US"],
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInAndOpenAssignments(page);
+    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+    const graphMark = graph.getByRole("combobox", { name: "Assignment personal mark" });
+    const reportMark = report.getByRole("combobox", { name: "Assignment personal mark" });
+    await graphMark.selectOption({ label: "Completed locally" });
+    await reportMark.selectOption({ label: "Archived" });
+    await expect(graphMark).toHaveValue("locally_completed");
+    await expect(reportMark).toHaveValue("archived");
+    await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+  }, testInfo, options);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInAndOpenAssignments(page);
+    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+    await expect(graph.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("locally_completed");
+    await expect(report.getByRole("combobox", { name: "Assignment personal mark" })).toHaveValue("archived");
+    await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+  }, testInfo, options);
 });

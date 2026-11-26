@@ -41,6 +41,7 @@ export const translationKeys = [
   "desktop_action_refresh",
   "desktop_assignment_formal_status",
   "desktop_assignment_personal_mark",
+  "desktop_assignment_personal_mark_archived",
   "desktop_assignment_personal_mark_completed",
   "desktop_assignment_personal_mark_load_failed",
   "desktop_assignment_personal_mark_none",
