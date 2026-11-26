@@ -1,0 +1,54 @@
+.assignments {
+  padding: 20px 28px;
+}
+
+.assignments-toolbar,
+.assignment-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+
+.assignments-toolbar button,
+.assignments [role="alert"] button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: var(--text);
+  font: inherit;
+}
+
+.assignment-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.assignment-list li {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+  overflow-wrap: anywhere;
+}
+
+.assignments-meta {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.assignment-deadline {
+  margin-inline-start: auto;
+  text-align: end;
+}
+
+.assignment-status {
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 650;
+}

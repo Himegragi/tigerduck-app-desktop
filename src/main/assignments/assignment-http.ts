@@ -1,0 +1,60 @@
+import type { AssignmentError } from "../../shared/assignments";
+import { moodleOrigin, SchoolRequestError } from "../school/school-http";
+
+export class AssignmentRequestError extends Error {
+  constructor(readonly kind: AssignmentError = "unavailable") {
+    super(kind);
+  }
+}
+
+export function assignmentError(error: unknown): AssignmentError {
+  if (error instanceof AssignmentRequestError) return error.kind;
+  return error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "unavailable";
+}
+
+export function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AssignmentRequestError();
+  return value as Record<string, unknown>;
+}
+
+export async function jsonRequest(url: URL, body?: URLSearchParams): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: body ? "POST" : "GET",
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new AssignmentRequestError("unreachable");
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new AssignmentRequestError();
+  }
+  try {
+    return await response.json();
+  } catch (error) {
+    throw new AssignmentRequestError(error instanceof SyntaxError ? "unavailable" : "unreachable");
+  }
+}
+
+type MoodleFunction = "core_webservice_get_site_info" | "core_enrol_get_users_courses" |
+  "mod_assign_get_assignments" | "mod_assign_get_submission_status";
+
+export class AssignmentMoodleClient {
+  constructor(private readonly token: string, private readonly origin = moodleOrigin) {}
+
+  async call(operation: MoodleFunction, fields: Record<string, string> = {}) {
+    const url = new URL("/webservice/rest/server.php", this.origin);
+    url.search = new URLSearchParams({ moodlewsrestformat: "json", wsfunction: operation }).toString();
+    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }));
+    if (typeof value === "object" && value !== null && ("exception" in value || "errorcode" in value)) {
+      throw new AssignmentRequestError(
+        "errorcode" in value && value.errorcode === "invalidtoken" ? "session-expired" : "unavailable",
+      );
+    }
+    return value;
+  }
+}

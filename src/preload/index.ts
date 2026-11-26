@@ -14,7 +14,9 @@ const api: DesktopApi = {
   setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
+  refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
 };
 

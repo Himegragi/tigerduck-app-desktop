@@ -1,3 +1,4 @@
+import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { Localization } from "./localization.mjs";
@@ -15,7 +16,9 @@ export const IPC_CHANNELS = {
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getCachedAssignments: "assignments:cached-list",
   getCachedCalendar: "calendar:cached",
+  refreshAssignments: "assignments:refresh",
   refreshCalendar: "calendar:refresh",
 } as const;
 
@@ -38,6 +41,8 @@ export interface DesktopApi {
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
+  refreshAssignments(): Promise<AssignmentRefresh>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
 }

@@ -1,0 +1,24 @@
+export interface Assignment {
+  id: number;
+  cmid: number;
+  title: string;
+  courseNo: string;
+  courseName: string;
+  dueAt: number | null;
+  cutoffAt: number | null;
+  submission: {
+    status: "submitted" | "unsubmitted";
+    submittedAt: number | null;
+    extensionDueAt: number | null;
+  } | null;
+}
+
+export interface AssignmentSnapshot {
+  items: Assignment[];
+  lastUpdatedAt: string | null;
+}
+
+export type AssignmentError = "unreachable" | "session-expired" | "unavailable";
+export type AssignmentRefresh =
+  | { snapshot: AssignmentSnapshot }
+  | { error: AssignmentError; snapshot?: AssignmentSnapshot };

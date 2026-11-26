@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import { Assignments } from "./assignments/assignments";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
@@ -24,6 +25,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     new CalendarClient(endpoints),
   );
   const backend = new BackendSession(app.getPath("userData"), app.getVersion(), endpoints.backend);
+  const assignments = new Assignments(join(app.getPath("userData"), "feature-cache", "assignments"), school, endpoints);
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(app.getPath("userData"), "bulletin-read-ids.json"));
 
@@ -137,5 +139,13 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   handle(IPC_CHANNELS.refreshCalendar, (...args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
     return calendar.refresh();
+  });
+  handle(IPC_CHANNELS.getCachedAssignments, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid cached assignments request");
+    return assignments.read();
+  });
+  handle(IPC_CHANNELS.refreshAssignments, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid assignment refresh request");
+    return assignments.refresh();
   });
 }
