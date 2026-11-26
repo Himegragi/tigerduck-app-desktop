@@ -105,6 +105,10 @@ test("signing out removes a feature's saved personal data and preserves offline 
     await skipStartupLogin(page, "Skip for now");
     await expect(bulletin(page)).toBeVisible();
     const login = await signInFromSettings(page);
+    await page.getByRole("button", { name: "Announcements", exact: true }).click();
+    await page.getByRole("button", { name: "Mark as read", exact: true }).click();
+    await expect(bulletin(page)).toHaveAccessibleDescription("Read");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     backendHandler.respond = (request) => request.socket.destroy();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(login).toBeVisible();
@@ -114,6 +118,7 @@ test("signing out removes a feature's saved personal data and preserves offline 
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
     await expect(bulletin(page)).toBeVisible();
+    await expect(bulletin(page)).toHaveAccessibleDescription("Unread");
     expect(await previousCache.read()).toBeUndefined();
   }, testInfo, options);
 });

@@ -28,6 +28,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     school.clearSession();
     const outcomes = await Promise.allSettled([
       personalCaches.clear(),
+      bulletinReadState.clear(),
       backend.signOut(),
     ]);
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
@@ -105,6 +106,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
   });
   handle(IPC_CHANNELS.getReadBulletinIds, (...args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
+    if (signingOut) return [];
     return bulletinReadState.getReadIds();
   });
   handle(IPC_CHANNELS.setBulletinsRead, (...args) => {
@@ -112,6 +114,7 @@ export function registerDesktopIpc(contents: WebContents, localization: Localiza
     if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
       throw new Error("Invalid bulletin read state update");
     }
+    if (signingOut) return [];
     return bulletinReadState.setRead(ids, isRead);
   });
   handle(IPC_CHANNELS.signInToSchool, async (...args) => {

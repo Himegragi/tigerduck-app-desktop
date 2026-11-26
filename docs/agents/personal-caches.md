@@ -17,3 +17,5 @@ ends as well.
 
 Use a separate `LocalCache` for account-independent data. The public bulletin
 feed uses `userData/feature-cache/bulletins/` and stays available after sign-out.
+Bulletin reading history uses its existing separate store and is cleared on
+sign-out.
