@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Use GitHub Issues in `Himegragi/tigerduck-desktopapp` for specs and tickets. Before creating, reading, or updating issues, read `docs/agents/issue-tracker.md`.
+Use GitHub Issues in `Himegragi/tigerduck-desktopapp-issues` (a separate private repo, not this code repo) for specs and tickets. Before creating, reading, or updating issues, read `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
