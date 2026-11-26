@@ -6,8 +6,10 @@ export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
 export const moodleOrigin = "https://moodle2.ntust.edu.tw";
 const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
-const mobileUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
-  "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MoodleMobile 5.1.1 (51100)";
+const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
+  "AppleWebKit/605.1.15 (KHTML, like Gecko)";
+const schoolUserAgent = `${iphoneUserAgent} Version/18.0 Mobile/15E148 Safari/604.1`;
+const moodleUserAgent = `${iphoneUserAgent} Mobile/15E148 MoodleMobile 5.1.1 (51100)`;
 
 export class SchoolRequestError extends Error {
   constructor(readonly kind: SchoolLoginError = "school-unavailable") {
@@ -43,7 +45,7 @@ export class SchoolHttp {
 
   constructor(
     private readonly testOrigin: string | undefined,
-    private readonly userAgent?: string,
+    private readonly userAgent = schoolUserAgent,
   ) {}
 
   async visit(start: URL, form?: FormPost): Promise<SchoolPage> {
@@ -90,10 +92,10 @@ export class SchoolHttp {
     const headers = new Headers({
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "accept-language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+      "user-agent": this.userAgent,
     });
     const cookie = await this.cookies.getCookieString(url.href);
     if (cookie) headers.set("cookie", cookie);
-    if (this.userAgent) headers.set("user-agent", this.userAgent);
     if (form?.loginPage) {
       headers.set("origin", ssoOrigin);
       headers.set("referer", form.loginPage.href);
@@ -136,5 +138,5 @@ export class SchoolHttp {
 }
 
 export function moodleHttp(testOrigin: string | undefined) {
-  return new SchoolHttp(testOrigin, mobileUserAgent);
+  return new SchoolHttp(testOrigin, moodleUserAgent);
 }

@@ -31,6 +31,8 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
     if (request.method === "GET") {
       switch (url.pathname) {
         case "/":
+          if (!request.headers["user-agent"]?.includes("Mobile") ||
+              !request.headers["user-agent"].includes("Safari")) break;
           if (cookie.includes("sso-session=yes")) return redirect("/Home/Index");
           return redirect(`${sso}/account/login?service=courses`);
         case "/admin/tool/mobile/launch.php":
