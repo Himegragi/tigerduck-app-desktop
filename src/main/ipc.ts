@@ -1,6 +1,8 @@
 import { app, ipcMain, shell, type WebContents } from "electron";
+import { join } from "node:path";
 import type { BulletinDetail } from "../shared/bulletins";
 import { IPC_CHANNELS } from "../shared/desktop-api";
+import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId } from "./bulletin-client";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { rendererUrl } from "./renderer-session";
@@ -8,6 +10,7 @@ import { rendererUrl } from "./renderer-session";
 export function registerDesktopIpc(contents: WebContents) {
   const endpoints = readTestNetworkEndpoints();
   const bulletins = new BulletinClient(endpoints.backend);
+  const bulletinCache = new BulletinCache(join(app.getPath("userData"), "cache", "bulletins"));
   const bulletinSources = new Map<number, string>();
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -25,12 +28,18 @@ export function registerDesktopIpc(contents: WebContents) {
     if (args.length !== 0) throw new Error("Invalid app version request");
     return app.getVersion();
   });
-  handle(IPC_CHANNELS.listBulletins, (...args) => {
+  handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
+    return bulletinCache.readList();
+  });
+  handle(IPC_CHANNELS.listBulletins, async (...args) => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
     }
-    return bulletins.list(cursor);
+    const page = await bulletins.list(cursor);
+    await bulletinCache.recordPage(cursor, page);
+    return page;
   });
   handle(IPC_CHANNELS.getBulletin, async (...args): Promise<BulletinDetail> => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");

@@ -7,7 +7,7 @@ test("設定透過桌面介面顯示版本", async ({ page }) => {
   await page.getByRole("button", { name: "設定" }).click();
   await expect(page.getByText(version, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
-    .toEqual(["getAppVersion", "getBulletin", "listBulletins", "openBulletinSource"]);
+    .toEqual(["getAppVersion", "getBulletin", "getCachedBulletinList", "listBulletins", "openBulletinSource"]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });
 

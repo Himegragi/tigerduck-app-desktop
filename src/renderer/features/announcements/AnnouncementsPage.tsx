@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BulletinPage, BulletinSummary } from "../../../shared/bulletins";
+import { mergeBulletinPages, type BulletinPage, type BulletinSummary } from "../../../shared/bulletins";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinMetadata } from "./bulletin-metadata";
 import "./announcements.css";
@@ -10,20 +10,27 @@ interface PageRequest {
 
 export function AnnouncementsPage() {
   const [page, setPage] = useState<BulletinPage>();
+  const [cacheLoaded, setCacheLoaded] = useState(false);
   const [selected, setSelected] = useState<BulletinSummary>();
   const [request, setRequest] = useState<PageRequest | null>({ cursor: null });
   const [failedRequest, setFailedRequest] = useState<PageRequest | null>(null);
 
   useEffect(() => {
-    if (!request) return;
+    let active = true;
+    void window.tigerDuck.getCachedBulletinList().then((snapshot) => {
+      if (active) setPage(snapshot?.data);
+    }).finally(() => {
+      if (active) setCacheLoaded(true);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!cacheLoaded || !request) return;
     let active = true;
     void window.tigerDuck.listBulletins(request.cursor).then((result) => {
       if (!active) return;
-      setPage((previous) => {
-        const items = new Map(previous?.items.map((bulletin) => [bulletin.id, bulletin]));
-        for (const bulletin of result.items) items.set(bulletin.id, bulletin);
-        return { items: [...items.values()], nextCursor: result.nextCursor };
-      });
+      setPage((previous) => mergeBulletinPages(request.cursor === null ? undefined : previous, result));
       setRequest(null);
     }, () => {
       if (!active) return;
@@ -31,7 +38,7 @@ export function AnnouncementsPage() {
       setRequest(null);
     });
     return () => { active = false; };
-  }, [request]);
+  }, [cacheLoaded, request]);
 
   return (
     <div className="bulletins">
