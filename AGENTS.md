@@ -1,5 +1,7 @@
 # TigerDuck Desktop App
 
+Reviewers use [CODING_STANDARDS.md](CODING_STANDARDS.md) to assess UI copy and Mac parity.
+
 ## Agent skills
 
 ### Issue tracker
