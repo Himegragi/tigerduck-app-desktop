@@ -1,8 +1,9 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -11,6 +12,11 @@ const timedEvent = "Taipei morning lecture";
 const holiday = "Campus holiday";
 const calendarPage = "/p/404-1048-78935.php";
 const calendarFile = "/var/file/48/1048/img/calendar.ics";
+const assignmentSchool = fakeAssignmentSchool({
+  selectionTerm: "1152",
+  rosterCourse: "CS100001",
+  graphDueAt: Date.parse("2027-02-04T18:00:00Z") / 1000,
+});
 
 const schoolCalendar: RequestListener = (request, response) => {
   if (request.url === calendarPage) {
@@ -37,7 +43,7 @@ const schoolCalendar: RequestListener = (request, response) => {
     ].join("\r\n"));
     return;
   }
-  fakeSchoolLogin()(request, response);
+  void assignmentSchool(request, response);
 };
 
 const academicCalendar = holidayFeed();
@@ -99,6 +105,53 @@ test("the calendar shows school events and holidays on their Taipei dates", asyn
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: "Today" }).click();
   await expect(page.getByRole("button", { name: /January 15, 2027/, pressed: true })).toBeVisible();
+});
+
+test("a Moodle deadline marks its Taipei date and opens the matching assignment", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await openCalendar(page);
+
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await page.getByRole("button", { name: /February 4, 2027/ }).click();
+  await expect(page.getByText(holiday)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Graph traversal/ })).toHaveCount(0);
+
+  const dueDay = page.getByRole("button", { name: /February 5, 2027/ });
+  await expect(dueDay).toHaveAccessibleName(/February 5, 2027.*3 events/);
+  await dueDay.click();
+  const deadline = page.getByRole("button", { name: /Graph traversal/ });
+  await expect(deadline).toContainText("Moodle");
+  await deadline.click();
+
+  await expect(page.getByRole("heading", { name: "Assignments", exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeFocused();
+});
+
+test("a cached deadline stays openable when Moodle is offline", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await openCalendar(page);
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php?")) request.socket.destroy();
+    else schoolCalendar(request, response);
+  };
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /February 5, 2027/ }).click();
+  await expect(page.getByText(timedEvent)).toBeVisible();
+  await page.getByRole("button", { name: /Graph traversal/ }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeFocused();
 });
 
 test("the calendar restores saved events before refreshing and keeps them offline", async ({

@@ -11,10 +11,11 @@ import { TimetablePage } from "./features/timetable/TimetablePage";
 import { useMessages } from "./localization";
 
 const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
+const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
 
 const pages = [
   { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
-  { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage },
+  assignmentsPage,
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
   announcementsPage,
   { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
@@ -29,6 +30,7 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
 export function App() {
   const messages = useMessages();
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
+  const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -71,7 +73,10 @@ export function App() {
                 key={id}
                 type="button"
                 aria-current={page.id === id ? "page" : undefined}
-                onClick={() => setPage(item)}
+                onClick={() => {
+                  setInitialAssignmentId(undefined);
+                  setPage(item);
+                }}
               >
                 <Icon size={19} aria-hidden="true" />
                 {messages[label]}
@@ -92,7 +97,15 @@ export function App() {
         {studentId && backendError && (
           <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
         )}
-        <Page studentId={studentId} onLogin={() => setLoginOpen(true)} />
+        <Page
+          studentId={studentId}
+          onLogin={() => setLoginOpen(true)}
+          initialAssignmentId={initialAssignmentId}
+          onOpenAssignment={(id) => {
+            setInitialAssignmentId(id);
+            setPage(assignmentsPage);
+          }}
+        />
       </main>
       {loginOpen && (
         <SchoolLoginDialog
