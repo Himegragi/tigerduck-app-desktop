@@ -12,6 +12,7 @@
     "build:test": "node scripts/build.mjs --test",
     "start": "node scripts/start.mjs",
     "test": "npm run build && npm run build:test && playwright test",
+    "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },

@@ -1,4 +1,19 @@
-import { expect, sampleBulletin, test } from "./fixtures/bulletins";
+import { expect, test } from "./fixtures/network";
+
+const sampleBulletin = {
+  id: 105,
+  external_id: "131404",
+  title: "【學務處】生活助學金",
+  title_clean: "生活助學金申請",
+  canonical_org: "student_affairs",
+  content_tags: ["scholarship"],
+  importance: "normal",
+  summary: "助學金摘要",
+  source_url: "https://bulletin.ntust.edu.tw/p/bulletin-105",
+  posted_at: "2026-11-26T00:00:00Z",
+  is_deleted: false,
+  source: "ntust_general",
+};
 
 const firstPage = { items: [sampleBulletin], next_cursor: null };
 const sampleDetail = {
@@ -60,7 +75,7 @@ test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHand
 
 test("載入更多會加上下一頁並保留先前公告", async ({ page, backendHandler }) => {
   backendHandler.respond = (request, response) => {
-    const url = new URL(request.url!, "http://127.0.0.1");
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const cursor = url.searchParams.get("cursor");
     const next = { ...sampleBulletin, id: 104, title: "查看選課日程", title_clean: null };
     if (url.pathname !== "/v4/bulletins" || (cursor !== null && cursor !== "105")) {
@@ -90,7 +105,7 @@ test("公告列表載入失敗時可以重試，下一頁失敗時保留已載�
       response.writeHead(503).end();
       return;
     }
-    const cursor = new URL(request.url!, "http://127.0.0.1").searchParams.get("cursor");
+    const cursor = new URL(request.url ?? "/", "http://127.0.0.1").searchParams.get("cursor");
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cursor === "105"
       ? { items: [{ ...sampleBulletin, id: 104, title_clean: "選課公告" }], next_cursor: null }
       : { items: [sampleBulletin], next_cursor: 105 }));
@@ -137,13 +152,14 @@ test("公告內容載入失敗時可以重試選取的公告", async ({ page, ba
 });
 
 test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
-  desktop, page, backendHandler, schoolOrigin,
+  desktop, page, backendHandler, schoolHandler, schoolOrigin,
 }) => {
   backendHandler.respond = (request, response) => {
     const data = bulletinResponses(request.url);
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
       .end(JSON.stringify(data));
   };
+  schoolHandler.respond = (_request, response) => response.end("學校公告原文");
   await desktop.evaluate(({ shell }) => {
     // Replace the OS browser handoff with a request to the fake school server.
     shell.openExternal = async (url) => {
