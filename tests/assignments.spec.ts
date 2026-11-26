@@ -133,3 +133,28 @@ test("a selection-term rollover keeps the teaching-term school roster", async ({
   await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
   await expect(page.getByText("Old history homework", { exact: true })).toHaveCount(0);
 });
+
+test("signing out clears saved assignments and their last successful update", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const live = fakeAssignmentSchool();
+  schoolHandler.respond = live;
+  await signInFromAssignments(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php")) return request.destroy();
+    return live(request, response);
+  };
+
+  await signInFromAssignments(page);
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(page.getByText("Group network report", { exact: true })).toHaveCount(0);
+  await status.click();
+  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
+});

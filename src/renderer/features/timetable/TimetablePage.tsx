@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { useLocalization } from "../../localization";
+import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
+import { useMessages } from "../../localization";
 import { TimetableGrid } from "./TimetableGrid";
 import "./timetable.css";
 
@@ -11,7 +12,7 @@ export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
 }
 
 function SignedInTimetable() {
-  const { locale, messages } = useLocalization();
+  const messages = useMessages();
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [refreshing, setRefreshing] = useState(true);
@@ -46,22 +47,19 @@ function SignedInTimetable() {
         {snapshot && (
           <div className="timetable-metadata">
             <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
-            <span>
-              <span>{messages.sync_status_last_updated}</span>{" "}
-              <time dateTime={snapshot.lastUpdatedAt}>
-                {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" })
-                  .format(new Date(snapshot.lastUpdatedAt))}
-              </time>
-            </span>
           </div>
         )}
-        <button className="school-button" type="button" onClick={refresh} disabled={refreshing}>
-          {refreshing ? messages.desktop_action_refreshing : messages.desktop_action_refresh}
-        </button>
+        {problem === "offline" && <NoNetworkNotice />}
+        <SyncControls
+          lastUpdatedAt={snapshot?.lastUpdatedAt}
+          isRefreshing={refreshing}
+          failed={problem !== undefined}
+          onRefresh={refresh}
+        />
       </div>
-      {problem && (
+      {problem === "unavailable" && (
         <p className="timetable-message" role="alert">
-          {problem === "offline" ? messages.error_network_unavailable : messages.course_moodle_refresh_failed}
+          {messages.course_moodle_refresh_failed}
         </p>
       )}
       {snapshot && <TimetableGrid courses={snapshot.data.courses} />}

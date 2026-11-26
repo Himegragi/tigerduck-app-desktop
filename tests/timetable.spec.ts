@@ -2,12 +2,17 @@ import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"] });
 
 const courseNo = "CS1234567";
 const semester = "1232";
+const offlineMessage = "Unable to connect. Please check your network connection.";
+
+test.beforeEach(({ backendHandler }) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+});
 
 function fakeTimetable(courseName: string, options: { term?: string; closed?: boolean } = {}): RequestListener {
   const term = options.term ?? semester;
@@ -52,7 +57,6 @@ function fakeTimetable(courseName: string, options: { term?: string; closed?: bo
 }
 
 async function signIn(page: Page) {
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
   await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
   await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
@@ -82,9 +86,11 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await signIn(page);
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByText("Software Engineering").first()).toBeVisible();
-  const lastUpdated = page.getByText("Last updated", { exact: true }).locator("..").locator("time");
-  await expect(lastUpdated).toHaveAttribute("datetime", /\d{4}-\d{2}-\d{2}T/);
-  const timestamp = await lastUpdated.getAttribute("datetime");
+  const status = page.getByRole("button", { name: "Sync status" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const oldAge = page.getByText("2 min ago", { exact: true });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await page.clock.setFixedTime(Date.now() + 150_000);
 
   let failRosterRequest: (() => void) | undefined;
   const live = schoolHandler.respond;
@@ -100,18 +106,25 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   try {
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
     await expect(table.getByText("Software Engineering").first()).toBeVisible();
-    await expect(lastUpdated).toHaveAttribute("datetime", timestamp!);
+    await expect(refresh).toBeDisabled();
+    await status.click();
+    await expect(oldAge).toBeVisible();
   } finally {
     failRosterRequest?.();
   }
-  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
   await expect(table.getByText("Software Engineering").first()).toBeVisible();
-  await expect(lastUpdated).toHaveAttribute("datetime", timestamp!);
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await expect(oldAge).toBeVisible();
+  await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.clock.setFixedTime(new Date());
+  await refresh.click();
   await expect(table.getByText("Distributed Systems").first()).toBeVisible();
-  await expect(lastUpdated).not.toHaveAttribute("datetime", timestamp!);
+  await expect(status).toHaveAccessibleDescription("OK");
+  await status.click();
+  await expect(page.getByText("Just now", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -119,7 +132,7 @@ test("without an open or remembered selection term, the latest started academic 
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Distributed Systems", { term: "113H", closed: true });
-  backendHandler.respond = (request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (request.url !== "/v4/calendar/semesters") return response.writeHead(404).end();
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
       semesters: [
@@ -129,7 +142,7 @@ test("without an open or remembered selection term, the latest started academic 
       ],
       holidays: [],
     }));
-  };
+  });
   await signIn(page);
   await expect(page.getByText("Semester 113H", { exact: true })).toBeVisible();
   await expect(page.getByRole("table", { name: "Class table" }).getByText("Distributed Systems").first()).toBeVisible();
@@ -160,7 +173,29 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signIn(page);
-    await expect(page.getByText("Unable to connect. Please check your network connection.", { exact: true })).toBeVisible();
+    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);
+});
+
+test("signing out clears the timetable and its last successful update", async ({ page, schoolHandler }) => {
+  const live = fakeTimetable("Software Engineering");
+  schoolHandler.respond = live;
+  await signIn(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") return request.destroy();
+    return live(request, response);
+  };
+
+  await signIn(page);
+  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
+  await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
+  await status.click();
+  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });

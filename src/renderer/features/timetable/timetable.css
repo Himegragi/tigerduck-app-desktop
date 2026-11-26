@@ -3,24 +3,18 @@
   min-width: 0;
 }
 
-.timetable-toolbar,
-.timetable-metadata {
+.timetable-toolbar {
   display: flex;
   align-items: center;
   gap: 6px 18px;
-}
-
-.timetable-toolbar {
   margin-block-end: 12px;
 }
 
-.timetable-toolbar button {
-  flex-shrink: 0;
+.timetable-toolbar .sync-controls {
   margin-inline-start: auto;
 }
 
 .timetable-metadata {
-  flex-wrap: wrap;
   font-size: 0.875rem;
   color: var(--muted);
 }

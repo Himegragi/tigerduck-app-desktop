@@ -43,7 +43,6 @@ export const translationKeys = [
   "course_detail_time_label",
   "course_moodle_refresh_failed",
   "desktop_action_refresh",
-  "desktop_action_refreshing",
   "desktop_bulletin_org_academic_affairs",
   "desktop_bulletin_org_bilingual_office",
   "desktop_bulletin_org_computer_center",

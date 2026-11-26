@@ -1,7 +1,10 @@
 import type { CalendarEvent, CalendarRefreshResult } from "../../shared/calendar";
-import { LocalCache } from "../local-cache";
+import type { LocalCache } from "../local-cache";
+import type { SchoolLogin } from "../school/school-login";
 import type { CalendarClient } from "./calendar-client";
 import { isCalendarDate } from "./school-events";
+
+type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
 function isEvent(value: unknown): value is CalendarEvent {
   if (typeof value !== "object" || value === null) return false;
@@ -21,34 +24,52 @@ function isEvent(value: unknown): value is CalendarEvent {
   }
 }
 
+export function isCalendarEvents(data: unknown): data is CalendarEvent[] {
+  return Array.isArray(data) && data.every(isEvent);
+}
+
 export class CalendarCache {
-  private readonly cache: LocalCache<CalendarEvent[]>;
-  private pending?: Promise<CalendarRefreshResult>;
+  private pending?: { session: SchoolSession; result: Promise<CalendarRefreshResult> };
 
-  constructor(path: string, private readonly client: CalendarClient) {
-    this.cache = new LocalCache(path, (data): data is CalendarEvent[] => Array.isArray(data) && data.every(isEvent));
+  constructor(
+    private readonly cache: LocalCache<CalendarEvent[]>,
+    private readonly client: CalendarClient,
+    private readonly school: SchoolLogin,
+  ) {}
+
+  async read() {
+    const session = this.school.getSession();
+    if (!session) return undefined;
+    const snapshot = await this.cache.read().catch(() => undefined);
+    return session === this.school.getSession() ? snapshot : undefined;
   }
 
-  read() {
-    return this.cache.read().catch(() => undefined);
+  async refresh(): Promise<CalendarRefreshResult> {
+    const session = this.school.getSession();
+    if (!session) return { ok: false, error: "unavailable" };
+    if (this.pending?.session === session) return this.pending.result;
+    const result = this.fetchAndSave(session);
+    this.pending = { session, result };
+    try {
+      return await result;
+    } finally {
+      if (this.pending?.result === result) this.pending = undefined;
+    }
   }
 
-  refresh() {
-    this.pending ??= this.fetchAndSave().finally(() => { this.pending = undefined; });
-    return this.pending;
-  }
-
-  private async fetchAndSave(): Promise<CalendarRefreshResult> {
+  private async fetchAndSave(session: SchoolSession): Promise<CalendarRefreshResult> {
     const result = await this.client.fetchEvents();
+    if (session !== this.school.getSession()) return { ok: false, error: "unavailable" };
     if (!result.ok) return result;
     const data = result.events;
     let snapshot;
     try {
       await this.cache.write(data);
-      snapshot = await this.cache.read();
+      if (session === this.school.getSession()) snapshot = await this.cache.read();
     } catch {
       console.warn("Unable to save the calendar cache");
     }
+    if (session !== this.school.getSession()) return { ok: false, error: "unavailable" };
     return { ok: true, snapshot: snapshot ?? { data, lastUpdatedAt: new Date().toISOString() } };
   }
 }

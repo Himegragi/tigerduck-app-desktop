@@ -9,9 +9,8 @@ import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
-import { CalendarCache } from "./calendar/calendar-cache";
+import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
-import { LocalCache } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
@@ -21,24 +20,24 @@ import { SchoolLogin } from "./school/school-login";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 
-export function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
+export async function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
   const bulletins = new BulletinClient(endpoints.backend);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
+  await personalCaches.migratePreviousLayout();
   const school = new SchoolLogin(endpoints.school);
   const calendar = new CalendarCache(
-    join(userData, "feature-cache", "calendar.json"),
+    personalCaches.register("calendar.json", isCalendarEvents),
     new CalendarClient(endpoints),
+    school,
   );
   const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
-  const assignments = new Assignments(join(userData, "feature-cache", "assignments"), school, endpoints);
+  const assignments = new Assignments(personalCaches, school, endpoints);
   const cacheDirectory = join(userData, "feature-cache");
-  const timetableCache = new LocalCache(join(cacheDirectory, "personal", "timetable", "current.json"), isOwnedTimetable);
-  const timetable = new SchoolTimetable(
-    school, timetableCache, cacheDirectory, endpoints,
-  );
+  const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
+  const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints);
   const bulletinSources = new Map<number, string>();
   const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
   let signingOut: Promise<void> | undefined;
@@ -194,6 +193,7 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
   });
   handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    if (school.getSession() && !net.isOnline()) return { status: "offline" } as const;
     return timetable.refresh(localization.getCurrent().locale.startsWith("zh") ? "zh" : "en");
   });
   handle(IPC_CHANNELS.getCachedTimetable, (...args) => {

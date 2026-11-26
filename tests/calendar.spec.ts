@@ -1,3 +1,4 @@
+import { rename } from "node:fs/promises";
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
@@ -101,7 +102,7 @@ test("the calendar shows school events and holidays on their Taipei dates", asyn
   await expect(page.getByRole("button", { name: /January 15, 2027/, pressed: true })).toBeVisible();
 });
 
-test("the calendar restores saved events before refreshing and keeps them offline", async ({
+test("the calendar restores events from the previous cache layout and keeps them offline", async ({
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
@@ -120,6 +121,11 @@ test("the calendar restores saved events before refreshing and keeps them offlin
     await status.click();
     await expect(page.getByText("Just now", { exact: true })).toBeVisible();
   }, testInfo, options);
+
+  await rename(
+    testInfo.outputPath("user-data", "feature-cache", "personal", "calendar.json"),
+    testInfo.outputPath("user-data", "feature-cache", "calendar.json"),
+  );
 
   const pending = new Set<ServerResponse>();
   let offline = false;
@@ -165,4 +171,47 @@ test("the calendar restores saved events before refreshing and keeps them offlin
   } finally {
     for (const response of pending) response.destroy();
   }
+});
+
+test("signing out clears saved calendar events and their last successful update", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await openCalendar(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /February 4, 2027/ }).click();
+  await expect(page.getByText(schoolEvent)).toBeVisible();
+  await expect(page.getByText(holiday)).toBeVisible();
+
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/semesters") return academicCalendar(request, response);
+    requested.resolve();
+    void release.promise.then(() => academicCalendar(request, response));
+  });
+  const pendingRefresh = page.evaluate(() => window.tigerDuck.refreshCalendar());
+  try {
+    await requested.promise;
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+  } finally {
+    release.resolve();
+    // Wait for the old session's response before testing the new session's offline state.
+    await expect(pendingRefresh).resolves.toMatchObject({ ok: false });
+  }
+
+  backendHandler.respond = withFakeTigerDuckLogin((request) => request.destroy());
+  await openCalendar(page);
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /February 4, 2027/ }).click();
+  await expect(page.getByText(schoolEvent)).toHaveCount(0);
+  await expect(page.getByText(holiday)).toHaveCount(0);
+  await status.click();
+  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
