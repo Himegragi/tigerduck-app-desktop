@@ -1,0 +1,117 @@
+import type { Page } from "@playwright/test";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
+
+test.use({ systemLanguages: ["en-US"] });
+
+async function openAssignments(page: Page) {
+  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+}
+
+async function signInFromAssignments(page: Page) {
+  await openAssignments(page);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const login = page.getByRole("dialog", { name: "Sign in to school system" });
+  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
+  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
+  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+test("assignments show the teaching term and school roster with formal Moodle submission status", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInFromAssignments(page);
+
+  const rows = page.getByRole("listitem");
+  const graph = rows.filter({ hasText: "Graph traversal" });
+  await expect(graph).toContainText("Algorithms");
+  await expect(graph).toContainText("Not submitted yet");
+  await expect(graph.locator("time")).toHaveAttribute("datetime", "2034-12-21T00:00:00.000Z");
+  const group = rows.filter({ hasText: "Group network report" });
+  await expect(group).toContainText("Networks");
+  await expect(group.getByText("Submitted", { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+});
+
+test("a partial refresh shows changed assignments and keeps their last known submission status", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInFromAssignments(page);
+  const lastUpdated = page.locator("p").filter({ hasText: "Last updated" }).locator("time");
+  await expect(lastUpdated).toBeVisible();
+  const savedTime = await lastUpdated.getAttribute("datetime");
+
+  schoolHandler.respond = fakeAssignmentSchool({
+    reportTitle: "Revised network report",
+    failReportStatus: true,
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+
+  const report = page.getByRole("listitem").filter({ hasText: "Revised network report" });
+  await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("Couldn't refresh");
+  await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+});
+
+test("assignments open from the cache while offline and update when Moodle is reachable again", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInFromAssignments(page);
+  const lastUpdated = page.locator("p").filter({ hasText: "Last updated" }).locator("time");
+  await expect(lastUpdated).toBeVisible();
+  const savedTime = await lastUpdated.getAttribute("datetime");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const offlineRequest = Promise.withResolvers<void>();
+  const disconnect = Promise.withResolvers<void>();
+  schoolHandler.respond = (request) => {
+    offlineRequest.resolve();
+    void disconnect.promise.then(() => request.socket.destroy());
+  };
+
+  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+  try {
+    await openAssignments(page);
+    await offlineRequest.promise;
+    await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
+    await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+  } finally {
+    disconnect.resolve();
+  }
+  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(report).toBeVisible();
+  await expect(lastUpdated).toHaveAttribute("datetime", savedTime!);
+
+  schoolHandler.respond = fakeAssignmentSchool({ reportTitle: "Revised network report" });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByText("Revised network report", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(lastUpdated).not.toHaveAttribute("datetime", savedTime!);
+});
+
+test("a selection-term rollover keeps the teaching-term school roster", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInFromAssignments(page);
+  await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
+
+  schoolHandler.respond = fakeAssignmentSchool({
+    selectionTerm: "1151",
+    rosterCourse: "CS300001",
+    reportTitle: "Updated group network report",
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+
+  await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
+  await expect(page.getByText("Old history homework", { exact: true })).toHaveCount(0);
+});

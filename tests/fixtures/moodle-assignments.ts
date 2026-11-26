@@ -1,0 +1,85 @@
+import type { RequestListener } from "node:http";
+import { fakeSchoolLogin } from "./school-login";
+
+const course = (id: number, idnumber: string, fullname: string, startdate = 0) =>
+  ({ id, idnumber, fullname, startdate });
+const assignment = (id: number, name: string, duedate = 0, nosubmissions = 0) =>
+  ({ id, cmid: 1000 + id, name, duedate, nosubmissions });
+
+export function fakeAssignmentSchool({
+  reportTitle = "Group network report",
+  failReportStatus = false,
+  selectionTerm = "1142",
+  rosterCourse = "CS200001",
+} = {}): RequestListener {
+  const signIn = fakeSchoolLogin();
+  return async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const json = (value: unknown) =>
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (url.pathname === "/QueryCourse/api/semestersinfo") {
+      return json([{ Semester: selectionTerm, LoginEnable: true }]);
+    }
+    if (url.pathname === "/ChooseList/D01/D01") {
+      return response.end(`<table><tr><td>${rosterCourse}</td></tr></table>`);
+    }
+    if (url.pathname !== "/webservice/rest/server.php") return signIn(request, response);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+    if (request.method !== "POST" || fields.get("wstoken") !== "fixture-webservice-token" ||
+        url.searchParams.get("moodlewsrestformat") !== "json") {
+      return response.writeHead(400).end();
+    }
+    switch (url.searchParams.get("wsfunction")) {
+      case "core_webservice_get_site_info":
+        return json({ userid: 42 });
+      case "core_enrol_get_users_courses":
+        if (fields.get("userid") !== "42") break;
+        return json([
+          course(1, "1142CS100001", "1142 CS100001 Algorithms"),
+          course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
+          course(3, "1141CS200001", "1141 CS200001 Networks", 1_755_000_000),
+          course(4, "1132CS200001", "1132 CS200001 Previous Networks", 1_740_000_000),
+          course(5, "1141CS300001", "1141 CS300001 History"),
+        ]);
+      case "mod_assign_get_assignments": {
+        if (fields.get("capabilities[0]") !== "mod/assign:submit") break;
+        const courses = new Map([
+          [1, [assignment(11, "Graph traversal", 2_050_272_000), assignment(12, "Read-only instructions", 0, 1)]],
+          [2, [assignment(21, "Old algorithms homework")]],
+          [3, [assignment(31, reportTitle)]],
+          [4, [assignment(41, "Old networks homework")]],
+          [5, [assignment(51, "Old history homework")]],
+        ]);
+        return json({
+          courses: [...fields.entries()].filter(([name]) => /^courseids\[\d+\]$/.test(name))
+            .map(([, value]) => ({ id: Number(value), assignments: courses.get(Number(value)) ?? [] })),
+        });
+      }
+      case "mod_assign_get_submission_status":
+        if (fields.get("userid") !== "42") break;
+        if (fields.get("assignid") === "31" && failReportStatus) {
+          return json({ exception: "moodle_exception", errorcode: "sitemaintenance" });
+        }
+        return json({
+          lastattempt: {
+            submission: { status: "new", timemodified: 0 },
+            teamsubmission: fields.get("assignid") === "31"
+              ? { status: "submitted", timemodified: 1_776_000_000 }
+              : undefined,
+          },
+        });
+    }
+    return response.writeHead(400).end();
+  };
+}
+
+export const fakeTeachingTerm: RequestListener = (request, response) => {
+  if (request.url !== "/v4/calendar/semesters") return response.writeHead(404).end();
+  return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+    revision: 1,
+    semesters: [{ code: "1142", start: "2026-02-01", end: "2026-07-31" }],
+    holidays: [],
+  }));
+};
