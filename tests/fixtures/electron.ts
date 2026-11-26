@@ -18,17 +18,19 @@ export const test = base.extend<{ desktop: ElectronApplication; page: Page }>({
       args: [resolve(__dirname, "../.."), `--user-data-dir=${profile}`],
       env,
     });
+    const child = desktop.process();
     try {
       await use(desktop);
     } finally {
-      const child = desktop.process();
       if (child.exitCode === null && child.signalCode === null) {
         await desktop.close();
       }
     }
   },
   page: async ({ desktop }, use) => {
-    await use(await desktop.firstWindow());
+    const page = await desktop.firstWindow();
+    await page.waitForLoadState();
+    await use(page);
   },
 });
 

@@ -8,6 +8,7 @@ async function openWindow() {
   Menu.setApplicationMenu(null);
 
   const window = new BrowserWindow({
+    show: false,
     width: 1050,
     height: 700,
     minWidth: 700,
@@ -20,6 +21,7 @@ async function openWindow() {
   });
 
   await window.loadFile(join(__dirname, "../renderer/index.html"));
+  window.show();
 }
 
 void openWindow().catch((error: unknown) => {
