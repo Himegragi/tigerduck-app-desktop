@@ -4,7 +4,7 @@ import { syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
 import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
-import type { SyncStatusSource } from "../sync-status";
+import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import {
   checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
@@ -27,8 +27,8 @@ export class TigerSyncCoordinator {
     private readonly settings: TigerSyncSettings,
     private readonly courses: CourseSync,
     private readonly marks: AssignmentMarkSync,
-    private readonly isPaused: () => boolean,
     private readonly status: SyncStatusSource,
+    private readonly isPaused: () => boolean,
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
     timer.unref();
@@ -54,7 +54,6 @@ export class TigerSyncCoordinator {
     this.courses.clear();
     this.marks.resetConflict();
     this.reported = undefined;
-    this.status.reset();
   }
 
   notifyAssignmentMarks() {
@@ -78,11 +77,13 @@ export class TigerSyncCoordinator {
       isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
     };
     try {
-      const failures = await this.pass(session, account);
-      // A pass cut short by a sign-out, a sign-in or a settings change says nothing about the server.
-      if (!failures || !account.isCurrent()) return;
-      if (failures.length) this.status.failed("tigerSync", describeSyncError(failures[0]));
-      else this.status.succeeded("tigerSync");
+      // Like Mac's noteSyncResult, every pass reports whether all of it went through; a pass cut short
+      // by a sign-out, a sign-in or a settings change says nothing about the server.
+      await this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
+        if (!failures || !account.isCurrent()) return null;
+        if (!failures.length) return { ok: true };
+        return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
+      });
     } finally {
       this.pending = undefined;
       if (this.requested) {

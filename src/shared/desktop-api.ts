@@ -95,7 +95,7 @@ export interface DesktopApi {
   getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
   resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
   requestTigerSync(): Promise<void>;
-  /** What the last syncs found, kept by the main process for this launch. */
+  /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
   getSyncStatus(): Promise<SyncStatus>;
   onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void;
   onCoursesSynced(listener: () => void): () => void;

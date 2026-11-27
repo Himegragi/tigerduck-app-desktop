@@ -100,7 +100,9 @@ test("every TigerSync pass reports its result to the sync status windows hear ab
   backendHandler.respond = fakeTigerSync(server);
   await expect(await signInToSchool(page)).toHaveCount(0);
   await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync)
-    .toEqual({ state: "failed", error: "TigerSync server returned HTTP 500: fixture_unavailable" });
+    .toEqual({
+      state: "failed", syncing: false, error: "failed", detail: "TigerSync server returned HTTP 500: fixture_unavailable",
+    });
 
   await page.evaluate(() => {
     const heard: unknown[] = [];
@@ -112,7 +114,8 @@ test("every TigerSync pass reports its result to the sync status windows hear ab
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await expect.poll(() => page.evaluate(() => (Reflect.get(window, "heardSyncStatus") as { state: string }[]).at(-1)?.state))
     .toBe("ok");
-  const { lastSyncedAt, error } = (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync;
+  const { lastSyncedAt, error, detail } = (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync;
   expect(error).toBeUndefined();
+  expect(detail).toBeUndefined();
   expect(Date.parse(lastSyncedAt ?? "")).toBeGreaterThanOrEqual(before - 1_000);
 });

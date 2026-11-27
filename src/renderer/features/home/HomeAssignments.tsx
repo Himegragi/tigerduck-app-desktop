@@ -7,6 +7,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useDeviceSettings } from "../../device-settings";
 import { useLocalization } from "../../localization";
+import { usePageRefresh } from "../../sync-status";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./home-assignments.css";
 
@@ -127,6 +128,7 @@ export function HomeAssignments() {
   useWindowReturn(useCallback(() => {
     if (assignmentsDueOnReturn()) setRefreshAttempt((attempt) => attempt + 1);
   }, []));
+  usePageRefresh(useCallback(() => setRefreshAttempt((attempt) => attempt + 1), []));
 
   useEffect(() => {
     const interval = window.setInterval(() => setMinute((minute) => minute + 1), 60_000);

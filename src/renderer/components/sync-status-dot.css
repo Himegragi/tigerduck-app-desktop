@@ -1,0 +1,102 @@
+/* The Mac app's SyncStatusDot: a 28×28 hit area, a 10 pt dot or a 12 pt ring. */
+.sync-status-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  opacity: 1;
+}
+
+.sync-status-dot[data-dimmed="true"] {
+  opacity: 0.5;
+}
+
+.sync-status-dot:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.sync-status-mark,
+.sync-status-ring {
+  --sync-status-color: var(--muted);
+}
+
+.sync-status-mark[data-state="ok"],
+.sync-status-ring[data-state="ok"] {
+  --sync-status-color: light-dark(#21854c, #64d68c);
+}
+
+.sync-status-mark[data-state="failed"],
+.sync-status-ring[data-state="failed"] {
+  --sync-status-color: light-dark(#b52c37, #ff8890);
+}
+
+.sync-status-mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sync-status-color);
+}
+
+.sync-status-ring {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--sync-status-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sync-status-dot {
+    transition: opacity 0.25s ease-in-out;
+  }
+
+  .sync-status-ring {
+    animation: sync-status-spin 0.6s linear infinite;
+  }
+}
+
+@keyframes sync-status-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sync-status-details {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline;
+  inset: auto;
+  margin: 4px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+  font-size: 0.9rem;
+}
+
+.sync-status-details p {
+  margin: 0 0 8px;
+}
+
+.sync-status-details dl {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+
+.sync-status-details dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.sync-status-details .sync-status-error {
+  margin: 8px 0 0;
+  color: light-dark(#8d2833, #ffadb4);
+  font-size: 0.85em;
+}

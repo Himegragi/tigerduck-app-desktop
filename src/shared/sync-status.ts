@@ -1,16 +1,27 @@
-/** The services the app syncs with. Later status views add a service here and report into it. */
-export const syncServices = ["tigerSync"] as const;
-export type SyncService = typeof syncServices[number];
+// The one sync status the main process keeps for this launch, like the Mac app's ServerStatusTracker
+// plus the session's loading state and the push registration snapshot. The status dot reads the
+// servers and whether anything is refreshing; the TigerSync tab reads the TigerSync device.
 
-/** Mac's ServerStatus: nothing known yet, or the result of the last sync. */
+/** The servers the Mac app's dot lists that the desktop app syncs with (no grade system yet). */
+export const syncServices = ["moodle", "courseSelection", "tigerSync"] as const;
+export type SyncService = (typeof syncServices)[number];
+
+export type SyncError = "offline" | "session-expired" | "failed";
+
+/** Mac's ServerStatus: nothing known yet, or the result of the last finished sync. */
 export type SyncServiceState = "unknown" | "ok" | "failed";
 
-export interface SyncServiceStatus {
+export interface ServiceSyncStatus {
+  /** The outcome of the last finished sync with this server; `unknown` until one finishes. */
   state: SyncServiceState;
-  /** When the last sync with the service succeeded (ISO 8601). */
+  /** A sync with this server is running now. */
+  syncing: boolean;
+  /** When this server last synced successfully (ISO 8601); absent if it has not yet. */
   lastSyncedAt?: string;
-  /** The last failure's diagnostic text while `state` is "failed". */
-  error?: string;
+  /** Why the last sync failed, while `state` is "failed". */
+  error?: SyncError;
+  /** The last failure's diagnostic text, where the sync gives one (TigerSync does). */
+  detail?: string;
 }
 
 /** The snapshot Mac's TigerSync tab shows: this device's registration with TigerSync. */
@@ -28,6 +39,13 @@ export interface TigerSyncDeviceStatus {
 }
 
 export interface SyncStatus {
-  services: Record<SyncService, SyncServiceStatus>;
+  /** Some refresh is running, including ones no server entry covers, such as the school calendar. */
+  syncing: boolean;
+  /**
+   * A server's last sync, or the last school calendar refresh, found no network: the Mac app's
+   * network-unavailable loading error.
+   */
+  offline: boolean;
+  services: Record<SyncService, ServiceSyncStatus>;
   device: TigerSyncDeviceStatus;
 }

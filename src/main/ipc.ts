@@ -1,15 +1,16 @@
 import { app, ipcMain, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
-import type { AssignmentRefresh } from "../shared/assignments";
+import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
-import type { SyncStatus } from "../shared/sync-status";
+import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
+import type { TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
@@ -35,7 +36,7 @@ import { moodleOrigin } from "./school/school-http";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
-import { SyncStatusSource } from "./sync-status";
+import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
@@ -50,6 +51,12 @@ import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings"
 const tigerDuckWebsite = "https://tigerduck.app";
 // AppURLs.serverStatus in the Apple app.
 const serverStatusPage = "https://status.tigerduck.app/";
+
+const assignmentSyncErrors: Record<AssignmentError, SyncError> = {
+  unreachable: "offline",
+  "session-expired": "session-expired",
+  unavailable: "failed",
+};
 
 export function registerDesktopIpc(
   windows: DesktopWindows, localization: AppLocalization, backendEndpoint: BackendEndpoint, deviceSettings: DeviceSettingsStore,
@@ -100,12 +107,12 @@ export function registerDesktopIpc(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
+  const syncStatus = new SyncStatusSource();
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
   let writingSyncPreferences = false;
-  const syncStatus = new SyncStatusSource();
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences, syncStatus);
+    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences);
   registerSignOutCheckIpc(windows, new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
     assignmentPersonalMarks, assignmentMarkSync));
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
@@ -114,6 +121,7 @@ export function registerDesktopIpc(
   // off for the next sign-in.
   async function clearAccount() {
     tigerSync.clear();
+    syncStatus.reset();
     assignments.clear(school.getSession());
     const outcomes = await Promise.allSettled([
       school.signOut(),
@@ -292,6 +300,7 @@ export function registerDesktopIpc(
       if (!result.ok || !session?.connection) return result;
       assignments.clear(previous);
       tigerSync.clear();
+      syncStatus.reset();
       // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
       // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
       try {
@@ -327,8 +336,10 @@ export function registerDesktopIpc(
   });
   handle(IPC_CHANNELS.refreshCalendar, (...args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
-    if (!net.isOnline()) return { ok: false, error: "offline" };
-    return calendar.refresh();
+    return syncStatus.track(undefined, async (): Promise<CalendarRefreshResult> => {
+      if (!net.isOnline()) return { ok: false, error: "offline" };
+      return calendar.refresh();
+    }, (result) => result.ok ? { ok: true } : { error: result.error === "offline" ? "offline" : "failed" });
   });
   handle(IPC_CHANNELS.getCachedAssignments, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
@@ -342,12 +353,20 @@ export function registerDesktopIpc(
   });
   handle(IPC_CHANNELS.refreshAssignments, async (...args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
-    if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
     const session = school.getSession();
-    const result = await assignments.refresh();
-    if (session !== school.getSession()) return { error: "session-expired" };
-    void tigerSync.request();
-    return result;
+    if (!session) return assignments.refresh();
+    return syncStatus.track("moodle", async (): Promise<AssignmentRefresh> => {
+      if (!net.isOnline()) return { error: "unreachable" };
+      const result = await assignments.refresh();
+      if (session !== school.getSession()) return { error: "session-expired" };
+      void tigerSync.request();
+      return result;
+    }, (result): SyncOutcome => {
+      // Like the Mac app's schoolDataSyncedAt: the time of the last complete Moodle assignment fetch.
+      const lastSyncedAt = result.snapshot?.lastUpdatedAt;
+      if (!("error" in result)) return { ok: true, lastSyncedAt };
+      return { error: assignmentSyncErrors[result.error], lastSyncedAt };
+    });
   });
   handle(IPC_CHANNELS.openAssignmentInMoodle, async (...args) => {
     const session = school.getSession();
@@ -456,27 +475,51 @@ export function registerDesktopIpc(
     }
   }
   async function readSyncStatus(): Promise<SyncStatus> {
-    const { services, registration } = syncStatus.current();
+    const { registration, ...current } = syncStatus.current();
     const [asks, deviceId] = await Promise.all([
       asksToSignInAgain(registration.foundNoSession), backend.clientDeviceId(),
     ]);
     return {
-      services,
+      ...current,
       device: {
         registered: registration.registered, error: registration.error,
         signInFailed: registration.foundNoSession, asksToSignInAgain: asks, deviceId,
       },
     };
   }
+  // Reading the device part takes a moment, so changes go out one at a time, in order, and the last
+  // one sent always reflects the latest change: a late read can never undo a newer status.
+  let broadcasting = false;
+  let changedAgain = false;
   syncStatus.onChange(() => {
-    void readSyncStatus().then((status) => windows.broadcast(IPC_CHANNELS.syncStatusChanged, status), () => {});
+    changedAgain = true;
+    if (broadcasting) return;
+    broadcasting = true;
+    void (async () => {
+      while (changedAgain) {
+        changedAgain = false;
+        try {
+          windows.broadcast(IPC_CHANNELS.syncStatusChanged, await readSyncStatus());
+        } catch {
+          // The next change sends the status again.
+        }
+      }
+      broadcasting = false;
+    })();
   });
   handle(IPC_CHANNELS.getSyncStatus, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sync status request");
     return readSyncStatus();
   });
-  handle(IPC_CHANNELS.refreshTimetable, async (...args) => {
+  handle(IPC_CHANNELS.refreshTimetable, (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    if (!school.getSession()) return refreshTimetable();
+    return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
+      if (result.status === "updated") return { ok: true };
+      return { error: result.status === "unavailable" ? "failed" : result.status };
+    });
+  });
+  async function refreshTimetable(): Promise<TimetableRefresh> {
     const session = school.getSession();
     if (session && !net.isOnline()) return { status: "offline" } as const;
     const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
@@ -486,7 +529,7 @@ export function registerDesktopIpc(
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     void tigerSync.request();
     return cached ? { status: "updated", snapshot: cached } as const : result;
-  });
+  }
   handle(IPC_CHANNELS.getCachedCourseChanges, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
     return courseChanges.readCached();

@@ -1,5 +1,7 @@
-import { skipStartupLogin } from "./fixtures/electron";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
+import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -12,17 +14,28 @@ const bulletin = {
   posted_at: "2026-11-26T00:00:00Z",
 };
 
+test.beforeEach(({ schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin();
+});
+
+// Like the Mac app, Announcements shows its dot only to a signed-in student.
+async function openAnnouncementsSignedIn(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "公告", exact: true }).click();
+}
+
 test("公告同步狀態顯示最後一次成功更新距今的時間", async ({ page, backendHandler }) => {
   const refresh = Promise.withResolvers<void>();
-  backendHandler.respond = (_request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/bulletins")) return response.writeHead(404).end();
     void refresh.promise.then(() => {
       response.writeHead(200, { "Content-Type": "application/json" })
         .end(JSON.stringify({ items: [bulletin], next_cursor: null }));
     });
-  };
+  });
 
   await page.clock.install();
-  await skipStartupLogin(page);
+  await openAnnouncementsSignedIn(page);
   try {
     await page.getByRole("button", { name: "同步狀態" }).click();
     await expect(page.getByText("上次更新", { exact: true })).toBeVisible();
@@ -46,17 +59,18 @@ test("公告同步狀態顯示最後一次成功更新距今的時間", async ({
 test("公告離線重新整理保留資料與更新時間，恢復連線後可再更新", async ({ page, backendHandler }) => {
   let connected = true;
   let title = bulletin.title;
-  backendHandler.respond = (_request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (!connected) {
       response.destroy();
       return;
     }
+    if (!request.url?.startsWith("/v4/bulletins")) return response.writeHead(404).end();
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ items: [{ ...bulletin, title }], next_cursor: null }));
-  };
+  });
 
   await page.clock.install();
-  await skipStartupLogin(page);
+  await openAnnouncementsSignedIn(page);
   const firstBulletin = page.getByRole("button", { name: /生活助學金申請/ });
   const refresh = page.getByRole("button", { name: "重新整理", exact: true });
   const status = page.getByRole("button", { name: "同步狀態" });

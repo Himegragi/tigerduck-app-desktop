@@ -94,6 +94,12 @@ body {
   border-block-end: 1px solid var(--border);
 }
 
+.page-header-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .page-header h1 {
   margin: 0;
   font-size: 1.45rem;

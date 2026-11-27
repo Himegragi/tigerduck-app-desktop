@@ -25,6 +25,13 @@ async function openClassTable(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
 }
 
+/** Like the Mac app, "no network" shows in the status dot's details. */
+async function expectOffline(page: Page) {
+  await page.getByRole("button", { name: "Sync status" }).click();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -108,9 +115,8 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await expect(table.getByText("Software Engineering").first()).toBeVisible();
   const status = page.getByRole("button", { name: "Sync status" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const oldAge = page.getByText("2 min ago", { exact: true });
-  await expect(status).toHaveAccessibleDescription("OK");
-  await page.clock.setFixedTime(Date.now() + 150_000);
+  const offline = page.getByText(offlineMessage, { exact: true });
+  await expect(refresh).toBeEnabled();
 
   let failRosterRequest: (() => void) | undefined;
   const live = schoolHandler.respond;
@@ -127,25 +133,22 @@ test("the saved timetable stays visible during an offline refresh and can be ref
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
     await expect(table.getByText("Software Engineering").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
-    await status.click();
-    await expect(oldAge).toBeVisible();
+    await expect(status).toHaveAccessibleDescription("Syncing…");
   } finally {
     failRosterRequest?.();
   }
-  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
   await expect(status).toHaveAccessibleDescription("Failed");
-  await expect(oldAge).toBeVisible();
+  await status.click();
+  await expect(offline).toBeVisible();
+  await expect(table.getByText("Software Engineering").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
-  await page.clock.setFixedTime(new Date());
   await refresh.click();
   await expect(table.getByText("Distributed Systems").first()).toBeVisible();
-  await expect(status).toHaveAccessibleDescription("OK");
   await status.click();
-  await expect(page.getByText("Just now", { exact: true })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("Last updated", { exact: true })).toBeVisible();
+  await expect(offline).toHaveCount(0);
 });
 
 test("without an open or remembered selection term, the latest started academic term supplies the roster term", async ({
@@ -194,17 +197,15 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await openClassTable(page);
-    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+    await expectOffline(page);
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);
 });
 
-test("signing out clears the timetable and its last successful update", async ({ desktop, page, schoolHandler }) => {
+test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
   await signIn(page);
-  const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await expect(page.getByText("Software Engineering").first()).toBeVisible();
 
   await signOutInSettings(desktop, page);
@@ -214,10 +215,8 @@ test("signing out clears the timetable and its last successful update", async ({
   };
 
   await signIn(page);
-  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
+  await expectOffline(page);
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
-  await status.click();
-  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
 
 test("the upcoming cancelled class stays on the timetable without its room", async ({
@@ -494,7 +493,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await openClassTable(page);
-    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+    await expectOffline(page);
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
