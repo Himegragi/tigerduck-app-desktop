@@ -1,18 +1,10 @@
-import type { Page } from "@playwright/test";
 import type { TLSSocket } from "node:tls";
-import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"], networkTls: true });
-
-async function signIn(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-}
 
 test("a test build signs in to the school over HTTPS", async ({ page, schoolHandler, backendHandler }) => {
   const encrypted: boolean[] = [];
@@ -23,7 +15,7 @@ test("a test build signs in to the school over HTTPS", async ({ page, schoolHand
   };
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
-  await signIn(page);
+  await signInToSchool(page);
   await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   expect(encrypted).not.toContain(false);
   expect(encrypted.length).toBeGreaterThan(0);
@@ -46,7 +38,7 @@ test("a test build browses bulletins from an HTTPS TigerDuck server", async ({ p
       .end(JSON.stringify({ items: [bulletin], next_cursor: null }));
   };
 
-  await skipStartupLogin(page, "Skip for now");
+  await skipStartupLogin(page);
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
 });
 
@@ -59,8 +51,8 @@ test("a test build refuses an HTTPS server the test authority did not certify", 
     response.writeHead(404).end();
   };
 
-  await signIn(page);
-  await expect(page.getByRole("dialog").getByRole("alert"))
+  const login = await signInToSchool(page);
+  await expect(login.getByRole("alert"))
     .toHaveText("Unable to connect. Please check your network connection.");
   expect(requests).toEqual([]);
 });
