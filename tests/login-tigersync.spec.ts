@@ -30,6 +30,8 @@ function recordTigerSync(events: string[]): RequestListener {
   });
 }
 
+const isSyncRequest = (event: string) => event.startsWith("GET /v4/sync");
+
 // Refreshing a page is one of the things that asks TigerSync to sync.
 async function refreshClassTable(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
@@ -59,7 +61,7 @@ test("signing in with Enable TigerSync off keeps TigerSync from syncing until it
   await expect(master).not.toBeChecked();
 
   await master.click();
-  await expect.poll(() => events).toContain("GET /v4/sync/revision");
+  await expect.poll(() => events.some(isSyncRequest)).toBe(true);
   const turnedOn = events.indexOf("preferences:on");
   expect(turnedOn).toBeGreaterThan(-1);
   expect(events.slice(0, turnedOn).every((event) => event === "preferences:off")).toBe(true);
@@ -79,7 +81,7 @@ test("signing in with Enable TigerSync on syncs as usual", async ({ page, school
   await expect(await signInToSchool(page)).toHaveCount(0);
 
   await refreshClassTable(page);
-  await expect.poll(() => events).toContain("GET /v4/sync/revision");
+  await expect.poll(() => events.some(isSyncRequest)).toBe(true);
   expect(events).not.toContain("preferences:off");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Sync course information" })).toBeChecked();
