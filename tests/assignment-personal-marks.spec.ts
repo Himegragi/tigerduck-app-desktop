@@ -526,7 +526,12 @@ test("signing out clears personal marks even while edits are being saved", async
   await markAction(graph, "").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
 
-  await (await signOutButton(desktop, page)).evaluate(async (button) => {
+  // The mark never reached TigerSync, so Sign out asks first; the sign-out starts when it is confirmed.
+  const signOut = await signOutButton(desktop, page);
+  await signOut.click();
+  const confirm = signOut.page().getByRole("alertdialog", { name: "Sign out", exact: true })
+    .getByRole("button", { name: "Sign out", exact: true });
+  await confirm.evaluate(async (button) => {
     // Queue edits for Graph traversal and start sign-out in the same renderer turn.
     const writes = Array.from({ length: 12 }, () => window.tigerDuck.setAssignmentPersonalMark(11, "archived"));
     (button as HTMLButtonElement).click();

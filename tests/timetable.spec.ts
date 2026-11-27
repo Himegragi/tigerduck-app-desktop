@@ -499,7 +499,10 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
 
-    await signOutInSettings(desktop, page);
+    // The edits never reached TigerSync, so Sign out asks before deleting them.
+    const settings = await signOutInSettings(desktop, page);
+    await settings.getByRole("alertdialog", { name: "Sign out", exact: true })
+      .getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(await loginScreen(page)).toBeVisible();
     await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
