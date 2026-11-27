@@ -1,8 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { test as desktopTest, withDesktop } from "./electron";
 import { issueTestCertificate, type TestCertificate } from "./test-certificates";
+import { ntustPins, pinDocumentPath, signPinDocument, spkiPin } from "./tls-pins";
 
 async function listen(server: Server, protocol: "http" | "https") {
   await once(server.listen(0, "127.0.0.1"), "listening");
@@ -22,7 +24,18 @@ interface TestTls {
   authority: TestCertificate;
   /** Serves `certificate` (with its issuers) for new connections until the test ends. */
   serve(server: ServerName, certificate: TestCertificate, chain?: TestCertificate[]): void;
+  /**
+   * The signed pin document the fake backend publishes. It starts out pinning `authority` for
+   * every school host; `undefined` leaves the request to `backendHandler`.
+   */
+  pinDocument: string | undefined;
+  /** How many times the app has asked for the pin document. */
+  pinDocumentRequests: number;
+  /** Signs a pin document with the key the test build trusts. */
+  signPins(document: Parameters<typeof signPinDocument>[1]): string;
 }
+
+type LaunchOptions = NonNullable<Parameters<typeof withDesktop>[2]>;
 
 const notFound: RequestListener = (_request, response) => response.writeHead(404).end();
 
@@ -33,6 +46,8 @@ export const test = desktopTest.extend<{
   schoolOrigin: string;
   backendOrigin: string;
   testTls: TestTls;
+  /** What the `desktop` fixture launches with, for tests that relaunch the app themselves. */
+  desktopOptions: LaunchOptions;
 }, {
   networkTls: boolean;
   servers: {
@@ -40,7 +55,7 @@ export const test = desktopTest.extend<{
     school: string;
     backendHandler: Handler;
     schoolHandler: Handler;
-    tls?: TestTls & { reset(): void };
+    tls?: TestTls & { pinKey: string; reset(): void };
   };
 }>({
   desktopBuild: ["test", { option: true }],
@@ -49,8 +64,19 @@ export const test = desktopTest.extend<{
   servers: [async ({ networkTls }, use) => {
     const backendHandler = { respond: notFound };
     const schoolHandler = { respond: notFound };
+    const published: { tls?: TestTls } = {};
     const listeners = {
-      backend: (request, response) => backendHandler.respond(request, response),
+      backend: (request, response) => {
+        const tls = published.tls;
+        if (tls && new URL(request.url ?? "/", "https://127.0.0.1").pathname === pinDocumentPath) {
+          tls.pinDocumentRequests += 1;
+          if (tls.pinDocument !== undefined) {
+            response.writeHead(200, { "content-type": "application/json" }).end(tls.pinDocument);
+            return;
+          }
+        }
+        backendHandler.respond(request, response);
+      },
       school: (request, response) => schoolHandler.respond(request, response),
     } satisfies Record<ServerName, RequestListener>;
     if (!networkTls) {
@@ -73,12 +99,28 @@ export const test = desktopTest.extend<{
     const serve = (name: ServerName, certificate: TestCertificate, chain: TestCertificate[] = []) => {
       tlsServers[name].setSecureContext(options(certificate, chain));
     };
-    const reset = () => {
-      serve("backend", server);
-      serve("school", server);
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const signPins = (document: Parameters<typeof signPinDocument>[1]) => signPinDocument(privateKey, document);
+    const authorityPin = spkiPin(authority.certificate);
+    const defaultPins = () => signPins({ pinSets: [ntustPins(authorityPin)], promptRoots: [authorityPin] });
+    const tls = {
+      authority,
+      serve,
+      signPins,
+      pinDocument: defaultPins(),
+      pinDocumentRequests: 0,
+      // The raw 32-byte Ed25519 key, as the Mac app lists its signing keys.
+      pinKey: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"),
+      reset() {
+        serve("backend", server);
+        serve("school", server);
+        this.pinDocument = defaultPins();
+        this.pinDocumentRequests = 0;
+      },
     };
+    published.tls = tls;
     const [backend, school] = await Promise.all([listen(backendServer, "https"), listen(schoolServer, "https")]);
-    await use({ backend, school, backendHandler, schoolHandler, tls: { authority, serve, reset } });
+    await use({ backend, school, backendHandler, schoolHandler, tls });
   }, { scope: "worker" }],
   backendHandler: async ({ servers }, use) => {
     try {
@@ -108,13 +150,17 @@ export const test = desktopTest.extend<{
       servers.tls.reset();
     }
   },
-  desktop: async ({ desktopBuild, servers, systemLanguages }, use, testInfo) => {
-    await withDesktop(use, testInfo, {
+  desktopOptions: async ({ desktopBuild, servers, systemLanguages }, use) => {
+    await use({
       systemLanguages,
       build: desktopBuild,
       testEndpoints: { backend: servers.backend, school: servers.school },
       testCertificateAuthority: servers.tls?.authority.certificate,
+      testPinKey: servers.tls?.pinKey,
     });
+  },
+  desktop: async ({ desktopOptions }, use, testInfo) => {
+    await withDesktop(use, testInfo, desktopOptions);
   },
 });
 

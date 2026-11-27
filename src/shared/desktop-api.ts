@@ -9,6 +9,7 @@ import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./cour
 import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
+import type { TlsPinPrompt } from "./tls-pins";
 import type { TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
@@ -27,6 +28,9 @@ export const IPC_CHANNELS = {
   openTigerDuckWebsite: "app:open-website",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
+  getTlsPinPrompt: "tls-pins:get-prompt",
+  tlsPinPromptChanged: "tls-pins:prompt-changed",
+  answerTlsPinPrompt: "tls-pins:answer-prompt",
   openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
@@ -94,6 +98,10 @@ export interface DesktopApi {
   openTigerDuckWebsite(): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
+  getTlsPinPrompt(): Promise<TlsPinPrompt | null>;
+  onTlsPinPromptChanged(listener: (prompt: TlsPinPrompt | null) => void): () => void;
+  /** Resolves whether the app should refresh as when the student returns to it. */
+  answerTlsPinPrompt(id: number, proceed: boolean): Promise<boolean>;
   openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
