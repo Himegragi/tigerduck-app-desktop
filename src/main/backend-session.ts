@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { BackendSignInError } from "../shared/desktop-api";
+import type { BackendHttp } from "./backend-http";
 import { LocalCache } from "./local-cache";
 import { SecureStore } from "./secure-store";
 
-const productionOrigin = "https://api.tigerduck.app";
 const deviceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const maxRefreshSends = 2;
 const refreshRetryDelay = 60_000;
@@ -69,7 +69,7 @@ export class BackendSession {
   constructor(
     profile: string,
     private readonly appVersion: string,
-    private readonly origin = productionOrigin,
+    private readonly http: BackendHttp,
   ) {
     this.installId = new LocalCache(join(profile, "client-device-id.json"),
       (value): value is string => typeof value === "string" && deviceIdPattern.test(value));
@@ -135,7 +135,7 @@ export class BackendSession {
 
     try {
       // Auth logout is mounted in v3 and accepts the same session tokens as v4.
-      const response = await fetch(new URL("/v3/auth/logout", this.origin), {
+      const response = await this.http.fetch("/v3/auth/logout", {
         method: "POST",
         headers: { authorization: `Bearer ${accessToken}` },
         redirect: "error",
@@ -258,7 +258,7 @@ export class BackendSession {
   }
 
   private postAuth(operation: "login" | "refresh", body: object) {
-    return fetch(new URL(`/v4/auth/${operation}`, this.origin), {
+    return this.http.fetch(`/v4/auth/${operation}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

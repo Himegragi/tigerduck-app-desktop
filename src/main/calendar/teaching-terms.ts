@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import { taipeiDate } from "../../shared/calendar";
+import type { BackendHttp } from "../backend-http";
 import { LocalCache } from "../local-cache";
 import { isRecord, isSemester } from "../timetable/course-selection";
 import { isCalendarDate } from "./school-events";
 
 export const academicCalendarPath = "/v4/calendar/semesters";
 
-const backendOrigin = "https://api.tigerduck.app";
 const academicCalendarMaxAge = 24 * 60 * 60 * 1_000;
 
 interface TeachingTerm {
@@ -30,7 +30,7 @@ export class TeachingTerms {
   private readonly teachingCalendar: LocalCache<TeachingTerm[]>;
   private loading?: Promise<string>;
 
-  constructor(cacheDirectory: string, private readonly origin = backendOrigin) {
+  constructor(cacheDirectory: string, private readonly backend: BackendHttp) {
     this.teachingCalendar = new LocalCache(join(cacheDirectory, "semester", "teaching-terms.json"), isTeachingCalendar);
   }
 
@@ -54,7 +54,7 @@ export class TeachingTerms {
     const cached = await this.teachingCalendar.read().catch(() => undefined);
     if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < academicCalendarMaxAge) return cached.data;
 
-    const response = await fetch(new URL(academicCalendarPath, this.origin), {
+    const response = await this.backend.fetch(academicCalendarPath, {
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     }).catch(() => undefined);

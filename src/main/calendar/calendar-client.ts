@@ -1,10 +1,10 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
+import type { BackendHttp } from "../backend-http";
 import { isNetworkUnavailable } from "../network-unavailable";
 import { academicCalendarPath, isTeachingTerm } from "./teaching-terms";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
-const backendOrigin = "https://api.tigerduck.app";
 const browserUserAgent = "Mozilla/5.0 AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 const redirects = new Set([301, 302, 303, 307, 308]);
 
@@ -91,7 +91,7 @@ function parseAcademicCalendar(value: unknown): CalendarEvent[] {
 }
 
 export class CalendarClient {
-  constructor(private readonly endpoints: { backend?: string; school?: string }) {}
+  constructor(private readonly backend: BackendHttp, private readonly testSchoolOrigin?: string) {}
 
   async fetchEvents(): Promise<
     { ok: true; events: CalendarEvent[] } | { ok: false; error: CalendarRefreshError }
@@ -106,13 +106,13 @@ export class CalendarClient {
 
   private async schoolEvents() {
     const signal = AbortSignal.timeout(12_000);
-    const link = new URL("/links/ntust-calendar", backendOrigin);
-    const redirect = await this.request(link, this.endpoints.backend, signal);
+    const linkPath = "/links/ntust-calendar";
+    const redirect = await this.backend.fetch(linkPath, this.requestInit(signal));
     const location = redirect.headers.get("location");
     await redirect.body?.cancel().catch(() => {});
     if (!location || !redirects.has(redirect.status)) throw new Error("Missing calendar redirect");
 
-    const [page, html] = await this.schoolDocument(new URL(location, link), signal, 512 * 1024);
+    const [page, html] = await this.schoolDocument(new URL(location, this.backend.url(linkPath)), signal, 512 * 1024);
     const [year, month] = taipeiDate(new Date()).split("-").map(Number);
     const file = findCalendarFile(html, page, year - (month >= 8 ? 1911 : 1912));
     const [, ics] = await this.schoolDocument(file, signal, 8 * 1024 * 1024);
@@ -120,8 +120,7 @@ export class CalendarClient {
   }
 
   private async academicEvents() {
-    const url = new URL(academicCalendarPath, backendOrigin);
-    const response = await this.request(url, this.endpoints.backend, AbortSignal.timeout(12_000));
+    const response = await this.backend.fetch(academicCalendarPath, this.requestInit(AbortSignal.timeout(12_000)));
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => {});
       throw new Error("Academic calendar request failed");
@@ -132,7 +131,7 @@ export class CalendarClient {
   private async schoolDocument(start: URL, signal: AbortSignal, maxBytes: number): Promise<[URL, string]> {
     let url = start;
     for (let hop = 0; hop <= 3 && isSchoolUrl(url); hop += 1) {
-      const response = await this.request(url, this.endpoints.school, signal);
+      const response = await this.schoolRequest(url, signal);
       if (response.status === 200) return [url, await responseText(response, maxBytes)];
       const location = response.headers.get("location");
       await response.body?.cancel().catch(() => {});
@@ -142,12 +141,16 @@ export class CalendarClient {
     throw new Error("School calendar request failed");
   }
 
-  private request(url: URL, testOrigin: string | undefined, signal: AbortSignal) {
-    const target = testOrigin ? new URL(testOrigin) : url;
-    if (testOrigin) {
+  private schoolRequest(url: URL, signal: AbortSignal) {
+    const target = this.testSchoolOrigin ? new URL(this.testSchoolOrigin) : url;
+    if (this.testSchoolOrigin) {
       target.pathname = url.pathname;
       target.search = url.search;
     }
-    return fetch(target, { headers: { "user-agent": browserUserAgent }, redirect: "manual", signal });
+    return fetch(target, this.requestInit(signal));
+  }
+
+  private requestInit(signal: AbortSignal): RequestInit {
+    return { headers: { "user-agent": browserUserAgent }, redirect: "manual", signal };
   }
 }

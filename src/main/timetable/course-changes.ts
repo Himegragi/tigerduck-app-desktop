@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { CourseChange, CourseChanges } from "../../shared/course-changes";
+import type { BackendHttp } from "../backend-http";
 import { LocalCache } from "../local-cache";
 import { isRecord, isSemester } from "./course-selection";
 
@@ -35,7 +36,7 @@ export class CourseChangesFeed {
   private readonly cache: LocalCache<SavedCourseChanges>;
   private pending?: Promise<CourseChanges | undefined>;
 
-  constructor(cacheDirectory: string, private readonly origin = "https://api.tigerduck.app") {
+  constructor(cacheDirectory: string, private readonly backend: BackendHttp) {
     this.cache = new LocalCache(join(cacheDirectory, "course-changes", "current.json"), isSavedFeed);
   }
 
@@ -56,7 +57,7 @@ export class CourseChangesFeed {
   private async fetchFeed() {
     const saved = (await this.cache.read().catch(() => undefined))?.data;
     try {
-      const response = await fetch(new URL("/v4/calendar/course-changes", this.origin), {
+      const response = await this.backend.fetch("/v4/calendar/course-changes", {
         headers: saved?.etag ? { "If-None-Match": saved.etag } : undefined,
         redirect: "manual",
         signal: AbortSignal.timeout(10_000),

@@ -49,21 +49,21 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const cacheDirectory = join(userData, "feature-cache");
-  const teachingTerms = new TeachingTerms(cacheDirectory, endpoints.backend);
+  const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
-    new CalendarClient(endpoints),
+    new CalendarClient(backendHttp, endpoints.school),
     school,
   );
-  const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
+  const backend = new BackendSession(userData, app.getVersion(), backendHttp);
   const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
-  const courseChanges = new CourseChangesFeed(cacheDirectory, endpoints.backend);
+  const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
-  const syncClient = new TigerSyncClient(backend, endpoints.backend);
+  const syncClient = new TigerSyncClient(backend, backendHttp);
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
