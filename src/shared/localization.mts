@@ -195,6 +195,7 @@ export const translationKeys = [
   "color_name_green",
   "color_name_cyan",
   "settings_accent_gradient_custom",
+  "settings_accent_gradient_on_widgets",
   "settings_accent_gradient_style_linear",
   "settings_accent_gradient_style_radial",
   "settings_accent_gradient_style_angular",
