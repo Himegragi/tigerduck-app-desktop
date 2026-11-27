@@ -234,6 +234,11 @@ export function HomeAssignments() {
     ];
   }
   const menuRow = menu && visible.find(({ item }) => item.id === menu.id);
+  // A row that leaves the list closes its menu for good, rather than reopening it if the row comes back.
+  const menuGone = menu !== undefined && menuRow === undefined;
+  useEffect(() => {
+    if (menuGone) setMenu(undefined);
+  }, [menuGone]);
 
   return (
     <section className="home-assignments" aria-labelledby="home-assignments-title">
