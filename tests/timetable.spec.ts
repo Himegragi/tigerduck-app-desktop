@@ -1,79 +1,18 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
-import type { RequestListener } from "node:http";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-const courseNo = "CS1234567";
-const semester = "1232";
 const offlineMessage = "Unable to connect. Please check your network connection.";
 
 test.beforeEach(({ backendHandler }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 });
-
-function fakeTimetable(
-  courseName: string,
-  options: { term?: string; closed?: boolean; overlap?: boolean; selectionCookie?: string } = {},
-): RequestListener {
-  const term = options.term ?? semester;
-  const overlappingCourse = "CS2345678";
-  const selectionCookie = options.selectionCookie ?? "selection=yes";
-  const login = fakeSchoolLogin();
-  return async (request, response) => {
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (path === "/course-callback") {
-      response.setHeader("Set-Cookie", `${selectionCookie}; Path=/; Secure; HttpOnly`);
-    }
-    if (path === "/ChooseList/D01/D01") {
-      if (request.headers.cookie !== selectionCookie) {
-        return response.writeHead(302, {
-          location: "https://ssoam2.ntust.edu.tw/account/login?service=courses",
-        }).end();
-      }
-      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
-        <table><tr><th>Course number</th></tr>
-        <tr><td>${courseNo}</td><td>Selected</td></tr>
-        ${options.overlap ? `<tr><td>${overlappingCourse}</td><td>Selected</td></tr>` : ""}
-        </table>
-      `);
-    }
-    if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
-        { Semester: "1241", LoginEnable: false },
-        { Semester: "unrecognized", LoginEnable: true },
-        { Semester: term, LoginEnable: !options.closed },
-        { Semester: "1222", LoginEnable: !options.closed },
-      ]));
-    }
-    if (path === "/QueryCourse/api//courses" && request.method === "POST") {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
-      if (options.overlap && body.CourseNo === overlappingCourse) {
-        return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
-          { Semester: term, CourseNo: overlappingCourse, CourseName: "Networks", Node: "M2", ClassRoomNo: "TR-101" },
-        ]));
-      }
-      if (request.headers["content-type"] !== "application/json" ||
-          body.Semester !== term || body.CourseNo !== courseNo || body.Language !== "en" ||
-          body.OnleyNTUST !== 0) {
-        return response.writeHead(400).end();
-      }
-      const rows = [
-        { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
-        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
-        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
-      ];
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
-    }
-    return login(request, response);
-  };
-}
 
 async function signIn(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
