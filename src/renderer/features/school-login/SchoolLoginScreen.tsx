@@ -2,6 +2,7 @@ import { ChevronLeft, Eye, EyeOff, GraduationCap } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SchoolLoginError } from "../../../shared/desktop-api";
 import type { TranslationKey } from "../../../shared/localization.mjs";
+import { useDeviceSettings } from "../../device-settings";
 import { useMessages } from "../../localization";
 import "./school-login.css";
 import { useScreenCaptureProtection } from "./screen-capture-protection";
@@ -29,7 +30,11 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<SchoolLoginError>();
-  const [tigerSyncEnabled, setTigerSyncEnabled] = useState(true);
+  // Like MacLoginView's switch, it shows and changes this computer's TigerSync setting, which every
+  // sign-out turns off. A choice made before that setting loads is kept for this screen.
+  const storedTigerSync = useDeviceSettings()?.cloudSyncEnabled;
+  const [tigerSyncChoice, setTigerSyncChoice] = useState<boolean>();
+  const tigerSyncEnabled = tigerSyncChoice ?? storedTigerSync ?? true;
   useScreenCaptureProtection();
 
   useEffect(() => {
@@ -109,7 +114,11 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
             {messages.settings_sync_toggle_label}
             <input type="checkbox" role="switch" checked={tigerSyncEnabled} disabled={pending}
               aria-describedby="school-login-tigersync-description"
-              onChange={(event) => setTigerSyncEnabled(event.target.checked)} />
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setTigerSyncChoice(enabled);
+                void window.tigerDuck.setDeviceSetting("cloudSyncEnabled", enabled).catch(() => {});
+              }} />
           </label>
           <p id="school-login-tigersync-description">{messages.settings_sync_brief_description}</p>
         </div>

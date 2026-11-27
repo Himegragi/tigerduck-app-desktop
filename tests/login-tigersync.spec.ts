@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { openSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -101,4 +102,35 @@ test("Check server status opens the TigerDuck status page in the browser", async
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
     .toBe("https://status.tigerduck.app/");
   await expect(login).toBeVisible();
+});
+
+// Like the Mac app's sign-out (SignOutPlan.school), signing out turns TigerSync off for the next
+// sign-in. The switch remembers the student's choice across restarts, as Mac's setting does.
+test("signing out turns Enable TigerSync off for the next sign-in, also after a restart", async ({
+  backendOrigin, schoolHandler, schoolOrigin,
+}, testInfo) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  const options = { systemLanguages: ["en-US"], testEndpoints: { backend: backendOrigin, school: schoolOrigin } };
+  const tigerSyncSwitch = async (page: Page) =>
+    (await loginScreen(page)).getByRole("switch", { name: "Enable TigerSync", exact: true });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await tigerSyncSwitch(page)).toBeChecked();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await signOutInSettings(desktop, page);
+    await expect(await tigerSyncSwitch(page)).not.toBeChecked();
+  }, testInfo, options);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const toggle = await tigerSyncSwitch(page);
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+  }, testInfo, options);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await tigerSyncSwitch(page)).toBeChecked();
+  }, testInfo, options);
 });
