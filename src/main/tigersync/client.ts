@@ -8,6 +8,21 @@ export class TigerSyncError extends Error {
   }
 }
 
+/** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */
+export class TigerSyncNotSignedIn extends Error {
+  constructor() {
+    super("TigerDuck authorization unavailable");
+  }
+}
+
+/** Diagnostic text for a failed TigerSync request, in the spirit of Mac's `PushAPIError` descriptions. */
+export function describeSyncError(error: unknown) {
+  if (error instanceof TigerSyncError) {
+    return `TigerSync server returned HTTP ${error.status}${typeof error.code === "string" ? `: ${error.code}` : ""}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 export interface SyncAccount {
   studentId: string;
   signal: AbortSignal;
@@ -43,7 +58,7 @@ export class TigerSyncClient {
     let authorization = await this.backend.getAuthorization();
     for (let attempt = 0; attempt < 2; attempt++) {
       checkSyncAccount(account);
-      if (authorization?.studentId !== account.studentId) throw new Error("TigerDuck authorization unavailable");
+      if (authorization?.studentId !== account.studentId) throw new TigerSyncNotSignedIn();
       const endpoint = typeof path === "function" ? path(authorization.clientDeviceId) : path;
       const response = await this.http.fetch("/v4" + endpoint, {
         method: options?.method,
