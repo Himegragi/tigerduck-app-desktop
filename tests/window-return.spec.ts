@@ -72,6 +72,8 @@ test("returning to the window shows a mark another device just made", async ({
 test("switching back and forth quickly checks TigerSync once every 10 seconds", async ({
   page, backendHandler, schoolHandler,
 }) => {
+  // Several 1.5-second idle windows of real time add up under load.
+  test.slow();
   await page.clock.install({ time: startTime });
   await page.clock.pauseAt(startTime.getTime() + 1_000);
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
@@ -121,6 +123,8 @@ test("switching back and forth quickly checks TigerSync once every 10 seconds", 
 test("returning to the window refreshes Moodle assignments at most once a minute", async ({
   page, backendHandler, schoolHandler,
 }) => {
+  // Several 1.5-second idle windows of real time add up under load.
+  test.slow();
   await page.clock.install({ time: startTime });
   await page.clock.pauseAt(startTime.getTime() + 1_000);
   const moodleRequests: { at: number }[] = [];
