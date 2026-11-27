@@ -156,11 +156,6 @@
   margin: 0 0 8px;
 }
 
-.bulletin-body {
-  white-space: pre-wrap;
-  line-height: 1.65;
-}
-
 .bulletin-action {
   display: inline-flex;
   align-items: center;

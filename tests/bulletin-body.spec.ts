@@ -108,3 +108,50 @@ test("公告內文的程式碼與危險標記不會被執行", async ({ desktop,
   expect(await browserHandoffs(desktop)).toEqual([]);
   await expect(detail).toBeVisible();
 });
+
+test("公告內文以 Markdown 呈現標題、清單、粗體與表格", async ({ page, backendHandler }) => {
+  serveBulletin(backendHandler, detailWithBody([
+    "## 申請資格",
+    "",
+    "*   低收入戶學生",
+    "+ 中低收入戶學生",
+    "",
+    "**請注意：**逾期不受理。",
+    "",
+    "| 項目 | 金額 |",
+    "| --- | --- |",
+    "| 生活助學金 | 6000 |",
+    "",
+    "![活動海報](https://www.ntust.edu.tw/poster.png)",
+  ].join("\n")));
+
+  const article = (await openBulletin(page)).getByRole("article");
+  await expect(article.getByRole("heading", { name: "申請資格" })).toBeVisible({ timeout: 3000 });
+  await expect(article.getByRole("list")).toHaveCount(1);
+  await expect(article.getByRole("listitem")).toHaveText(["低收入戶學生", "中低收入戶學生"]);
+  await expect(article.getByRole("strong")).toHaveText("請注意：");
+  await expect(article).not.toContainText("**");
+  await expect(article.getByRole("table").getByRole("row", { name: "生活助學金 6000" })).toBeVisible();
+  await expect(article).toContainText("活動海報");
+  await expect(article.getByRole("img")).toHaveCount(0);
+});
+
+test("可以用滑鼠選取公告內文的文字，連結文字也可以", async ({ desktop, page, backendHandler }) => {
+  serveBulletin(backendHandler, detailWithBody(
+    "請在截止前繳交申請表，詳見[申請說明](https://www.ntust.edu.tw/apply)。",
+  ));
+  await recordBrowserHandoffs(desktop);
+
+  const article = (await openBulletin(page)).getByRole("article");
+  const paragraph = article.getByRole("paragraph");
+  await expect(paragraph).toContainText("請在截止前繳交申請表", { timeout: 3000 });
+  const box = (await paragraph.boundingBox())!;
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.up();
+
+  expect(await page.evaluate(() => window.getSelection()?.toString()))
+    .toBe("請在截止前繳交申請表，詳見申請說明。");
+  expect(await browserHandoffs(desktop)).toEqual([]);
+});
