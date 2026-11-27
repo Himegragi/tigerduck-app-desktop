@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -10,10 +11,7 @@ test.use({ systemLanguages: ["en-US"] });
 const startTime = new Date("2026-07-01T10:00:00Z");
 
 async function signInAndOpenAssignments(page: Page) {
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(await signInToSchool(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
   await page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name: "All", exact: true }).click();
 }
@@ -48,7 +46,6 @@ function fakeTigerSync(
 test("returning to the window shows a mark another device just made", async ({
   page, backendHandler, schoolHandler,
 }) => {
-  page.on("console", (m) => { if (m.text().startsWith("DBG")) console.log(m.text()); });
   await page.clock.install({ time: startTime });
   await page.clock.pauseAt(startTime.getTime() + 1_000);
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
@@ -67,6 +64,36 @@ test("returning to the window shows a mark another device just made", async ({
 
   await expect(graph.getByRole("button", { name: "Undo mark as complete", exact: true })).toBeVisible();
   expect(requests.map(({ path }) => path)).toContain("/v4/sync/revision");
+});
+
+test("one return to the window checks TigerSync once", async ({
+  page, desktop, backendHandler, schoolHandler,
+}) => {
+  await page.clock.install({ time: startTime });
+  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  const requests: { at: number; path: string }[] = [];
+  backendHandler.respond = fakeTigerSync({ revision: 1 }, requests);
+  await signInAndOpenAssignments(page);
+  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeVisible();
+  await quiet(requests);
+  const checks = () => requests.filter(({ path }) => path === "/v4/sync/revision").length;
+  const start = checks();
+  await page.clock.fastForward(10_000);
+  await switchAwayAndBack(page);
+  await expect.poll(checks).toBeGreaterThan(start);
+  await quiet(requests);
+  const oneCheck = checks() - start;
+
+  // The operating system tells both the main process and the page when the window gets focus.
+  await page.clock.fastForward(10_000);
+  await desktop.evaluate(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) window.webContents.emit("focus");
+  });
+  await switchAwayAndBack(page);
+  await expect.poll(checks).toBeGreaterThan(start + oneCheck);
+  await quiet(requests);
+  expect(checks()).toBe(start + 2 * oneCheck);
 });
 
 test("switching back and forth quickly checks TigerSync once every 10 seconds", async ({
