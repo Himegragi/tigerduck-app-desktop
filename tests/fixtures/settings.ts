@@ -10,6 +10,7 @@ const tabLabels = {
   account: "settings_section_account",
   tigersync: "cloud_sync_title",
   about: "settings_section_about",
+  other: "settings_section_other_settings",
 } as const;
 
 export type SettingsTab = keyof typeof tabLabels;
