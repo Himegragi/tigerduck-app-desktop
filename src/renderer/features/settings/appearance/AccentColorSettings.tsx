@@ -5,6 +5,7 @@ import { accentPresets, isPresetAccent, whiteReadsOn } from "../../../accent";
 import { useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 import { AccentFill } from "./AccentFill";
+import { AccentGradientEditor } from "./AccentGradientEditor";
 import "./accent-settings.css";
 
 // Mac's colour wheel around the custom swatch (`CustomAccentButton.wheel`).
@@ -15,6 +16,7 @@ export function AccentColorSettings() {
   const messages = useMessages();
   const accent = useDeviceSettings()?.accent;
   const [saveFailed, setSaveFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const headingId = useId();
 
   async function changeAccent(next: Accent) {
@@ -55,6 +57,7 @@ export function AccentColorSettings() {
           aria-pressed={customSelected}
           disabled={!accent}
           style={{ background: wheel }}
+          onClick={() => setEditing(true)}
         >
           {accent && <AccentFill accent={accent} className="accent-custom-fill" />}
           {customSelected && (
@@ -63,6 +66,16 @@ export function AccentColorSettings() {
         </button>
       </div>
       {saveFailed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
+      {editing && accent && (
+        <AccentGradientEditor
+          accent={accent}
+          onClose={() => setEditing(false)}
+          onApply={(next) => {
+            setEditing(false);
+            void changeAccent(next);
+          }}
+        />
+      )}
     </section>
   );
 }
