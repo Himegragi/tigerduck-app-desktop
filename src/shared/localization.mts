@@ -179,6 +179,7 @@ export const translationKeys = [
   "settings_color_theme",
   "settings_delete_account",
   "settings_feedback_bug_report",
+  "settings_home_full_due_date",
   "settings_language",
   "settings_official_website",
   "settings_privacy_policy",
