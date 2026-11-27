@@ -35,6 +35,27 @@ test("a retired app version asks the student to update from the TigerDuck websit
   await expect(alert).toHaveCount(0);
 });
 
+test("only the main window asks to update, not the settings window", async ({ desktop, page, backendHandler }) => {
+  backendHandler.respond = (_request, response) => respondJson(response, 410, {
+    error: "app_version_retired",
+    message: "This app version is no longer supported.",
+  });
+
+  await skipStartupLogin(page, "Skip for now");
+  const alert = page.getByRole("alertdialog", { name: "Update Required" });
+  await expect(alert).toBeVisible({ timeout: 3000 });
+
+  const opened = desktop.waitForEvent("window");
+  await page.keyboard.press("Control+Comma");
+  const settings = await opened;
+  await expect(settings.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  // Let the settings window learn the app needs an update and render once more before looking.
+  expect(await settings.evaluate(() => window.tigerDuck.getUpdateRequired())).toBe(true);
+  await settings.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+  await expect(alert).toBeVisible();
+});
+
 const sampleBulletin = {
   id: 105,
   title: "Living allowance",
