@@ -78,3 +78,37 @@ test("today's classes use the student's course display name and colour", async (
   await expect(row).toHaveText(/^08:10\s*Software Lab\s*NOW$/);
   await expect(row).toHaveCSS("background-color", "rgb(218, 85, 20)");
 });
+
+test("the Today card lists at most six classes and counts the rest", async ({ page, schoolHandler }) => {
+  const extraCourses = ["3", "4", "5", "6", "7", "8"].map((period) => ({
+    courseNo: `GE110000${period}`, courseName: `Elective ${period}`, node: `M${period}`, room: `TR-30${period}`,
+  }));
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses });
+  await page.clock.setFixedTime(`${monday}T07:00:00+08:00`);
+  await signIn(page);
+
+  const card = todayCard(page);
+  await expect(card.getByRole("listitem")).toHaveText([
+    /^08:10\s*Software Engineering$/, /^10:20\s*Elective 3$/, /^11:20\s*Elective 4$/,
+    /^12:20\s*Elective 5$/, /^13:20\s*Elective 6$/, /^14:20\s*Elective 7$/,
+  ]);
+  await expect(card.getByText("+1 more", { exact: true })).toBeVisible();
+});
+
+test.describe("Traditional Chinese", () => {
+  test.use({ systemLanguages: ["zh-TW"] });
+
+  test("the Today card uses the Apple app's Traditional Chinese wording", async ({ page, schoolHandler }) => {
+    const extraCourses = ["3", "4", "5", "6", "7", "8", "9"].map((period) => ({
+      courseNo: `GE110000${period}`, courseName: `Elective ${period}`, node: `M${period}`, room: `TR-30${period}`,
+    }));
+    schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses, language: "zh" });
+    await page.clock.setFixedTime(`${monday}T08:30:00+08:00`);
+    await signInToSchool(page);
+
+    await expect(page.getByRole("heading", { name: "今日課程", exact: true })).toBeVisible();
+    const card = page.getByRole("region", { name: "今天", exact: true });
+    await expect(card.getByRole("listitem").first()).toContainText("進行中");
+    await expect(card.getByText("還有 2 個", { exact: true })).toBeVisible();
+  });
+});

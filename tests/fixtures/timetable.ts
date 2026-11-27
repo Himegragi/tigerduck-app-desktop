@@ -24,6 +24,8 @@ export function fakeTimetable(
     overlap?: boolean;
     selectionCookie?: string;
     extraCourses?: ExtraCourse[];
+    /** The course language the app must request, which follows its display language. */
+    language?: "en" | "zh";
   } = {},
 ): RequestListener {
   const courseNo = timetableCourseNo;
@@ -70,7 +72,7 @@ export function fakeTimetable(
       }
       const extra = extraCourses.find((course) => course.courseNo === body.CourseNo);
       if (request.headers["content-type"] !== "application/json" ||
-          body.Semester !== term || (body.CourseNo !== courseNo && !extra) || body.Language !== "en" ||
+          body.Semester !== term || (body.CourseNo !== courseNo && !extra) || body.Language !== (options.language ?? "en") ||
           body.OnleyNTUST !== 0) {
         return response.writeHead(400).end();
       }
