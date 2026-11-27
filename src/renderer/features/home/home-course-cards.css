@@ -1,0 +1,152 @@
+.home-courses {
+  display: grid;
+  gap: 12px;
+}
+
+.home-section-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.home-course-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.home-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 160px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+
+.home-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.home-card-title svg,
+.home-card-empty svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-card-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 80px;
+  margin: 0;
+  color: var(--muted);
+}
+
+.today-classes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-class {
+  --course-color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--course-color) 10%, transparent);
+}
+
+.today-class-bar {
+  flex: none;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--course-color);
+}
+
+.today-class time {
+  flex: none;
+  width: 48px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-class-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-class-room {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--course-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.today-class-room svg {
+  width: 12px;
+  height: 12px;
+}
+
+.today-class-live .today-class-room {
+  color: inherit;
+}
+
+.today-class-live {
+  background: var(--course-color);
+  color: var(--surface);
+}
+
+.today-class-live .today-class-bar {
+  background: var(--surface);
+}
+
+.today-class-live time {
+  color: inherit;
+}
+
+.today-class-now {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--course-color);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.today-class-past {
+  opacity: 0.45;
+}
+
+.home-card-more {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 760px) {
+  .home-course-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

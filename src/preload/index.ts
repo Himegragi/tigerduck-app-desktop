@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
+import type { DeviceSettings } from "../shared/device-settings";
 import type { Localization } from "../shared/localization.mjs";
 import type { TlsPinPrompt } from "../shared/tls-pins";
 
@@ -13,6 +14,13 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
   },
   openSettingsWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openSettingsWindow),
+  getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
+  setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
+  onDeviceSettingsChanged: (listener) => {
+    const notify = (_event: unknown, settings: DeviceSettings) => listener(settings);
+    ipcRenderer.on(IPC_CHANNELS.deviceSettingsChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.deviceSettingsChanged, notify);
+  },
   getUpdateRequired: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateRequired),
   onUpdateRequired: (listener) => {
     const notify = () => listener();
@@ -28,6 +36,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.tlsPinPromptChanged, notify);
   },
   answerTlsPinPrompt: (id, proceed) => ipcRenderer.invoke(IPC_CHANNELS.answerTlsPinPrompt, id, proceed),
+  openServerStatus: () => ipcRenderer.invoke(IPC_CHANNELS.openServerStatus),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
@@ -37,7 +46,8 @@ const api: DesktopApi = {
   openBulletinLink: (url) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinLink, url),
   getReadBulletinIds: () => ipcRenderer.invoke(IPC_CHANNELS.getReadBulletinIds),
   setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
-  signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
+  signInToSchool: (studentId, password, tigerSyncEnabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password, tigerSyncEnabled),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),

@@ -4,6 +4,7 @@ import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBullet
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
+import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
@@ -15,6 +16,9 @@ export const IPC_CHANNELS = {
   setAppLanguage: "app:set-language",
   localizationChanged: "app:localization-changed",
   openSettingsWindow: "app:open-settings-window",
+  getDeviceSettings: "app:get-device-settings",
+  setDeviceSetting: "app:set-device-setting",
+  deviceSettingsChanged: "app:device-settings-changed",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   openTigerDuckWebsite: "app:open-website",
@@ -22,6 +26,7 @@ export const IPC_CHANNELS = {
   getTlsPinPrompt: "tls-pins:get-prompt",
   tlsPinPromptChanged: "tls-pins:prompt-changed",
   answerTlsPinPrompt: "tls-pins:answer-prompt",
+  openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -77,6 +82,9 @@ export interface DesktopApi {
   setAppLanguage(language: string): Promise<Localization>;
   onLocalizationChanged(listener: (localization: Localization) => void): () => void;
   openSettingsWindow(): Promise<void>;
+  getDeviceSettings(): Promise<DeviceSettings>;
+  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
+  onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   openTigerDuckWebsite(): Promise<void>;
@@ -85,6 +93,7 @@ export interface DesktopApi {
   onTlsPinPromptChanged(listener: (prompt: TlsPinPrompt | null) => void): () => void;
   /** Resolves whether the app should refresh as when the student returns to it. */
   answerTlsPinPrompt(id: number, proceed: boolean): Promise<boolean>;
+  openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;
@@ -94,7 +103,8 @@ export interface DesktopApi {
   openBulletinLink(url: string): Promise<void>;
   getReadBulletinIds(): Promise<number[]>;
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
-  signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
+  /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
+  signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;

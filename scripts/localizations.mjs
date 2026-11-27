@@ -3,7 +3,7 @@ import { URL } from "node:url";
 import { developmentLocale, translationKeys } from "../src/shared/localization.mts";
 
 const minimumLocales = 60;
-const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start"]);
+const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "settings_sync_toggle_label"]);
 // These warnings explain desktop credential storage and incomplete local cleanup.
 const desktopWarningKeys = new Set(["desktop_school_password_not_saved", "desktop_sign_out_failed"]);
 
