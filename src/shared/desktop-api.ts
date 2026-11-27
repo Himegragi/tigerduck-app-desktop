@@ -20,6 +20,7 @@ export const IPC_CHANNELS = {
   openTigerDuckWebsite: "app:open-website",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
+  openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -80,6 +81,7 @@ export interface DesktopApi {
   openTigerDuckWebsite(): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
+  openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;
@@ -89,7 +91,8 @@ export interface DesktopApi {
   openBulletinLink(url: string): Promise<void>;
   getReadBulletinIds(): Promise<number[]>;
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
-  signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
+  /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
+  signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;
