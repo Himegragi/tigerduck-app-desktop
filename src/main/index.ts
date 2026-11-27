@@ -1,5 +1,6 @@
 import { app, Menu } from "electron";
 import { checkForAppUpdate } from "./app-updates";
+import { followColorTheme } from "./color-theme";
 import { DeviceSettingsStore, registerDeviceSettingsIpc } from "./device-settings";
 import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
@@ -15,6 +16,7 @@ app.on("window-all-closed", () => app.quit());
 async function openWindow() {
   await app.whenReady();
   const [localization, deviceSettings] = await Promise.all([AppLocalization.load(), DeviceSettingsStore.load()]);
+  followColorTheme(deviceSettings);
   Menu.setApplicationMenu(null);
 
   const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
