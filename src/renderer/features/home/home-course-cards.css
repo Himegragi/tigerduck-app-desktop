@@ -27,6 +27,22 @@
   background: var(--sidebar);
 }
 
+/* A soft wash of the accent gradient behind the card's content, so the text stays readable. */
+.home-course-cards-gradient .home-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.home-course-cards-gradient .home-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent-fill);
+  opacity: 0.16;
+}
+
 .home-card-title {
   display: flex;
   align-items: center;
