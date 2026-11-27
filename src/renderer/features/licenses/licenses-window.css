@@ -1,0 +1,133 @@
+/* Mac's split view: a list column between 200 and 320 points wide (ideally 240), then the detail. */
+.licenses-window {
+  display: grid;
+  grid-template-columns: clamp(200px, 27vw, 320px) minmax(0, 1fr);
+  height: 100vh;
+}
+
+.licenses-list {
+  overflow-y: auto;
+  padding: 10px 8px;
+  background: var(--sidebar);
+  border-inline-end: 1px solid var(--border);
+}
+
+.licenses-list h2 {
+  margin: 14px 8px 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.licenses-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.licenses-list button {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.licenses-list button:hover {
+  background: var(--hover);
+}
+
+.licenses-list button[aria-current="true"] {
+  background: var(--selected);
+}
+
+.licenses-list button:focus-visible,
+.license-website:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.license-row-caption {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.license-detail {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  overflow-y: auto;
+  padding: 20px;
+  font-size: 0.9rem;
+  user-select: text;
+}
+
+.license-detail p {
+  margin: 0;
+}
+
+.license-heading {
+  display: grid;
+  gap: 4px;
+}
+
+.license-heading h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.license-heading p {
+  color: var(--muted);
+}
+
+.license-detail h3 {
+  margin: 8px 0 0;
+  font-size: 1rem;
+}
+
+.license-website {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.license-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.license-markdown {
+  overflow-wrap: anywhere;
+}
+
+.license-markdown > :first-child {
+  margin-block-start: 0;
+}
+
+/* A licence file's own headings stay below the file name's. */
+.license-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1em 0.4em;
+  font-size: 0.95rem;
+}
+
+.license-markdown p {
+  margin-block: 0.6em 0;
+}
+
+.licenses-unavailable {
+  margin: 20px;
+  color: var(--muted);
+}

@@ -14,6 +14,9 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
   },
   openSettingsWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openSettingsWindow),
+  openLicensesWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openLicensesWindow),
+  getLicenses: () => ipcRenderer.invoke(IPC_CHANNELS.getLicenses),
+  openLicenseWebsite: (identity) => ipcRenderer.invoke(IPC_CHANNELS.openLicenseWebsite, identity),
   getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
   setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
   onDeviceSettingsChanged: (listener) => {

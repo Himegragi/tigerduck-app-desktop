@@ -5,6 +5,7 @@ import { followColorTheme } from "./color-theme";
 import { DeviceSettingsStore, registerDeviceSettingsIpc } from "./device-settings";
 import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
+import { registerLicensesIpc } from "./licenses";
 import { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, trustTestCertificateAuthority } from "./network-endpoints";
 
@@ -27,6 +28,7 @@ async function openWindow() {
   const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
   registerDesktopIpc(windows, localization, backendEndpoint);
   registerDeviceSettingsIpc(windows, deviceSettings);
+  registerLicensesIpc(windows);
   if (TIGERDUCK_TEST_BUILD) {
     Reflect.set(globalThis, "TIGERDUCK_TEST_OPEN_WINDOW", () => windows.open("main"));
   }

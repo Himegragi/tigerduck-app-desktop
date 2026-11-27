@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight, SquareArrowUpRight } from "lucide-react";
+import { AppWindow, ArrowUpRight, ChevronRight, SquareArrowUpRight } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { AboutLink } from "../../../../shared/about-links";
 import type { TranslationKey } from "../../../../shared/localization.mjs";
@@ -61,6 +61,13 @@ export function AboutSettings() {
               </button>
             </li>
           ))}
+          <li>
+            {/* Mac opens its licences window from here, marked with a window rather than a browser arrow. */}
+            <button type="button" className="about-link" onClick={() => open(() => window.tigerDuck.openLicensesWindow())}>
+              {messages.settings_open_source_licenses}
+              <AppWindow size={14} aria-hidden="true" />
+            </button>
+          </li>
         </ul>
       </section>
       <section className="settings-section">

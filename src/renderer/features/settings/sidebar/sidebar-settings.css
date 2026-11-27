@@ -1,0 +1,87 @@
+.sidebar-settings-description {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+/* Mac: the two lists side by side, each at least 240 wide, at least 280 tall together. */
+.sidebar-settings-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 1fr));
+  gap: 16px;
+  min-block-size: 280px;
+}
+
+.settings-section .sidebar-settings-list h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px 4px;
+  color: inherit;
+  font-size: 0.95rem;
+}
+
+.sidebar-settings-empty {
+  margin: 4px 0 0 4px;
+  color: var(--muted);
+}
+
+.sidebar-settings-list ul {
+  min-block-size: 220px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.sidebar-settings-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+}
+
+.sidebar-settings-feature,
+.sidebar-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-settings-actions {
+  gap: 2px;
+}
+
+.sidebar-settings-actions button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.sidebar-settings-actions button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.sidebar-settings-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sidebar-settings-actions button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sidebar-settings-remove button {
+  color: light-dark(#b52c37, #ff8890);
+}
+
+.sidebar-settings-pin button {
+  color: var(--accent);
+}
