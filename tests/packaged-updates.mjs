@@ -33,6 +33,7 @@ const currentBuild = join(scratch, "current");
 const nextBuild = join(scratch, "next");
 const executable = join(installDir, windows ? `${productName}.exe` : artifact(oldVersion));
 const uninstaller = join(installDir, `Uninstall ${productName}.exe`);
+const appResources = join(installDir, "resources", "app.asar");
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -193,7 +194,8 @@ try {
   await verifyUpdate("differential");
   if (windows) {
     const started = Date.now();
-    await exec(uninstaller, ["/S"], { timeout: 60_000 });
+    await uninstallWindows();
+    await rm(installDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
     await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
     await installOldVersion();
     omitOldBlockmap = true;
@@ -206,7 +208,7 @@ try {
   if (windows) {
     try {
       const installed = await access(uninstaller).then(() => true, () => false);
-      if (installed) await exec(uninstaller, ["/S"], { timeout: 60_000 });
+      if (installed) await uninstallWindows();
     } catch (error) {
       console.error("Could not uninstall update test app", error);
       process.exitCode = 1;
@@ -224,6 +226,15 @@ try {
     console.error("Could not remove update test scratch directory", error);
     process.exitCode = 1;
   }
+}
+
+async function uninstallWindows() {
+  // NSIS runs in place with _?= as the last, unquoted argument.
+  await exec(uninstaller, ["/S", `_?=${installDir}`], {
+    windowsVerbatimArguments: true,
+    timeout: 60_000,
+  });
+  await assert.rejects(access(appResources), { code: "ENOENT" }, "The uninstaller returned before removing the app");
 }
 
 async function installOldVersion() {
