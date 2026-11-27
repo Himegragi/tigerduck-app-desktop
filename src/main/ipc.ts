@@ -136,6 +136,12 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
   });
+  // The screen asks for itself, so the protection follows the window that shows it.
+  ipcMain.handle(IPC_CHANNELS.setScreenCaptureProtected, (event, ...args: unknown[]) => {
+    if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
+    if (args.length !== 1 || typeof args[0] !== "boolean") throw new Error("Invalid screen capture request");
+    windows.setScreenCaptureProtected(event.sender, args[0]);
+  });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
     return bulletinCache.readList();

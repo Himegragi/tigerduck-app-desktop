@@ -51,6 +51,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "setAppLanguage",
       "setAssignmentPersonalMark",
       "setBulletinsRead",
+      "setScreenCaptureProtected",
       "setTigerSyncPreferences",
       "signInToSchool",
       "signOut",

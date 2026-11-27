@@ -94,6 +94,14 @@ export class DesktopWindows {
     }
   }
 
+  /**
+   * Keeps screenshots and recordings from showing the window's contents, like the Mac app's
+   * screen-capture protection. Best effort: Linux has no such protection, and Electron ignores it there.
+   */
+  setScreenCaptureProtected(contents: WebContents, isProtected: boolean) {
+    BrowserWindow.fromWebContents(contents)?.setContentProtection(isProtected);
+  }
+
   onAllClosed(listener: () => void) {
     this.closedListeners.add(listener);
   }

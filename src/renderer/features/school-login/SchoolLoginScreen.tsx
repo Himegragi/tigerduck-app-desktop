@@ -4,6 +4,7 @@ import type { SchoolLoginError, SchoolLoginSuccess } from "../../../shared/deskt
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { useMessages } from "../../localization";
 import "./school-login.css";
+import { useScreenCaptureProtection } from "./screen-capture-protection";
 
 const errorKeys: Record<SchoolLoginError, TranslationKey> = {
   "invalid-credentials": "error_sso_sign_in_failed",
@@ -28,6 +29,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<SchoolLoginError>();
+  useScreenCaptureProtection();
 
   useEffect(() => {
     (initialStudentId ? password.current : studentId.current)?.focus();
