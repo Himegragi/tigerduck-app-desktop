@@ -117,7 +117,6 @@
   flex: 1;
   min-height: 0;
   contain: size;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -137,10 +136,6 @@
 .bulletin-list,
 .bulletin-detail {
   overflow: auto;
-}
-
-.bulletin-list {
-  border-inline-end: 1px solid var(--border);
 }
 
 .bulletin-detail {
