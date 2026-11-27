@@ -1,7 +1,8 @@
 import type { RequestListener } from "node:http";
 import { createHash, generateKeyPairSync, X509Certificate } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { access } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { version } from "../package.json";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -110,6 +111,49 @@ test.describe("without a pin document", () => {
       await expect(page.getByRole("status")).toHaveText(signedIn);
     }, testInfo, desktopOptions);
   });
+
+  test("keeps a newer saved pin document it could not read at launch over an older one fetched later", async ({
+    schoolHandler, backendHandler, testTls, desktopOptions,
+  }, testInfo) => {
+    recordSchool(schoolHandler);
+    const login = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    backendHandler.respond = login;
+    const older = testTls.signPins({ pinSets: [ntustPins(unusedPin())] });
+    const newer = testTls.signPins({ pinSets: [ntustPins(spkiPin(testTls.authority.certificate))] });
+    const file = desktopProfilePath(testInfo, "tls-pins", "document.json");
+    testTls.pinDocument = newer;
+    await withDesktop(() => saved(testInfo, "tls-pins", "document.json"), testInfo, desktopOptions);
+    testTls.pinDocument = undefined;
+
+    // The saved copy cannot be read while the app launches, and becomes readable before the
+    // server answers with an older document.
+    const stored = await readFile(file, "utf8");
+    await rm(file);
+    await mkdir(file);
+    const { promise: requested, resolve: request } = Promise.withResolvers<void>();
+    const { promise: answer, resolve: release } = Promise.withResolvers<void>();
+    backendHandler.respond = (request_, response) => {
+      if (request_.url !== pinDocumentPath) return login(request_, response);
+      request();
+      void answer.then(() => response.writeHead(200, { "content-type": "application/json" }).end(older));
+    };
+    await withDesktop(async (desktop) => {
+      await requested;
+      await rm(file, { recursive: true });
+      await writeFile(file, stored);
+      release();
+      const page = await desktop.firstWindow();
+      // The older document refuses the school, so it has been read by the time this shows.
+      await expect((await signInToSchool(page)).getByRole("alert")).toHaveText(unreachable);
+    }, testInfo, desktopOptions);
+
+    backendHandler.respond = login;
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await expect(page.getByRole("status")).toHaveText(signedIn);
+    }, testInfo, desktopOptions);
+  });
 });
 
 test.describe("a pin document signed by a key the app does not know", () => {
@@ -209,6 +253,31 @@ test.describe("a changed school certificate", () => {
       await signInToSchool(page);
       await expect(page.getByRole("status")).toHaveText(signedIn);
       await expect(certificateChanged(page)).toHaveCount(0);
+    }, testInfo, desktopOptions);
+  });
+
+  test("Continue keeps acceptances the app could not read at launch", async ({
+    schoolHandler, backendHandler, desktopOptions,
+  }, testInfo) => {
+    recordSchool(schoolHandler);
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const file = desktopProfilePath(testInfo, "tls-pins", "acceptances.json");
+    const earlier = { setId: "ntust", spkis: [unusedPin()], buildNumber: version, acceptedAt: new Date().toISOString() };
+    // The saved acceptances cannot be read while the app launches, and become readable before Continue.
+    await mkdir(file, { recursive: true });
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await expect(certificateChanged(page)).toBeVisible();
+      await rm(file, { recursive: true });
+      await writeFile(file, JSON.stringify({ data: [earlier], lastUpdatedAt: earlier.acceptedAt }));
+      await certificateChanged(page).getByRole("button", { name: "Continue", exact: true }).click();
+      await expect(certificateChanged(page)).toHaveCount(0);
+
+      await expect.poll(async () => {
+        const { data } = JSON.parse(await readFile(file, "utf8")) as { data: { spkis: string[] }[] };
+        return data.map(({ spkis }) => spkis);
+      }).toEqual([earlier.spkis, [expect.any(String)]]);
     }, testInfo, desktopOptions);
   });
 

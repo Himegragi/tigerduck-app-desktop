@@ -445,10 +445,15 @@ export class SchoolTlsPins {
       if (!this.isPromptable(mismatch)) return false;
       const fresh = mismatch.acceptedSpkis.filter((spki) => !policy.set.pins.has(spki));
       if (fresh.length) {
-        this.acceptances = [...this.acceptances, {
+        const acceptance = {
           setId: mismatch.setId, spkis: fresh, buildNumber: this.buildNumber, acceptedAt: new Date().toISOString(),
-        }];
-        void this.acceptanceCache.write(this.acceptances).catch(() => {});
+        };
+        this.acceptances = [...this.acceptances, acceptance];
+        // Adds to the stored list read again now, since the list read at launch may have failed.
+        // A list that still cannot be read is left as it is.
+        void this.acceptanceCache.update((stored = []) => [
+          ...stored.filter((entry) => entry.buildNumber === this.buildNumber), acceptance,
+        ]).catch(() => {});
       }
     }
     return true;
@@ -529,7 +534,12 @@ export class SchoolTlsPins {
     }
     if (held?.serial === document.serial) return;
     this.document = document;
-    void this.documentCache.write(envelope).catch(() => {});
+    // The copy read at launch may have failed, so the saved one is read again: a newer saved
+    // document is never replaced, and one that still cannot be read is left as it is.
+    void this.documentCache.update((stored) => {
+      const saved = stored === undefined ? undefined : verifyDocument(stored, this.keys);
+      return saved && saved.serial >= document.serial ? undefined : envelope;
+    }).catch(() => {});
     // A prompt the new pins no longer allow closes unanswered.
     if (this.prompt && !this.isPromptable(this.prompt)) this.setPrompt(undefined);
   }
