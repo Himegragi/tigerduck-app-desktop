@@ -6,6 +6,12 @@ export const aboutLinks = [
   "feedback",
   "privacy-policy",
   "delete-account",
+  "source-organization",
+  "source-apple",
+  "source-android",
+  "source-translation",
+  "source-name-abbr",
+  "source-web",
 ] as const;
 
 export type AboutLink = (typeof aboutLinks)[number];
