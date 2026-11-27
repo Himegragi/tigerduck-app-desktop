@@ -218,8 +218,7 @@ test("without a network the Today card shows the saved timetable after a relaunc
   schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.clock.setFixedTime(`${monday}T08:30:00+08:00`);
-    await page.reload();
+    await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
     await expect(todayCard(page).getByRole("listitem")).toHaveText([/^08:10\s*Software Engineering\s*NOW$/]);
   }, testInfo, options);
 });
