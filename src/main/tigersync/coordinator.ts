@@ -4,6 +4,7 @@ import { syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
 import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
+import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import { checkSyncAccount, type SyncAccount, type TigerSyncClient } from "./client";
 import type { CourseSync } from "./courses";
@@ -24,6 +25,7 @@ export class TigerSyncCoordinator {
     private readonly settings: TigerSyncSettings,
     private readonly courses: CourseSync,
     private readonly marks: AssignmentMarkSync,
+    private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
@@ -67,6 +69,13 @@ export class TigerSyncCoordinator {
 
     const controller = new AbortController();
     this.pending = controller;
+    // A pass that reaches the server counts as synced, like the Mac app's sync result; one cancelled
+    // by sign-out or a settings change reports nothing.
+    let outcome: SyncOutcome = null;
+    await this.status.track("tigerSync", () => this.pass(session, controller, (reached) => { outcome = reached; }), () => outcome);
+  }
+
+  private async pass(session: SchoolSession, controller: AbortController, report: (outcome: SyncOutcome) => void) {
     const account: SyncAccount = {
       studentId: session.studentId,
       signal: controller.signal,
@@ -77,8 +86,14 @@ export class TigerSyncCoordinator {
       checkSyncAccount(account);
       const connection = session.connection;
       if (!connection) return;
-      await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
+      try {
+        await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
+      } catch (error) {
+        if (account.isCurrent()) report({ error: net.isOnline() ? "failed" : "offline" });
+        throw error;
+      }
       checkSyncAccount(account);
+      report({ ok: true });
       const value = JSON.stringify(preferences);
       if (this.reported?.session !== session || this.reported.preferences !== value) {
         try {
