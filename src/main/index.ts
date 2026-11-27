@@ -19,7 +19,9 @@ async function openWindow() {
     Reflect.set(globalThis, "TIGERDUCK_TEST_OPEN_WINDOW", () => windows.open("main"));
   }
 
-  await windows.open("main");
+  const main = await windows.open("main");
+  // Closing the main window ends the app, closing any settings window with it.
+  main.once("closed", () => app.quit());
   void checkForAppUpdate();
 }
 

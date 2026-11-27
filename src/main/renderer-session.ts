@@ -1,13 +1,12 @@
 import { protocol, session } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { desktopPages as pages, type DesktopPage } from "../shared/desktop-pages";
 
 const scheme = "tigerduck";
 const origin = `${scheme}://desktop`;
 
-// Every desktop window loads one of these pages. They all serve the same renderer bundle.
-const pages = { main: "index.html" } as const;
-export type DesktopPage = keyof typeof pages;
+export type { DesktopPage };
 
 export function desktopPageUrl(page: DesktopPage) {
   return `${origin}/${pages[page]}`;

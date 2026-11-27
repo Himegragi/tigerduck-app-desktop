@@ -76,10 +76,13 @@ test("在一個視窗改語言，所有開著的視窗都跟著更新", async ({
   await expect(await loginScreen(page)).toBeVisible();
   const second = await openAnotherDesktopWindow(desktop);
   await skipStartupLogin(second);
-  await second.getByRole("button", { name: "設定", exact: true }).click();
+  const opened = desktop.waitForEvent("window");
+  await second.keyboard.press("Control+Comma");
+  const settings = await opened;
 
-  await second.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
-  await expect(second.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await settings.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
+  await expect(settings.getByRole("tab", { name: "General" })).toBeVisible();
+  await expect(second.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("main", { name: "Sign in with your NTUST SSO account" })).toBeVisible();
 });
