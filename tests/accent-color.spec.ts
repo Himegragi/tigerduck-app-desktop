@@ -188,7 +188,7 @@ test("自訂漸層按取消或 Esc 不會改變主題色", async ({ desktop, pag
   await expect(stopHexes(customEditor(settings))).toHaveText(["#007AFF"]);
 });
 
-test("自訂漸層最多五個顏色，可移除、拖曳排序與換樣式", async ({ desktop, page }) => {
+test("自訂漸層最多五個顏色，可移除、拖曳排序與換樣式", { tag: "@mouse-drag" }, async ({ desktop, page }) => {
   await showAppAppearance(page);
   await skipStartupLogin(page);
   const settings = await openAppearanceSettings(desktop, page);

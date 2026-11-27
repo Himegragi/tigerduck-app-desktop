@@ -138,7 +138,7 @@ test("公告內文以 Markdown 呈現標題、清單、粗體與表格", async (
   await expect(article.getByRole("img")).toHaveCount(0);
 });
 
-test("可以用滑鼠選取公告內文的文字，連結文字也可以", async ({ desktop, page, backendHandler }) => {
+test("可以用滑鼠選取公告內文的文字，連結文字也可以", { tag: "@mouse-drag" }, async ({ desktop, page, backendHandler }) => {
   serveBulletin(backendHandler, detailWithBody(
     "請在截止前繳交申請表，詳見[申請說明](https://www.ntust.edu.tw/apply)。",
   ));

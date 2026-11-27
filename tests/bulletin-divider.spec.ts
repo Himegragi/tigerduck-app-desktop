@@ -53,7 +53,7 @@ async function dragBy(page: Page, divider: Locator, offset: number) {
   await page.mouse.up();
 }
 
-test("拖曳公告列表與內容間的分隔線可調整兩邊寬度，列表寬度介於 260 與 340", async ({ page, backendHandler }) => {
+test("拖曳公告列表與內容間的分隔線可調整兩邊寬度，列表寬度介於 260 與 340", { tag: "@mouse-drag" }, async ({ page, backendHandler }) => {
   const { list, detail, divider } = await openBulletins(page, backendHandler);
   await expect(divider).toHaveCount(1);
   expect(await width(list)).toBeCloseTo(300, 0);
@@ -72,7 +72,7 @@ test("拖曳公告列表與內容間的分隔線可調整兩邊寬度，列表�
   expect(await width(detail)).toBeCloseTo(total - 260, 0);
 });
 
-test("視窗變窄時公告內容至少保留 420 寬，列表不小於 260", async ({ desktop, page, backendHandler }) => {
+test("視窗變窄時公告內容至少保留 420 寬，列表不小於 260", { tag: "@mouse-drag" }, async ({ desktop, page, backendHandler }) => {
   const { list, detail, divider } = await openBulletins(page, backendHandler);
   await dragBy(page, divider, 100);
   expect(await width(list)).toBeCloseTo(340, 0);
