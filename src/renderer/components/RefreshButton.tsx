@@ -1,12 +1,34 @@
 import { RefreshCw } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { useMessages } from "../localization";
 import "./refresh-button.css";
 
-/** The toolbar's Refresh button, next to the status dot as on the Mac app. */
+/**
+ * The toolbar's Refresh button, next to the status dot as on the Mac app. Like the Mac button's ⌘R,
+ * Ctrl+R presses it while it is on screen and enabled.
+ */
 export function RefreshButton({ disabled, onRefresh }: { disabled: boolean; onRefresh: () => void }) {
   const messages = useMessages();
+  const button = useRef<HTMLButtonElement>(null);
+  const latest = useRef(onRefresh);
+  useEffect(() => {
+    latest.current = onRefresh;
+  });
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "r" || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      event.preventDefault();
+      // The sign-in screen hides the page underneath, and with it this button.
+      const current = button.current;
+      if (event.repeat || !current || current.disabled || !current.checkVisibility()) return;
+      latest.current();
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   return (
     <button
+      ref={button}
       type="button"
       className="refresh-button"
       aria-label={messages.desktop_action_refresh}

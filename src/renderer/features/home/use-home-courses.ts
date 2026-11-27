@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { CalendarEvent } from "../../../shared/calendar";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { Timetable, TimetableRefresh } from "../../../shared/timetable";
+import { useGlobalRefresh, type GlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { useCourseChanges } from "../timetable/useCourseChanges";
 import { classSlotsOn, isClassDay, type ClassSlot } from "./class-slots";
@@ -24,22 +25,27 @@ export function useHomeCourses(): HomeCourses {
   const language = courseLanguage(locale);
   const [timetable, setTimetable] = useState<Timetable>();
   const [overrides, setOverrides] = useState<CourseOverrides>();
-  const changes = useCourseChanges(0);
+  const changes = useCourseChanges();
   const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
+  // Undefined for the first load, then the latest global refresh.
+  const [refresh, setRefresh] = useState<GlobalRefresh>();
+  useGlobalRefresh(setRefresh);
 
   useEffect(() => {
     let active = true;
     async function load() {
-      const cached = await window.tigerDuck.getCachedTimetable().catch(() => undefined);
-      if (!active) return;
-      if (cached) setTimetable(cached.data);
-      const result = await window.tigerDuck.refreshTimetable()
+      if (!refresh) {
+        const cached = await window.tigerDuck.getCachedTimetable().catch(() => undefined);
+        if (!active) return;
+        if (cached) setTimetable(cached.data);
+      }
+      const result = await (refresh?.timetable ?? window.tigerDuck.refreshTimetable())
         .catch((): TimetableRefresh => ({ status: "unavailable" }));
       if (active && result.status === "updated") setTimetable(result.snapshot.data);
     }
     void load();
     return () => { active = false; };
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     let active = true;
@@ -50,15 +56,17 @@ export function useHomeCourses(): HomeCourses {
   useEffect(() => {
     let active = true;
     async function load() {
-      const cached = await window.tigerDuck.getCachedCalendar().catch(() => undefined);
-      if (!active) return;
-      if (cached) setCalendar(cached.data);
-      const result = await window.tigerDuck.refreshCalendar().catch(() => undefined);
+      if (!refresh) {
+        const cached = await window.tigerDuck.getCachedCalendar().catch(() => undefined);
+        if (!active) return;
+        if (cached) setCalendar(cached.data);
+      }
+      const result = await (refresh?.calendar ?? window.tigerDuck.refreshCalendar()).catch(() => undefined);
       if (active && result?.ok) setCalendar(result.snapshot.data);
     }
     void load();
     return () => { active = false; };
-  }, []);
+  }, [refresh]);
 
   return {
     known: Boolean(timetable),

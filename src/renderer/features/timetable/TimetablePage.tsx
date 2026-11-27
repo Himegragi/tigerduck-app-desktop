@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
-import { usePageRefresh } from "../../sync-status";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
@@ -19,8 +19,9 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
-  const [requestNumber, setRequestNumber] = useState(0);
-  const changes = useCourseChanges(requestNumber);
+  // Empty for the first load, then a global refresh's class table.
+  const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
+  const changes = useCourseChanges();
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
@@ -54,7 +55,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       const cached = await window.tigerDuck.getCachedTimetable().catch(() => undefined);
       if (!active) return;
       if (cached) setSnapshot(cached);
-      const result = await window.tigerDuck.refreshTimetable()
+      const result = await (refresh.timetable ?? window.tigerDuck.refreshTimetable())
         .catch((): TimetableRefresh => ({ status: "unavailable" }));
       if (!active) return;
       if (result.status === "updated") setSnapshot(result.snapshot);
@@ -62,11 +63,11 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
     }
     void loadTimetable();
     return () => { active = false; };
-  }, [requestNumber]);
+  }, [refresh]);
 
-  usePageRefresh(useCallback(() => {
+  useGlobalRefresh(useCallback(({ timetable }) => {
     setProblem(undefined);
-    setRequestNumber((current) => current + 1);
+    setRefresh({ timetable });
   }, []));
 
   const semester = snapshot?.data.semester;

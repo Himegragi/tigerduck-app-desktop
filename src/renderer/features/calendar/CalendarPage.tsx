@@ -6,8 +6,8 @@ import {
 } from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { useGlobalRefresh, type GlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
-import { usePageRefresh } from "../../sync-status";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./calendar.css";
 
@@ -80,9 +80,9 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const [assignmentError, setAssignmentError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
 
-  const refreshMoodle = useCallback(() => {
+  const refreshMoodle = useCallback((refreshing = refreshAssignments()) => {
     setAssignmentError(undefined);
-    return refreshAssignments().then((result) => {
+    return refreshing.then((result) => {
       const next = result.snapshot;
       if (next) {
         setAssignments((previous) => "error" in result && result.error === "unreachable"
@@ -91,19 +91,20 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       if ("error" in result) setAssignmentError(result.error);
     }, () => setAssignmentError("unavailable"));
   }, []);
-  const refresh = useCallback(async () => {
+  // Refreshes the calendar and Moodle deadlines, or shows the ones a global refresh started.
+  const refresh = useCallback(async (started?: GlobalRefresh) => {
     setLoading(true);
     setError(undefined);
     await Promise.all([
-      window.tigerDuck.refreshCalendar().then((result) => {
+      (started?.calendar ?? window.tigerDuck.refreshCalendar()).then((result) => {
         if (result.ok) setSnapshot(result.snapshot);
         else setError(result.error);
       }, () => setError("unavailable")),
-      refreshMoodle(),
+      refreshMoodle(started?.assignments),
     ]);
     setLoading(false);
   }, [refreshMoodle]);
-  usePageRefresh(useCallback(() => void refresh(), [refresh]));
+  useGlobalRefresh(useCallback((started) => void refresh(started), [refresh]));
   useWindowReturn(useCallback(() => {
     if (assignmentsDueOnReturn()) void refreshMoodle();
   }, [refreshMoodle]));

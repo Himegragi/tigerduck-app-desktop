@@ -1,13 +1,13 @@
 import { CheckCircle2, Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
-import type { Assignment, AssignmentSnapshot } from "../../../shared/assignments";
+import type { Assignment, AssignmentRefresh, AssignmentSnapshot } from "../../../shared/assignments";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useDeviceSettings } from "../../device-settings";
+import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
-import { usePageRefresh } from "../../sync-status";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./home-assignments.css";
 
@@ -122,13 +122,14 @@ export function HomeAssignments() {
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
   const [, setMinute] = useState(0);
-  const [refreshAttempt, setRefreshAttempt] = useState(0);
+  // The refresh to show: the first load, a return to the window, or a global refresh's assignments.
+  const [refresh, setRefresh] = useState<{ first?: true; assignments?: Promise<AssignmentRefresh> }>({ first: true });
   const [menu, setMenu] = useState<{ id: number; position: ContextMenuPosition }>();
   const [saveFailed, setSaveFailed] = useState(false);
   useWindowReturn(useCallback(() => {
-    if (assignmentsDueOnReturn()) setRefreshAttempt((attempt) => attempt + 1);
+    if (assignmentsDueOnReturn()) setRefresh({});
   }, []));
-  usePageRefresh(useCallback(() => setRefreshAttempt((attempt) => attempt + 1), []));
+  useGlobalRefresh(useCallback(({ assignments }) => setRefresh({ assignments }), []));
 
   useEffect(() => {
     const interval = window.setInterval(() => setMinute((minute) => minute + 1), 60_000);
@@ -138,18 +139,18 @@ export function HomeAssignments() {
   useEffect(() => {
     let active = true;
     void (async () => {
-      if (refreshAttempt === 0) {
+      if (refresh.first) {
         const saved = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
         if (active && saved) setSnapshot((previous) => previous ?? saved);
       }
-      const result = await refreshAssignments().catch(() => undefined);
+      const result = await (refresh.assignments ?? refreshAssignments()).catch(() => undefined);
       if (!active || !result?.snapshot) return;
       const refreshed = result.snapshot;
       // Offline, the list already shown stays in place of whatever the failed refresh returned.
       setSnapshot((previous) => "error" in result && result.error === "unreachable" ? previous ?? refreshed : refreshed);
     })();
     return () => { active = false; };
-  }, [refreshAttempt]);
+  }, [refresh]);
 
   useEffect(() => {
     if (!snapshot) return;
