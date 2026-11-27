@@ -10,6 +10,7 @@ import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 import { useMessages } from "./localization";
+import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
 
 const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
 const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
@@ -40,6 +41,7 @@ export function App() {
   const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
+  useWindowReturn(syncTigerSyncOnReturn);
   const { Page } = page;
   useEffect(() => {
     void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
