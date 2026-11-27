@@ -1,4 +1,4 @@
-export const productionBackendOrigin = "https://api.tigerduck.app";
+import { productionBackendRoot } from "./backend-endpoint";
 
 // Same rule as the Mac app's APIVersionGate: a 410 retires this app unless its
 // error code names some other reason.
@@ -21,10 +21,12 @@ export class BackendHttp {
   private updateRequired = false;
   private readonly updateRequiredListeners = new Set<() => void>();
 
-  constructor(private readonly origin: () => string = () => productionBackendOrigin) {}
+  /** `root` gives the backend's current root URL, ending in `/`; it can change between requests. */
+  constructor(private readonly root: () => string = () => productionBackendRoot) {}
 
+  /** Resolves a backend path such as `/v4/sync` under the current root, keeping any path prefix. */
   url(path: string): URL {
-    return new URL(path, this.origin());
+    return new URL(path.replace(/^\/+/, ""), this.root());
   }
 
   async fetch(path: string, init?: RequestInit): Promise<Response> {

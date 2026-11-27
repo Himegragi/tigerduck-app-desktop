@@ -1,11 +1,12 @@
 import { app, Menu } from "electron";
 import { checkForAppUpdate } from "./app-updates";
+import { BackendEndpoint } from "./backend-endpoint";
 import { followColorTheme } from "./color-theme";
 import { DeviceSettingsStore, registerDeviceSettingsIpc } from "./device-settings";
 import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
 import { AppLocalization } from "./localization";
-import { trustTestCertificateAuthority } from "./network-endpoints";
+import { readTestNetworkEndpoints, trustTestCertificateAuthority } from "./network-endpoints";
 
 declare const TIGERDUCK_TEST_BUILD: boolean;
 
@@ -15,12 +16,16 @@ app.on("window-all-closed", () => app.quit());
 
 async function openWindow() {
   await app.whenReady();
-  const [localization, deviceSettings] = await Promise.all([AppLocalization.load(), DeviceSettingsStore.load()]);
+  const [localization, deviceSettings, backendEndpoint] = await Promise.all([
+    AppLocalization.load(),
+    DeviceSettingsStore.load(),
+    BackendEndpoint.load(app.getPath("userData"), readTestNetworkEndpoints().backend),
+  ]);
   followColorTheme(deviceSettings);
   Menu.setApplicationMenu(null);
 
   const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
-  registerDesktopIpc(windows, localization);
+  registerDesktopIpc(windows, localization, backendEndpoint);
   registerDeviceSettingsIpc(windows, deviceSettings);
   if (TIGERDUCK_TEST_BUILD) {
     Reflect.set(globalThis, "TIGERDUCK_TEST_OPEN_WINDOW", () => windows.open("main"));

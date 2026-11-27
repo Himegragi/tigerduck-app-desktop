@@ -1,6 +1,7 @@
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
+import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
@@ -21,6 +22,8 @@ export const IPC_CHANNELS = {
   deviceSettingsChanged: "app:device-settings-changed",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
+  getBackendEndpoint: "app:get-backend-endpoint",
+  saveBackendEndpoint: "app:save-backend-endpoint",
   openTigerDuckWebsite: "app:open-website",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
@@ -86,6 +89,8 @@ export interface DesktopApi {
   onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
+  getBackendEndpoint(): Promise<BackendEndpointState>;
+  saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
   openTigerDuckWebsite(): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
