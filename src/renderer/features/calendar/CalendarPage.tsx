@@ -116,6 +116,19 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
     });
     return () => { mounted = false; };
   }, [refresh]);
+  useEffect(() => {
+    const changeMonth = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.defaultPrevented) return;
+      const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const target = event.target;
+      if (offset === undefined || (target instanceof HTMLElement
+        && (target.isContentEditable || target.matches("input, textarea, select")))) return;
+      event.preventDefault();
+      setMonth((current) => monthDate(current, offset));
+    };
+    window.addEventListener("keydown", changeMonth);
+    return () => window.removeEventListener("keydown", changeMonth);
+  }, []);
 
   const monthFormat = new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "long", calendar: "gregory", timeZone: "UTC",
@@ -138,7 +151,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
     <div className="calendar-page">
       <div className="calendar-toolbar">
         {offline && <NoNetworkNotice />}
-        <button type="button" onClick={() => {
+        <button type="button" title={messages.desktop_action_jump_to_today} onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
         }}>{messages.calendar_today}</button>
