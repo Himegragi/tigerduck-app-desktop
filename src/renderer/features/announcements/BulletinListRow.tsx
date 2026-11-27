@@ -2,6 +2,7 @@ import { Mail, MailOpen } from "lucide-react";
 import type { BulletinSummary } from "../../../shared/bulletins";
 import { useMessages } from "../../localization";
 import { BulletinMetadata } from "./bulletin-metadata";
+import "./bulletin-row-summary.css";
 
 interface BulletinListRowProps {
   bulletin: BulletinSummary;
@@ -29,6 +30,7 @@ export function BulletinListRow({ bulletin, publisherLabels, selected, isRead, o
       >
         <strong>{bulletin.title}</strong>
         <BulletinMetadata bulletin={bulletin} publisherLabels={publisherLabels} />
+        {bulletin.summary && <span className="bulletin-row-summary">{bulletin.summary}</span>}
       </button>
       {isRead !== undefined && (
         <button
