@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { taipeiTimeZone } from "../../../shared/calendar";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
@@ -21,8 +22,13 @@ export function HomePage({ studentId, onLogin }: SchoolPageProps) {
     <div className="home-page">
       <h2 className="home-greeting">{messages[greetingKey(new Date())]}</h2>
       {!studentId && <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />}
-      {studentId && <HomeCourseCards key={studentId} />}
-      {studentId && <HomeAssignments key={studentId} />}
+      {/* One key for both: sibling keys must differ, or React repeats them on every redraw. */}
+      {studentId && (
+        <Fragment key={studentId}>
+          <HomeCourseCards />
+          <HomeAssignments />
+        </Fragment>
+      )}
     </div>
   );
 }
