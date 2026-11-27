@@ -12,6 +12,9 @@ export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
   getLocalization: "app:get-localization",
   setAppLanguage: "app:set-language",
+  getUpdateRequired: "app:get-update-required",
+  updateRequired: "app:update-required",
+  openTigerDuckWebsite: "app:open-website",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -62,6 +65,9 @@ export interface DesktopApi {
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
   setAppLanguage(language: string): Promise<Localization>;
+  getUpdateRequired(): Promise<boolean>;
+  onUpdateRequired(listener: () => void): () => void;
+  openTigerDuckWebsite(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;

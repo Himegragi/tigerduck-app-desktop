@@ -11,6 +11,7 @@ import { accountCacheKey } from "./account-cache-key";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
+import { BackendHttp, productionBackendOrigin } from "./backend-http";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
@@ -37,10 +38,14 @@ import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
+const tigerDuckWebsite = "https://tigerduck.app";
+
 export function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
-  const bulletins = new BulletinClient(endpoints.backend);
+  const backendHttp = new BackendHttp(() => endpoints.backend ?? productionBackendOrigin);
+  backendHttp.onUpdateRequired(() => contents.send(IPC_CHANNELS.updateRequired));
+  const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const cacheDirectory = join(userData, "feature-cache");
@@ -118,6 +123,14 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
   handle(IPC_CHANNELS.setAppLanguage, (...args) => {
     if (args.length !== 1) throw new Error("Invalid app language request");
     return localization.setLanguage(args[0]);
+  });
+  handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid update required request");
+    return backendHttp.isUpdateRequired();
+  });
+  handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid website request");
+    return shell.openExternal(tigerDuckWebsite);
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
