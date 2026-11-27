@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
@@ -195,18 +196,17 @@ test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可�
   expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(1900);
   expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(1900);
   // Advance beyond a fourth retry interval without delaying the suite.
-  await page.clock.fastForward(3000);
+  await page.clock.runFor(3000);
   await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
   await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(status).toHaveAccessibleDescription("正常");
-  // The clock advances the renderer, while the HTTP request still crosses IPC.
-  await expect(async () => {
-    expect(attempts.length).toBeGreaterThan(3);
-  }).not.toPass({ timeout: 750, intervals: [50] });
+  // IPC and the HTTP server use real time, even with the renderer clock advanced.
+  await setTimeout(750);
   expect(attempts).toHaveLength(3);
 });
 
 test("scrolling near the end resumes bulletin paging after three failures", async ({ page, backendHandler }) => {
+  await page.clock.install();
   const items = Array.from({ length: 30 }, (_, index) => ({
     ...sampleBulletin, id: 105 - index, title_clean: `Fixture bulletin ${index + 1}`,
   }));
@@ -222,13 +222,24 @@ test("scrolling near the end resumes bulletin paging after three failures", asyn
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await page.evaluate((ids) => window.tigerDuck.setBulletinsRead(ids, true), items.slice(15).map(({ id }) => id));
   const thirdFailure = page.waitForEvent("console", {
     predicate: (message) => attempts === 3 && message.text().startsWith("Unable to prefetch bulletin page"),
   });
+  await skipStartupLogin(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   await expect(list.getByRole("button", { name: /^Fixture bulletin 1\b/ })).toBeVisible();
+  const unreadOnly = list.getByRole("checkbox", { name: "只看未讀" });
+  await unreadOnly.check();
+  await expect(list.getByRole("listitem")).toHaveCount(15);
   await thirdFailure;
+  await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.clock.runFor(500);
+  await setTimeout(450);
+  expect(attempts).toBe(3);
+
+  await unreadOnly.uncheck();
+  await expect(list.getByRole("listitem")).toHaveCount(30);
   await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(list.getByRole("button", { name: "Resumed page" })).toBeVisible();
   await expect(list.getByRole("button", { name: "Following background page" })).toBeVisible();

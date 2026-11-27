@@ -118,8 +118,9 @@ export function AnnouncementsPage() {
         />
       </div>
       <section className="bulletin-list" aria-label={messages.feature_announcements} onScroll={(event) => {
-        if (prefetchFailures < maxPrefetchFailures) return;
-        const nearEnd = rows.current?.children[Math.max(visibleItems.length - 5, 0)];
+        if (prefetchFailures < maxPrefetchFailures || !page) return;
+        const tailIds = new Set(page.items.slice(-5).map(({ id }) => id));
+        const nearEnd = rows.current?.children[visibleItems.findIndex(({ id }) => tailIds.has(id))];
         if (nearEnd && nearEnd.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom) {
           setPrefetchFailures(0);
         }
