@@ -17,7 +17,11 @@ interface Drag {
 
 export function useBulletinPaneWidth() {
   const [listWidth, setListWidth] = useState(listIdealWidth);
-  const style = { "--bulletin-list-width": `${listWidth}px` } as CSSProperties;
+  // The CSS clamp also keeps the limits when the window narrows after a drag.
+  const style: CSSProperties = {
+    gridTemplateColumns: `clamp(${listMinWidth}px, min(${listWidth}px, 100% - ${dividerWidth + detailMinWidth}px), ` +
+      `${listMaxWidth}px) ${dividerWidth}px minmax(0, 1fr)`,
+  };
   return { style, listWidth, setListWidth };
 }
 

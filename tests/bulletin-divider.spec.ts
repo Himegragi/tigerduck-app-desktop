@@ -71,3 +71,31 @@ test("拖曳公告列表與內容間的分隔線可調整兩邊寬度，列表�
   expect(await width(list)).toBeCloseTo(260, 0);
   expect(await width(detail)).toBeCloseTo(total - 260, 0);
 });
+
+test("視窗變窄時公告內容至少保留 420 寬，列表不小於 260", async ({ desktop, page, backendHandler }) => {
+  const { list, detail, divider } = await openBulletins(page, backendHandler);
+  await dragBy(page, divider, 100);
+  expect(await width(list)).toBeCloseTo(340, 0);
+
+  const resize = (contentWidth: number) => desktop.evaluate(({ BrowserWindow }, contentWidth) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.setContentSize(contentWidth, window.getContentSize()[1]);
+  }, contentWidth);
+  const container = async () => await width(list) + 1 + await width(detail);
+
+  await resize(950);
+  await expect.poll(container).toBeLessThan(780);
+  const narrow = await container();
+  expect(await width(list)).toBeCloseTo(narrow - 1 - 420, 0);
+  expect(await width(detail)).toBeCloseTo(420, 0);
+
+  await dragBy(page, divider, -20);
+  expect(await width(list)).toBeCloseTo(narrow - 1 - 420 - 20, 0);
+  await dragBy(page, divider, 100);
+  expect(await width(list)).toBeCloseTo(narrow - 1 - 420, 0);
+  expect(await width(detail)).toBeCloseTo(420, 0);
+
+  await resize(800);
+  await expect.poll(container).toBeLessThan(630);
+  expect(await width(list)).toBeCloseTo(260, 0);
+});

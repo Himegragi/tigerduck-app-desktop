@@ -117,11 +117,6 @@
   flex: 1;
   min-height: 0;
   contain: size;
-  /* Mac limits: list 260–340 (ideal 300), detail at least 420 while the window allows it. */
-  grid-template-columns:
-    clamp(260px, min(var(--bulletin-list-width, 300px), 100% - 421px), 340px)
-    1px
-    minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 
