@@ -106,6 +106,7 @@ export const translationKeys = [
   "desktop_about_subtitle",
   "desktop_about_version_value",
   "desktop_action_jump_to_today",
+  "desktop_action_open_in_moodle",
   "desktop_action_refresh",
   "desktop_assignment_filter_label",
   "desktop_assignment_mark_complete",
