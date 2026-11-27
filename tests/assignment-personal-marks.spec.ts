@@ -29,7 +29,7 @@ async function signInAndOpenAssignments(page: Page, showAll = true) {
 }
 
 test("TigerSync exchanges personal marks and leaves formal Moodle status intact", async ({
-  desktop, page, backendHandler, schoolHandler,
+  page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   let uploaded: unknown;
@@ -106,9 +106,14 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   phoneAssignmentId = 11;
   revision++;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  const settings = await openSettings(desktop, page, "tigersync");
-  await expect(settings.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
-  await settings.getByRole("button", { name: "Use Server", exact: true }).click();
+  // The Mac app asks about marks changed on another device on Home only.
+  await page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "Home", exact: true }).click();
+  const conflict = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Some items differ between this device and the server: • Assignment: Graph traversal Local: Ignored → Server: Completed",
+  );
+  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await openFromMore(page, "Assignments");
   await assignmentFilter(page, "All").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
@@ -174,10 +179,13 @@ for (const keepLocal of [false, true]) {
     expect(patches).toEqual([]);
 
     await syncAssignments.click();
-    await expect(settings.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
+    const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    await expect(conflict).toHaveAccessibleDescription(
+      "Sync was re-enabled and your local data differs from the server: Assignment status: different on server",
+    );
     expect(patches).toEqual([]);
-    await settings.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
-    await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+    await conflict.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
+    await expect(conflict).toBeHidden();
 
     if (keepLocal) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);

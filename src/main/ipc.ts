@@ -403,7 +403,7 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
     const courses = courseSync.conflict(session);
-    if (!assignmentMarkSync.conflict(session)) return courses;
+    if (!assignmentMarkSync.reenableConflict(session)) return courses;
     return {
       localOnlyCourses: courses?.localOnlyCourses ?? 0,
       serverOnlyCourses: courses?.serverOnlyCourses ?? 0,
@@ -416,7 +416,27 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
       throw new Error("Invalid TigerSync conflict answer");
     }
     courseSync.resolve(session, args[0]);
-    assignmentMarkSync.resolve(session, args[0]);
+    assignmentMarkSync.resolve(session, args[0], true);
+    void tigerSync.request();
+  });
+  handle(IPC_CHANNELS.getAssignmentMarkConflict, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid assignment mark conflict request");
+    const marks = assignmentMarkSync.differingMarks(session);
+    if (!marks) return undefined;
+    // The Mac app names an assignment it no longer knows by its ID.
+    const items = await Promise.all(marks.map(async (mark) => ({
+      ...mark, title: (await assignments.find(mark.id, session))?.title ?? `ID ${mark.id}`,
+    })));
+    if (school.getSession() !== session) throw new Error("School session changed");
+    return items;
+  });
+  handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (...args) => {
+    const session = school.getSession();
+    if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
+      throw new Error("Invalid assignment mark conflict answer");
+    }
+    assignmentMarkSync.resolve(session, args[0], false);
     void tigerSync.request();
   });
   handle(IPC_CHANNELS.requestTigerSync, (...args) => {

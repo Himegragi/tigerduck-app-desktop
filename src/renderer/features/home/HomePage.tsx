@@ -2,6 +2,7 @@ import { taipeiTimeZone } from "../../../shared/calendar";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useMessages } from "../../localization";
+import { AssignmentMarkConflictAlert } from "./AssignmentMarkConflictAlert";
 import { HomeAssignments } from "./HomeAssignments";
 import { HomeCourseCards } from "./HomeCourseCards";
 import "./home.css";
@@ -23,6 +24,7 @@ export function HomePage({ studentId, onLogin }: SchoolPageProps) {
       {!studentId && <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />}
       {studentId && <HomeCourseCards key={studentId} />}
       {studentId && <HomeAssignments key={studentId} />}
+      {studentId && <AssignmentMarkConflictAlert key={studentId} />}
     </div>
   );
 }

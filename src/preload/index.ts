@@ -72,6 +72,9 @@ const api: DesktopApi = {
   setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
+  getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
+  resolveAssignmentMarkConflict: (keepLocal) =>
+    ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
   requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
   onCoursesSynced: (listener) => {
     const notify = () => listener();

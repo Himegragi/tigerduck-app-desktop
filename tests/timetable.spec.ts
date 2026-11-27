@@ -674,10 +674,13 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await master.click();
   await expect.poll(() => syncRequests).toContain("GET /v4/sync?since_revision=1&limit=100");
   await expect.poll(() => syncRequests.slice(before)).toContain("GET /v4/sync/full");
-  await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Sync was re-enabled and your local data differs from the server: Custom names: different on server",
+  );
   expect(syncRequests.some((path) => path.startsWith("PATCH /v4/sync"))).toBe(false);
-  await settings.getByRole("button", { name: "Use Server", exact: true }).click();
-  await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
 });
@@ -729,7 +732,12 @@ test("Use Local resets the term and reuploads school courses without creating hi
   remoteOnly = true;
   const uploadsBefore = uploads.length;
   await master.click();
-  await settings.getByRole("button", { name: "Use Local", exact: true }).click();
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Sync was re-enabled and your local data differs from the server: Courses: 1 server-only",
+  );
+  await conflict.getByRole("button", { name: "Use Local", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await expect.poll(() => uploads.length).toBeGreaterThan(uploadsBefore);
   expect(mutations).toEqual(["/v4/sync/courses?semester=1232&age_ms=0"]);
   expect(uploads.at(-1)).toMatchObject({
