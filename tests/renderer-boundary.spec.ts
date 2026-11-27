@@ -12,6 +12,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
   await expect(page.getByText(version, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
+      "answerTlsPinPrompt",
       "getAppVersion",
       "getAssignmentPersonalMarks",
       "getAssignmentSemester",
@@ -29,11 +30,13 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "getSchoolStudentId",
       "getTigerSyncConflict",
       "getTigerSyncPreferences",
+      "getTlsPinPrompt",
       "getUpdateRequired",
       "listBulletins",
       "onAssignmentMarksSynced",
       "onCoursesSynced",
       "onLocalizationChanged",
+      "onTlsPinPromptChanged",
       "onUpdateRequired",
       "openAssignmentAttachment",
       "openAssignmentInMoodle",

@@ -26,7 +26,9 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
+import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
+import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin } from "./school/school-login";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
@@ -44,6 +46,14 @@ const tigerDuckWebsite = "https://tigerduck.app";
 export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
+  // The pin document does not follow the API base: it always comes from the TigerDuck server.
+  const schoolPins = new SchoolTlsPins(userData, app.getVersion(),
+    endpoints.backend ? new URL(pinDocumentPath, endpoints.backend) : productionPinDocumentUrl);
+  pinSchoolCertificates(schoolPins);
+  // The prompt belongs to the main window only, as the Mac app's sheet does.
+  schoolPins.onPromptChanged((prompt) => windows.send("main", IPC_CHANNELS.tlsPinPromptChanged, prompt ?? null));
+  void schoolPins.fetchIfDue();
+  app.on("browser-window-focus", () => void schoolPins.fetchIfDue());
   const backendHttp = new BackendHttp(() => endpoints.backend ?? productionBackendOrigin);
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
   const bulletins = new BulletinClient(backendHttp);
@@ -131,6 +141,17 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();
+  });
+  handle(IPC_CHANNELS.getTlsPinPrompt, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid certificate prompt request");
+    return schoolPins.currentPrompt() ?? null;
+  });
+  handle(IPC_CHANNELS.answerTlsPinPrompt, (...args) => {
+    const [id, proceed] = args;
+    if (args.length !== 2 || !Number.isSafeInteger(id) || typeof proceed !== "boolean") {
+      throw new Error("Invalid certificate prompt answer");
+    }
+    return schoolPins.answerPrompt(id as number, proceed);
   });
   handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
     if (args.length !== 0) throw new Error("Invalid website request");

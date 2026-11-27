@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
+import type { TlsPinPrompt } from "../shared/tls-pins";
 
 const api: DesktopApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
@@ -20,6 +21,13 @@ const api: DesktopApi = {
   },
   openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
   setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),
+  getTlsPinPrompt: () => ipcRenderer.invoke(IPC_CHANNELS.getTlsPinPrompt),
+  onTlsPinPromptChanged: (listener) => {
+    const notify = (_event: unknown, prompt: TlsPinPrompt | null) => listener(prompt);
+    ipcRenderer.on(IPC_CHANNELS.tlsPinPromptChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.tlsPinPromptChanged, notify);
+  },
+  answerTlsPinPrompt: (id, proceed) => ipcRenderer.invoke(IPC_CHANNELS.answerTlsPinPrompt, id, proceed),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
