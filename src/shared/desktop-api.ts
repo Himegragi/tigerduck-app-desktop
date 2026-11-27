@@ -80,7 +80,8 @@ export interface DesktopApi {
   openBulletinLink(url: string): Promise<void>;
   getReadBulletinIds(): Promise<number[]>;
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
-  signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
+  /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
+  signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;

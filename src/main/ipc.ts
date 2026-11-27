@@ -210,10 +210,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     return bulletinReadState.setRead(ids, isRead);
   });
   handle(IPC_CHANNELS.signInToSchool, async (...args) => {
-    const [studentId, password] = args;
-    if (args.length !== 2 ||
+    const [studentId, password, tigerSyncEnabled] = args;
+    if (args.length !== 3 ||
         typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
-        typeof password !== "string" || !password || password.length > 4096) {
+        typeof password !== "string" || !password || password.length > 4096 || typeof tigerSyncEnabled !== "boolean") {
       throw new Error("Invalid school login request");
     }
     if (signingOut || signingIn) return { ok: false, error: "busy" } as const;
@@ -226,6 +226,15 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
       if (!result.ok || !session?.connection) return result;
       assignments.clear(previous);
       tigerSync.clear();
+      // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
+      // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
+      try {
+        await syncSettings.change(session.studentId, { cloud_sync_enabled: tigerSyncEnabled }, () => school.getSession() === session);
+      } catch {
+        if (school.getSession() === session) await school.signOut().catch(() => {});
+        return { ok: false, error: "school-unavailable" } as const;
+      }
+      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
       const backendError = await backend.signIn(
         { studentId: session.studentId, moodleToken: session.connection.moodleToken },
         () => school.getSession() === session,

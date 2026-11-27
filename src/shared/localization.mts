@@ -138,6 +138,8 @@ export const translationKeys = [
   "school_mail_attachments",
   "settings_account_ntust_system",
   "settings_language",
+  "settings_sync_brief_description",
+  "settings_sync_toggle_label",
   "settings_theme_system",
   "settings_version",
   "sign_in_password",

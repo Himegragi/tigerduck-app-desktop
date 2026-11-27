@@ -28,6 +28,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<SchoolLoginError>();
+  const [tigerSyncEnabled, setTigerSyncEnabled] = useState(true);
 
   useEffect(() => {
     (initialStudentId ? password.current : studentId.current)?.focus();
@@ -54,7 +55,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
     const submittedPassword = passwordInput.value;
     passwordInput.value = "";
     try {
-      const response = await window.tigerDuck.signInToSchool(id, submittedPassword);
+      const response = await window.tigerDuck.signInToSchool(id, submittedPassword, tigerSyncEnabled);
       if (response.ok) onSignedIn(response);
       else if (response.error !== "busy") setError(response.error);
     } catch {
@@ -102,6 +103,15 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
             {pending ? messages.browser_sign_in_working : messages.action_sign_in}
           </button>
         </form>
+        <div className="school-login-tigersync">
+          <label>
+            {messages.settings_sync_toggle_label}
+            <input type="checkbox" role="switch" checked={tigerSyncEnabled} disabled={pending}
+              aria-describedby="school-login-tigersync-description"
+              onChange={(event) => setTigerSyncEnabled(event.target.checked)} />
+          </label>
+          <p id="school-login-tigersync-description">{messages.settings_sync_brief_description}</p>
+        </div>
         {onSkip && (
           <button type="button" className="school-login-link" onClick={onSkip} disabled={pending}>
             {messages.onboarding_skip_for_now}
