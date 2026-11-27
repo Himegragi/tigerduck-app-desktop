@@ -31,6 +31,7 @@ test("關於分頁的 TigerDuck 連結在瀏覽器開啟 Mac 版的同一個網�
   const panel = settings.getByRole("tabpanel", { name: "關於" });
 
   const links = [
+    ["檢查各伺服器上線狀況", "https://status.tigerduck.app/"],
     ["官網", "https://tigerduck.app"],
     ["回饋/問題回報", "https://github.com/tigerduck-app/tigerduck-app/issues"],
     ["隱私權政策", "https://tigerduck.app/privacy-policy"],

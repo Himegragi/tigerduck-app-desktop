@@ -7,6 +7,7 @@ import "./about-settings.css";
 
 /** The About tab's browser links, in the Mac app's order. */
 const links: readonly { label: TranslationKey; open: () => Promise<void> }[] = [
+  { label: "settings_check_server_status", open: () => window.tigerDuck.openServerStatus() },
   { label: "settings_official_website", open: () => window.tigerDuck.openTigerDuckWebsite() },
   { label: "settings_feedback_bug_report", open: () => window.tigerDuck.openAboutLink("feedback") },
   { label: "settings_privacy_policy", open: () => window.tigerDuck.openAboutLink("privacy-policy") },
