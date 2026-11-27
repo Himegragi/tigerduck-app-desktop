@@ -1,8 +1,3 @@
-export interface AssignmentAttachment {
-  id: string;
-  name: string;
-}
-
 export interface Assignment {
   id: number;
   cmid: number;
@@ -11,8 +6,6 @@ export interface Assignment {
   courseName: string;
   dueAt: number | null;
   cutoffAt: number | null;
-  description?: string;
-  attachments?: AssignmentAttachment[];
   submission: {
     status: "submitted" | "unsubmitted";
     submittedAt: number | null;

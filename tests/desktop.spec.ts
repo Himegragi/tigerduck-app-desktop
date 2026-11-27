@@ -1,5 +1,4 @@
 import { expect, test } from "./fixtures/network";
-import { openFromMore } from "./fixtures/navigation";
 import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -17,20 +16,18 @@ test("側邊欄的頁面可以互相切換", async ({ page }) => {
   }
 });
 
-test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ page }) => {
+test("匿名裝置在課表與行事曆看到登入說明", async ({ page }) => {
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   const explanation = page.getByRole("heading", { name: "尚未登入" });
   const login = await loginScreen(page);
   const features = [
     ["課表", "尚未登入，無法查看課表"],
-    ["作業", "請登入以查看作業。"],
     ["行事曆", "請先登入以使用這項功能"],
   ];
 
   for (const [name, message] of features) {
-    if (name === "作業") await openFromMore(page, name);
-    else await sidebar.getByRole("button", { name }).click();
+    await sidebar.getByRole("button", { name }).click();
     await expect(explanation).toBeVisible();
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "登入", exact: true }).click();

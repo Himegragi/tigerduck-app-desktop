@@ -1,9 +1,9 @@
 import type { RequestListener, ServerResponse } from "node:http";
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
@@ -20,7 +20,6 @@ const assignmentSchool = fakeAssignmentSchool({
   enrollmentTerm: "1152",
   rosterCourse: "CS100001",
   graphDueAt: Date.parse("2027-02-04T18:00:00Z") / 1000,
-  graphIntro: "<p>Show each step of the traversal.</p>",
 });
 
 const schoolCalendar: RequestListener = (request, response) => {
@@ -74,6 +73,19 @@ function holidayFeed(name = holiday): RequestListener {
   };
 }
 
+/** Replaces the system browser so the test sees which pages the app hands to it. */
+async function recordOpenedUrls(desktop: ElectronApplication) {
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedUrls", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+}
+
+function openedUrls(desktop: ElectronApplication) {
+  return desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls") as string[]);
+}
+
 async function openCalendar(page: Page) {
   await page.clock.setFixedTime(new Date("2027-01-15T02:00:00Z"));
   await skipStartupLogin(page, "Skip for now");
@@ -114,11 +126,12 @@ test("the calendar shows school events and holidays on their Taipei dates", asyn
   await expect(page.getByRole("button", { name: /January 15, 2027/, pressed: true })).toBeVisible();
 });
 
-test("a Moodle deadline marks its Taipei date and opens the matching assignment", async ({
-  page, schoolHandler, backendHandler,
+test("a Moodle deadline marks its Taipei date and opens its Moodle assignment page in the browser", async ({
+  desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await recordOpenedUrls(desktop);
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
@@ -134,12 +147,9 @@ test("a Moodle deadline marks its Taipei date and opens the matching assignment"
   await expect(deadline).toContainText("Moodle");
   await deadline.click();
 
-  await expect(page.getByRole("heading", { name: "Assignments", exact: true })).toBeVisible();
-  const row = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  await expect(row).toBeFocused();
-  await expect(row.getByRole("article", { name: "Graph traversal" }))
-    .toContainText("Show each step of the traversal.");
-  await expect(row.getByRole("button", { name: "Mark complete", exact: true })).toBeVisible();
+  await expect.poll(() => openedUrls(desktop)).toEqual([`${schoolOrigin}/mod/assign/view.php?id=1011`]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calendar");
+  await expect(deadline).toBeVisible();
 });
 
 test("a day with four kinds of events shows only the first three dots in the Mac order", async ({
@@ -175,11 +185,12 @@ test("a day with four kinds of events shows only the first three dots in the Mac
   }
 });
 
-test("a cached deadline stays openable when Moodle is offline", async ({
-  page, schoolHandler, backendHandler,
+test("a cached deadline still opens its Moodle assignment page when Moodle is offline", async ({
+  desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await recordOpenedUrls(desktop);
   await openCalendar(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
 
@@ -192,8 +203,7 @@ test("a cached deadline stays openable when Moodle is offline", async ({
   await page.getByRole("button", { name: /February 5, 2027/ }).click();
   await expect(page.getByText(timedEvent)).toBeVisible();
   await page.getByRole("button", { name: /Graph traversal/ }).click();
-  await expect(page.getByRole("article", { name: "Graph traversal" }))
-    .toContainText("Show each step of the traversal.");
+  await expect.poll(() => openedUrls(desktop)).toEqual([`${schoolOrigin}/mod/assign/view.php?id=1011`]);
 });
 
 test("the calendar restores saved public events and keeps them offline", async ({
@@ -315,6 +325,49 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   await expect(deadline).toHaveCount(0);
   await status.click();
   await expect(page.getByText("Never updated", { exact: true })).toHaveCount(0);
+});
+
+test("Moodle expiry asks for the school password again when the keystore is unavailable", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openCalendar(page);
+    await page.getByRole("button", { name: "Next month" }).click();
+    const deadline = page.getByRole("button", { name: /Graph traversal/ });
+    await page.getByRole("button", { name: /February 5, 2027/ }).click();
+    await expect(deadline).toBeVisible();
+
+    const moodle = fakeAssignmentSchool({
+      selectionTerm: "1152", enrollmentTerm: "1152", rosterCourse: "CS100001",
+      graphDueAt: Date.parse("2027-02-05T18:00:00Z") / 1000,
+      webserviceToken: "fixture-replacement-token",
+    });
+    // Moodle now only accepts the token a fresh school sign-in hands out.
+    schoolHandler.respond = (request, response) => request.url === calendarPage || request.url === calendarFile
+      ? schoolCalendar(request, response) : moodle(request, response);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+    const signInAgain = prompt.getByRole("button", { name: "Sign in again", exact: true });
+    await signInAgain.click();
+
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    await login.getByLabel("Password", { exact: true }).fill(fakePassword);
+    await login.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(login).toHaveCount(0);
+    await page.getByRole("button", { name: "Next month" }).click();
+    await page.getByRole("button", { name: /February 6, 2027/ }).click();
+    await expect(deadline).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "unavailable",
+  });
 });
 
 test("returning to the calendar refreshes Moodle deadlines at most once a minute", async ({

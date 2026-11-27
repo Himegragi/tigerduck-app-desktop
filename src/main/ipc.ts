@@ -11,7 +11,6 @@ import { IPC_CHANNELS } from "../shared/desktop-api";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
-import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
@@ -73,7 +72,6 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
-  const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
@@ -343,23 +341,6 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     const url = new URL("/mod/assign/view.php", endpoints.school ?? moodleOrigin);
     url.searchParams.set("id", String(assignment.cmid));
     await shell.openExternal(url.href);
-  });
-  handle(IPC_CHANNELS.openAssignmentAttachment, async (...args) => {
-    const session = school.getSession();
-    const [assignmentId, attachmentId] = args;
-    if (args.length !== 2 || !session || typeof attachmentId !== "string") {
-      throw new Error("Invalid assignment attachment request");
-    }
-    const assignment = await assignments.find(assignmentId, session);
-    const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
-    if (!attachment) throw new Error("Attachment unavailable");
-    try {
-      const connection = session.connection ?? await school.renewSession(session);
-      if (!connection || school.getSession() !== session) throw new Error("Assignment unavailable");
-      await assignmentAttachments.open(attachment, connection.moodleToken.wstoken, () => school.getSession() === session);
-    } catch {
-      throw new Error("Attachment unavailable");
-    }
   });
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
