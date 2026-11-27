@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
-import { skipStartupLogin } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -11,10 +11,7 @@ async function openCalendar(page: Page) {
   await skipStartupLogin(page, "Skip for now");
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog");
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInToSchool(page);
   await expect(page.getByRole("heading", { name: "January 2027" })).toBeVisible();
 }
 

@@ -1,7 +1,7 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { version } from "../package.json";
-import { skipStartupLogin } from "./fixtures/electron";
+import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -64,7 +64,7 @@ test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得�
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ items: [bulletin], next_cursor: null }));
   };
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
 
   const second = await openAnotherDesktopWindow(desktop);
   expect(await second.evaluate(() => window.tigerDuck.getAppVersion())).toBe(version);
@@ -73,7 +73,7 @@ test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得�
 });
 
 test("在一個視窗改語言，所有開著的視窗都跟著更新", async ({ desktop, page }) => {
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
   const second = await openAnotherDesktopWindow(desktop);
   await skipStartupLogin(second);
   await second.getByRole("button", { name: "設定", exact: true }).click();
@@ -81,14 +81,14 @@ test("在一個視窗改語言，所有開著的視窗都跟著更新", async ({
   await second.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
   await expect(second.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+  await expect(page.getByRole("main", { name: "Sign in with your NTUST SSO account" })).toBeVisible();
 });
 
 test("外部網址的頁面即使載入桌面版的 preload 也無法呼叫介面", async ({ desktop, page, backendHandler, backendOrigin }) => {
   backendHandler.respond = (_request, response) => {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<!doctype html><title>外部頁面</title>");
   };
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
 
   const external = await openForeignWindow(desktop, `${backendOrigin}/`);
   await expect(external).toHaveTitle("外部頁面");
@@ -97,7 +97,7 @@ test("外部網址的頁面即使載入桌面版的 preload 也無法呼叫介�
 });
 
 test("不是桌面版開的視窗即使載入桌面版畫面也無法呼叫介面", async ({ desktop, page }) => {
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
   const url = page.url();
 
   const foreign = await openForeignWindow(desktop, url, "tigerduck-renderer");

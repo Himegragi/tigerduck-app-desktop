@@ -1,8 +1,7 @@
-import type { Page } from "@playwright/test";
 import type { ServerResponse } from "node:http";
-import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession } from "./fixtures/school-login";
+import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
+import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -104,14 +103,6 @@ test("after Got it the app stays usable and later retirements do not ask again",
   await expect(alert).toHaveCount(0);
 });
 
-async function signIn(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-}
-
 for (const { request, retires, open } of [
   { request: "school sign-in", retires: (path: string) => path === "/v4/auth/login" },
   { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync") },
@@ -132,7 +123,7 @@ for (const { request, retires, open } of [
       else respondJson(response, 404, { error: "not_found", message: "Not found." });
     };
 
-    await signIn(page);
+    await expect(await signInToSchool(page)).toHaveCount(0);
     if (open) await page.getByRole("button", { name: open, exact: true }).click();
     if (open === "Settings") await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 5000 });
