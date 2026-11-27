@@ -123,6 +123,14 @@ export class BackendSession {
     });
   }
 
+  /** This installation's client device ID, made on first use like Mac's `PushIdentity`. */
+  async clientDeviceId(): Promise<string> {
+    await this.installId.update((id) => id ? undefined : randomUUID());
+    const id = (await this.installId.read())?.data;
+    if (!id) throw new Error("Client device ID unavailable");
+    return id;
+  }
+
   refreshAuthorization(rejectedToken: string, account: { studentId: string; isCurrent(): boolean }) {
     return this.enqueue(async () => {
       const session = this.session;

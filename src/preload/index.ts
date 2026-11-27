@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { DeviceSettings } from "../shared/device-settings";
 import type { Localization } from "../shared/localization.mjs";
+import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
 
 const api: DesktopApi = {
@@ -78,6 +79,12 @@ const api: DesktopApi = {
   resolveAssignmentMarkConflict: (keepLocal) =>
     ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
   requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
+  getSyncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getSyncStatus),
+  onSyncStatusChanged: (listener) => {
+    const notify = (_event: unknown, status: SyncStatus) => listener(status);
+    ipcRenderer.on(IPC_CHANNELS.syncStatusChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.syncStatusChanged, notify);
+  },
   onCoursesSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);
