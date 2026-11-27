@@ -25,11 +25,17 @@ interface TokenPair {
 interface Session extends TokenPair {
   studentId: string;
   deviceId: string;
+  /** The root of the backend that issued the tokens. They are only ever sent back to it. */
+  backend: string;
 }
 
-function isSession(value: unknown): value is Session {
+/** Sessions saved before the app could change its backend do not name one. */
+type StoredSession = Omit<Session, "backend"> & { backend?: string };
+
+function isSession(value: unknown): value is StoredSession {
   if (typeof value !== "object" || value === null) return false;
-  const { accessToken, refreshToken, expiresAt, refreshSends, studentId, deviceId } = value as Partial<Session>;
+  const { accessToken, refreshToken, expiresAt, refreshSends, studentId, deviceId, backend } = value as Partial<Session>;
+  if (backend !== undefined && (typeof backend !== "string" || !URL.canParse(backend))) return false;
   return typeof accessToken === "string" && !!accessToken &&
     typeof refreshToken === "string" && !!refreshToken &&
     typeof expiresAt === "number" && Number.isSafeInteger(expiresAt) && expiresAt > 0 &&
@@ -58,7 +64,7 @@ function parseTokenPair(value: Record<string, unknown>): TokenPair {
 
 export class BackendSession {
   private readonly installId: LocalCache<string>;
-  private readonly storage: SecureStore<Session>;
+  private readonly storage: SecureStore<StoredSession>;
   private hasStoredSession = false;
   private session: Session | undefined;
   private pending: Promise<void>;
@@ -89,7 +95,8 @@ export class BackendSession {
     return this.enqueue(() => {
       if (!isCurrent() || this.revokedStudent === credentials.studentId) return Promise.resolve(undefined);
       const { session, lastExchangeFailure } = this;
-      if (session?.studentId === credentials.studentId && session.refreshSends < maxRefreshSends) {
+      if (session?.studentId === credentials.studentId && session.backend === this.http.currentRoot() &&
+          session.refreshSends < maxRefreshSends) {
         return Promise.resolve(undefined);
       }
       if (lastExchangeFailure?.studentId === credentials.studentId &&
@@ -107,11 +114,12 @@ export class BackendSession {
   getAuthorization() {
     return this.enqueue(async () => {
       const session = this.session;
-      if (!session || session.expiresAt <= Date.now()) return undefined;
+      // A token is never offered for a backend other than the one that issued it.
+      if (!session || session.expiresAt <= Date.now() || session.backend !== this.http.currentRoot()) return undefined;
       const clientDeviceId = (await this.installId.read())?.data;
       if (!clientDeviceId) return undefined;
-      const { accessToken, studentId, deviceId } = session;
-      return { accessToken, studentId, deviceId, clientDeviceId };
+      const { accessToken, studentId, deviceId, backend } = session;
+      return { accessToken, studentId, deviceId, clientDeviceId, backend };
     });
   }
 
@@ -125,13 +133,19 @@ export class BackendSession {
     });
   }
 
-  detach(): Promise<string | undefined> {
+  /** Whether a TigerDuck session is held, saved or in memory. */
+  isSignedIn(): Promise<boolean> {
+    return this.enqueue(async () => this.session !== undefined);
+  }
+
+  detach(): Promise<Session | undefined> {
     return this.enqueue(() => this.clearSession());
   }
 
   async signOut(): Promise<void> {
-    const accessToken = await this.detach();
-    if (!accessToken) return;
+    const session = await this.detach();
+    if (!session) return;
+    const { accessToken, backend } = session;
 
     try {
       // Auth logout is mounted in v3 and accepts the same session tokens as v4.
@@ -140,7 +154,7 @@ export class BackendSession {
         headers: { authorization: `Bearer ${accessToken}` },
         redirect: "error",
         signal: AbortSignal.timeout(5_000),
-      });
+      }, backend);
       await response.body?.cancel();
       if (!response.ok) console.warn("TigerDuck session revocation failed");
     } catch {
@@ -150,17 +164,19 @@ export class BackendSession {
   }
 
   private async clearSession() {
-    const accessToken = this.session?.accessToken;
+    const session = this.session;
     this.session = undefined;
     clearTimeout(this.refreshTimer);
     await this.storage.clear();
     this.hasStoredSession = false;
-    return accessToken;
+    return session;
   }
 
   private async restore() {
-    const session = await this.storage.read();
-    if (!session) return;
+    const stored = await this.storage.read();
+    if (!stored) return;
+    // Before the backend could be changed, every session came from the backend in use.
+    const session = { ...stored, backend: stored.backend ?? this.http.currentRoot() };
     this.session = session;
     this.hasStoredSession = true;
     this.scheduleRefresh(session);
@@ -177,7 +193,8 @@ export class BackendSession {
       const clientDeviceId = (await this.installId.read())?.data;
       if (!clientDeviceId || !isCurrent()) return "backend-unavailable";
 
-      const response = await this.postAuth("login", {
+      const backend = this.http.currentRoot();
+      const response = await this.postAuth(backend, "login", {
         student_id: studentId,
         moodle_token: moodleToken.wstoken,
         moodle_private_token: moodleToken.privateToken,
@@ -195,7 +212,7 @@ export class BackendSession {
         return "backend-unavailable";
       }
       if (typeof value.device_id !== "string" || !value.device_id) return "backend-unavailable";
-      this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id };
+      this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id, backend };
       this.hasStoredSession = await this.storage.write(this.session).catch(() => false);
       this.scheduleRefresh(this.session);
     } catch {
@@ -229,7 +246,7 @@ export class BackendSession {
     this.hasStoredSession = stored;
     session.refreshSends = reserved.refreshSends;
     try {
-      const response = await this.postAuth("refresh", { refresh_token: session.refreshToken });
+      const response = await this.postAuth(session.backend, "refresh", { refresh_token: session.refreshToken });
       if (response.ok) {
         const tokens = parseTokenPair(await response.json());
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
@@ -257,13 +274,13 @@ export class BackendSession {
     return result;
   }
 
-  private postAuth(operation: "login" | "refresh", body: object) {
+  private postAuth(backend: string, operation: "login" | "refresh", body: object) {
     return this.http.fetch(`/v4/auth/${operation}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
-    });
+    }, backend);
   }
 }

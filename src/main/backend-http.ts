@@ -24,13 +24,22 @@ export class BackendHttp {
   /** `root` gives the backend's current root URL, ending in `/`; it can change between requests. */
   constructor(private readonly root: () => string = () => productionBackendRoot) {}
 
-  /** Resolves a backend path such as `/v4/sync` under the current root, keeping any path prefix. */
-  url(path: string): URL {
-    return new URL(path.replace(/^\/+/, ""), this.root());
+  /** The backend's root in use now, ending in `/`. */
+  currentRoot(): string {
+    return this.root();
   }
 
-  async fetch(path: string, init?: RequestInit): Promise<Response> {
-    const response = await fetch(this.url(path), init);
+  /**
+   * Resolves a backend path such as `/v4/sync` under `root`, keeping any path prefix. The root in
+   * use is the default; a request meant for one particular backend, such as the one that issued a
+   * token, names that backend's root.
+   */
+  url(path: string, root = this.root()): URL {
+    return new URL(path.replace(/^\/+/, ""), root);
+  }
+
+  async fetch(path: string, init?: RequestInit, root?: string): Promise<Response> {
+    const response = await fetch(this.url(path, root), init);
     if (response.status === 410 && !this.updateRequired) {
       const code = await errorCode(response.clone());
       if (code === undefined || retiringCodes.has(code)) this.requireUpdate();

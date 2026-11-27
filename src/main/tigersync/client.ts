@@ -54,7 +54,7 @@ export class TigerSyncClient {
         body: options?.body && JSON.stringify(options.body()),
         redirect: "error",
         signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
-      });
+      }, authorization.backend);
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
       const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);
