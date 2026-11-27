@@ -7,6 +7,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openFromMore } from "./fixtures/navigation";
 import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -22,7 +23,7 @@ const assignmentFilter = (page: Page, name: "All" | "Ignored" | "Incomplete") =>
 
 async function signInAndOpenAssignments(page: Page, showAll = true) {
   await signInToSchool(page);
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await openFromMore(page, "Assignments");
   if (showAll) await assignmentFilter(page, "All").click();
 }
 
@@ -107,7 +108,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use Server", exact: true }).click();
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await openFromMore(page, "Assignments");
   await assignmentFilter(page, "All").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
 });
@@ -155,7 +156,6 @@ for (const keepLocal of [false, true]) {
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
     await expect(markAction(graph, "archived")).toBeVisible();
     const settings = page.getByRole("button", { name: "Settings", exact: true });
-    const assignments = page.getByRole("button", { name: "Assignments", exact: true });
     await settings.click();
     const syncAssignments = page.getByRole("switch", { name: "Assignments", exact: true });
     await syncAssignments.click();
@@ -163,7 +163,7 @@ for (const keepLocal of [false, true]) {
 
     phoneMarks.set(31, "archived");
     revision++;
-    await assignments.click();
+    await openFromMore(page, "Assignments");
     await assignmentFilter(page, "All").click();
     await markAction(graph, "archived").click();
     await markAction(graph, "").click();
@@ -182,7 +182,7 @@ for (const keepLocal of [false, true]) {
     if (keepLocal) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
     }
-    await assignments.click();
+    await openFromMore(page, "Assignments");
     await assignmentFilter(page, "All").click();
     await expect(markAction(graph, keepLocal ? "locally_completed" : "archived")).toBeVisible();
     await expect(markAction(report, keepLocal ? "" : "archived")).toBeVisible();
@@ -504,7 +504,7 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
   syncAvailable = true;
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "Assignments", exact: true }).click();
+    await openFromMore(page, "Assignments");
     await assignmentFilter(page, "All").click();
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });

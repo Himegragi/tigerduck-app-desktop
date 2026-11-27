@@ -1,6 +1,7 @@
 import { CircleEllipsis, CircleUser, CloudSync, Info, Palette, PanelLeft, Settings, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../../../shared/localization.mjs";
+import { AboutSettings } from "./about/AboutSettings";
 import { AccentColorSettings } from "./appearance/AccentColorSettings";
 import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
@@ -22,5 +23,5 @@ export const settingsTabs: readonly SettingsTab[] = [
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [] },
   { id: "tigersync", label: "cloud_sync_title", Icon: CloudSync, sections: [] },
   { id: "other", label: "settings_section_other_settings", Icon: CircleEllipsis, sections: [] },
-  { id: "about", label: "settings_section_about", Icon: Info, sections: [] },
+  { id: "about", label: "settings_section_about", Icon: Info, sections: [AboutSettings] },
 ];
