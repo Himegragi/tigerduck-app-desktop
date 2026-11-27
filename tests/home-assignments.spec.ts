@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { assignmentFilter, assignmentTitles, upcomingAssignments } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId } from "./fixtures/school-login";
@@ -11,19 +12,6 @@ import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
-
-function upcomingAssignments(page: Page) {
-  return page.getByRole("region", { name: "Upcoming Assignments", exact: true });
-}
-
-function assignmentFilter(page: Page, name: "All" | "Ignored" | "Incomplete") {
-  return upcomingAssignments(page).getByRole("group", { name: "Assignment filter" })
-    .getByRole("button", { name, exact: true });
-}
-
-function assignmentTitles(page: Page) {
-  return upcomingAssignments(page).getByRole("listitem").locator(".home-assignment-title");
-}
 
 async function setMark(page: Page, id: number, mark: "archived" | "locally_completed" | null) {
   await page.evaluate(([id, mark]) => window.tigerDuck.setAssignmentPersonalMark(id, mark), [id, mark] as const);

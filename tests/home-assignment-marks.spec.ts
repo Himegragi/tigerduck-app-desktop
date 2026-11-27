@@ -1,10 +1,12 @@
-import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
 import { IPC_CHANNELS } from "../src/shared/desktop-api";
 import { desktopProfilePath } from "./fixtures/electron";
+import {
+  assignmentFilter, assignmentRow, assignmentTitles, openAssignmentMenu as openMenu, upcomingAssignments,
+} from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -12,28 +14,6 @@ import { signInToSchool } from "./fixtures/sign-in";
 import { switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
-
-function upcomingAssignments(page: Page) {
-  return page.getByRole("region", { name: "Upcoming Assignments", exact: true });
-}
-
-function assignmentFilter(page: Page, name: "All" | "Ignored" | "Incomplete") {
-  return upcomingAssignments(page).getByRole("group", { name: "Assignment filter" })
-    .getByRole("button", { name, exact: true });
-}
-
-function assignmentTitles(page: Page) {
-  return upcomingAssignments(page).getByRole("listitem").locator(".home-assignment-title");
-}
-
-function assignmentRow(page: Page, title: string) {
-  return upcomingAssignments(page).getByRole("button", { name: new RegExp(`^${title}`) });
-}
-
-async function openMenu(page: Page, title: string) {
-  await assignmentRow(page, title).click({ button: "right" });
-  return page.getByRole("menu", { name: title, exact: true });
-}
 
 /** A TigerSync server holding the marks another device made, recording every mark this device sends. */
 function fakeTigerSync(phoneMarks: Map<number, string> = new Map()) {
