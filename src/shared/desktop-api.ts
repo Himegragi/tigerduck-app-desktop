@@ -30,6 +30,8 @@ export const IPC_CHANNELS = {
   updateRequired: "app:update-required",
   getBackendEndpoint: "app:get-backend-endpoint",
   saveBackendEndpoint: "app:save-backend-endpoint",
+  resetBackendEndpoint: "app:reset-backend-endpoint",
+  confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
   openTigerDuckWebsite: "app:open-website",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
@@ -114,7 +116,12 @@ export interface DesktopApi {
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;
+  /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
+  /** Goes back to the default endpoint; from another backend, only once the student confirms. */
+  resetBackendEndpoint(): Promise<BackendEndpointSaveResult>;
+  /** Signs out if needed, then applies the change the last save or reset asked about. */
+  confirmBackendEndpointChange(): Promise<BackendEndpointSaveResult>;
   openTigerDuckWebsite(): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;

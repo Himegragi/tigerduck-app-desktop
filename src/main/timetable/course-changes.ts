@@ -35,6 +35,8 @@ function isSavedFeed(value: unknown): value is SavedCourseChanges {
 export class CourseChangesFeed {
   private readonly cache: LocalCache<SavedCourseChanges>;
   private pending?: Promise<CourseChanges | undefined>;
+  /** Bumped when the backend changes, so an answer from the old backend is not kept. */
+  private generation = 0;
 
   constructor(cacheDirectory: string, private readonly backend: BackendHttp) {
     this.cache = new LocalCache(join(cacheDirectory, "course-changes", "current.json"), isSavedFeed);
@@ -54,7 +56,15 @@ export class CourseChangesFeed {
     }
   }
 
+  /** Mac's CourseChangeStore.endpointDidChange: the next refresh asks the new backend afresh. */
+  async forget() {
+    this.generation += 1;
+    this.pending = undefined;
+    await this.cache.clear().catch(() => {});
+  }
+
   private async fetchFeed() {
+    const generation = this.generation;
     const saved = (await this.cache.read().catch(() => undefined))?.data;
     try {
       const response = await this.backend.fetch("/v4/calendar/course-changes", {
@@ -68,6 +78,7 @@ export class CourseChangesFeed {
       }
       const feed: unknown = await response.json();
       if (!isFeed(feed)) return saved?.feed;
+      if (generation !== this.generation) return undefined;
       await this.cache.write({ feed, etag: response.headers.get("etag") }).catch(() => {});
       return feed;
     } catch {

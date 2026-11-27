@@ -92,7 +92,12 @@ function parseAcademicCalendar(value: unknown): CalendarEvent[] {
 }
 
 export class CalendarClient {
-  constructor(private readonly backend: BackendHttp, private readonly testSchoolOrigin?: string) {}
+  /** `linkRoot` is the root of TigerDuck's own server, which serves the school calendar link. */
+  constructor(
+    private readonly backend: BackendHttp,
+    private readonly linkRoot: () => string,
+    private readonly testSchoolOrigin?: string,
+  ) {}
 
   async fetchEvents(): Promise<
     { ok: true; events: CalendarEvent[] } | { ok: false; error: CalendarRefreshError }
@@ -108,12 +113,13 @@ export class CalendarClient {
   private async schoolEvents() {
     const signal = AbortSignal.timeout(12_000);
     const linkPath = "/links/ntust-calendar";
-    const redirect = await this.backend.fetch(linkPath, this.requestInit(signal));
+    const linkRoot = this.linkRoot();
+    const redirect = await this.backend.fetch(linkPath, this.requestInit(signal), linkRoot);
     const location = redirect.headers.get("location");
     await redirect.body?.cancel().catch(() => {});
     if (!location || !redirects.has(redirect.status)) throw new Error("Missing calendar redirect");
 
-    const [page, html] = await this.schoolDocument(new URL(location, this.backend.url(linkPath)), signal, 512 * 1024);
+    const [page, html] = await this.schoolDocument(new URL(location, this.backend.url(linkPath, linkRoot)), signal, 512 * 1024);
     const [year, month] = taipeiDate(new Date()).split("-").map(Number);
     const file = findCalendarFile(html, page, year - (month >= 8 ? 1911 : 1912));
     const [, ics] = await this.schoolDocument(file, signal, 8 * 1024 * 1024);

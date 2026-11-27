@@ -1,4 +1,5 @@
 import { ipcMain } from "electron";
+import type { BackendEndpointChangeNote } from "../shared/backend-endpoint";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import { syncEnabled, type TigerSyncCategory } from "../shared/tigersync";
 import type { AssignmentPersonalMarkStore } from "./assignments/assignment-personal-marks";
@@ -33,16 +34,35 @@ export interface SignOutSyncState {
  * device, so it loses data unless every kind held is in a category TigerSync keeps.
  */
 export function signOutDeletesUnsyncedData(held: HeldSignOutData, state: SignOutSyncState) {
-  const kept = state.switchedOn.filter((category) =>
+  const kept = keptCategories(state);
+  return state.unsent || categoriesNeeded(held).some(([isHeld, categories]) =>
+    isHeld && !categories.every((category) => kept.includes(category)));
+}
+
+/**
+ * Mac: `SignOutCheck.signOutLeavesSyncedData`. Moving to another backend leaves behind the data
+ * TigerSync holds on this one: some kind of data held here is in categories TigerSync keeps.
+ */
+export function signOutLeavesSyncedData(held: HeldSignOutData, state: SignOutSyncState) {
+  const kept = keptCategories(state);
+  return categoriesNeeded(held).some(([isHeld, categories]) =>
+    isHeld && categories.every((category) => kept.includes(category)));
+}
+
+/** The categories whose data TigerSync holds: switched on, synced at least once, no check pending. */
+function keptCategories(state: SignOutSyncState) {
+  return state.switchedOn.filter((category) =>
     state.synced.includes(category) && !state.pendingChecks.includes(category));
-  const needed: Array<[boolean, TigerSyncCategory[]]> = [
+}
+
+/** Each kind of data, whether it is held, and every category TigerSync needs to keep it. */
+function categoriesNeeded(held: HeldSignOutData): Array<[boolean, TigerSyncCategory[]]> {
+  return [
     [held.courseNames, ["sync_course_names"]],
     [held.courseColors, ["sync_course_colors"]],
     [held.assignmentMarks, ["sync_assignments"]],
     [held.ignoredCourses, ["sync_assignments", "sync_courses"]],
   ];
-  return state.unsent || needed.some(([isHeld, categories]) =>
-    isHeld && !categories.every((category) => kept.includes(category)));
 }
 
 const categories: readonly TigerSyncCategory[] = ["sync_courses", "sync_course_names", "sync_course_colors", "sync_assignments"];
@@ -62,8 +82,31 @@ export class SignOutCheck {
   ) {}
 
   async deletesUnsyncedData(): Promise<boolean> {
+    const data = await this.read();
+    return data === "unknown" || (data !== undefined && signOutDeletesUnsyncedData(...data));
+  }
+
+  /**
+   * Mac: `EndpointChangeSignOut.notes`. What the sign-out that comes with moving to another backend
+   * would do to the signed-in student's data. The desktop app has no imported class tables.
+   */
+  async endpointChangeNotes(): Promise<BackendEndpointChangeNote[]> {
+    const data = await this.read();
+    if (data === undefined) return [];
+    if (data === "unknown") return ["unsynced-data-deleted"];
+    return [
+      ...signOutDeletesUnsyncedData(...data) ? ["unsynced-data-deleted" as const] : [],
+      ...signOutLeavesSyncedData(...data) ? ["synced-data-stays" as const] : [],
+    ];
+  }
+
+  /**
+   * The data held for the signed-in student and its TigerSync state; undefined when nobody is signed
+   * in (or the student changed meanwhile), "unknown" when the data cannot be read.
+   */
+  private async read(): Promise<[HeldSignOutData, SignOutSyncState] | "unknown" | undefined> {
     const session = this.school.getSession();
-    if (!session) return false;
+    if (!session) return undefined;
     const isCurrent = () => this.school.getSession() === session;
     try {
       const [{ value: preferences, reenabled }, courses, coursesSynced, markState] = await Promise.all([
@@ -72,13 +115,13 @@ export class SignOutCheck {
         this.courseSync.syncedOnce(session, isCurrent),
         this.marks.readState(session.studentId, isCurrent),
       ]);
-      if (!isCurrent()) return false;
+      if (!isCurrent()) return undefined;
       const switchedOn = categories.filter((category) => syncEnabled(preferences, category));
       const names = Object.values(courses).flatMap((course) => Object.values(course.names));
       const colors = Object.values(courses).flatMap((course) => course.color ? [course.color] : []);
       // An edit in a category TigerSync does not sync is never sent, so it counts only as held data.
       const unsent = (category: TigerSyncCategory, edits: boolean) => edits && switchedOn.includes(category);
-      return signOutDeletesUnsyncedData({
+      return [{
         courseNames: names.some(({ value }) => value),
         courseColors: colors.some(({ value }) => value),
         assignmentMarks: Object.keys(markState.marks).length > 0,
@@ -94,10 +137,10 @@ export class SignOutCheck {
         unsent: unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
           unsent("sync_course_colors", colors.some(({ synced }) => !synced)) ||
           unsent("sync_assignments", Object.keys(markState.pending).length > 0),
-      });
+      }];
     } catch {
       // A check that cannot read the data must not let the sign-out delete it without asking.
-      return isCurrent();
+      return isCurrent() ? "unknown" : undefined;
     }
   }
 }

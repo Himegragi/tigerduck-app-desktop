@@ -17,6 +17,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
       "answerTlsPinPrompt",
+      "confirmBackendEndpointChange",
       "deletesUnsyncedData",
       "getAppVersion",
       "getAssignmentMarkConflict",
@@ -65,6 +66,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "refreshCourseChanges",
       "refreshTimetable",
       "requestTigerSync",
+      "resetBackendEndpoint",
       "resolveAssignmentMarkConflict",
       "resolveTigerSyncConflict",
       "saveBackendEndpoint",

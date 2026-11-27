@@ -30,6 +30,8 @@ export function isCalendarEvents(data: unknown): data is CalendarEvent[] {
 
 export class CalendarCache {
   private pending?: { session: SchoolSession; result: Promise<CalendarRefreshResult> };
+  /** Bumped when the backend changes, so events from the old backend are not kept. */
+  private generation = 0;
 
   constructor(
     private readonly cache: LocalCache<CalendarEvent[]>,
@@ -57,9 +59,17 @@ export class CalendarCache {
     }
   }
 
+  /** Mac's AcademicCalendarStore.endpointDidChange: the calendar is fetched again from the new backend. */
+  async forget() {
+    this.generation += 1;
+    this.pending = undefined;
+    await this.cache.clear().catch(() => {});
+  }
+
   private async fetchAndSave(session: SchoolSession): Promise<CalendarRefreshResult> {
+    const generation = this.generation;
     const result = await this.client.fetchEvents();
-    if (session !== this.school.getSession()) return { ok: false, error: "unavailable" };
+    if (session !== this.school.getSession() || generation !== this.generation) return { ok: false, error: "unavailable" };
     if (!result.ok) return result;
     const data = result.events;
     let snapshot;
