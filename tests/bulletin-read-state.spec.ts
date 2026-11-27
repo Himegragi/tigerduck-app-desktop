@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { BulletinReadState } from "../src/main/bulletin-read-state";
 import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
@@ -68,6 +69,25 @@ test("evicted session read IDs stay evicted when a busy file recovers", async ({
   await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
   await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(remaining);
+});
+
+test("repeated marks of one bulletin keep pending recovery work bounded", async () => {
+  const file = test.info().outputPath("bulletin-read-ids.json");
+  await mkdir(file, { recursive: true });
+  const state = new BulletinReadState(file);
+
+  for (let click = 0; click < 10; click++) {
+    await state.setRead([1001], true);
+    await state.setRead([1001], true);
+    await state.setRead([1001], false);
+  }
+  expect(Reflect.get(state, "pendingReadChanges")).toHaveLength(1);
+
+  await rmdir(file);
+  const stored = Array.from({ length: 1000 }, (_, index) => 1000 - index);
+  await writeFile(file, JSON.stringify(stored));
+  // The first mark evicts ID 1 even though ID 1001 ends up unread.
+  await expect(state.getReadIds()).resolves.toEqual(stored.slice(0, -1));
 });
 
 test("refresh rereads previously saved bulletin IDs after the file becomes readable", async ({

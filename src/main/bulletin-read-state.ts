@@ -22,7 +22,7 @@ export class BulletinReadState {
   private readIds: number[] | undefined;
   private needsSave = false;
   private sessionReadIds: number[] = [];
-  private readonly pendingReadChanges: { ids: number[]; isRead: boolean }[] = [];
+  private readonly pendingReadChanges: { marked: number[]; unmarked: Set<number> }[] = [];
 
   constructor(private readonly file: string) {}
 
@@ -39,7 +39,7 @@ export class BulletinReadState {
     return this.run(async () => {
       const previous = await this.loadIfNeeded();
       if (!previous) {
-        this.pendingReadChanges.push({ ids, isRead });
+        this.rememberReadChange(ids, isRead);
         this.sessionReadIds = applyReadChange(this.sessionReadIds, ids, isRead);
         return this.sessionReadIds;
       }
@@ -75,14 +75,41 @@ export class BulletinReadState {
     return result;
   }
 
+  private rememberReadChange(ids: number[], isRead: boolean) {
+    if (ids.length === 0) return;
+    const marked = isRead ? new Set(ids) : undefined;
+    let change = this.pendingReadChanges.at(-1);
+    // A mark can share the previous cap step if it restores every intervening unmark.
+    if (marked && change) {
+      for (const id of change.unmarked) {
+        if (marked.has(id)) continue;
+        change = undefined;
+        break;
+      }
+    }
+    if (!change) {
+      change = { marked: [], unmarked: new Set() };
+      this.pendingReadChanges.push(change);
+    }
+
+    if (marked) {
+      for (const id of change.marked) marked.add(id);
+      change.marked = retainedIds(marked);
+      change.unmarked.clear();
+    } else {
+      for (const id of ids) change.unmarked.add(id);
+    }
+  }
+
   private async loadIfNeeded() {
     if (this.readIds !== undefined) return this.readIds;
     const stored = await this.load();
     if (stored === undefined) return undefined;
 
-    // Apply the retention cap after each change, as if every read had succeeded.
+    // Apply each cap before its unmarks so evicted stored IDs stay evicted.
     this.readIds = this.pendingReadChanges.reduce(
-      (previous, { ids, isRead }) => applyReadChange(previous, ids, isRead), stored,
+      (previous, { marked, unmarked }) => applyReadChange(previous, marked, true).filter((id) => !unmarked.has(id)),
+      stored,
     );
     this.needsSave = this.readIds.length !== stored.length ||
       this.readIds.some((id, index) => id !== stored[index]);
