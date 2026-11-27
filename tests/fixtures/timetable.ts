@@ -26,6 +26,8 @@ export function fakeTimetable(
     extraCourses?: ExtraCourse[];
     /** The course language the app must request, which follows its display language. */
     language?: "en" | "zh";
+    /** The student IDs the school accepts, as in `fakeSchoolLogin`. */
+    studentIds?: readonly string[];
   } = {},
 ): RequestListener {
   const courseNo = timetableCourseNo;
@@ -33,7 +35,7 @@ export function fakeTimetable(
   const overlappingCourse = "CS2345678";
   const selectionCookie = options.selectionCookie ?? "selection=yes";
   const extraCourses = options.extraCourses ?? [];
-  const login = fakeSchoolLogin();
+  const login = fakeSchoolLogin({ studentIds: options.studentIds });
   return async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     if (path === "/course-callback") {
