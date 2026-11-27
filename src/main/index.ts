@@ -26,7 +26,7 @@ async function openWindow() {
   Menu.setApplicationMenu(null);
 
   const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
-  registerDesktopIpc(windows, localization, backendEndpoint);
+  registerDesktopIpc(windows, localization, backendEndpoint, deviceSettings);
   registerDeviceSettingsIpc(windows, deviceSettings);
   registerLicensesIpc(windows);
   if (TIGERDUCK_TEST_BUILD) {

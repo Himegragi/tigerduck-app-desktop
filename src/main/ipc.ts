@@ -23,6 +23,7 @@ import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
 import { TeachingTerms } from "./calendar/teaching-terms";
 import type { DesktopWindows } from "./desktop-windows";
+import type { DeviceSettingsStore } from "./device-settings";
 import { LocalCache } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
@@ -32,6 +33,7 @@ import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin } from "./school/school-login";
+import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
@@ -47,7 +49,9 @@ const tigerDuckWebsite = "https://tigerduck.app";
 // AppURLs.serverStatus in the Apple app.
 const serverStatusPage = "https://status.tigerduck.app/";
 
-export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization, backendEndpoint: BackendEndpoint) {
+export function registerDesktopIpc(
+  windows: DesktopWindows, localization: AppLocalization, backendEndpoint: BackendEndpoint, deviceSettings: DeviceSettingsStore,
+) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
   // The pin document does not follow the API base: it always comes from the TigerDuck server.
@@ -99,8 +103,12 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences);
+  registerSignOutCheckIpc(windows, new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
+    assignmentPersonalMarks, assignmentMarkSync));
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
 
+  // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
+  // off for the next sign-in.
   async function clearAccount() {
     tigerSync.clear();
     assignments.clear(school.getSession());
@@ -109,6 +117,7 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
       personalCaches.clear(),
       bulletinReadState.clear(),
       backend.signOut(),
+      deviceSettings.set("cloudSyncEnabled", false),
     ]);
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");

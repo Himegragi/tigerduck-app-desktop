@@ -220,6 +220,7 @@ export const translationKeys = [
   "settings_section_about",
   "settings_section_account",
   "settings_section_other_settings",
+  "settings_sign_out_unsynced_data",
   "settings_sync_brief_description",
   "settings_sync_toggle_label",
   "settings_theme_dark",

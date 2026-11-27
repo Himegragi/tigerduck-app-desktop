@@ -234,6 +234,13 @@ export class CourseSync {
     this.schoolRead = undefined;
   }
 
+  /** The course categories TigerSync has synced at least once for this student. */
+  async syncedOnce(session: SchoolSession, isCurrent: () => boolean): Promise<TigerSyncCategory[]> {
+    const saved = (await this.progress.read())?.data;
+    if (!isCurrent()) throw new Error("School session changed");
+    return saved?.owner === accountCacheKey(session.studentId) ? saved.synced ?? [] : [];
+  }
+
   async readTimetable(session: SchoolSession, isCurrent: () => boolean): Promise<CachedTimetable | undefined> {
     if (!isCurrent()) return undefined;
     const school = await this.timetable.readCached();

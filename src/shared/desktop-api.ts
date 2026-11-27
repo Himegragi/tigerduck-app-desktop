@@ -55,6 +55,7 @@ export const IPC_CHANNELS = {
   openAssignmentInMoodle: "assignments:open-in-moodle",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
+  deletesUnsyncedData: "account:deletes-unsynced-data",
   getTigerSyncPreferences: "tigersync:get-preferences",
   setTigerSyncPreferences: "tigersync:set-preferences",
   getTigerSyncConflict: "tigersync:get-conflict",
@@ -137,6 +138,11 @@ export interface DesktopApi {
   openAssignmentInMoodle(id: number): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
+  /**
+   * Whether signing out now would delete data not synced with TigerSync. Mac: `SignOutCheck`. Like
+   * the Mac app, it answers yes or no, never which data.
+   */
+  deletesUnsyncedData(): Promise<boolean>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
