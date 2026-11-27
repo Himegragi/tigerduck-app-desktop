@@ -15,7 +15,7 @@ test("signing in on the settings window's Account tab updates the main window", 
   const settings = await signInFromSettings(desktop, page);
   await expect(await loginScreen(settings)).toHaveCount(0);
   await expect(settings.getByRole("tab", { name: "Account", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(settings.getByText(fakeStudentId, { exact: true })).toBeVisible();
+  await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
 });
@@ -49,7 +49,8 @@ test("signing out on the Account tab returns the main window to the sign-in scre
   await expect(login.getByRole("button", { name: "Skip for now", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await expect(settings.getByText(fakeStudentId, { exact: true })).toHaveCount(0);
+  await expect(settings.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toHaveCount(0);
 });
 
 test("signing in on the main window updates an open settings window", async ({ desktop, page, schoolHandler }) => {
@@ -62,7 +63,44 @@ test("signing in on the main window updates an open settings window", async ({ d
   await expect(await signInToSchool(page)).toHaveCount(0);
   await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeVisible();
   await settings.getByRole("tab", { name: "Account", exact: true }).click();
-  await expect(settings.getByText(fakeStudentId, { exact: true })).toBeVisible();
+  await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
+});
+
+// Like the Mac app, the Account tab shows that the student is signed in, never which student ID.
+test("the Account tab shows the school sign-in state without the student ID", async ({
+  desktop, page, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  await skipStartupLogin(page);
+  const settings = await openSettings(desktop, page, "account");
+  const panel = settings.getByRole("tabpanel");
+  const school = panel.getByRole("region", { name: "NTUST", exact: true });
+  await expect(school.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect(school.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(school.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0);
+
+  await school.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(await signInToSchool(settings)).toHaveCount(0);
+  await expect(school.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
+  await expect(school.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(school.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(school.getByText("Not signed in", { exact: true })).toHaveCount(0);
+  await expect(panel).not.toContainText(fakeStudentId);
+});
+
+test.describe("in Traditional Chinese", () => {
+  test.use({ systemLanguages: ["zh-TW"] });
+
+  test("the Account tab says the student is signed in to NTUST", async ({ desktop, page, schoolHandler }) => {
+    schoolHandler.respond = fakeSchoolLogin();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const settings = await openSettings(desktop, page, "account");
+    const school = settings.getByRole("region", { name: "台科大", exact: true });
+
+    await expect(school.getByText("已登入台科大 SSO", { exact: true })).toBeVisible();
+    await expect(school.getByRole("button", { name: "登出", exact: true })).toBeVisible();
+    await expect(settings.getByRole("tabpanel")).not.toContainText(fakeStudentId);
+  });
 });
 
 test("the main window no longer has a settings page", async ({ desktop, page }) => {
