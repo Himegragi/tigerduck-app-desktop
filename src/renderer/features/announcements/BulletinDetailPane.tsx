@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BulletinDetail, BulletinSummary } from "../../../shared/bulletins";
 import { useMessages } from "../../localization";
+import { BulletinBody } from "./BulletinBody";
 import { BulletinMetadata } from "./bulletin-metadata";
 
 export function BulletinDetailPane({ selected, publisherLabels }: {
@@ -64,7 +65,7 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
     <article>
       <h2>{detail.title}</h2>
       <BulletinMetadata bulletin={detail} publisherLabels={publisherLabels} />
-      {body ? <p className="bulletin-body">{body}</p> : <p>{messages.desktop_bulletins_no_body}</p>}
+      {body ? <BulletinBody markdown={body} /> : <p>{messages.desktop_bulletins_no_body}</p>}
       {detail.hasSource && (
         <button type="button" className="bulletin-action" onClick={openSource}>
           <ExternalLink size={16} aria-hidden="true" />
