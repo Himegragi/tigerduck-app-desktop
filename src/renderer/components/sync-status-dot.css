@@ -65,38 +65,3 @@
 @keyframes sync-status-spin {
   to { transform: rotate(360deg); }
 }
-
-.sync-status-details {
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-inline;
-  inset: auto;
-  margin: 4px 0 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
-  font-size: 0.9rem;
-}
-
-.sync-status-details p {
-  margin: 0 0 8px;
-}
-
-.sync-status-details dl {
-  display: flex;
-  gap: 12px;
-  margin: 0;
-}
-
-.sync-status-details dd {
-  margin: 0;
-  color: var(--muted);
-}
-
-.sync-status-details .sync-status-error {
-  margin: 8px 0 0;
-  color: light-dark(#8d2833, #ffadb4);
-  font-size: 0.85em;
-}
