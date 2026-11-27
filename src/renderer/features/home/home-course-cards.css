@@ -93,6 +93,25 @@
   white-space: nowrap;
 }
 
+.today-class-room {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--course-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.today-class-room svg {
+  width: 12px;
+  height: 12px;
+}
+
+.today-class-live .today-class-room {
+  color: inherit;
+}
+
 .today-class-live {
   background: var(--course-color);
   color: var(--surface);

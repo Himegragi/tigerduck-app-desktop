@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable } from "./fixtures/timetable";
+import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -93,6 +93,35 @@ test("the Today card lists at most six classes and counts the rest", async ({ pa
     /^12:20\s*Elective 5$/, /^13:20\s*Elective 6$/, /^14:20\s*Elective 7$/,
   ]);
   await expect(card.getByText("+1 more", { exact: true })).toBeVisible();
+});
+
+test("the Today card applies today's cancellations, room changes and time changes", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const elective = { courseNo: "GE1100006", courseName: "Elective 6", node: "M6, M7", room: "TR-306" };
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [linearAlgebra, elective] });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const today = { class_days: [monday] };
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: timetableSemester,
+      changes: [
+        { ...today, id: 1, course_no: timetableCourseNo, kind: "room", room: "IB-502", periods: null },
+        { ...today, id: 2, course_no: timetableCourseNo, kind: "start", start: "08:30", periods: null },
+        { ...today, id: 3, course_no: linearAlgebra.courseNo, kind: "cancelled", periods: null },
+        { ...today, id: 4, course_no: elective.courseNo, kind: "cancelled", periods: ["6"] },
+        { id: 5, course_no: timetableCourseNo, kind: "cancelled", periods: null, class_days: ["2026-03-09"] },
+      ],
+    }));
+  });
+  await page.clock.setFixedTime(`${monday}T08:20:00+08:00`);
+  await signIn(page);
+
+  const rows = todayCard(page).getByRole("listitem");
+  await expect(rows).toHaveText([/^08:30\s*Software Engineering\s*IB-502$/, /^14:20\s*Elective 6$/]);
+
+  await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
+  await expect(rows.first()).toHaveText(/^08:30\s*Software Engineering\s*IB-502\s*NOW$/);
 });
 
 test.describe("Traditional Chinese", () => {

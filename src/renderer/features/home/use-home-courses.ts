@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { Timetable, TimetableRefresh } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
+import { useCourseChanges } from "../timetable/useCourseChanges";
 import { classSlotsOn, type ClassSlot } from "./class-slots";
 
 export interface HomeClass extends ClassSlot {
@@ -22,6 +23,7 @@ export function useHomeCourses(): HomeCourses {
   const language = courseLanguage(locale);
   const [timetable, setTimetable] = useState<Timetable>();
   const [overrides, setOverrides] = useState<CourseOverrides>();
+  const changes = useCourseChanges(0);
 
   useEffect(() => {
     let active = true;
@@ -47,7 +49,8 @@ export function useHomeCourses(): HomeCourses {
     known: Boolean(timetable),
     classesOn(day) {
       if (!timetable) return [];
-      return classSlotsOn(day, timetable).map((slot) => {
+      const dayChanges = changes?.term === timetable.semester ? changes.changes : [];
+      return classSlotsOn(day, timetable, dayChanges).map((slot) => {
         const override = overrides?.[courseOverrideKey(timetable.semester, slot.courseNo)];
         const course = timetable.courses.find((candidate) => candidate.courseNo === slot.courseNo);
         return {

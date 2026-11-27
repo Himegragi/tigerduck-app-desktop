@@ -1,4 +1,4 @@
-import { CalendarClock, CircleCheck } from "lucide-react";
+import { ArrowLeftRight, CalendarClock, CircleCheck } from "lucide-react";
 import { useId, type CSSProperties } from "react";
 import { taipeiTimeZone } from "../../../shared/calendar";
 import { useLocalization, useMessages } from "../../localization";
@@ -47,6 +47,12 @@ function TodayClassRow({ slot, now }: { slot: HomeClass; now: Date }) {
       <span className="today-class-bar" aria-hidden="true" />
       <time dateTime={slot.start.toISOString()}>{startTime.format(slot.start)}</time>
       <span className="today-class-name">{slot.name}</span>
+      {slot.changedLocation && (
+        <span className="today-class-room">
+          <ArrowLeftRight aria-hidden="true" />
+          {slot.changedLocation.kind === "room" ? slot.changedLocation.room : messages.course_change_online}
+        </span>
+      )}
       {live && <span className="today-class-now">{messages.desktop_widget_now}</span>}
     </li>
   );
