@@ -1,10 +1,11 @@
-import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
+import { CalendarDays, ClipboardList, House, Megaphone, Settings, Table2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
+import { HomePage } from "./features/home/HomePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
@@ -14,6 +15,7 @@ const announcementsPage = { id: "announcements", label: "feature_announcements",
 const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
 
 const pages = [
+  { id: "home", label: "feature_home", Icon: House, Page: HomePage },
   { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
   assignmentsPage,
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },

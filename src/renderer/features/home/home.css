@@ -1,0 +1,16 @@
+.home-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 980px;
+  padding: 28px;
+  margin-inline: auto;
+}
+
+.home-greeting {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+}
