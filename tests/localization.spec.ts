@@ -1,3 +1,4 @@
+import type { ElectronApplication, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
@@ -5,18 +6,27 @@ import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["nl-BE"] });
 
+async function openSettings(desktop: ElectronApplication, page: Page) {
+  const opened = desktop.waitForEvent("window");
+  await page.keyboard.press("Control+Comma");
+  const settings = await opened;
+  await settings.waitForLoadState();
+  return settings;
+}
+
 test("the desktop uses the preferred system language at launch", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Inloggen bij studentenportaal" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "nl");
 });
 
-test("Settings offers every bundled locale and defaults to Follow system", async ({ page }) => {
+test("Settings offers every bundled locale and defaults to Follow system", async ({ desktop, page }) => {
   await skipStartupLogin(page, "Voorlopig overslaan");
-  await page.getByRole("button", { name: "Instellingen" }).click();
-  const picker = page.getByRole("combobox", { name: "Taal (Language)" });
+  const settings = await openSettings(desktop, page);
+  const picker = settings.getByRole("combobox", { name: "Taal (Language)" });
   await expect(picker).toHaveValue("system");
   await expect(picker.getByRole("option").first()).toHaveText("Systeem volgen");
   await expect(picker.getByRole("option", { name: "日本語", exact: true })).toHaveAttribute("value", "ja");
+  await expect(picker.getByRole("option", { name: "Français", exact: true })).toHaveAttribute("value", "fr");
 
   const catalog = JSON.parse(await readFile(resolve(__dirname, "../dist/main/localizations.json"), "utf8"));
   const options = await picker.getByRole("option").evaluateAll((elements) =>
@@ -30,22 +40,24 @@ test("choosing an app language updates the interface and survives a relaunch", a
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Voorlopig overslaan");
-    await page.getByRole("button", { name: "Instellingen" }).click();
-    await page.getByRole("combobox", { name: "Taal (Language)" }).selectOption("en");
-    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    const settings = await openSettings(desktop, page);
+    await settings.getByRole("combobox", { name: "Taal (Language)" }).selectOption("en");
+    await expect(settings.getByRole("tab", { name: "General" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
   }, testInfo, { systemLanguages, testEndpoints });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    await page.getByRole("button", { name: "Settings" }).click();
-    const picker = page.getByRole("combobox", { name: "Language" });
+    const settings = await openSettings(desktop, page);
+    const picker = settings.getByRole("combobox", { name: "Language" });
     await expect(picker).toHaveValue("en");
-    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await expect(settings.getByRole("tab", { name: "General" })).toBeVisible();
 
     await picker.selectOption({ label: "Follow system" });
-    await expect(page.getByRole("heading", { name: "Instellingen" })).toBeVisible();
+    await expect(settings.getByRole("tab", { name: "Algemeen" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "Instellingen" }))
+      .toBeVisible();
   }, testInfo, { systemLanguages, testEndpoints });
 
   await withDesktop(async (desktop) => {

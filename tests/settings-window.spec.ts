@@ -33,7 +33,10 @@ function settingsMinimized(desktop: ElectronApplication, title: string) {
 
 test("按 Ctrl+, 打開有七個分頁的設定視窗，再按一次只會帶回同一個視窗", async ({ desktop, page }) => {
   await skipStartupLogin(page);
-  const settings = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  const settings = await settingsWindowOpenedBy(desktop, async () => {
+    await page.keyboard.press("Control+Comma");
+    await page.keyboard.press("Control+Comma");
+  });
 
   const tabs = settings.getByRole("tablist").getByRole("tab");
   await expect(tabs).toHaveText(["一般", "外觀", "側邊欄", "帳號", "TigerSync", "其他設定", "關於"]);
@@ -44,4 +47,34 @@ test("按 Ctrl+, 打開有七個分頁的設定視窗，再按一次只會帶回
   await page.keyboard.press("Control+Comma");
   await expect.poll(() => settingsMinimized(desktop, title)).toBe(false);
   expect(await windowCount(desktop)).toBe(2);
+});
+
+test("側邊欄的「設定」打開同一個設定視窗，不會開第二個", async ({ desktop, page }) => {
+  await skipStartupLogin(page);
+  const sidebarSettings = page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "設定" });
+  const settings = await settingsWindowOpenedBy(desktop, () => sidebarSettings.click());
+  await expect(settings.getByRole("tab", { name: "一般" })).toHaveAttribute("aria-selected", "true");
+
+  const title = await minimizeSettings(desktop, settings);
+  await sidebarSettings.click();
+  await expect.poll(() => settingsMinimized(desktop, title)).toBe(false);
+  await page.keyboard.press("Control+Comma");
+  await sidebarSettings.click();
+  await expect(settings.getByRole("tab", { name: "一般" })).toBeVisible();
+  expect(await windowCount(desktop)).toBe(2);
+});
+
+test("在設定視窗改語言，主視窗與設定視窗的文字一起更新", async ({ desktop, page }) => {
+  await skipStartupLogin(page);
+  const settings = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  const interfaceSection = settings.getByRole("region", { name: "介面" });
+  await interfaceSection.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
+
+  await expect(settings.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings.getByRole("region", { name: "Interface" }).getByRole("combobox", { name: "Language" }))
+    .toHaveValue("en");
+  await expect(settings).toHaveTitle("General");
+  await expect(settings.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "Settings" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
