@@ -1,6 +1,6 @@
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
-import type { BackendEndpointState } from "./backend-endpoint";
+import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
@@ -18,6 +18,7 @@ export const IPC_CHANNELS = {
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   getBackendEndpoint: "app:get-backend-endpoint",
+  saveBackendEndpoint: "app:save-backend-endpoint",
   openTigerDuckWebsite: "app:open-website",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
   getCachedBulletinList: "bulletins:cached-list",
@@ -78,6 +79,7 @@ export interface DesktopApi {
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;
+  saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
   openTigerDuckWebsite(): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;

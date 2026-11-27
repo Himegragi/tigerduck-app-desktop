@@ -137,6 +137,13 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     if (args.length !== 0) throw new Error("Invalid backend endpoint request");
     return backendEndpoint.state();
   });
+  handle(IPC_CHANNELS.saveBackendEndpoint, (...args) => {
+    const [value] = args;
+    if (args.length !== 1 || typeof value !== "string" || value.length > 2048) {
+      throw new Error("Invalid backend endpoint update");
+    }
+    return backendEndpoint.save(value);
+  });
   handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);

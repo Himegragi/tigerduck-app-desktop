@@ -1,6 +1,55 @@
+.api-endpoint-url,
+.api-endpoint-example,
+.api-endpoint-field {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
 .api-endpoint-url {
   margin: 0;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.api-endpoint-change {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.api-endpoint-example {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.api-endpoint-field {
+  inline-size: 100%;
+  padding: 5px 8px;
+  font-size: 0.95rem;
+}
+
+.api-endpoint-error,
+.api-endpoint-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.api-endpoint-error {
+  color: light-dark(#a3212c, #ffb3b8);
+}
+
+.api-endpoint-note {
+  color: var(--muted);
+}
+
+.api-endpoint-actions {
+  display: flex;
+}
+
+.api-endpoint-footer {
+  margin: 6px 4px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
