@@ -12,9 +12,10 @@ export default defineConfig(
       "no-restricted-syntax": [
         "error",
         {
-          selector: "CallExpression > MemberExpression.callee[property.name='toPass']" +
-            "[object.type='MemberExpression'][object.property.name='not']" +
-            "[object.object.type='CallExpression'][object.object.callee.name='expect']",
+          selector: "CallExpression > MemberExpression.callee[object.type='MemberExpression']" +
+            ":matches([computed=false][property.name='toPass'], [computed=true][property.value='toPass'])" +
+            ":matches([object.computed=false][object.property.name='not']," +
+            " [object.computed=true][object.property.value='not'])",
           message: "Observe a fixed window under a controlled clock, then assert.",
         },
       ],
