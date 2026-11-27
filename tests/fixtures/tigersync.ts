@@ -5,7 +5,7 @@ import { withFakeTigerDuckLogin } from "./school-login";
  * A TigerSync server that accepts the device and holds no synced data, or answers `failure` while it
  * is set. Other backend requests go to `other` (404 without one).
  */
-export function fakeTigerSync(state: { failure?: number } = {}, other?: RequestListener): RequestListener {
+export function fakeEmptyTigerSync(state: { failure?: number } = {}, other?: RequestListener): RequestListener {
   return withFakeTigerDuckLogin((request, response) => {
     const json = (value: unknown) => {
       request.resume();

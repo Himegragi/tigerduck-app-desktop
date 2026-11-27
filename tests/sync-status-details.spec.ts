@@ -3,7 +3,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { openSettings } from "./fixtures/settings";
-import { fakeTigerSync } from "./fixtures/tigersync";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 // The Mac app's SyncStatusDetails: a row per server the page depends on, one "Last updated" row and,
 // when the network is unavailable, one red line.
@@ -12,7 +12,7 @@ test.use({ systemLanguages: ["en-US"] });
 
 test.beforeEach(({ backendHandler, schoolHandler }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
 });
 
 async function signIn(page: Page) {
@@ -57,7 +57,7 @@ test("each page lists the servers it depends on, in the Mac app's order", async 
 });
 
 test("a failing TigerSync server reads Failed while Moodle stays OK", async ({ page, backendHandler }) => {
-  backendHandler.respond = fakeTigerSync({ failure: 500 }, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed");
   const details = await openDetails(page);
@@ -124,7 +124,7 @@ test("with TigerSync off, Announcements' dot reads Minimal like its only row unt
 });
 
 test("with TigerSync off, an unreachable TigerSync server still reads Failed", async ({ page, backendHandler }) => {
-  backendHandler.respond = fakeTigerSync({ failure: 500 }, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);

@@ -11,7 +11,7 @@ import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings, signInFromSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { fakeTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
+import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 // Like the Mac app (ADR 0022, DebugEndpointViewModel, EndpointChangeSignOut): moving to another
 // backend asks first and signs out before the new address is used, so the login token issued by
@@ -107,7 +107,7 @@ test("改成同一個後端的另一種寫法時直接儲存，不詢問也不�
 test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ desktop, page, backendHandler, schoolHandler }) => {
   await using other = await otherBackend();
   schoolHandler.respond = fakeSchoolLogin();
-  backendHandler.respond = fakeTigerSync().respond;
+  backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signIn(page);
   const syncStatus = () => page.evaluate(async () => {
     const { device, services } = await window.tigerDuck.getSyncStatus();
@@ -169,7 +169,7 @@ test.describe("確認視窗列出登出會造成的影響", () => {
   }) => {
     await using other = await otherBackend();
     schoolHandler.respond = fakeAssignmentSchool();
-    backendHandler.respond = fakeTigerSync().respond;
+    backendHandler.respond = fakeMarkRecordingTigerSync().respond;
     await signInWithTigerSyncOff(page);
     await markComplete(page, "Graph traversal");
     const settings = await otherSettings(desktop, page);
@@ -185,7 +185,7 @@ test.describe("確認視窗列出登出會造成的影響", () => {
   }) => {
     await using other = await otherBackend();
     schoolHandler.respond = fakeAssignmentSchool();
-    const tigerSync = fakeTigerSync();
+    const tigerSync = fakeMarkRecordingTigerSync();
     backendHandler.respond = tigerSync.respond;
     await signIn(page);
     await markComplete(page, "Graph traversal");

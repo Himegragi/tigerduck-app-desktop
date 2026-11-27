@@ -7,7 +7,7 @@ import { loginScreen, signInToSchool } from "./sign-in";
 // English-language helpers for specs that need assignment marks TigerSync does or does not hold.
 
 /** A TigerSync server that accepts every assignment mark, recording each one it receives. */
-export function fakeTigerSync() {
+export function fakeMarkRecordingTigerSync() {
   const sent: string[] = [];
   let revision = 1;
   const respond: RequestListener = withFakeTigerDuckLogin(async (request, response) => {

@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { fakeTigerSync } from "./fixtures/tigersync";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -56,7 +56,7 @@ test("the dot spins while syncing, settles on the outcome and fades a second lat
     return school(request, response);
   };
   // TigerSync has to sync too for the dot to read OK, as on Mac where a failed sync turns the backend red.
-  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
   await page.clock.install();
   await signIn(page);
   const status = syncStatus(page);
@@ -118,7 +118,7 @@ test("signing out forgets the last update, so the next sign-in starts from never
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   // TigerSync has to sync too for the dot to read OK, as on Mac where a failed sync turns the backend red.
-  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
   await signIn(page);
   const status = syncStatus(page);
   await expect(status).toHaveAccessibleDescription("OK");

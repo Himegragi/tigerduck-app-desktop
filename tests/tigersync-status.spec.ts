@@ -3,7 +3,7 @@ import { desktopProfilePath } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
-import { fakeTigerSync } from "./fixtures/tigersync";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -16,7 +16,7 @@ test("the TigerSync tab shows the device registered and this device's ID", async
   desktop, page, schoolHandler, backendHandler,
 }, testInfo) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
-  backendHandler.respond = fakeTigerSync();
+  backendHandler.respond = fakeEmptyTigerSync();
   await expect(await signInToSchool(page)).toHaveCount(0);
 
   const settings = await openSettings(desktop, page, "tigersync");
@@ -31,7 +31,7 @@ test("the TigerSync status shows a failed registration and updates by itself onc
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   const server: { failure?: number } = { failure: 503 };
-  backendHandler.respond = fakeTigerSync(server);
+  backendHandler.respond = fakeEmptyTigerSync(server);
   await expect(await signInToSchool(page)).toHaveCount(0);
 
   const settings = await openSettings(desktop, page, "tigersync");
@@ -50,7 +50,7 @@ test("a failed automatic sign-in offers Sign in again, which opens the sign-in s
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   let signInWorks = false;
-  const tigerSync = fakeTigerSync();
+  const tigerSync = fakeEmptyTigerSync();
   backendHandler.respond = (request, response) => {
     if (signInWorks || request.url !== "/v4/auth/login") return tigerSync(request, response);
     request.resume();
@@ -76,7 +76,7 @@ test("every TigerSync pass reports its result to the sync status windows hear ab
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   const server: { failure?: number } = { failure: 500 };
-  backendHandler.respond = fakeTigerSync(server);
+  backendHandler.respond = fakeEmptyTigerSync(server);
   await expect(await signInToSchool(page)).toHaveCount(0);
   await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync)
     .toEqual({

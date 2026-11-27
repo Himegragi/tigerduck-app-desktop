@@ -2,7 +2,7 @@ import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signOutButton } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
-import { fakeTigerSync, markComplete, signInWithTigerSyncOff, upcomingAssignments } from "./fixtures/tigersync-marks";
+import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff, upcomingAssignments } from "./fixtures/tigersync-marks";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -13,7 +13,7 @@ test("Sign out asks first when a mark is not synced with TigerSync, and Cancel k
   desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  backendHandler.respond = fakeTigerSync().respond;
+  backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signInWithTigerSyncOff(page);
   await markComplete(page, "Graph traversal");
 
@@ -36,7 +36,7 @@ test("confirming Sign out signs out and deletes the marks TigerSync did not hold
   desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  backendHandler.respond = fakeTigerSync().respond;
+  backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signInWithTigerSyncOff(page);
   await markComplete(page, "Graph traversal");
 
@@ -57,7 +57,7 @@ test("Sign out signs out at once when TigerSync holds every mark", async ({
   desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  const tigerSync = fakeTigerSync();
+  const tigerSync = fakeMarkRecordingTigerSync();
   backendHandler.respond = tigerSync.respond;
   await expect(await signInToSchool(page)).toHaveCount(0);
   await markComplete(page, "Graph traversal");
@@ -77,7 +77,7 @@ test("Sign out signs out at once when nothing was changed with TigerSync off", a
   desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  backendHandler.respond = fakeTigerSync().respond;
+  backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signInWithTigerSyncOff(page);
   await expect(upcomingAssignments(page).getByRole("button", { name: /^Graph traversal/ })).toBeVisible();
 
