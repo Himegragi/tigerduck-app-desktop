@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   mergeBulletinPages,
   type BulletinListResult,
@@ -34,6 +34,7 @@ export function AnnouncementsPage() {
   const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
   const [taxonomyAttempt, setTaxonomyAttempt] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const rows = useRef<HTMLUListElement>(null);
   const { readIds, setRead } = useBulletinReadState();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
@@ -116,7 +117,13 @@ export function AnnouncementsPage() {
           onRefresh={refresh}
         />
       </div>
-      <section className="bulletin-list" aria-label={messages.feature_announcements}>
+      <section className="bulletin-list" aria-label={messages.feature_announcements} onScroll={(event) => {
+        if (prefetchFailures < maxPrefetchFailures) return;
+        const nearEnd = rows.current?.children[Math.max(visibleItems.length - 5, 0)];
+        if (nearEnd && nearEnd.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom) {
+          setPrefetchFailures(0);
+        }
+      }}>
         <BulletinFilters taxonomy={taxonomy} selection={filters} onChange={setFilters} onRetry={() => {
           setTaxonomy(undefined);
           setTaxonomyAttempt((previous) => previous + 1);
@@ -152,7 +159,7 @@ export function AnnouncementsPage() {
         {unreadOnly && page?.nextCursor === null && items.length > 0 && visibleItems.length === 0 && (
           <p>{messages.bulletin_no_unread_title}</p>
         )}
-        <ul>
+        <ul ref={rows}>
           {visibleItems.map((bulletin) => (
             <BulletinListRow
               key={bulletin.id}

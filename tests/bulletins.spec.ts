@@ -155,6 +155,11 @@ test("公告列表載入失敗時可手動重試，下一頁失敗時會在背�
 });
 
 test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可用", async ({ page, backendHandler }) => {
+  await page.clock.install();
+  const failures: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().startsWith("Unable to prefetch bulletin page")) failures.push(message.text());
+  });
   const attempts: number[] = [];
   const firstAttempt = Promise.withResolvers<void>();
   const releaseFirstAttempt = Promise.withResolvers<void>();
@@ -186,7 +191,7 @@ test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可�
     releaseFirstAttempt.resolve();
   }
 
-  await expect.poll(() => attempts.length, { timeout: 7000 }).toBe(3);
+  await expect.poll(() => failures.length, { timeout: 7000 }).toBe(3);
   expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(1900);
   expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(1900);
   // Advance beyond a fourth retry interval without delaying the suite.
@@ -194,7 +199,39 @@ test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可�
   await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
   await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(status).toHaveAccessibleDescription("正常");
+  // The clock advances the renderer, while the HTTP request still crosses IPC.
+  await expect(async () => {
+    expect(attempts.length).toBeGreaterThan(3);
+  }).not.toPass({ timeout: 750, intervals: [50] });
   expect(attempts).toHaveLength(3);
+});
+
+test("scrolling near the end resumes bulletin paging after three failures", async ({ page, backendHandler }) => {
+  const items = Array.from({ length: 30 }, (_, index) => ({
+    ...sampleBulletin, id: 105 - index, title_clean: `Fixture bulletin ${index + 1}`,
+  }));
+  let attempts = 0;
+  backendHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
+    const cursor = url.searchParams.get("cursor");
+    if (cursor === "76" && ++attempts <= 3) return response.writeHead(503).end();
+    const data = cursor === null ? { items, next_cursor: 76 } : cursor === "76"
+      ? { items: [{ ...sampleBulletin, id: 75, title_clean: "Resumed page" }], next_cursor: 75 }
+      : { items: [{ ...sampleBulletin, id: 74, title_clean: "Following background page" }], next_cursor: null };
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
+  };
+
+  await skipStartupLogin(page);
+  const thirdFailure = page.waitForEvent("console", {
+    predicate: (message) => attempts === 3 && message.text().startsWith("Unable to prefetch bulletin page"),
+  });
+  const list = page.getByRole("region", { name: "公告", exact: true });
+  await expect(list.getByRole("button", { name: /^Fixture bulletin 1\b/ })).toBeVisible();
+  await thirdFailure;
+  await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect(list.getByRole("button", { name: "Resumed page" })).toBeVisible();
+  await expect(list.getByRole("button", { name: "Following background page" })).toBeVisible();
 });
 
 test("公告內容載入失敗時可以重試選取的公告", async ({ page, backendHandler }) => {
