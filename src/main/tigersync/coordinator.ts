@@ -28,7 +28,6 @@ export class TigerSyncCoordinator {
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
     timer.unref();
-    windows.onFocus(() => void this.request());
     windows.onAllClosed(() => {
       this.stopped = true;
       clearInterval(timer);

@@ -6,6 +6,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import { AssignmentDetail } from "./AssignmentDetail";
 import { AssignmentPersonalMarkActions } from "./AssignmentPersonalMarkActions";
 import "./assignments.css";
@@ -65,6 +66,14 @@ function AssignmentList({
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
   const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
+  const refresh = useCallback(() => {
+    setError(undefined);
+    setLoading(true);
+    setAttempt((current) => current + 1);
+  }, []);
+  useWindowReturn(useCallback(() => {
+    if (assignmentsDueOnReturn()) refresh();
+  }, [refresh]));
 
   useEffect(() => {
     const interval = window.setInterval(() => setMinute((minute) => minute + 1), 60_000);
@@ -134,7 +143,7 @@ function AssignmentList({
         if (saved) setSnapshot(saved);
       }
       try {
-        const result = await window.tigerDuck.refreshAssignments();
+        const result = await refreshAssignments();
         if (!active) return;
         if (result.snapshot) {
           const refreshed = result.snapshot;
@@ -196,11 +205,7 @@ function AssignmentList({
           lastUpdatedAt={snapshot?.lastUpdatedAt ?? undefined}
           isRefreshing={loading}
           failed={error !== undefined}
-          onRefresh={() => {
-            setError(undefined);
-            setLoading(true);
-            setAttempt((current) => current + 1);
-          }}
+          onRefresh={refresh}
         />
       </div>
       {error && error !== "unreachable" && (

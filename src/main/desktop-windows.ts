@@ -9,7 +9,6 @@ const sizes: Record<DesktopPage, { width: number; height: number; minWidth: numb
 /** The windows the desktop app opened itself. Only their pages may call the desktop API. */
 export class DesktopWindows {
   private readonly pages = new Map<WebContents, string>();
-  private readonly focusListeners = new Set<() => void>();
   private readonly closedListeners = new Set<() => void>();
   private session?: Session;
 
@@ -35,7 +34,6 @@ export class DesktopWindows {
     this.pages.set(contents, url);
     contents.on("will-frame-navigate", (event) => event.preventDefault());
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
-    contents.on("focus", () => this.focusListeners.forEach((listener) => listener()));
     contents.once("destroyed", () => {
       this.pages.delete(contents);
       if (this.pages.size === 0) this.closedListeners.forEach((listener) => listener());
@@ -63,10 +61,6 @@ export class DesktopWindows {
     for (const [contents, pageUrl] of this.pages) {
       if (pageUrl === url && !contents.isDestroyed()) contents.send(channel, ...args);
     }
-  }
-
-  onFocus(listener: () => void) {
-    this.focusListeners.add(listener);
   }
 
   onAllClosed(listener: () => void) {
