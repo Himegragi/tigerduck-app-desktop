@@ -1,6 +1,6 @@
 import type { CalendarEvent } from "../../../shared/calendar";
 import type { CourseChange } from "../../../shared/course-changes";
-import { periods, weekdays, type Timetable, type Weekday } from "../../../shared/timetable";
+import { periods, weekdays, type Timetable, type TimetableCourse, type Weekday } from "../../../shared/timetable";
 
 export type ChangedLocation = { kind: "room"; room: string } | { kind: "online" };
 
@@ -10,6 +10,8 @@ export interface ClassSlot {
   courseNo: string;
   start: Date;
   end: Date;
+  /** The timetable's room for the class's periods, before any change; empty when the timetable has none. */
+  room: string;
   /** The room or online change that applies to this class, if any. */
   changedLocation?: ChangedLocation;
 }
@@ -48,6 +50,16 @@ function covers(change: CourseChange, period: string) {
   return change.periods == null || change.periods.includes(period);
 }
 
+/** The timetable rooms of `periodsOfClass` on `weekday`, each once, as the Mac app's `CourseBlockRoom` joins them. */
+function timetableRoom(course: TimetableCourse, weekday: Weekday, periodsOfClass: string[]) {
+  const rooms = course.meetings
+    .filter((meeting) => meeting.weekday === weekday && periodsOfClass.includes(meeting.period))
+    .flatMap((meeting) => meeting.room.split(/[、，,]/))
+    .map((room) => room.trim())
+    .filter(Boolean);
+  return [...new Set(rooms)].join(", ");
+}
+
 function changedLocation(change: CourseChange): ChangedLocation | undefined {
   if (change.kind === "room" && change.room) return { kind: "room", room: change.room };
   if (change.kind === "online") return { kind: "online" };
@@ -68,7 +80,10 @@ function sameLocation(a: ChangedLocation | undefined, b: ChangedLocation | undef
  * start and end changes move the meeting (both are ignored when they would invert it), and the
  * run splits where cancellation or the changed location differs. Cancelled pieces are dropped.
  */
-function meetingSlots(courseNo: string, day: string, run: string[], dayChanges: CourseChange[]): ClassSlot[] {
+function meetingSlots(
+  course: TimetableCourse, weekday: Weekday, day: string, run: string[], dayChanges: CourseChange[],
+): ClassSlot[] {
+  const { courseNo } = course;
   const timetableStart = taipeiTime(day, periodTimes(run[0])[0]);
   const timetableEnd = taipeiTime(day, periodTimes(run[run.length - 1])[1]);
   let applied = dayChanges.filter((change) => run.some((period) => covers(change, period)));
@@ -101,7 +116,9 @@ function meetingSlots(courseNo: string, day: string, run: string[], dayChanges: 
 
   if (!pieces.length) {
     // Every piece was squeezed out by the changed times: the meeting stays whole.
-    return run.every(cancelled) ? [] : [{ id: `${courseNo}/${day}/${run[0]}`, courseNo, start, end }];
+    return run.every(cancelled) ? [] : [{
+      id: `${courseNo}/${day}/${run[0]}`, courseNo, start, end, room: timetableRoom(course, weekday, run),
+    }];
   }
   return pieces.flatMap((piece, index): ClassSlot[] => {
     if (cancelled(piece.periods[0])) return [];
@@ -111,6 +128,7 @@ function meetingSlots(courseNo: string, day: string, run: string[], dayChanges: 
       courseNo,
       start: index === 0 ? start : piece.start,
       end: index === pieces.length - 1 ? end : piece.end,
+      room: timetableRoom(course, weekday, piece.periods),
       ...(changed && { changedLocation: changed }),
     }];
   });
@@ -124,7 +142,7 @@ export function classSlotsOn(day: string, timetable: Timetable, changes: CourseC
     const dayPeriods = new Set(course.meetings.filter((meeting) => meeting.weekday === weekday)
       .map((meeting) => meeting.period));
     const dayChanges = newestFirst.filter((change) => change.course_no === course.courseNo);
-    return runs(dayPeriods).flatMap((run) => meetingSlots(course.courseNo, day, run, dayChanges));
+    return runs(dayPeriods).flatMap((run) => meetingSlots(course, weekday, day, run, dayChanges));
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
