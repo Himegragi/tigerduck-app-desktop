@@ -1,11 +1,12 @@
 /**
- * The fixed pages the About tab opens in the browser. The screen names a page by one of these ids;
- * only the main process knows, and opens, its URL.
+ * The fixed pages the settings window's About and TigerSync tabs open in the browser. The screen
+ * names a page by one of these ids; only the main process knows, and opens, its URL.
  */
 export const aboutLinks = [
   "feedback",
   "privacy-policy",
   "delete-account",
+  "learn-more-tigersync",
   "source-organization",
   "source-apple",
   "source-android",
