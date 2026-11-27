@@ -1,0 +1,59 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures/network";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({ systemLanguages: ["en-US"] });
+
+// 2026-03-02 is a Monday. The fixture course meets on Monday periods 1-2 (08:10-10:00).
+const monday = "2026-03-02";
+const linearAlgebra = { courseNo: "MA1100001", courseName: "Linear Algebra", node: "M3", room: "TR-313" };
+
+test.beforeEach(({ backendHandler }) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+});
+
+async function signIn(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+}
+
+function todayCard(page: Page) {
+  return page.getByRole("region", { name: "Today", exact: true });
+}
+
+async function reopenHomeAt(page: Page, time: string) {
+  await page.clock.setFixedTime(time);
+  await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+}
+
+test("today's classes show their start times, mark the running class and fade the finished ones", async ({
+  page, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [linearAlgebra] });
+  await page.clock.setFixedTime(`${monday}T07:00:00+08:00`);
+  await signIn(page);
+
+  await expect(page.getByRole("heading", { name: "Today's courses", exact: true })).toBeVisible();
+  const rows = todayCard(page).getByRole("listitem");
+  await expect(rows).toHaveText([/^08:10\s*Software Engineering$/, /^10:20\s*Linear Algebra$/]);
+  const [software, algebra] = [rows.nth(0), rows.nth(1)];
+  await expect(software).toHaveCSS("opacity", "1");
+  await expect(algebra).toHaveCSS("opacity", "1");
+
+  await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
+  await expect(software).toHaveText(/^08:10\s*Software Engineering\s*NOW$/);
+  await expect(algebra).not.toContainText("NOW");
+
+  await reopenHomeAt(page, `${monday}T10:30:00+08:00`);
+  await expect(software).toHaveCSS("opacity", "0.45");
+  await expect(software).not.toContainText("NOW");
+  await expect(algebra).toContainText("NOW");
+  await expect(algebra).toHaveCSS("opacity", "1");
+
+  await reopenHomeAt(page, `${monday}T12:00:00+08:00`);
+  await expect(software).toHaveCSS("opacity", "0.45");
+  await expect(algebra).toHaveCSS("opacity", "0.45");
+  await expect(todayCard(page).getByText("NOW", { exact: true })).toHaveCount(0);
+});

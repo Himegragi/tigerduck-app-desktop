@@ -2,6 +2,7 @@ import { taipeiTimeZone } from "../../../shared/calendar";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useMessages } from "../../localization";
+import { HomeCourseCards } from "./HomeCourseCards";
 import "./home.css";
 
 const taipeiHour = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: taipeiTimeZone });
@@ -19,6 +20,7 @@ export function HomePage({ studentId, onLogin }: SchoolPageProps) {
     <div className="home-page">
       <h2 className="home-greeting">{messages[greetingKey(new Date())]}</h2>
       {!studentId && <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />}
+      {studentId && <HomeCourseCards key={studentId} />}
     </div>
   );
 }
