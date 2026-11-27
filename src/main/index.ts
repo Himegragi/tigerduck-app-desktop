@@ -3,8 +3,11 @@ import { checkForAppUpdate } from "./app-updates";
 import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
 import { AppLocalization } from "./localization";
+import { trustTestCertificateAuthority } from "./network-endpoints";
 
 declare const TIGERDUCK_TEST_BUILD: boolean;
+
+trustTestCertificateAuthority();
 
 app.on("window-all-closed", () => app.quit());
 

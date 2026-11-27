@@ -34,10 +34,15 @@ export function desktopProfilePath(testInfo: TestInfo, ...segments: string[]) {
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
-  { systemLanguages = null, testEndpoints, testKeystore, build = testEndpoints ? "test" : "production" }: {
+  {
+    systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority,
+    build = testEndpoints ? "test" : "production",
+  }: {
     systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
     testKeystore?: "available" | "unavailable";
+    /** PEM certificate authority a test build trusts for HTTPS fake servers. */
+    testCertificateAuthority?: string;
     build?: "production" | "test";
   } = {},
 ) {
@@ -53,6 +58,7 @@ export async function withDesktop(
   // Xvfb sets DISPLAY but inherits WSLg's Wayland socket, where Electron can stop emitting frames.
   if (process.platform === "linux" && env.DISPLAY) delete env.WAYLAND_DISPLAY;
   if (testKeystore) env.TIGERDUCK_TEST_KEYSTORE = testKeystore;
+  if (testCertificateAuthority) env.TIGERDUCK_TEST_TLS_AUTHORITY = testCertificateAuthority;
   const project = resolve(__dirname, "../..", build === "test" ? "dist-test" : ".");
   const launcher = testInfo.outputPath("launcher");
   await mkdir(launcher, { recursive: true });
