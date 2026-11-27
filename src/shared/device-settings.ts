@@ -38,6 +38,11 @@ export interface DeviceSettings {
   /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
   accent: Accent;
   /**
+   * Whether the home course cards show a gradient accent. Mac: `accentGradientOnWidgets`, which
+   * there colours the iOS home screen widgets that these cards mirror.
+   */
+  accentGradientOnWidgets: boolean;
+  /**
    * The sidebar's pinned features in order, as feature ids. Mac: `macConfiguredTabs`, which stores
    * the same raw values. Ids this version does not have are kept, so another version's are not lost.
    */
@@ -53,6 +58,7 @@ export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
   showAbsoluteAssignmentTime: false,
   accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
+  accentGradientOnWidgets: false,
   sidebarFeatures: [...defaultSidebarFeatures],
 };
 
@@ -71,6 +77,7 @@ export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unkno
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
   showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
   accent: isAccent,
+  accentGradientOnWidgets: (value): value is boolean => typeof value === "boolean",
   sidebarFeatures: (value): value is string[] =>
     Array.isArray(value) && value.every((id) => typeof id === "string") && new Set(value).size === value.length,
 };
