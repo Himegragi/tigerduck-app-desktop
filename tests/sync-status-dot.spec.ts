@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { assignmentRow } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -60,6 +61,9 @@ test("the dot spins while syncing, settles on the outcome and fades a second lat
   await signIn(page);
   const status = syncStatus(page);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  // Home's first Moodle load starts after TigerSync can already read OK; holding Moodle before it ends
+  // would hold that load instead of this test's refresh.
+  await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
   await expect(status).toHaveAccessibleDescription("OK");
   await expect(refresh).toBeEnabled();
 
