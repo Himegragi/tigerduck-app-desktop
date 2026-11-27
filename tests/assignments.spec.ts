@@ -4,7 +4,9 @@ import {
 } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTigerSync } from "./fixtures/tigersync";
 import { switchAwayAndBack } from "./fixtures/window-return";
 
 // How the app fetches Moodle assignments, seen through Home's assignment list.
@@ -120,4 +122,66 @@ test("assignments combine the cached school roster and live Moodle courses durin
 
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await expect(page.getByText("Old history homework", { exact: true })).toHaveCount(0);
+});
+
+test("Home keeps the saved assignments while Moodle is offline and updates them when it is reachable again", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInToSchool(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await assignmentFilter(page, "All").click();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+
+  // Moodle stops answering; the refresh holds its request until the list has been checked.
+  const offlineRequest = Promise.withResolvers<void>();
+  const disconnect = Promise.withResolvers<void>();
+  const live = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/rest/server.php")) return live(request, response);
+    offlineRequest.resolve();
+    void disconnect.promise.then(() => request.socket.destroy());
+  };
+  try {
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await offlineRequest.promise;
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+  } finally {
+    disconnect.resolve();
+  }
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+
+  schoolHandler.respond = fakeAssignmentSchool({ reportTitle: "Revised network report" });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
+  await expect(status).toHaveAccessibleDescription("OK");
+});
+
+test("signing out clears the assignments Home saved, so the next student never sees them", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  const live = fakeAssignmentSchool();
+  schoolHandler.respond = live;
+  await signInToSchool(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  await expect(status).toHaveAccessibleDescription("OK");
+  await assignmentFilter(page, "All").click();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+
+  await signOutInSettings(desktop, page);
+  // Moodle is offline at the next sign-in, so only a saved copy could fill Home's list.
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php")) return request.socket.destroy();
+    return live(request, response);
+  };
+  await signInToSchool(page);
+
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await assignmentFilter(page, "All").click();
+  await expect(upcomingAssignments(page)).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveCount(0);
 });
