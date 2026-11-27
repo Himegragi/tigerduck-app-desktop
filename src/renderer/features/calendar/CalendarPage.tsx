@@ -148,7 +148,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
     <div className="calendar-page">
       <div className="calendar-toolbar">
         {offline && <NoNetworkNotice />}
-        <button type="button" onClick={() => {
+        <button type="button" title={messages.desktop_action_jump_to_today} onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
         }}>{messages.calendar_today}</button>

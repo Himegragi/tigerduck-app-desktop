@@ -42,3 +42,12 @@ test("Ctrl+Left and Ctrl+Right move the calendar one month and keep the selected
   await page.keyboard.press("Control+ArrowRight");
   await expect(page.getByRole("button", { name: /January 20, 2027/, pressed: true })).toBeVisible();
 });
+
+test("the Today button explains that it jumps to today", async ({ page }) => {
+  await openCalendar(page);
+
+  const todayButton = page.getByRole("button", { name: "Today", exact: true });
+  await todayButton.hover();
+  await expect(todayButton).toHaveAttribute("title", "Jump to today");
+  await expect(todayButton).toHaveAccessibleDescription("Jump to today");
+});
