@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { openFromMore } from "./fixtures/navigation";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
@@ -12,7 +13,7 @@ const startTime = new Date("2026-07-01T10:00:00Z");
 
 async function signInAndOpenAssignments(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await openFromMore(page, "Assignments");
   await page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name: "All", exact: true }).click();
 }
 
