@@ -1,7 +1,8 @@
-import { net, type WebContents } from "electron";
+import { net } from "electron";
 import { IPC_CHANNELS } from "../../shared/desktop-api";
 import { syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
+import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import { checkSyncAccount, type SyncAccount, type TigerSyncClient } from "./client";
@@ -13,9 +14,10 @@ export class TigerSyncCoordinator {
   private pending?: AbortController;
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
+  private stopped = false;
 
   constructor(
-    private readonly contents: WebContents,
+    private readonly windows: DesktopWindows,
     private readonly school: SchoolLogin,
     private readonly backend: BackendSession,
     private readonly client: TigerSyncClient,
@@ -26,8 +28,9 @@ export class TigerSyncCoordinator {
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
     timer.unref();
-    contents.on("focus", () => void this.request());
-    contents.once("destroyed", () => {
+    windows.onFocus(() => void this.request());
+    windows.onAllClosed(() => {
+      this.stopped = true;
       clearInterval(timer);
       this.clear();
     });
@@ -51,11 +54,11 @@ export class TigerSyncCoordinator {
   }
 
   notifyAssignmentMarks() {
-    if (!this.contents.isDestroyed()) this.contents.send(IPC_CHANNELS.assignmentMarksSynced);
+    this.windows.broadcast(IPC_CHANNELS.assignmentMarksSynced);
   }
 
   async request() {
-    if (this.isPaused() || this.contents.isDestroyed()) return;
+    if (this.isPaused() || this.stopped) return;
     if (this.pending) {
       this.requested = true;
       return;
@@ -95,9 +98,7 @@ export class TigerSyncCoordinator {
         finishChecks: (checked) => this.settings.finishChecks(session.studentId, checked, account.isCurrent),
       };
       await Promise.allSettled([
-        this.courses.sync(pass, preferences, () => {
-          if (!this.contents.isDestroyed()) this.contents.send(IPC_CHANNELS.coursesSynced);
-        }),
+        this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
       ]);
     } catch {

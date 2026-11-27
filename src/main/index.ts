@@ -1,9 +1,10 @@
-import { app, BrowserWindow, Menu } from "electron";
-import { join } from "node:path";
+import { app, Menu } from "electron";
 import { checkForAppUpdate } from "./app-updates";
+import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
 import { AppLocalization } from "./localization";
-import { createRendererSession, rendererUrl } from "./renderer-session";
+
+declare const TIGERDUCK_TEST_BUILD: boolean;
 
 app.on("window-all-closed", () => app.quit());
 
@@ -12,29 +13,13 @@ async function openWindow() {
   const localization = await AppLocalization.load();
   Menu.setApplicationMenu(null);
 
-  const window = new BrowserWindow({
-    show: false,
-    title: localization.getCurrent().messages.app_name,
-    width: 1050,
-    height: 700,
-    minWidth: 700,
-    minHeight: 480,
-    webPreferences: {
-      preload: join(__dirname, "../preload/index.cjs"),
-      session: createRendererSession(),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webviewTag: false,
-    },
-  });
+  const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
+  registerDesktopIpc(windows, localization);
+  if (TIGERDUCK_TEST_BUILD) {
+    Reflect.set(globalThis, "TIGERDUCK_TEST_OPEN_WINDOW", () => windows.open("main"));
+  }
 
-  window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  registerDesktopIpc(window.webContents, localization);
-
-  await window.loadURL(rendererUrl);
-  window.show();
+  await windows.open("main");
   void checkForAppUpdate();
 }
 

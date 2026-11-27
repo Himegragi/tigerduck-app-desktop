@@ -1,4 +1,4 @@
-import { app, ipcMain, net, shell, type WebContents } from "electron";
+import { app, ipcMain, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
@@ -18,12 +18,12 @@ import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
 import { TeachingTerms } from "./calendar/teaching-terms";
+import type { DesktopWindows } from "./desktop-windows";
 import { LocalCache } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
-import { rendererUrl } from "./renderer-session";
 import { moodleOrigin } from "./school/school-http";
 import { SchoolLogin } from "./school/school-login";
 import { CourseChangesFeed } from "./timetable/course-changes";
@@ -37,7 +37,7 @@ import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
-export function registerDesktopIpc(contents: WebContents, localization: AppLocalization) {
+export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
   const bulletins = new BulletinClient(endpoints.backend);
@@ -78,7 +78,7 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
   let writingSyncPreferences = false;
-  const tigerSync = new TigerSyncCoordinator(contents, school, backend, syncClient, syncSettings, courseSync,
+  const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
 
@@ -98,11 +98,7 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
-      const { sender, senderFrame } = event;
-      if (sender !== contents || !senderFrame || senderFrame !== contents.mainFrame ||
-          senderFrame.url !== rendererUrl) {
-        throw new Error("Invalid desktop request sender");
-      }
+      if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
       return operation(...args);
     });
   }
