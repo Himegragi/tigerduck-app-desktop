@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
+import { defaultSidebarFeatures } from "../shared/device-settings";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { MorePage } from "./features/more/MorePage";
@@ -27,9 +28,16 @@ function firstSelection(pinned: readonly FeatureId[]): SidebarSelection {
   return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
 }
 
-/** Mac's seedSelectionIfNeeded: a page that is no longer pinned gives way to the first pinned one, else More. */
-function seededSelection(selection: SidebarSelection, pinned: readonly FeatureId[]): SidebarSelection {
+/**
+ * Mac's seedSelectionIfNeeded, run at launch (starting from More) and whenever the sidebar changes: a
+ * page that is no longer pinned gives way to the first pinned one, else More, and More gives way to the
+ * first pinned feature only while the sidebar is the default one. So a customised sidebar opens on More.
+ */
+function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly string[]): SidebarSelection {
+  const pinned = pinnedFeatureIds(sidebarFeatures);
   if (selection.kind === "feature" && !pinned.includes(selection.id)) return firstSelection(pinned);
+  const isDefault = JSON.stringify(sidebarFeatures) === JSON.stringify(defaultSidebarFeatures);
+  if (selection.kind === "more" && isDefault) return firstSelection(pinned);
   return selection;
 }
 
@@ -65,11 +73,10 @@ export function App() {
   }
 
   if (studentId === undefined || !sidebarFeatures) return null;
-  // Like the Mac main window, the selection is checked again whenever the pinned features change.
-  const pinnedKey = JSON.stringify(pinned);
-  if (!chosenSelection || pinnedKey !== seededFor) {
-    setSeededFor(pinnedKey);
-    setSelection(chosenSelection ? seededSelection(chosenSelection, pinned) : firstSelection(pinned));
+  const sidebarKey = JSON.stringify(sidebarFeatures);
+  if (!chosenSelection || sidebarKey !== seededFor) {
+    setSeededFor(sidebarKey);
+    setSelection(seededSelection(chosenSelection ?? { kind: "more" }, sidebarFeatures));
     return null;
   }
   const selection = chosenSelection;
@@ -117,7 +124,8 @@ export function App() {
         onSignedOut={() => {
           setStudentId(null);
           setSchoolLogin(undefined);
-          setSelection(firstSelection(pinned));
+          // Like a launch, the next sign-in starts from More and is seeded again.
+          setSelection(undefined);
           setInitialAssignmentId(undefined);
           setLoginOpen(false);
           setDidSkipLogin(false);

@@ -1,7 +1,8 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { skipStartupLogin } from "./fixtures/sign-in";
+import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -117,4 +118,95 @@ test("removing the page the main window shows selects the first pinned feature, 
   await expect(sidebar.getByRole("button")).toHaveText(["More", "Settings"]);
   await expect(pinnedList(settings)).toHaveCount(0);
   await expect(settings.getByText("Nothing pinned. Add a feature from the right.")).toBeVisible();
+});
+
+test.describe("at launch", () => {
+  test.beforeEach(({ backendHandler, schoolHandler }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    schoolHandler.respond = fakeSchoolLogin();
+  });
+
+  function launchOptions(backendOrigin: string, schoolOrigin: string, systemLanguages: string[] | null) {
+    return {
+      systemLanguages,
+      testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+      testKeystore: "available" as const,
+    };
+  }
+
+  function shownPage(page: Page) {
+    return page.getByRole("heading", { level: 1 });
+  }
+
+  test("like the Mac app, a customised sidebar opens on More, and restoring the default order shows its first feature", async ({
+    backendOrigin, schoolOrigin, systemLanguages,
+  }, testInfo) => {
+    const options = launchOptions(backendOrigin, schoolOrigin, systemLanguages);
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const settings = await openSidebarSettings(desktop, page);
+      await pinnedList(settings).getByRole("listitem").filter({ hasText: "Class table" })
+        .getByRole("button", { name: "Move up" }).click();
+      await expect(mainSidebar(page).getByRole("button")).toHaveText([
+        "Class table", "Home", "Calendar", "Announcements", "More", "Settings",
+      ]);
+    }, testInfo, options);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(shownPage(page)).toHaveText("More");
+      await expect(mainSidebar(page).getByRole("button", { name: "More", exact: true }))
+        .toHaveAttribute("aria-current", "page");
+
+      const settings = await openSidebarSettings(desktop, page);
+      await pinnedList(settings).getByRole("listitem").filter({ hasText: "Class table" })
+        .getByRole("button", { name: "Move down" }).click();
+      await expect(shownPage(page)).toHaveText("Home");
+    }, testInfo, options);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(shownPage(page)).toHaveText("Home");
+    }, testInfo, options);
+  });
+
+  test("like the Mac app, a sidebar left with nothing pinned comes back with the defaults on the next launch", async ({
+    backendOrigin, schoolOrigin, systemLanguages,
+  }, testInfo) => {
+    const options = launchOptions(backendOrigin, schoolOrigin, systemLanguages);
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const settings = await openSidebarSettings(desktop, page);
+      const pinned = pinnedList(settings).getByRole("listitem");
+      for (const feature of ["Home", "Class table", "Calendar", "Announcements"]) {
+        await pinned.filter({ hasText: feature }).getByRole("button", { name: "Remove from sidebar" }).click();
+      }
+      await expect(mainSidebar(page).getByRole("button")).toHaveText(["More", "Settings"]);
+    }, testInfo, options);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(mainSidebar(page).getByRole("button")).toHaveText([
+        "Home", "Class table", "Calendar", "Announcements", "More", "Settings",
+      ]);
+      await expect(shownPage(page)).toHaveText("Home");
+
+      // The defaults stay for this launch when another setting changes.
+      const settings = await openSidebarSettings(desktop, page);
+      await settings.getByRole("tab", { name: "Appearance" }).click();
+      await settings.getByRole("combobox", { name: "Color theme" }).selectOption({ label: "Dark mode" });
+      await expect.poll(() => desktop.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("dark");
+      await settings.getByRole("tab", { name: "Sidebar" }).click();
+      await pinnedList(settings).getByRole("listitem").filter({ hasText: "Home" })
+        .getByRole("button", { name: "Move down" }).click();
+      await expect(mainSidebar(page).getByRole("button")).toHaveText([
+        "Class table", "Home", "Calendar", "Announcements", "More", "Settings",
+      ]);
+    }, testInfo, options);
+  });
 });
