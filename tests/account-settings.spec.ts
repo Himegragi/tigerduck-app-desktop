@@ -58,7 +58,9 @@ test("signing in on the main window updates an open settings window", async ({ d
   const settings = await openSettings(desktop, page, "account");
   await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await settings.getByRole("tab", { name: "TigerSync", exact: true }).click();
-  await expect(settings.getByRole("switch")).toHaveCount(0);
+  // Only the account-free Essential information switch shows while signed out.
+  await expect(settings.getByRole("switch")).toHaveCount(1);
+  await expect(settings.getByRole("switch", { name: "Sync course information" })).toHaveCount(0);
 
   await expect(await signInToSchool(page)).toHaveCount(0);
   await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeVisible();

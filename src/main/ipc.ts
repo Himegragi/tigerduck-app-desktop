@@ -11,7 +11,6 @@ import { IPC_CHANNELS } from "../shared/desktop-api";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
-import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
@@ -77,7 +76,6 @@ export function registerDesktopIpc(
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
-  const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
   const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
@@ -353,23 +351,6 @@ export function registerDesktopIpc(
     url.searchParams.set("id", String(assignment.cmid));
     await shell.openExternal(url.href);
   });
-  handle(IPC_CHANNELS.openAssignmentAttachment, async (...args) => {
-    const session = school.getSession();
-    const [assignmentId, attachmentId] = args;
-    if (args.length !== 2 || !session || typeof attachmentId !== "string") {
-      throw new Error("Invalid assignment attachment request");
-    }
-    const assignment = await assignments.find(assignmentId, session);
-    const attachment = assignment?.attachments?.find(({ id }) => id === attachmentId);
-    if (!attachment) throw new Error("Attachment unavailable");
-    try {
-      const connection = session.connection ?? await school.renewSession(session);
-      if (!connection || school.getSession() !== session) throw new Error("Assignment unavailable");
-      await assignmentAttachments.open(attachment, connection.moodleToken.wstoken, () => school.getSession() === session);
-    } catch {
-      throw new Error("Attachment unavailable");
-    }
-  });
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
     if (signingOut) return signingOut;
@@ -412,7 +393,7 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
     const courses = courseSync.conflict(session);
-    if (!assignmentMarkSync.conflict(session)) return courses;
+    if (!assignmentMarkSync.reenableConflict(session)) return courses;
     return {
       localOnlyCourses: courses?.localOnlyCourses ?? 0,
       serverOnlyCourses: courses?.serverOnlyCourses ?? 0,
@@ -425,7 +406,27 @@ export function registerDesktopIpc(
       throw new Error("Invalid TigerSync conflict answer");
     }
     courseSync.resolve(session, args[0]);
-    assignmentMarkSync.resolve(session, args[0]);
+    assignmentMarkSync.resolve(session, args[0], true);
+    void tigerSync.request();
+  });
+  handle(IPC_CHANNELS.getAssignmentMarkConflict, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid assignment mark conflict request");
+    const marks = assignmentMarkSync.differingMarks(session);
+    if (!marks) return undefined;
+    // The Mac app names an assignment it no longer knows by its ID.
+    const items = await Promise.all(marks.map(async (mark) => ({
+      ...mark, title: (await assignments.find(mark.id, session))?.title ?? `ID ${mark.id}`,
+    })));
+    if (school.getSession() !== session) throw new Error("School session changed");
+    return items;
+  });
+  handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (...args) => {
+    const session = school.getSession();
+    if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
+      throw new Error("Invalid assignment mark conflict answer");
+    }
+    assignmentMarkSync.resolve(session, args[0], false);
     void tigerSync.request();
   });
   handle(IPC_CHANNELS.requestTigerSync, (...args) => {

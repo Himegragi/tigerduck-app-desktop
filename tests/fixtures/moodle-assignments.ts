@@ -14,8 +14,6 @@ export function fakeAssignmentSchool({
   enrollmentTerm = "1142",
   networkCourseTerm = "",
   rosterCourse = "CS200001",
-  graphIntro = "",
-  graphAttachments = [] as unknown[],
   webserviceToken = "fixture-webservice-token",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
@@ -60,10 +58,7 @@ export function fakeAssignmentSchool({
         if (fields.get("capabilities[0]") !== "mod/assign:submit") break;
         const courses = new Map([
           [1, [
-            {
-              ...assignment(11, "Graph traversal", graphDueAt),
-              intro: graphIntro, introformat: 1, introattachments: graphAttachments,
-            },
+            assignment(11, "Graph traversal", graphDueAt),
             assignment(12, "Read-only instructions", 0, 1),
           ]],
           [2, [assignment(21, "Old algorithms homework")]],

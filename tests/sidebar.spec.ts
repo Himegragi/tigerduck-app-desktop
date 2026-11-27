@@ -31,10 +31,9 @@ test("More lists only the desktop features, grouped under the Mac categories, an
   await more.click();
   await expect(more).toHaveAttribute("aria-current", "page");
   await expect(title).toHaveText("More");
-  await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Pages", "Academic", "Life"]);
+  await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Pages", "Life"]);
   await expect(content.getByRole("region", { name: "Pages" }).getByRole("button"))
     .toHaveText(["Home", "Class table", "Calendar"]);
-  await expect(content.getByRole("region", { name: "Academic" }).getByRole("button")).toHaveText(["Assignments"]);
   await expect(content.getByRole("region", { name: "Life" }).getByRole("button")).toHaveText(["Announcements"]);
 
   await content.getByRole("region", { name: "Life" }).getByRole("button", { name: "Announcements" }).click();
@@ -58,10 +57,10 @@ test("a feature opened in More stays open when More is chosen again, and More st
   const title = page.getByRole("heading", { level: 1 });
 
   await more.click();
-  await page.getByRole("main").getByRole("button", { name: "Assignments", exact: true }).click();
-  await expect(title).toHaveText("Assignments");
+  await page.getByRole("main").getByRole("button", { name: "Announcements", exact: true }).click();
+  await expect(title).toHaveText("Announcements");
   await more.click();
-  await expect(title).toHaveText("Assignments");
+  await expect(title).toHaveText("Announcements");
 
   await sidebar.getByRole("button", { name: "Calendar", exact: true }).click();
   await expect(title).toHaveText("Calendar");
@@ -79,8 +78,8 @@ test.describe("Traditional Chinese", () => {
 
     await sidebar.getByRole("button", { name: "更多", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("更多");
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["頁面", "學業", "生活"]);
-    await page.getByRole("main").getByRole("button", { name: "作業", exact: true }).click();
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["頁面", "生活"]);
+    await page.getByRole("main").getByRole("button", { name: "公告", exact: true }).click();
     await expect(page.getByRole("main").getByRole("button", { name: "返回", exact: true })).toBeVisible();
   });
 });

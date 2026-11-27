@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
+import { assignmentFilter, assignmentTitles, expectAssignmentMenu } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { openFromMore } from "./fixtures/navigation";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
@@ -11,10 +11,9 @@ test.use({ systemLanguages: ["en-US"] });
 
 const startTime = new Date("2026-07-01T10:00:00Z");
 
-async function signInAndOpenAssignments(page: Page) {
+async function signInAndShowAllAssignments(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await openFromMore(page, "Assignments");
-  await page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name: "All", exact: true }).click();
+  await assignmentFilter(page, "All").click();
 }
 
 function fakeTigerSync(
@@ -53,9 +52,8 @@ test("returning to the window shows a mark another device just made", async ({
   const state: { revision: number; phoneMark?: string } = { revision: 1 };
   const requests: { at: number; path: string }[] = [];
   backendHandler.respond = fakeTigerSync(state, requests);
-  await signInAndOpenAssignments(page);
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  await expect(graph.getByRole("button", { name: "Mark complete", exact: true })).toBeVisible();
+  await signInAndShowAllAssignments(page);
+  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Mark complete", "Ignore"]);
   await quiet(requests);
 
   state.revision = 2;
@@ -63,7 +61,7 @@ test("returning to the window shows a mark another device just made", async ({
   await page.clock.fastForward(10_000);
   await switchAwayAndBack(page);
 
-  await expect(graph.getByRole("button", { name: "Undo mark as complete", exact: true })).toBeVisible();
+  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Undo mark as complete"]);
   expect(requests.map(({ path }) => path)).toContain("/v4/sync/revision");
 });
 
@@ -75,8 +73,8 @@ test("one return to the window checks TigerSync once", async ({
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
   const requests: { at: number; path: string }[] = [];
   backendHandler.respond = fakeTigerSync({ revision: 1 }, requests);
-  await signInAndOpenAssignments(page);
-  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeVisible();
+  await signInAndShowAllAssignments(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await quiet(requests);
   const checks = () => requests.filter(({ path }) => path === "/v4/sync/revision").length;
   const start = checks();
@@ -108,8 +106,8 @@ test("switching back and forth quickly checks TigerSync once every 10 seconds", 
   const state: { revision: number; holdRevision?: Promise<void> } = { revision: 1 };
   const requests: { at: number; path: string }[] = [];
   backendHandler.respond = fakeTigerSync(state, requests);
-  await signInAndOpenAssignments(page);
-  await expect(page.getByRole("listitem").filter({ hasText: "Graph traversal" })).toBeVisible();
+  await signInAndShowAllAssignments(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await quiet(requests);
   const checks = () => requests.filter(({ path }) => path === "/v4/sync/revision").length;
   const expectChecks = async (count: number) => {
@@ -162,8 +160,8 @@ test("returning to the window refreshes Moodle assignments at most once a minute
     return moodle(request, response);
   };
   backendHandler.respond = fakeTeachingTerm;
-  await signInAndOpenAssignments(page);
-  await expect(page.getByRole("button", { name: "Group network report", exact: true })).toBeVisible();
+  await signInAndShowAllAssignments(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await quiet(moodleRequests);
   const fetched = moodleRequests.length;
 
@@ -172,11 +170,11 @@ test("returning to the window refreshes Moodle assignments at most once a minute
   await switchAwayAndBack(page);
   await quiet(moodleRequests);
   expect(moodleRequests).toHaveLength(fetched);
-  await expect(page.getByRole("button", { name: "Group network report", exact: true })).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 
   await page.clock.fastForward(30_000);
   await switchAwayAndBack(page);
-  await expect(page.getByRole("button", { name: "Revised network report", exact: true })).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
   await quiet(moodleRequests);
 
   // A failed attempt on return also waits a minute before the next one.
@@ -194,5 +192,5 @@ test("returning to the window refreshes Moodle assignments at most once a minute
   expect(moodleRequests).toHaveLength(afterFailure);
   await page.clock.fastForward(30_000);
   await switchAwayAndBack(page);
-  await expect(page.getByRole("button", { name: "Final network report", exact: true })).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Final network report"]);
 });

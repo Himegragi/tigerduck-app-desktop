@@ -11,7 +11,7 @@ import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -53,7 +53,6 @@ export const IPC_CHANNELS = {
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   openAssignmentInMoodle: "assignments:open-in-moodle",
-  openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
   deletesUnsyncedData: "account:deletes-unsynced-data",
@@ -61,6 +60,8 @@ export const IPC_CHANNELS = {
   setTigerSyncPreferences: "tigersync:set-preferences",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
+  getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
+  resolveAssignmentMarkConflict: "tigersync:resolve-assignment-mark-conflict",
   requestTigerSync: "tigersync:request",
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
@@ -84,8 +85,12 @@ export type SchoolLoginResult =
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
   setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
+  /** Assignment marks another device changed over a different mark here (Home asks). */
+  getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
+  resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
   requestTigerSync(): Promise<void>;
   onCoursesSynced(listener: () => void): () => void;
   getAppVersion(): Promise<string>;
@@ -131,7 +136,6 @@ export interface DesktopApi {
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   openAssignmentInMoodle(id: number): Promise<void>;
-  openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
   /**

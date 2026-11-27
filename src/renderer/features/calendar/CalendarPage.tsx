@@ -69,11 +69,7 @@ function dayKey(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-interface CalendarPageProps extends SchoolPageProps {
-  onOpenAssignment: (id: number) => void;
-}
-
-function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studentId">) {
+function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const { locale, messages } = useLocalization();
   const today = taipeiDate(new Date());
   const [selected, setSelected] = useState(today);
@@ -241,7 +237,8 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
               return (
                 <li key={event.id}>
                   {event.source === "moodle" ? (
-                    <button type="button" className="calendar-event" onClick={() => onOpenAssignment(event.assignmentId)}>
+                    <button type="button" className="calendar-event"
+                      onClick={() => void window.tigerDuck.openAssignmentInMoodle(event.assignmentId).catch(() => {})}>
                       {content}
                     </button>
                   ) : <div className="calendar-event">{content}</div>}
@@ -255,7 +252,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
   );
 }
 
-export function CalendarPage({ studentId, onLogin, onOpenAssignment }: CalendarPageProps) {
-  if (studentId) return <Calendar key={studentId} onLogin={onLogin} onOpenAssignment={onOpenAssignment} />;
+export function CalendarPage({ studentId, onLogin }: SchoolPageProps) {
+  if (studentId) return <Calendar key={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
 }

@@ -1,9 +1,8 @@
-import { CalendarDays, ClipboardList, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
+import { CalendarDays, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { SchoolPageProps } from "./components/LoginRequired";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
-import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HomePage } from "./features/home/HomePage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
@@ -11,14 +10,6 @@ import { TimetablePage } from "./features/timetable/TimetablePage";
 // The features the main window can show, as the Mac app's AppFeature lists them. The sidebar, the
 // More page and anything that picks a feature read this list, so adding, removing or recategorising a
 // feature is one entry here.
-
-/** What every feature page receives from the main window. */
-export interface FeaturePageProps extends SchoolPageProps {
-  initialAssignmentId?: number;
-  assignmentFilter: AssignmentFilter;
-  onAssignmentFilterChange: (filter: AssignmentFilter) => void;
-  onOpenAssignment: (id: number) => void;
-}
 
 /** The More page groups features under these headings, in the Mac app's FeatureCategory order. */
 export const featureCategories = [
@@ -35,7 +26,7 @@ interface FeatureDefinition {
   label: TranslationKey;
   Icon: LucideIcon;
   category: FeatureCategory;
-  Page: ComponentType<FeaturePageProps>;
+  Page: ComponentType<SchoolPageProps>;
 }
 
 /** Every feature the desktop app implements, in the Mac app's feature order. */
@@ -44,14 +35,6 @@ export const features = [
   { id: "classTable", label: "feature_class_table", Icon: Table2, category: "page", Page: TimetablePage },
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage },
   { id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage },
-  // The first-version assignments page stays reachable from More until Home's assignment list replaces it.
-  {
-    id: "assignments",
-    label: "home_section_upcoming_assignments",
-    Icon: ClipboardList,
-    category: "academic",
-    Page: AssignmentsPage,
-  },
 ] as const satisfies readonly FeatureDefinition[];
 
 export type Feature = (typeof features)[number];

@@ -1,4 +1,6 @@
-import { isAssignmentPersonalMark, type AssignmentPersonalMarks } from "../../shared/assignment-personal-marks";
+import {
+  isAssignmentPersonalMark, type AssignmentPersonalMark, type AssignmentPersonalMarks,
+} from "../../shared/assignment-personal-marks";
 import type { Assignment } from "../../shared/assignments";
 import type { TigerSyncCategory } from "../../shared/tigersync";
 import { AssignmentPersonalMarkStore, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
@@ -65,10 +67,16 @@ function missingAssignment(error: unknown) {
 
 const category = "sync_assignments" satisfies TigerSyncCategory;
 
+export interface DifferingMark {
+  id: number;
+  local: AssignmentPersonalMark;
+  server: AssignmentPersonalMark;
+}
+
 interface MarkConflict {
   session: SchoolSession;
   // Re-enable choices apply to the whole category. Ordinary conflicts apply only to these marks.
-  ids?: number[];
+  marks?: DifferingMark[];
 }
 
 export class AssignmentMarkSync {
@@ -85,9 +93,20 @@ export class AssignmentMarkSync {
     return this.pendingConflict?.session === session ? this.pendingConflict : undefined;
   }
 
-  resolve(session: SchoolSession, keepLocal: boolean) {
+  /** The category-wide difference found after assignment sync was switched back on. */
+  reenableConflict(session: SchoolSession) {
     const conflict = this.conflict(session);
-    if (!conflict) return;
+    return conflict && !conflict.marks;
+  }
+
+  /** Marks another device changed while this device held a different mark. */
+  differingMarks(session: SchoolSession) {
+    return this.conflict(session)?.marks;
+  }
+
+  resolve(session: SchoolSession, keepLocal: boolean, reenable: boolean) {
+    const conflict = this.conflict(session);
+    if (!conflict || !conflict.marks !== reenable) return;
     this.answer = { ...conflict, keepLocal, answeredAt: new Date().toISOString() };
     this.pendingConflict = undefined;
   }
@@ -103,7 +122,7 @@ export class AssignmentMarkSync {
     checkSyncAccount(account);
     const conflict = this.conflict(session);
     if (conflict) {
-      if (conflict.ids) await this.sendEdits(session, account, changed);
+      if (conflict.marks) await this.sendEdits(session, account, changed);
       return;
     }
     const previous = await this.store.readState(account.studentId, account.isCurrent);
@@ -130,12 +149,12 @@ export class AssignmentMarkSync {
         const marks = { ...remote };
         const pending = { ...current.pending };
         if (answer?.keepLocal) {
-          for (const id of answer.ids ?? differences) {
+          for (const id of answer.marks?.map((mark) => mark.id) ?? differences) {
             if (!pending[id] || pending[id].editedAt <= answer.answeredAt) {
               pending[id] = { mark: current.marks[id] ?? null, editedAt: answer.answeredAt };
             }
           }
-        } else if (answer && !answer.ids) {
+        } else if (answer && !answer.marks) {
           for (const [id, edit] of Object.entries(pending)) {
             if (edit.editedAt <= answer.answeredAt) delete pending[id];
           }
@@ -150,10 +169,14 @@ export class AssignmentMarkSync {
           else marks[Number(id)] = mark;
         }
         if (!answer) {
-          const differingMarks = differences.filter((id) => remote[id] && current.marks[id] && !pending[id]);
+          const differingMarks = differences.flatMap((id) => {
+            const local = current.marks[id];
+            const server = remote[id];
+            return local && server && !pending[id] ? [{ id, local, server }] : [];
+          });
           if (differingMarks.length) {
-            nextConflict = { session, ids: differingMarks };
-            for (const id of differingMarks) marks[id] = current.marks[id];
+            nextConflict = { session, marks: differingMarks };
+            for (const { id, local } of differingMarks) marks[id] = local;
             // Re-read this snapshot on relaunch if the choice has not been made.
             return { ...current, marks, pending };
           }
@@ -164,7 +187,7 @@ export class AssignmentMarkSync {
       if (nextConflict) {
         this.pendingConflict = nextConflict;
         changed();
-        if (this.conflict(session)?.ids) await this.sendEdits(session, account, changed);
+        if (this.conflict(session)?.marks) await this.sendEdits(session, account, changed);
         return;
       }
       if (checking) await finishChecks([category]);

@@ -269,7 +269,11 @@ export class CourseSync {
     { session, account, reenabled, finishChecks }: SyncPass, preferences: TigerSyncPreferences, changed: () => void,
   ) {
     checkSyncAccount(account);
-    if (!syncEnabled(preferences, "sync_courses")) return;
+    const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
+      .filter((category) => syncEnabled(preferences, category));
+    if (!categories.length) return;
+    // With All courses off, only course names sync: the roster stays on this device, as on Mac.
+    const roster = categories.includes("sync_courses");
     const pending = this.conflict(session);
     if (pending) {
       const available = { ...preferences };
@@ -282,8 +286,6 @@ export class CourseSync {
     const saved = (await this.progress.read())?.data;
     checkSyncAccount(account);
     const previous = saved?.owner === owner ? saved : undefined;
-    const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
-      .filter((category) => syncEnabled(preferences, category));
     const checked = categories.filter((category) => reenabled.includes(category));
     const since = previous?.courseIgnoresRead ? previous.revision : undefined;
     const { revision, snapshot } = await this.client.pullForConflict(account, since,
@@ -343,7 +345,7 @@ export class CourseSync {
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
-          if (hasCourseIgnores) course.ignoreAssignments = pulled[key]?.ignoreAssignments;
+          if (hasCourseIgnores && roster) course.ignoreAssignments = pulled[key]?.ignoreAssignments;
           for (const field of fields) {
             if (!syncEnabled(preferences, field.category)) continue;
             const local = field.get(course);
@@ -370,7 +372,7 @@ export class CourseSync {
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
       await this.progress.write({
         owner, revision: answer?.keepLocal ? undefined : revision, courseIgnoresRead: true,
-        terms, synced, serverRosterFor,
+        terms: roster ? terms : previous?.terms ?? {}, synced, serverRosterFor,
       });
       checkSyncAccount(account);
       if (checked.length) await finishChecks(checked);
@@ -384,7 +386,7 @@ export class CourseSync {
     }
 
     const school = this.schoolRead?.session === session ? this.schoolRead.snapshot : undefined;
-    if (school && rosterMembership(school) !== serverRosterFor) {
+    if (roster && school && rosterMembership(school) !== serverRosterFor) {
       const upload = rosterUpload(school);
       const digest = JSON.stringify(upload);
       const requested = Array.isArray(snapshot?.roster_requests) && snapshot.roster_requests.includes(school.data.semester);

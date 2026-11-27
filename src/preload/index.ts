@@ -65,7 +65,6 @@ const api: DesktopApi = {
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
-  openAssignmentAttachment: (id, attachmentId) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentAttachment, id, attachmentId),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   deletesUnsyncedData: () => ipcRenderer.invoke(IPC_CHANNELS.deletesUnsyncedData),
@@ -73,6 +72,9 @@ const api: DesktopApi = {
   setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
+  getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
+  resolveAssignmentMarkConflict: (keepLocal) =>
+    ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
   requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
   onCoursesSynced: (listener) => {
     const notify = () => listener();
