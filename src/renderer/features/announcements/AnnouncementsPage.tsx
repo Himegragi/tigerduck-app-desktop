@@ -11,6 +11,7 @@ import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinListRow } from "./BulletinListRow";
+import { BulletinSearchField, useBulletinSearch } from "./BulletinSearchField";
 import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
@@ -39,12 +40,13 @@ export function AnnouncementsPage() {
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
   const { readIds, setRead, reload } = useBulletinReadState();
+  const search = useBulletinSearch();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
   const items = useMemo(() => (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
     (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
     (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
-  )), [page, filters]);
+  )).filter(search.matches), [page, filters, search.matches]);
   const unreadItems = useMemo(() => items.filter(({ id }) => !readIds?.has(id)), [items, readIds]);
   const visibleItems = unreadOnly ? unreadItems : items;
 
@@ -150,6 +152,7 @@ export function AnnouncementsPage() {
         />
       </div>
       <section ref={list} className="bulletin-list" aria-label={messages.feature_announcements}>
+        <BulletinSearchField value={search.query} onChange={search.setQuery} />
         <BulletinFilters taxonomy={taxonomy} selection={filters} onChange={setFilters} onRetry={() => {
           setTaxonomy(undefined);
           setTaxonomyAttempt((previous) => previous + 1);

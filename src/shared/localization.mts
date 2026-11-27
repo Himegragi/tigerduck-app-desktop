@@ -60,6 +60,7 @@ export const translationKeys = [
   "bulletin_push_status_unknown",
   "bulletin_rules_load_failed",
   "bulletin_save_failed_title",
+  "bulletin_search_prompt",
   "bulletin_show_unread_only_action",
   "bulletin_source_link_label",
   "bulletin_taxonomy_clear_selection",
