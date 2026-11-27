@@ -6,6 +6,8 @@ const sizes: Record<DesktopPage, BrowserWindowConstructorOptions> = {
   main: { width: 1050, height: 700, minWidth: 700, minHeight: 480 },
   // The Mac app's settings window has a fixed 580×480 content area.
   settings: { width: 580, height: 480, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false },
+  // The Mac app's licences window opens at 900×600 and can be resized.
+  licenses: { width: 900, height: 600, useContentSize: true },
 };
 
 /** The windows the desktop app opened itself. Only their pages may call the desktop API. */

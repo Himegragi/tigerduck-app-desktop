@@ -7,6 +7,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
+import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
@@ -18,6 +19,9 @@ export const IPC_CHANNELS = {
   setAppLanguage: "app:set-language",
   localizationChanged: "app:localization-changed",
   openSettingsWindow: "app:open-settings-window",
+  openLicensesWindow: "app:open-licenses-window",
+  getLicenses: "app:get-licenses",
+  openLicenseWebsite: "app:open-license-website",
   getDeviceSettings: "app:get-device-settings",
   setDeviceSetting: "app:set-device-setting",
   deviceSettingsChanged: "app:device-settings-changed",
@@ -88,6 +92,10 @@ export interface DesktopApi {
   setAppLanguage(language: string): Promise<Localization>;
   onLocalizationChanged(listener: (localization: Localization) => void): () => void;
   openSettingsWindow(): Promise<void>;
+  openLicensesWindow(): Promise<void>;
+  getLicenses(): Promise<LicenseCatalog>;
+  /** Opens the website of the listed package `identity`. */
+  openLicenseWebsite(identity: string): Promise<void>;
   getDeviceSettings(): Promise<DeviceSettings>;
   setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
   onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
