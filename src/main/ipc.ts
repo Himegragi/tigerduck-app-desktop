@@ -123,6 +123,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
       return current;
     });
   });
+  handle(IPC_CHANNELS.openSettingsWindow, async (...args) => {
+    if (args.length !== 0) throw new Error("Invalid settings window request");
+    await windows.show("settings");
+  });
   handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();

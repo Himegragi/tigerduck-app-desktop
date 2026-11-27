@@ -99,6 +99,9 @@ export function App() {
                 onClick={() => {
                   setInitialAssignmentId(undefined);
                   setPage(item);
+                  // Until account and TigerSync move into the settings window, the main window keeps
+                  // their first-version page and the sidebar entry opens both.
+                  if (id === "settings") void window.tigerDuck.openSettingsWindow().catch(() => {});
                 }}
               >
                 <Icon size={19} aria-hidden="true" />

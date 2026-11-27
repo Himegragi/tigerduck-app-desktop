@@ -1,9 +1,11 @@
-import { BrowserWindow, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
+import { BrowserWindow, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
 import { join } from "node:path";
 import { createRendererSession, desktopPageUrl, type DesktopPage } from "./renderer-session";
 
-const sizes: Record<DesktopPage, { width: number; height: number; minWidth: number; minHeight: number }> = {
+const sizes: Record<DesktopPage, BrowserWindowConstructorOptions> = {
   main: { width: 1050, height: 700, minWidth: 700, minHeight: 480 },
+  // The Mac app's settings window has a fixed 580×480 content area.
+  settings: { width: 580, height: 480, useContentSize: true, resizable: false, maximizable: false, fullscreenable: false },
 };
 
 /** The windows the desktop app opened itself. Only their pages may call the desktop API. */
@@ -11,6 +13,7 @@ export class DesktopWindows {
   private readonly pages = new Map<WebContents, string>();
   private readonly focusListeners = new Set<() => void>();
   private readonly closedListeners = new Set<() => void>();
+  private readonly singles = new Map<DesktopPage, Promise<BrowserWindow>>();
   private session?: Session;
 
   constructor(private readonly title: () => string) {}
@@ -44,6 +47,34 @@ export class DesktopWindows {
     await window.loadURL(url);
     window.show();
     return window;
+  }
+
+  /** Opens the one window showing `page`, or brings it to the front when it is already open. */
+  async show(page: DesktopPage) {
+    const pending = this.singles.get(page);
+    if (pending) {
+      const window = await pending;
+      if (!window.isDestroyed()) {
+        if (window.isMinimized()) window.restore();
+        window.show();
+        window.focus();
+        return window;
+      }
+    }
+
+    const opening = this.open(page);
+    this.singles.set(page, opening);
+    const forget = () => {
+      if (this.singles.get(page) === opening) this.singles.delete(page);
+    };
+    try {
+      const window = await opening;
+      window.once("closed", forget);
+      return window;
+    } catch (error) {
+      forget();
+      throw error;
+    }
   }
 
   isDesktopRequest({ sender, senderFrame }: IpcMainInvokeEvent) {

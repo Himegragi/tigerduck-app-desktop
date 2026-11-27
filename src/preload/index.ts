@@ -11,6 +11,7 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.localizationChanged, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
   },
+  openSettingsWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openSettingsWindow),
   getUpdateRequired: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateRequired),
   onUpdateRequired: (listener) => {
     const notify = () => listener();

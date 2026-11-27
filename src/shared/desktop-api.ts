@@ -13,6 +13,7 @@ export const IPC_CHANNELS = {
   getLocalization: "app:get-localization",
   setAppLanguage: "app:set-language",
   localizationChanged: "app:localization-changed",
+  openSettingsWindow: "app:open-settings-window",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   openTigerDuckWebsite: "app:open-website",
@@ -67,6 +68,7 @@ export interface DesktopApi {
   getLocalization(): Promise<Localization>;
   setAppLanguage(language: string): Promise<Localization>;
   onLocalizationChanged(listener: (localization: Localization) => void): () => void;
+  openSettingsWindow(): Promise<void>;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   openTigerDuckWebsite(): Promise<void>;
