@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { pinDocumentPath } from "./fixtures/tls-pins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -159,8 +160,9 @@ test("SSO 表單無法將密碼送往 TigerDuck 後端", async ({
   page, schoolHandler, backendHandler, backendOrigin,
 }) => {
   let requests = 0;
-  backendHandler.respond = (_request, response) => {
-    requests += 1;
+  backendHandler.respond = (request, response) => {
+    // The app fetches the certificate pin document from the TigerDuck server on its own; that request carries no password.
+    if (new URL(request.url ?? "/", backendOrigin).pathname !== pinDocumentPath) requests += 1;
     response.end();
   };
   schoolHandler.respond = fakeSchoolLogin({ credentialAction: `${backendOrigin}/receive` });
