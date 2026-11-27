@@ -2,12 +2,14 @@ import { app, ipcMain, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
+import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
+import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
@@ -137,6 +139,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
+  });
+  handle(IPC_CHANNELS.openAboutLink, (...args) => {
+    if (args.length !== 1 || !isAboutLink(args[0])) throw new Error("Invalid about link request");
+    return shell.openExternal(aboutLinkUrls[args[0]]);
   });
   // The screen asks for itself, so the protection follows the window that shows it.
   ipcMain.handle(IPC_CHANNELS.setScreenCaptureProtected, (event, ...args: unknown[]) => {

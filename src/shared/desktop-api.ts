@@ -1,3 +1,4 @@
+import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
@@ -21,6 +22,7 @@ export const IPC_CHANNELS = {
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   openTigerDuckWebsite: "app:open-website",
+  openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
   openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
@@ -84,6 +86,7 @@ export interface DesktopApi {
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   openTigerDuckWebsite(): Promise<void>;
+  openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
   openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
