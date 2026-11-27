@@ -1,0 +1,70 @@
+/* The Mac app's SyncStatusDetails: 12 pt padding, 8 pt between rows, an 8 pt dot and a 20 pt icon column. */
+.sync-status-details {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline;
+  inset: auto;
+  margin: 4px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+  font-size: 0.9rem;
+}
+
+.sync-status-details dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.sync-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.sync-status-details > p.sync-status-row {
+  margin-bottom: 8px;
+}
+
+.sync-status-row-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.sync-status-row-mark[data-state="unknown"] {
+  background: var(--muted);
+}
+
+.sync-status-row-mark[data-state="ok"] {
+  background: light-dark(#21854c, #64d68c);
+}
+
+.sync-status-row-mark[data-state="failed"] {
+  background: light-dark(#b52c37, #ff8890);
+}
+
+.sync-status-row-icon {
+  flex: none;
+  width: 20px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.sync-status-row dd {
+  margin: 0 0 0 auto;
+  padding-left: 12px;
+  color: var(--muted);
+}
+
+.sync-status-details .sync-status-error {
+  margin: 8px 0 0;
+  color: light-dark(#8d2833, #ffadb4);
+  font-size: 0.85em;
+}
