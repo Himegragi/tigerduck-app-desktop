@@ -1,5 +1,5 @@
-import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -20,7 +20,7 @@ test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ pa
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   const explanation = page.getByRole("heading", { name: "尚未登入" });
-  const login = page.getByRole("dialog", { name: "登入校務系統" });
+  const login = await loginScreen(page);
   const features = [
     ["課表", "尚未登入，無法查看課表"],
     ["作業", "請登入以查看作業。"],
@@ -66,7 +66,7 @@ test("外觀隨系統淺色與深色變更", async ({ desktop, page }) => {
 });
 
 test("關閉最後一個視窗即結束程序", async ({ desktop, page }) => {
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
   const child = desktop.process();
   const closed = desktop.waitForEvent("close");
   await page.close();

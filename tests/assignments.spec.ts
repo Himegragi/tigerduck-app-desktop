@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
 import { sep } from "node:path";
-import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -20,10 +21,7 @@ async function signInFromAssignments(page: Page) {
   await skipStartupLogin(page, "Skip for now");
   await openAssignments(page);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInToSchool(page);
 }
 
 test("opening an assignment shows its Moodle instructions and formal submission status", async ({
@@ -182,7 +180,7 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
   await streaming.promise;
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
   await disconnected.promise;
   await expect(stat(personalCache)).rejects.toMatchObject({ code: "ENOENT" });
 });
@@ -257,7 +255,7 @@ test("refreshing assignments after Moodle expires signs in again and uses the ne
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(await loginScreen(page)).toHaveCount(0);
   }, testInfo, {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
@@ -286,10 +284,10 @@ test("Moodle expiry prompts for the school password again when the keystore is u
     await expect(signInAgain).toBeVisible();
     await signInAgain.click();
 
-    const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-    await expect(dialog.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
-    await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    await login.getByLabel("Password", { exact: true }).fill(fakePassword);
+    await login.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await showAllAssignments(page);
     await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
