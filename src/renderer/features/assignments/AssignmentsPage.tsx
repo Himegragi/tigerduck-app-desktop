@@ -271,7 +271,7 @@ function AssignmentList({
                   {archived && !submitted && (
                     <div className="assignment-status">{messages.assignment_filter_ignored}</div>
                   )}
-                  {status && (!ignoredByCourse || submitted) && (
+                  {status && (submitted || (courseOverrides !== undefined && !ignoredByCourse)) && (
                     <>
                       <div className="assignment-field-label">{messages.assignment_detail_submission}</div>
                       <span className="assignment-status">{messages[status]}</span>

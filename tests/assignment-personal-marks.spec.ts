@@ -273,6 +273,13 @@ test("a failed first course override read leaves ignore-dependent results unconf
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
   const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
   const file = join(directory, "course-overrides.json");
+  await mkdir(directory, { recursive: true });
+  await writeFile(file, JSON.stringify({
+    data: { owner: accountCacheKey(fakeStudentId), courses: {
+      "client:1142:CS100001": { names: {}, ignoreAssignments: true },
+    } },
+    lastUpdatedAt: new Date().toISOString(),
+  }));
   await desktop.evaluate((_electron, file) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
     const read = fs.readFile;
@@ -293,19 +300,15 @@ test("a failed first course override read leaves ignore-dependent results unconf
   await expect.soft(page.getByText("No ignored assignments")).toBeHidden({ timeout: 1000 });
   await assignmentFilter(page, "All").click();
   await expect(graph).toBeVisible();
+  const graphRow = page.getByRole("listitem").filter({ has: graph });
+  await expect.soft(graphRow.getByText("Not submitted yet", { exact: true })).toBeHidden({ timeout: 1000 });
 
-  await mkdir(directory, { recursive: true });
-  await writeFile(file, JSON.stringify({
-    data: { owner: accountCacheKey(fakeStudentId), courses: {
-      "client:1142:CS100001": { names: {}, ignoreAssignments: true },
-    } },
-    lastUpdatedAt: new Date().toISOString(),
-  }));
   await desktop.evaluate(() => {
     const fs = process.getBuiltinModule("node:fs/promises")!;
     Reflect.get(fs, "restoreCourseOverrideRead")();
   });
   await retry.click();
+  await expect(graphRow.getByText("Ignored", { exact: true })).toBeVisible();
   await assignmentFilter(page, "Ignored").click();
   await expect(graph).toBeVisible();
   await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
