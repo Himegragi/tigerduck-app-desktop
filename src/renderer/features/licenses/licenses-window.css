@@ -117,6 +117,16 @@
   margin-block-start: 0;
 }
 
+/* A licence file's own headings stay below the file name's. */
+.license-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1em 0.4em;
+  font-size: 0.95rem;
+}
+
+.license-markdown p {
+  margin-block: 0.6em 0;
+}
+
 .licenses-unavailable {
   margin: 20px;
   color: var(--muted);
