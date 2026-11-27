@@ -8,6 +8,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
+import type { SyncStatus } from "../shared/sync-status";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
@@ -34,6 +35,7 @@ import { moodleOrigin } from "./school/school-http";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
+import { SyncStatusSource } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
@@ -101,8 +103,9 @@ export function registerDesktopIpc(
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
   let writingSyncPreferences = false;
+  const syncStatus = new SyncStatusSource();
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences);
+    assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences, syncStatus);
   registerSignOutCheckIpc(windows, new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
     assignmentPersonalMarks, assignmentMarkSync));
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
@@ -280,6 +283,7 @@ export function registerDesktopIpc(
     }
     if (signingOut || signingIn) return { ok: false, error: "busy" } as const;
     signingIn = true;
+    let signedIn = false;
     tigerSync.cancel();
     const previous = school.getSession();
     try {
@@ -304,9 +308,12 @@ export function registerDesktopIpc(
       if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
       const login = backendError ? { ...result, backendError } : result;
       windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
+      signedIn = true;
       return login;
     } finally {
       signingIn = false;
+      // Like Mac, a sign-in registers the device with TigerSync straight away.
+      if (signedIn) void tigerSync.request();
     }
   });
   handle(IPC_CHANNELS.getSchoolStudentId, async (...args) => {
@@ -432,6 +439,41 @@ export function registerDesktopIpc(
   handle(IPC_CHANNELS.requestTigerSync, (...args) => {
     if (args.length !== 0) throw new Error("Invalid TigerSync request");
     return tigerSync.request();
+  });
+  // Mac's AuthService.asksToSignInAgain: TigerSync is on, the student is signed in to the school and
+  // not signing in, yet the last registration found no TigerDuck session and there still is none.
+  async function asksToSignInAgain(foundNoSession: boolean) {
+    const session = school.getSession();
+    if (!foundNoSession || !session || signingIn) return false;
+    try {
+      const [{ value }, authorization] = await Promise.all([
+        syncSettings.read(session.studentId, () => school.getSession() === session),
+        backend.getAuthorization(),
+      ]);
+      return value.cloud_sync_enabled && authorization?.studentId !== session.studentId && school.getSession() === session;
+    } catch {
+      return false;
+    }
+  }
+  async function readSyncStatus(): Promise<SyncStatus> {
+    const { services, registration } = syncStatus.current();
+    const [asks, deviceId] = await Promise.all([
+      asksToSignInAgain(registration.foundNoSession), backend.clientDeviceId(),
+    ]);
+    return {
+      services,
+      device: {
+        registered: registration.registered, error: registration.error,
+        signInFailed: registration.foundNoSession, asksToSignInAgain: asks, deviceId,
+      },
+    };
+  }
+  syncStatus.onChange(() => {
+    void readSyncStatus().then((status) => windows.broadcast(IPC_CHANNELS.syncStatusChanged, status), () => {});
+  });
+  handle(IPC_CHANNELS.getSyncStatus, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid sync status request");
+    return readSyncStatus();
   });
   handle(IPC_CHANNELS.refreshTimetable, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");

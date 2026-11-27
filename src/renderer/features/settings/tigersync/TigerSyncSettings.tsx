@@ -5,19 +5,21 @@ import type { SettingsSectionProps } from "../settings-tabs";
 import { ReenableConflictAlert } from "./ReenableConflictAlert";
 import { TigerSyncEssentials } from "./TigerSyncEssentials";
 import { TigerSyncLinks } from "./TigerSyncLinks";
+import { TigerSyncStatus } from "./TigerSyncStatus";
 import "./tigersync-settings.css";
 
 /**
- * The TigerSync tab, in Mac's order. The essential row and the links belong to no account; the
- * sync switches belong to the signed-in student and are shown only while signed in.
+ * The TigerSync tab, in Mac's order. The essential row, the status and the links belong to no account;
+ * the sync switches belong to the signed-in student and are shown only while signed in.
  */
-export function TigerSyncSettings({ studentId }: SettingsSectionProps) {
+export function TigerSyncSettings({ studentId, onLogin }: SettingsSectionProps) {
   const messages = useMessages();
   return (
     <section className="tigersync-settings" aria-labelledby="tigersync-title">
       <h2 id="tigersync-title">{messages.cloud_sync_title}</h2>
       <TigerSyncEssentials />
       {studentId && <TigerSyncSwitches key={studentId} />}
+      <TigerSyncStatus onLogin={onLogin} />
       <TigerSyncLinks />
     </section>
   );

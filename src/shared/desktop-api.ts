@@ -9,6 +9,7 @@ import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./cour
 import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
+import type { SyncStatus } from "./sync-status";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
 import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
@@ -63,6 +64,8 @@ export const IPC_CHANNELS = {
   getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
   resolveAssignmentMarkConflict: "tigersync:resolve-assignment-mark-conflict",
   requestTigerSync: "tigersync:request",
+  getSyncStatus: "sync-status:get",
+  syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
@@ -92,6 +95,9 @@ export interface DesktopApi {
   getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
   resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
   requestTigerSync(): Promise<void>;
+  /** What the last syncs found, kept by the main process for this launch. */
+  getSyncStatus(): Promise<SyncStatus>;
+  onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void;
   onCoursesSynced(listener: () => void): () => void;
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
