@@ -6,8 +6,10 @@
   --text: light-dark(#1b2536, #edf2f8);
   --muted: light-dark(#566378, #aebbcf);
   --border: light-dark(#dde2e9, #384354);
-  --accent: light-dark(#174b91, #bad6ff);
-  --selected: light-dark(#dfeafa, #344867);
+  /* Mac's default accent, #007AFF, until this computer's accent is read (see accent.ts). */
+  --accent: light-dark(#007aff, #057dff);
+  --accent-fill: var(--accent);
+  --selected: light-dark(#dbecff, #163253);
   --hover: light-dark(#e9edf3, #2e3846);
   background: var(--surface);
   color: var(--text);

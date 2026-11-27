@@ -4,19 +4,60 @@
 export const colorThemes = ["system", "light", "dark"] as const;
 export type ColorTheme = (typeof colorThemes)[number];
 
+export const accentStyles = ["linear", "radial", "angular", "mesh"] as const;
+export type AccentStyle = (typeof accentStyles)[number];
+
+/** The screen's own sides, which no layout direction mirrors, in 45-degree steps clockwise. */
+export const accentDirections = [
+  "leftToRight",
+  "topLeftToBottomRight",
+  "topToBottom",
+  "topRightToBottomLeft",
+  "rightToLeft",
+  "bottomRightToTopLeft",
+  "bottomToTop",
+  "bottomLeftToTopRight",
+] as const;
+export type AccentDirection = (typeof accentDirections)[number];
+
+/** An accent colour, or a gradient when it has more than one stop. Mac: `AccentGradient`. */
+export interface Accent {
+  /** One to five colours as `#RRGGBB`. */
+  stops: string[];
+  style: AccentStyle;
+  direction: AccentDirection;
+}
+
+export const accentStopLimit = 5;
+
 export interface DeviceSettings {
   /** The app's appearance in every window. Mac: `appAppearance`. */
   colorTheme: ColorTheme;
+  /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
+  accent: Accent;
 }
 
 export type DeviceSettingKey = keyof DeviceSettings;
 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
+  accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
 };
+
+function isAccent(value: unknown): value is Accent {
+  if (typeof value !== "object" || value === null) return false;
+  const { stops, style, direction } = value as Record<string, unknown>;
+  return Array.isArray(stops)
+    && stops.length >= 1
+    && stops.length <= accentStopLimit
+    && stops.every((stop) => typeof stop === "string" && /^#[0-9A-F]{6}$/.test(stop))
+    && accentStyles.includes(style as AccentStyle)
+    && accentDirections.includes(direction as AccentDirection);
+}
 
 export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unknown) => value is DeviceSettings[Key] } = {
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
+  accent: isAccent,
 };
 
 export function isDeviceSettingKey(key: unknown): key is DeviceSettingKey {
