@@ -18,6 +18,7 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.updateRequired, notify);
   },
   openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
+  setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
