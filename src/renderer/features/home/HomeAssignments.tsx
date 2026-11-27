@@ -1,10 +1,11 @@
 import { CheckCircle2, Inbox } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentSnapshot } from "../../../shared/assignments";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { useLocalization } from "../../localization";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./home-assignments.css";
 
 const filters = ["incomplete", "all", "ignored"] as const;
@@ -115,6 +116,10 @@ export function HomeAssignments() {
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
   const [, setMinute] = useState(0);
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
+  useWindowReturn(useCallback(() => {
+    if (assignmentsDueOnReturn()) setRefreshAttempt((attempt) => attempt + 1);
+  }, []));
 
   useEffect(() => {
     const interval = window.setInterval(() => setMinute((minute) => minute + 1), 60_000);
@@ -124,16 +129,18 @@ export function HomeAssignments() {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const saved = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
-      if (active && saved) setSnapshot((previous) => previous ?? saved);
-      const result = await window.tigerDuck.refreshAssignments().catch(() => undefined);
-      // Offline, the saved list stays in place of whatever the failed refresh returned.
-      if (active && result?.snapshot && !("error" in result && result.error === "unreachable" && saved)) {
-        setSnapshot(result.snapshot);
+      if (refreshAttempt === 0) {
+        const saved = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
+        if (active && saved) setSnapshot((previous) => previous ?? saved);
       }
+      const result = await refreshAssignments().catch(() => undefined);
+      if (!active || !result?.snapshot) return;
+      const refreshed = result.snapshot;
+      // Offline, the list already shown stays in place of whatever the failed refresh returned.
+      setSnapshot((previous) => "error" in result && result.error === "unreachable" ? previous ?? refreshed : refreshed);
     })();
     return () => { active = false; };
-  }, []);
+  }, [refreshAttempt]);
 
   useEffect(() => {
     if (!snapshot) return;

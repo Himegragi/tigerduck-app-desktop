@@ -7,6 +7,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId } from "./fixtures/school-login";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -218,4 +219,37 @@ test("a failed course override read leaves the Home list unconfirmed until Retry
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
   await assignmentFilter(page, "Ignored").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+});
+
+test("returning to the window refreshes the Home assignment list at most once a minute", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  // Several 1.5-second idle windows of real time add up under load.
+  test.slow();
+  const startTime = Date.parse("2026-07-01T10:00:00Z");
+  await page.clock.install({ time: startTime });
+  await page.clock.pauseAt(startTime + 1_000);
+  const moodleRequests: { at: number }[] = [];
+  let moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/")) moodleRequests.push({ at: Date.now() });
+    return moodle(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await assignmentFilter(page, "All").click();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+  await quiet(moodleRequests);
+  const fetched = moodleRequests.length;
+
+  moodle = fakeAssignmentSchool({ reportTitle: "Revised network report" });
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await quiet(moodleRequests);
+  expect(moodleRequests).toHaveLength(fetched);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
 });
