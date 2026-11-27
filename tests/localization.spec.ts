@@ -1,6 +1,7 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { version } from "../package.json";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
@@ -87,7 +88,7 @@ test("navigation and page content use the same system language", async ({ deskto
   await sidebar.getByRole("button", { name: "Instellingen" }).click();
   const settings = await opened;
   await settings.getByRole("tab", { name: "Over", exact: true }).click();
-  await expect(settings.getByText("Versie", { exact: true })).toBeVisible();
+  await expect(settings.getByText(`Versie ${version}`, { exact: true })).toBeVisible();
 });
 
 test.describe("a supported script in a secondary system language", () => {
