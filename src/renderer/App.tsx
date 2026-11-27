@@ -1,11 +1,12 @@
-import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
+import { CalendarDays, ClipboardList, House, Megaphone, Settings, Table2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
-import { SchoolLoginDialog } from "./features/school-login/SchoolLoginDialog";
+import { HomePage } from "./features/home/HomePage";
+import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 import { useMessages } from "./localization";
@@ -14,6 +15,7 @@ const announcementsPage = { id: "announcements", label: "feature_announcements",
 const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
 
 const pages = [
+  { id: "home", label: "feature_home", Icon: House, Page: HomePage },
   { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
   assignmentsPage,
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
@@ -54,7 +56,7 @@ export function App() {
 
   if (studentId === null && !didSkipLogin) {
     return (
-      <SchoolLoginDialog
+      <SchoolLoginScreen
         onSignedIn={signIn}
         onSkip={() => {
           setPage(announcementsPage);
@@ -84,54 +86,57 @@ export function App() {
     },
   };
 
+  // The page stays mounted behind the sign-in screen so Back returns to it unchanged.
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="app-name">{messages.app_name}</div>
-        <nav aria-label={messages.app_name}>
-          {pages.map((item) => {
-            const { id, label, Icon } = item;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={page.id === id ? "page" : undefined}
-                onClick={() => {
-                  setInitialAssignmentId(undefined);
-                  setPage(item);
-                }}
-              >
-                <Icon size={19} aria-hidden="true" />
-                {messages[label]}
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-      <main aria-labelledby="page-title">
-        <header className="page-header">
-          <h1 id="page-title">{messages[page.label]}</h1>
-          {studentId && (
-            <span className="school-login-status" role="status">
-              {messages.desktop_settings_signed_in_ntust}
-            </span>
+    <>
+      <div className="app-shell" hidden={loginOpen}>
+        <aside className="sidebar">
+          <div className="app-name">{messages.app_name}</div>
+          <nav aria-label={messages.app_name}>
+            {pages.map((item) => {
+              const { id, label, Icon } = item;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={page.id === id ? "page" : undefined}
+                  onClick={() => {
+                    setInitialAssignmentId(undefined);
+                    setPage(item);
+                  }}
+                >
+                  <Icon size={19} aria-hidden="true" />
+                  {messages[label]}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+        <main aria-labelledby="page-title">
+          <header className="page-header">
+            <h1 id="page-title">{messages[page.label]}</h1>
+            {studentId && (
+              <span className="school-login-status" role="status">
+                {messages.desktop_settings_signed_in_ntust}
+              </span>
+            )}
+          </header>
+          {schoolLogin?.passwordSaved === false && (
+            <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
           )}
-        </header>
-        {schoolLogin?.passwordSaved === false && (
-          <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
-        )}
-        {studentId && backendError && (
-          <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
-        )}
-        <Page key={schoolLoginRevision} {...pageProps} />
-      </main>
+          {studentId && backendError && (
+            <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
+          )}
+          <Page key={schoolLoginRevision} {...pageProps} />
+        </main>
+      </div>
       {loginOpen && (
-        <SchoolLoginDialog
+        <SchoolLoginScreen
           initialStudentId={studentId ?? undefined}
-          onClose={() => setLoginOpen(false)}
+          onBack={() => setLoginOpen(false)}
           onSignedIn={signIn}
         />
       )}
-    </div>
+    </>
   );
 }

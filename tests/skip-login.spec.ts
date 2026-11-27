@@ -1,5 +1,6 @@
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { loginScreen } from "./fixtures/sign-in";
 
 test("skipping school sign-in opens public bulletins and prompts again on relaunch", async ({
   backendHandler, backendOrigin, schoolOrigin,
@@ -15,7 +16,7 @@ test("skipping school sign-in opens public bulletins and prompts again on relaun
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    const login = page.getByRole("dialog", { name: "Sign in to school system" });
+    const login = await loginScreen(page);
     await expect(login).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(login).toBeVisible();
@@ -27,7 +28,7 @@ test("skipping school sign-in opens public bulletins and prompts again on relaun
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    const login = page.getByRole("dialog", { name: "Sign in to school system" });
+    const login = await loginScreen(page);
     await expect(login).toBeVisible();
     await expect(login.getByRole("button", { name: "Skip for now", exact: true })).toBeVisible();
   }, testInfo, options);

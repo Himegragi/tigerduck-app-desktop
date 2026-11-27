@@ -6,7 +6,8 @@ import { IPC_CHANNELS } from "../src/shared/desktop-api";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -20,10 +21,7 @@ const assignmentFilter = (page: Page, name: "All" | "Ignored" | "Incomplete") =>
   page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name, exact: true });
 
 async function signInAndOpenAssignments(page: Page, showAll = true) {
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInToSchool(page);
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
   if (showAll) await assignmentFilter(page, "All").click();
 }
