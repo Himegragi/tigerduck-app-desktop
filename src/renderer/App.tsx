@@ -1,11 +1,13 @@
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
+import { defaultSidebarFeatures } from "../shared/device-settings";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
-import { defaultPinnedFeatureIds, featureById, type FeatureId } from "./feature-registry";
+import { useDeviceSettings } from "./device-settings";
+import { featureById, pinnedFeatureIds, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
 import { useSchoolAccount } from "./school-account";
 import { Sidebar, type SidebarSelection } from "./Sidebar";
@@ -17,20 +19,34 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "moodle-verification-failed": "error_moodle_invalid_token",
 };
 
-const pinned = defaultPinnedFeatureIds;
-
 /** Shows a feature where the sidebar has it, or inside More when it is not pinned, as the Mac app routes. */
-function selectionShowing(id: FeatureId): SidebarSelection {
+function selectionShowing(id: FeatureId, pinned: readonly FeatureId[]): SidebarSelection {
   return pinned.includes(id) ? { kind: "feature", id } : { kind: "more", opened: id };
 }
 
-function firstSelection(): SidebarSelection {
+function firstSelection(pinned: readonly FeatureId[]): SidebarSelection {
   return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
+}
+
+/**
+ * Mac's seedSelectionIfNeeded, run at launch (starting from More) and whenever the sidebar changes: a
+ * page that is no longer pinned gives way to the first pinned one, else More, and More gives way to the
+ * first pinned feature only while the sidebar is the default one. So a customised sidebar opens on More.
+ */
+function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly string[]): SidebarSelection {
+  const pinned = pinnedFeatureIds(sidebarFeatures);
+  if (selection.kind === "feature" && !pinned.includes(selection.id)) return firstSelection(pinned);
+  const isDefault = JSON.stringify(sidebarFeatures) === JSON.stringify(defaultSidebarFeatures);
+  if (selection.kind === "more" && isDefault) return firstSelection(pinned);
+  return selection;
 }
 
 export function App() {
   const messages = useMessages();
-  const [selection, setSelection] = useState<SidebarSelection>(firstSelection);
+  const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
+  const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
+  const [chosenSelection, setSelection] = useState<SidebarSelection>();
+  const [seededFor, setSeededFor] = useState<string>();
   const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
@@ -50,7 +66,8 @@ export function App() {
       setLoginOpen(false);
     } else if (update.kind === "signed-out") {
       setSchoolLogin(undefined);
-      setSelection(firstSelection());
+      // Like a launch, the next sign-in starts from More and is seeded again.
+      setSelection(undefined);
       setInitialAssignmentId(undefined);
       setLoginOpen(false);
       setDidSkipLogin(false);
@@ -62,13 +79,20 @@ export function App() {
     setSelection(next);
   }
 
-  if (studentId === undefined) return null;
+  if (studentId === undefined || !sidebarFeatures) return null;
+  const sidebarKey = JSON.stringify(sidebarFeatures);
+  if (!chosenSelection || sidebarKey !== seededFor) {
+    setSeededFor(sidebarKey);
+    setSelection(seededSelection(chosenSelection ?? { kind: "more" }, sidebarFeatures));
+    return null;
+  }
+  const selection = chosenSelection;
 
   if (studentId === null && !didSkipLogin) {
     return (
       <SchoolLoginScreen
         onSkip={() => {
-          setSelection(selectionShowing("announcements"));
+          setSelection(selectionShowing("announcements", pinned));
           setDidSkipLogin(true);
         }}
       />
@@ -83,7 +107,7 @@ export function App() {
     onAssignmentFilterChange: setAssignmentFilter,
     onOpenAssignment: (id: number) => {
       setInitialAssignmentId(id);
-      setSelection(selectionShowing("assignments"));
+      setSelection(selectionShowing("assignments", pinned));
     },
   };
   const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;

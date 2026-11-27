@@ -8,6 +8,7 @@ import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
 import { HomeDisplaySettings } from "./general/HomeDisplaySettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
 import { ApiEndpointSettings } from "./other/ApiEndpointSettings";
+import { SidebarSettings } from "./sidebar/SidebarSettings";
 import { TigerSyncSettings } from "./tigersync/TigerSyncSettings";
 
 /** What the settings window gives every section. */
@@ -31,7 +32,7 @@ export interface SettingsTab {
 export const settingsTabs: readonly SettingsTab[] = [
   { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings, HomeDisplaySettings] },
   { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings, AccentColorSettings] },
-  { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [] },
+  { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [SidebarSettings] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [SchoolAccountSettings] },
   { id: "tigersync", label: "cloud_sync_title", Icon: CloudSync, sections: [TigerSyncSettings] },
   { id: "other", label: "settings_section_other_settings", Icon: CircleEllipsis, sections: [ApiEndpointSettings] },

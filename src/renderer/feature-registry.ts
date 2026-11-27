@@ -57,8 +57,14 @@ export const features = [
 export type Feature = (typeof features)[number];
 export type FeatureId = Feature["id"];
 
-/** The Mac app's default sidebar without Scores, which the desktop app does not have yet. */
-export const defaultPinnedFeatureIds: readonly FeatureId[] = ["home", "classTable", "calendar", "announcements"];
+export function isFeatureId(id: string): id is FeatureId {
+  return features.some((feature) => feature.id === id);
+}
+
+/** The features a stored sidebar pins, in its order, leaving out ids this version does not have. */
+export function pinnedFeatureIds(sidebarFeatures: readonly string[]): FeatureId[] {
+  return sidebarFeatures.filter(isFeatureId);
+}
 
 export function featureById(id: FeatureId): Feature {
   return features.find((feature) => feature.id === id)!;
