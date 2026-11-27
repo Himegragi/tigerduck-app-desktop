@@ -27,6 +27,10 @@ body {
   min-height: 100vh;
 }
 
+.app-shell[hidden] {
+  display: none;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;

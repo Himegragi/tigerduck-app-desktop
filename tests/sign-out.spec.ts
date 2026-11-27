@@ -1,9 +1,10 @@
 import type { ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
 import { LocalCache } from "../src/main/local-cache";
-import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 const accessToken = "fixture-logout-access-token";
 
@@ -21,10 +22,7 @@ function replyWithSession(response: ServerResponse) {
 async function signInFromSettings(page: Page) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  const login = await signInToSchool(page);
   await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   return login;
 }
@@ -60,7 +58,7 @@ test("signing out in Settings returns to an empty sign-in form and survives a re
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(page.getByText(fakeStudentId, { exact: false })).toHaveCount(0);
   }, testInfo, options);
 });

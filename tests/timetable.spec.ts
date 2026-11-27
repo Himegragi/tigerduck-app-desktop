@@ -4,6 +4,7 @@ import type { RequestListener } from "node:http";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -75,11 +76,12 @@ function fakeTimetable(
 }
 
 async function signIn(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openClassTable(page);
+}
+
+async function openClassTable(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
 }
 
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
@@ -111,7 +113,7 @@ test("refreshing the timetable after course selection expires signs in again and
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(await loginScreen(page)).toHaveCount(0);
   }, testInfo, {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
@@ -137,13 +139,13 @@ test("an expired timetable prompts for the school password again when the keysto
     await expect(cachedCourse).toBeVisible();
     await prompt.getByRole("button", { name: "Sign in again", exact: true }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-    await expect(dialog.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
-    const password = dialog.getByLabel("Password", { exact: true });
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    const password = login.getByLabel("Password", { exact: true });
     await expect(password).toBeFocused();
     await expect(password).toHaveValue("");
     await password.fill(fakePassword);
-    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    await login.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(prompt).toHaveCount(0);
@@ -250,6 +252,7 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
+    await openClassTable(page);
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);
@@ -529,6 +532,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
   schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
+    await openClassTable(page);
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
@@ -536,7 +540,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
     schoolHandler.respond = live;

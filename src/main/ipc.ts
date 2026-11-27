@@ -2,6 +2,7 @@ import { app, ipcMain, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
+import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
@@ -193,6 +194,11 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     const source = bulletinSources.get(args[0]);
     if (!source) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
+  });
+  handle(IPC_CHANNELS.openBulletinLink, (...args) => {
+    const url = args.length === 1 ? bulletinLinkUrl(args[0]) : undefined;
+    if (!url) throw new Error("Invalid bulletin link request");
+    return shell.openExternal(url);
   });
   handle(IPC_CHANNELS.getReadBulletinIds, (...args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");

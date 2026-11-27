@@ -1,8 +1,9 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["nl-BE"] });
 
@@ -15,7 +16,8 @@ async function openSettings(desktop: ElectronApplication, page: Page) {
 }
 
 test("the desktop uses the preferred system language at launch", async ({ page }) => {
-  await expect(page.getByRole("dialog", { name: "Inloggen bij studentenportaal" })).toBeVisible();
+  const login = await loginScreen(page);
+  await expect(login.getByRole("button", { name: "Voorlopig overslaan", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "nl");
 });
 
@@ -62,7 +64,7 @@ test("choosing an app language updates the interface and survives a relaunch", a
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   }, testInfo, { systemLanguages: ["ja-JP"], testEndpoints });
 });
@@ -89,7 +91,8 @@ test.describe("a supported script in a secondary system language", () => {
   test.use({ systemLanguages: ["af-ZA", "zh-Hans-MY", "en"] });
 
   test("matches the script before trying the next preferred language", async ({ page }) => {
-    await expect(page.getByRole("dialog", { name: "登录校务系统" })).toBeVisible();
+    const login = await loginScreen(page);
+    await expect(login.getByRole("button", { name: "暂时跳过", exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   });
 });
@@ -98,7 +101,8 @@ test.describe("no supported system language", () => {
   test.use({ systemLanguages: ["af-ZA"] });
 
   test("uses TigerDuck's development language", async ({ page }) => {
-    await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+    const login = await loginScreen(page);
+    await expect(login.getByRole("button", { name: "暫時跳過", exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
   });
 });
