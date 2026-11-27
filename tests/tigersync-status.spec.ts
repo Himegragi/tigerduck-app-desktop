@@ -1,33 +1,12 @@
-import type { RequestListener } from "node:http";
 import { readFile } from "node:fs/promises";
 import { desktopProfilePath } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { fakeTigerSync } from "./fixtures/tigersync";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
-
-/** A TigerSync server that accepts the device and holds no synced data, or answers `failure` while it is set. */
-function fakeTigerSync(state: { failure?: number } = {}): RequestListener {
-  return withFakeTigerDuckLogin((request, response) => {
-    request.resume();
-    const json = (value: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
-    if (state.failure) {
-      return response.writeHead(state.failure, { "content-type": "application/json" })
-        .end(JSON.stringify({ error: "fixture_unavailable" }));
-    }
-    const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (pathname.endsWith("/preferences")) return json({});
-    if (pathname === "/v4/sync/revision") return json({ revision: 1 });
-    if (pathname === "/v4/sync/full") return json({
-      current_revision: 1, roster_requests: [], courses: [], course_overrides: [], assignments: [], assignment_overrides: [],
-    });
-    if (pathname === "/v4/sync/courses/upload") return json({ accepted_keys: [] });
-    response.writeHead(404).end();
-  });
-}
 
 function statusRow(settings: import("@playwright/test").Page, label: string) {
   return settings.getByRole("region", { name: "TigerSync status" }).getByRole("group", { name: label, exact: true });

@@ -6,6 +6,7 @@ import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { fakeTigerSync } from "./fixtures/tigersync";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -139,7 +140,7 @@ test("a Moodle deadline marks its Taipei date and opens its Moodle assignment pa
   desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
   await openCalendar(page);
 
@@ -165,7 +166,7 @@ test("a day with four kinds of events shows only the first three dots in the Mac
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = fakeTigerSync({}, (request, response) => {
     if (request.url !== "/v4/calendar/semesters") return academicCalendar(request, response);
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
       revision: 1,
@@ -198,7 +199,7 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
   desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
   await openCalendar(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
@@ -219,7 +220,7 @@ test("the calendar restores saved public events and keeps them offline", async (
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeTigerSync({}, academicCalendar);
   const options = {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
@@ -281,7 +282,7 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeTigerSync({}, academicCalendar);
   await openCalendar(page);
   const status = page.getByRole("button", { name: "Sync status" });
   await expect(status).toHaveAccessibleDescription("OK");
