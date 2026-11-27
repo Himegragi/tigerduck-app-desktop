@@ -102,6 +102,35 @@
   padding-block: 9px;
 }
 
+/* MacLoginView's TigerSync block: a switch and its caption, 280 wide, a little below the form. */
+.school-login-tigersync {
+  display: grid;
+  gap: 4px;
+  width: min(280px, 100%);
+  margin-top: 8px;
+  text-align: center;
+}
+
+.school-login-tigersync label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+}
+
+.school-login-tigersync input {
+  width: auto;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.school-login-tigersync p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .school-login .school-login-error {
   text-align: center;
 }
