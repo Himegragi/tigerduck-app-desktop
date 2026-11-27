@@ -3,6 +3,7 @@ import type { RequestListener } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
+import { IPC_CHANNELS } from "../src/shared/desktop-api";
 import { desktopProfilePath } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -211,4 +212,21 @@ test("the keyboard opens the Home assignment menu, moves through it and marks th
   await expect(menu).toBeHidden();
   await expect.poll(() => tigerSync.sent).toEqual([{ id: 11, mark: "archived" }]);
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
+});
+
+test("a mark that fails to save says so and leaves the Home assignment where it was", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  await desktop.evaluate(({ ipcMain }, channel) => {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, () => { throw new Error("Disk full"); });
+  }, IPC_CHANNELS.setAssignmentPersonalMark);
+
+  await (await openMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Mark complete", exact: true }).click();
+  await expect(upcomingAssignments(page).getByRole("alert")).toHaveText("Save failed");
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 });
