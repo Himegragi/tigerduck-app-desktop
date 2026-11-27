@@ -100,3 +100,22 @@ test("只關閉設定視窗時主視窗留著，之後還能再打開設定", as
   await expect(reopened.getByRole("tab", { name: "一般" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("navigation", { name: "TigerDuck" })).toBeVisible();
 });
+
+test("切換設定分頁時視窗標題跟著分頁名稱，方向鍵也能切換", async ({ desktop, page }) => {
+  await skipStartupLogin(page);
+  const settings = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  const panel = settings.getByRole("tabpanel");
+  await expect(panel.getByRole("region", { name: "介面" })).toBeVisible();
+
+  await settings.getByRole("tab", { name: "外觀" }).click();
+  await expect(settings.getByRole("tab", { name: "外觀" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings).toHaveTitle("外觀");
+  await expect(panel).toHaveAccessibleName("外觀");
+  await expect(panel.getByRole("region", { name: "介面" })).toHaveCount(0);
+
+  await settings.keyboard.press("ArrowLeft");
+  await expect(settings.getByRole("tab", { name: "一般" })).toBeFocused();
+  await expect(settings).toHaveTitle("一般");
+  await settings.keyboard.press("ArrowLeft");
+  await expect(settings.getByRole("tab", { name: "關於" })).toHaveAttribute("aria-selected", "true");
+});
