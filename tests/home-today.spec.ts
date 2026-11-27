@@ -57,3 +57,24 @@ test("today's classes show their start times, mark the running class and fade th
   await expect(algebra).toHaveCSS("opacity", "0.45");
   await expect(todayCard(page).getByText("NOW", { exact: true })).toHaveCount(0);
 });
+
+test("today's classes use the student's course display name and colour", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await page.clock.setFixedTime(`${monday}T08:30:00+08:00`);
+  await signIn(page);
+  await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Engineering/]);
+
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Engineering/ })
+    .first().click();
+  const editor = page.getByRole("dialog", { name: "Rename" });
+  await editor.getByLabel("Course name").fill("Software Lab");
+  await editor.getByLabel("Custom color").fill("#da5514");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+
+  const row = todayCard(page).getByRole("listitem");
+  await expect(row).toHaveText(/^08:10\s*Software Lab\s*NOW$/);
+  await expect(row).toHaveCSS("background-color", "rgb(218, 85, 20)");
+});
