@@ -1,12 +1,18 @@
-import { useState } from "react";
+import { BadgeCheck, LogOut, UserKey } from "lucide-react";
+import { useId, useState } from "react";
 import { useMessages } from "../../../localization";
 import type { SettingsSectionProps } from "../settings-tabs";
+import "./account-settings.css";
 
-/** The Account tab's school account row, as on the first version's settings page. */
+/**
+ * Mac's Account ▸ NTUST section (MacAccountSettingsView.swift): whether the student is signed in to
+ * the school, never which student ID, with the button to sign in or out.
+ */
 export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionProps) {
   const messages = useMessages();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const headingId = useId();
 
   // Every window, this one included, leaves the signed-in state when the sign-out broadcast arrives.
   async function signOut() {
@@ -23,21 +29,39 @@ export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionPro
 
   if (studentId === undefined) return null;
   return (
-    <div className="settings-section">
-      <div className="settings-row">
-        <span>{messages.settings_account_ntust_system}</span>
+    <section className="settings-section" aria-labelledby={headingId}>
+      <h2 id={headingId}>{messages.desktop_settings_section_ntust}</h2>
+      <div className="account-group">
         {studentId ? (
-          <span className="settings-row-value">
-            <span>{studentId}</span>
-            <button className="school-button" type="button" onClick={signOut} disabled={signingOut}>
-              {messages.action_sign_out}
-            </button>
-          </span>
+          <>
+            <div className="settings-row">
+              <span className="account-signed-in">
+                <BadgeCheck size={18} aria-hidden="true" />
+                {messages.desktop_settings_signed_in_ntust}
+              </span>
+            </div>
+            <div className="settings-row">
+              <button className="account-button destructive" type="button" onClick={signOut} disabled={signingOut}>
+                <LogOut size={16} aria-hidden="true" />
+                {messages.action_sign_out}
+              </button>
+            </div>
+          </>
         ) : (
-          <button className="school-button" type="button" onClick={onLogin}>{messages.action_sign_in}</button>
+          <>
+            <div className="settings-row">
+              <span className="account-signed-out">{messages.common_not_signed_in}</span>
+            </div>
+            <div className="settings-row">
+              <button className="account-button" type="button" onClick={onLogin}>
+                <UserKey size={16} aria-hidden="true" />
+                {messages.action_sign_in}
+              </button>
+            </div>
+          </>
         )}
       </div>
       {signOutFailed && <p className="school-login-error" role="alert">{messages.desktop_sign_out_failed}</p>}
-    </div>
+    </section>
   );
 }
