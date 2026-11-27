@@ -68,10 +68,6 @@ body {
   cursor: pointer;
 }
 
-.sidebar button:last-child {
-  margin-block-start: auto;
-}
-
 .sidebar button:hover {
   background: var(--hover);
 }

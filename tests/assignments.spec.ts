@@ -5,12 +5,13 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
+import { openFromMore } from "./fixtures/navigation";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
 async function openAssignments(page: Page) {
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await openFromMore(page, "Assignments");
 }
 
 async function showAllAssignments(page: Page) {
