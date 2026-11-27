@@ -40,6 +40,8 @@ import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
 const tigerDuckWebsite = "https://tigerduck.app";
+// AppURLs.serverStatus in the Apple app.
+const serverStatusPage = "https://status.tigerduck.app/";
 
 export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
@@ -131,6 +133,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
+  });
+  handle(IPC_CHANNELS.openServerStatus, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid server status request");
+    return shell.openExternal(serverStatusPage);
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");

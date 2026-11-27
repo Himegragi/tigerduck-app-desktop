@@ -112,6 +112,9 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
           </label>
           <p id="school-login-tigersync-description">{messages.settings_sync_brief_description}</p>
         </div>
+        <button type="button" className="school-login-link" onClick={() => void window.tigerDuck.openServerStatus().catch(() => {})}>
+          {messages.settings_check_server_status}
+        </button>
         {onSkip && (
           <button type="button" className="school-login-link" onClick={onSkip} disabled={pending}>
             {messages.onboarding_skip_for_now}

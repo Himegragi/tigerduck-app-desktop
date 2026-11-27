@@ -16,6 +16,7 @@ export const IPC_CHANNELS = {
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   openTigerDuckWebsite: "app:open-website",
+  openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -71,6 +72,7 @@ export interface DesktopApi {
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   openTigerDuckWebsite(): Promise<void>;
+  openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;

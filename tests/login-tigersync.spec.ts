@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -29,6 +30,14 @@ function recordTigerSync(events: string[]): RequestListener {
   });
 }
 
+// Refreshing a page is one of the things that asks TigerSync to sync.
+async function refreshClassTable(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toBeEnabled();
+  await refresh.click();
+}
+
 test("signing in with Enable TigerSync off keeps TigerSync from syncing until it is turned on", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -43,10 +52,11 @@ test("signing in with Enable TigerSync off keeps TigerSync from syncing until it
   await expect(toggle).not.toBeChecked();
   await expect(await signInToSchool(page)).toHaveCount(0);
 
+  await refreshClassTable(page);
+  await expect.poll(() => events).toContain("preferences:off");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const master = page.getByRole("switch", { name: "Sync course information" });
   await expect(master).not.toBeChecked();
-  await expect.poll(() => events).toContain("preferences:off");
 
   await master.click();
   await expect.poll(() => events).toContain("GET /v4/sync/revision");
@@ -68,8 +78,22 @@ test("signing in with Enable TigerSync on syncs as usual", async ({ page, school
   );
   await expect(await signInToSchool(page)).toHaveCount(0);
 
+  await refreshClassTable(page);
   await expect.poll(() => events).toContain("GET /v4/sync/revision");
   expect(events).not.toContain("preferences:off");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("switch", { name: "Sync course information" })).toBeChecked();
+});
+
+test("Check server status opens the TigerDuck status page in the browser", async ({ desktop, page }) => {
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async (url) => {
+      Reflect.set(shell, "testBrowserNavigation", url);
+    };
+  });
+  const login = await loginScreen(page);
+  await login.getByRole("button", { name: "Check server status", exact: true }).click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
+    .toBe("https://status.tigerduck.app/");
+  await expect(login).toBeVisible();
 });

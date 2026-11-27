@@ -137,6 +137,7 @@ export const translationKeys = [
   "password_show",
   "school_mail_attachments",
   "settings_account_ntust_system",
+  "settings_check_server_status",
   "settings_language",
   "settings_sync_brief_description",
   "settings_sync_toggle_label",
