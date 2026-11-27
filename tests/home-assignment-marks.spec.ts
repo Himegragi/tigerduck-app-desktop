@@ -189,3 +189,26 @@ test("submitted work and courses with ignored assignments offer only Open in Moo
     .toBe(`${schoolOrigin}/mod/assign/view.php?id=1011`);
   await expect(graph).toBeHidden();
 });
+
+test("the keyboard opens the Home assignment menu, moves through it and marks the assignment", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  const tigerSync = fakeTigerSync();
+  backendHandler.respond = tigerSync.respond;
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+
+  await assignmentRow(page, "Graph traversal").focus();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: "Graph traversal", exact: true });
+  await expect(menu.getByRole("menuitem", { name: "Open in Moodle", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Ignore", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(menu).toBeHidden();
+  await expect.poll(() => tigerSync.sent).toEqual([{ id: 11, mark: "archived" }]);
+  await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
+});
