@@ -187,6 +187,17 @@ test("the Today card says there are no classes on a holiday, outside the term an
   await expect(card.getByRole("listitem")).toHaveCount(0);
 });
 
+test("the Today card updates by itself when the next minute starts", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await page.clock.install({ time: `${monday}T08:09:10+08:00` });
+  await signIn(page);
+
+  const row = todayCard(page).getByRole("listitem");
+  await expect(row).toHaveText(/^08:10\s*Software Engineering$/);
+  await page.clock.fastForward(60_000);
+  await expect(row).toHaveText(/^08:10\s*Software Engineering\s*NOW$/, { timeout: 1500 });
+});
+
 test.describe("Traditional Chinese", () => {
   test.use({ systemLanguages: ["zh-TW"] });
 
