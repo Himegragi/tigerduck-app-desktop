@@ -4,6 +4,7 @@ import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBullet
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
+import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { Localization } from "./localization.mjs";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
 import type { TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
@@ -14,6 +15,9 @@ export const IPC_CHANNELS = {
   setAppLanguage: "app:set-language",
   localizationChanged: "app:localization-changed",
   openSettingsWindow: "app:open-settings-window",
+  getDeviceSettings: "app:get-device-settings",
+  setDeviceSetting: "app:set-device-setting",
+  deviceSettingsChanged: "app:device-settings-changed",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
   openTigerDuckWebsite: "app:open-website",
@@ -73,6 +77,9 @@ export interface DesktopApi {
   setAppLanguage(language: string): Promise<Localization>;
   onLocalizationChanged(listener: (localization: Localization) => void): () => void;
   openSettingsWindow(): Promise<void>;
+  getDeviceSettings(): Promise<DeviceSettings>;
+  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
+  onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   openTigerDuckWebsite(): Promise<void>;
