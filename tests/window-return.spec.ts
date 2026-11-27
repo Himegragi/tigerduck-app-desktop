@@ -3,6 +3,7 @@ import type { RequestListener } from "node:http";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -15,23 +16,6 @@ async function signInAndOpenAssignments(page: Page) {
   await login.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
   await page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name: "All", exact: true }).click();
-}
-
-// The operating system fires these window events when the student switches away and back.
-function switchAwayAndBack(page: Page, times = 1) {
-  return page.evaluate((times) => {
-    for (let index = 0; index < times; index++) {
-      window.dispatchEvent(new FocusEvent("blur"));
-      window.dispatchEvent(new FocusEvent("focus"));
-    }
-  }, times);
-}
-
-/** Resolves once the fake server has seen no request for 1.5 seconds of real time, counted from now at the earliest. */
-async function quiet(requests: { at: number }[]) {
-  const since = Date.now();
-  await expect.poll(() => Date.now() - Math.max(since, requests.at(-1)?.at ?? 0), { intervals: [250] })
-    .toBeGreaterThan(1_500);
 }
 
 function fakeTigerSync(
@@ -132,4 +116,51 @@ test("switching back and forth quickly checks TigerSync once every 10 seconds", 
   await expectChecks(start + 3 * oneCheck);
   await page.clock.fastForward(1_000);
   await expectChecks(start + 4 * oneCheck);
+});
+
+test("returning to the window refreshes Moodle assignments at most once a minute", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  await page.clock.install({ time: startTime });
+  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  const moodleRequests: { at: number }[] = [];
+  let moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/")) moodleRequests.push({ at: Date.now() });
+    return moodle(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInAndOpenAssignments(page);
+  await expect(page.getByRole("button", { name: "Group network report", exact: true })).toBeVisible();
+  await quiet(moodleRequests);
+  const fetched = moodleRequests.length;
+
+  moodle = fakeAssignmentSchool({ reportTitle: "Revised network report" });
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await quiet(moodleRequests);
+  expect(moodleRequests).toHaveLength(fetched);
+  await expect(page.getByRole("button", { name: "Group network report", exact: true })).toBeVisible();
+
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await expect(page.getByRole("button", { name: "Revised network report", exact: true })).toBeVisible();
+  await quiet(moodleRequests);
+
+  // A failed attempt on return also waits a minute before the next one.
+  moodle = (_request, response) => response.writeHead(503).end();
+  await page.clock.fastForward(60_000);
+  const beforeFailure = moodleRequests.length;
+  await switchAwayAndBack(page);
+  await expect.poll(() => moodleRequests.length).toBeGreaterThan(beforeFailure);
+  await quiet(moodleRequests);
+  const afterFailure = moodleRequests.length;
+  moodle = fakeAssignmentSchool({ reportTitle: "Final network report" });
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await quiet(moodleRequests);
+  expect(moodleRequests).toHaveLength(afterFailure);
+  await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
+  await expect(page.getByRole("button", { name: "Final network report", exact: true })).toBeVisible();
 });

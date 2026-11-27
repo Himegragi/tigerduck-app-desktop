@@ -33,3 +33,23 @@ function syncTigerSync() {
     tigerSyncRunning = false;
   });
 }
+
+// Like the Mac app: returning refreshes Moodle assignments only when both the last complete
+// fetch and the last refresh on return are at least a minute old.
+const assignmentReturnInterval = 60_000;
+let assignmentsFetchedAt: number | undefined;
+let assignmentReturnAt: number | undefined;
+
+export async function refreshAssignments() {
+  const result = await window.tigerDuck.refreshAssignments();
+  if (!("error" in result)) assignmentsFetchedAt = Date.now();
+  return result;
+}
+
+export function assignmentsDueOnReturn() {
+  const now = Date.now();
+  const due = [assignmentsFetchedAt, assignmentReturnAt].every((at) =>
+    at === undefined || now - at >= assignmentReturnInterval || now < at);
+  if (due) assignmentReturnAt = now;
+  return due;
+}

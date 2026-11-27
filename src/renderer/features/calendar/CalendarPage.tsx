@@ -8,6 +8,7 @@ import type { Messages } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./calendar.css";
 
 const weekdays = [
@@ -80,26 +81,32 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
   const [assignmentError, setAssignmentError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
 
+  const refreshMoodle = useCallback(() => {
+    setAssignmentError(undefined);
+    return refreshAssignments().then((result) => {
+      const next = result.snapshot;
+      if (next) {
+        setAssignments((previous) => "error" in result && result.error === "unreachable"
+          ? previous ?? next : next);
+      }
+      if ("error" in result) setAssignmentError(result.error);
+    }, () => setAssignmentError("unavailable"));
+  }, []);
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(undefined);
-    setAssignmentError(undefined);
     await Promise.all([
       window.tigerDuck.refreshCalendar().then((result) => {
         if (result.ok) setSnapshot(result.snapshot);
         else setError(result.error);
       }, () => setError("unavailable")),
-      window.tigerDuck.refreshAssignments().then((result) => {
-        const next = result.snapshot;
-        if (next) {
-          setAssignments((previous) => "error" in result && result.error === "unreachable"
-            ? previous ?? next : next);
-        }
-        if ("error" in result) setAssignmentError(result.error);
-      }, () => setAssignmentError("unavailable")),
+      refreshMoodle(),
     ]);
     setLoading(false);
-  }, []);
+  }, [refreshMoodle]);
+  useWindowReturn(useCallback(() => {
+    if (assignmentsDueOnReturn()) void refreshMoodle();
+  }, [refreshMoodle]));
   useEffect(() => {
     let mounted = true;
     void Promise.all([

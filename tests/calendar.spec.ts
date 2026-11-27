@@ -4,6 +4,7 @@ import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -283,4 +284,39 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   await expect(deadline).toHaveCount(0);
   await status.click();
   await expect(page.getByText("Never updated", { exact: true })).toHaveCount(0);
+});
+
+test("returning to the calendar refreshes Moodle deadlines at most once a minute", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodleRequests: { at: number }[] = [];
+  let moodle = assignmentSchool;
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return schoolCalendar(request, response);
+    moodleRequests.push({ at: Date.now() });
+    return moodle(request, response);
+  };
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await openCalendar(page);
+  await page.getByRole("button", { name: "Next month" }).click();
+  const deadline = page.getByRole("button", { name: /Graph traversal/ });
+  await page.getByRole("button", { name: /February 5, 2027/ }).click();
+  await expect(deadline).toBeVisible();
+  await quiet(moodleRequests);
+  const fetched = moodleRequests.length;
+
+  moodle = fakeAssignmentSchool({
+    selectionTerm: "1152", enrollmentTerm: "1152", rosterCourse: "CS100001",
+    graphDueAt: Date.parse("2027-02-05T18:00:00Z") / 1000,
+  });
+  await page.clock.setFixedTime(new Date("2027-01-15T02:00:30Z"));
+  await switchAwayAndBack(page);
+  await quiet(moodleRequests);
+  expect(moodleRequests).toHaveLength(fetched);
+
+  await page.clock.setFixedTime(new Date("2027-01-15T02:01:00Z"));
+  await switchAwayAndBack(page);
+  await expect(deadline).toHaveCount(0);
+  await page.getByRole("button", { name: /February 6, 2027/ }).click();
+  await expect(deadline).toBeVisible();
 });
