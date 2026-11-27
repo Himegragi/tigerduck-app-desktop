@@ -11,6 +11,7 @@ import { useMessages } from "../../localization";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinListRow } from "./BulletinListRow";
+import { BulletinPaneDivider, useBulletinPaneWidth } from "./BulletinPaneDivider";
 import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
@@ -39,6 +40,7 @@ export function AnnouncementsPage() {
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
   const { readIds, setRead, reload } = useBulletinReadState();
+  const paneWidth = useBulletinPaneWidth();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
   const items = useMemo(() => (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
@@ -139,7 +141,7 @@ export function AnnouncementsPage() {
   }
 
   return (
-    <div className="bulletins">
+    <div className="bulletins" style={paneWidth.style}>
       <div className="bulletin-toolbar">
         {failure === "offline" && <NoNetworkNotice />}
         <SyncControls
@@ -216,6 +218,7 @@ export function AnnouncementsPage() {
           </div>
         )}
       </section>
+      <BulletinPaneDivider listWidth={paneWidth.listWidth} onChange={paneWidth.setListWidth} />
       <section className="bulletin-detail" aria-label={selected?.title ?? messages.desktop_bulletins_select_one}>
         {selected
           ? <BulletinDetailPane key={selected.id} selected={selected} publisherLabels={publisherLabels} />
