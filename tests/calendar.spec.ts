@@ -1,9 +1,10 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -76,10 +77,7 @@ async function openCalendar(page: Page) {
   await skipStartupLogin(page, "Skip for now");
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog");
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInToSchool(page);
 }
 
 test("the calendar shows school events and holidays on their Taipei dates", async ({
@@ -263,7 +261,7 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
     await requested.promise;
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    await expect(await loginScreen(page)).toBeVisible();
   } finally {
     release.resolve();
     // Wait for the old session's response before testing the new session's offline state.
