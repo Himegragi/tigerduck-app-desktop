@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
@@ -27,6 +27,25 @@ test.beforeEach(({ backendHandler }) => {
         response.writeHead(404).end();
     }
   };
+});
+
+test("a busy read-state file keeps saved IDs and merges session changes when readable", async ({ desktop, page }, testInfo) => {
+  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+  await writeFile(file, JSON.stringify([300, 200, 100]));
+  await desktop.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    let failures = 2;
+    fs.readFile = ((path: Parameters<typeof read>[0], ...args: unknown[]) => path === file && failures-- > 0
+      ? Promise.reject(Object.assign(new Error("File is busy"), { code: "EBUSY" }))
+      : Reflect.apply(read, fs, [path, ...args])) as typeof read;
+  }, file);
+
+  await expect(page.evaluate(() => window.tigerDuck.setBulletinsRead([400], true))).resolves.toEqual([400]);
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual([300, 200, 100]);
+  await expect(page.evaluate(() => window.tigerDuck.setBulletinsRead([200], false))).resolves.toEqual([400]);
+  await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual([400, 300, 100]);
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual([400, 300, 100]);
 });
 
 test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
