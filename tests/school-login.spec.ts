@@ -128,7 +128,7 @@ test("登入進行中，重複登入不會顯示伺服器錯誤", async ({ page,
     void release.promise.then(() => signIn(request, response));
   };
   await page.evaluate(({ id, password }) => {
-    void window.tigerDuck.signInToSchool(id, password);
+    void window.tigerDuck.signInToSchool(id, password, true);
   }, { id: fakeStudentId, password: fakePassword });
 
   try {

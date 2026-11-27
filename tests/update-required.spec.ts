@@ -125,13 +125,13 @@ test("after Got it the app stays usable and later retirements do not ask again",
   await expect(alert).toHaveCount(0);
 });
 
-for (const { request, retires, open, signsOut } of [
+for (const { request, retires, signsOut } of [
   { request: "school sign-in", retires: (path: string) => path === "/v4/auth/login" },
-  { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync"),
-    open: "Class table" },
-  { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters", open: "Assignments" },
-  { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes", open: "Class table" },
-  { request: "the school calendar link", retires: (path: string) => path === "/links/ntust-calendar", open: "Calendar" },
+  // Home's Today card and assignment list send the next four requests right after sign-in.
+  { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync") },
+  { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters" },
+  { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes" },
+  { request: "the school calendar link", retires: (path: string) => path === "/links/ntust-calendar" },
   { request: "sign-out", retires: (path: string) => path === "/v3/auth/logout", signsOut: true },
 ]) {
   test(`a retirement answered to ${request} asks the student to update`, async ({
@@ -147,7 +147,6 @@ for (const { request, retires, open, signsOut } of [
     };
 
     await expect(await signInToSchool(page)).toHaveCount(0);
-    if (open) await page.getByRole("button", { name: open, exact: true }).click();
     if (signsOut) await signOutInSettings(desktop, page);
     await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 5000 });
   });
