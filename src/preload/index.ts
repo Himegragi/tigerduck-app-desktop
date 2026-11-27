@@ -28,6 +28,7 @@ const api: DesktopApi = {
   },
   openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
   setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),
+  openServerStatus: () => ipcRenderer.invoke(IPC_CHANNELS.openServerStatus),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
@@ -37,7 +38,8 @@ const api: DesktopApi = {
   openBulletinLink: (url) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinLink, url),
   getReadBulletinIds: () => ipcRenderer.invoke(IPC_CHANNELS.getReadBulletinIds),
   setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
-  signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
+  signInToSchool: (studentId, password, tigerSyncEnabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password, tigerSyncEnabled),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
