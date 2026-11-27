@@ -30,7 +30,7 @@ test.describe("English school sign-in", () => {
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   });
 
-  for (const stage of ["school", "backend"] as const) {
+  for (const stage of ["school", "school failure", "backend"] as const) {
     test(`sign-out superseding ${stage} sign-in leaves the dialog quiet`, async ({
       page, schoolHandler, backendHandler,
     }) => {
@@ -40,7 +40,10 @@ test.describe("English school sign-in", () => {
       schoolHandler.respond = (request, response) => {
         if (stage === "backend") return schoolLogin(request, response);
         started.resolve();
-        void release.promise.then(() => schoolLogin(request, response));
+        void release.promise.then(() => {
+          if (stage === "school failure") response.writeHead(503).end();
+          else schoolLogin(request, response);
+        });
       };
       backendHandler.respond = (request, response) => {
         if (request.method !== "POST" || request.url !== "/v4/auth/login") return response.writeHead(404).end();
@@ -57,7 +60,7 @@ test.describe("English school sign-in", () => {
         await submit.click();
         await started.promise;
         signedOut = page.evaluate(() => window.tigerDuck.signOut());
-        if (stage === "school") await signedOut;
+        if (stage !== "backend") await signedOut;
         else await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
       } finally {
         release.resolve();
