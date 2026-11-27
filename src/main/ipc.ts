@@ -113,7 +113,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   });
   handle(IPC_CHANNELS.setAppLanguage, (...args) => {
     if (args.length !== 1) throw new Error("Invalid app language request");
-    return localization.setLanguage(args[0]);
+    return localization.setLanguage(args[0]).then((current) => {
+      windows.broadcast(IPC_CHANNELS.localizationChanged, current);
+      return current;
+    });
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");

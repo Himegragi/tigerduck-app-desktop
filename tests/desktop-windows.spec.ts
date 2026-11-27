@@ -1,5 +1,6 @@
 import type { ElectronApplication } from "@playwright/test";
 import { version } from "../package.json";
+import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -43,4 +44,16 @@ test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得�
   expect(await second.evaluate(() => window.tigerDuck.getAppVersion())).toBe(version);
   const result = await second.evaluate(() => window.tigerDuck.listBulletins(null));
   expect(result.ok && result.data.items.map(({ title }) => title)).toEqual(["生活助學金申請"]);
+});
+
+test("在一個視窗改語言，所有開著的視窗都跟著更新", async ({ desktop, page }) => {
+  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  const second = await openAnotherDesktopWindow(desktop);
+  await skipStartupLogin(second);
+  await second.getByRole("button", { name: "設定", exact: true }).click();
+
+  await second.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
+  await expect(second.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
 });

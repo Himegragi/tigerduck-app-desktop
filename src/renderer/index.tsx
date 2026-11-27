@@ -14,11 +14,12 @@ function render(localization: Localization) {
   document.title = localization.messages.app_name;
   renderer.render(
     <StrictMode>
-      <LocalizationContext value={{ ...localization, onLanguageChanged: render }}>
+      <LocalizationContext value={localization}>
         <App />
       </LocalizationContext>
     </StrictMode>,
   );
 }
 
+window.tigerDuck.onLocalizationChanged(render);
 void window.tigerDuck.getLocalization().then(render);

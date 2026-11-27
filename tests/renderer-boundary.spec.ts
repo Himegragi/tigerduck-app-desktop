@@ -32,6 +32,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "listBulletins",
       "onAssignmentMarksSynced",
       "onCoursesSynced",
+      "onLocalizationChanged",
       "openAssignmentAttachment",
       "openAssignmentInMoodle",
       "openBulletinSource",
