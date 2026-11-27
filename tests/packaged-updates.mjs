@@ -48,9 +48,11 @@ if (appImage) {
 
 let serveUpdate = false;
 let omitOldBlockmap = false;
+let rejectRanges = false;
 const servedBlockmaps = new Set();
 let missingOldBlockmap = false;
 let servedRange = false;
+let rejectedRange = false;
 let requestedFullArtifact = false;
 const { promise: failedCheck, resolve: finishCheck } = Promise.withResolvers();
 const server = createServer((request, response) => {
@@ -80,6 +82,11 @@ const server = createServer((request, response) => {
     const file = join(isOldBlockmap ? currentBuild : nextBuild, basename(path));
     const { size } = await stat(file);
     if (isUpdateArtifact && request.headers.range) {
+      if (rejectRanges) {
+        rejectedRange = true;
+        response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+        return;
+      }
       // Both packaging configs use single byte ranges for differential updates.
       const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range);
       const start = Number(match?.[1]);
@@ -192,16 +199,20 @@ try {
 
   serveUpdate = true;
   await verifyUpdate("differential");
+  const started = Date.now();
   if (windows) {
-    const started = Date.now();
     await uninstallWindows();
     await rm(installDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
     await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
     await installOldVersion();
     omitOldBlockmap = true;
-    await verifyUpdate("full");
-    process.stdout.write(`Full-download case took ${((Date.now() - started) / 1000).toFixed(1)} s with the same packages.\n`);
+  } else {
+    await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+    await copyFile(join(currentBuild, artifact(oldVersion)), executable);
+    rejectRanges = true;
   }
+  await verifyUpdate("full");
+  process.stdout.write(`Full-download case took ${((Date.now() - started) / 1000).toFixed(1)} s with the same packages.\n`);
 } finally {
   server.close();
   server.closeAllConnections();
@@ -250,13 +261,15 @@ async function verifyUpdate(mode) {
   servedBlockmaps.clear();
   missingOldBlockmap = false;
   servedRange = false;
+  rejectedRange = false;
   requestedFullArtifact = false;
   await waitForVersion(executable, oldVersion, async (logs) => {
     await expect.poll(logs, { timeout: 60_000 }).toContain(
       `TigerDuck update ${newVersion} ready to install on quit`,
     );
     if (mode === "full") {
-      assert(missingOldBlockmap, "The local feed did not return 404 for the old blockmap");
+      if (windows) assert(missingOldBlockmap, "The local feed did not return 404 for the old blockmap");
+      else assert(rejectedRange, "The local feed did not reject the AppImage byte range");
       assert(requestedFullArtifact, "The updater did not request the full update artifact");
       assert(!servedRange, "The local feed served update byte ranges during the full download");
       return;
