@@ -3,6 +3,7 @@ export const systemLanguage = "system";
 
 export const translationKeys = [
   "a11y_calendar_day",
+  "action_back",
   "action_cancel",
   "action_open_in_moodle",
   "action_reset",
@@ -104,6 +105,8 @@ export const translationKeys = [
   "desktop_class_table_empty_title",
   "desktop_school_password_not_saved",
   "desktop_settings_signed_in_ntust",
+  "desktop_sign_in_disclaimer",
+  "desktop_sign_in_subtitle",
   "desktop_sign_out_failed",
   "error_invalid_server_response",
   "error_moodle_invalid_token",
@@ -121,7 +124,6 @@ export const translationKeys = [
   "home_assignments_none_incomplete",
   "home_assignments_no_ignored",
   "home_section_upcoming_assignments",
-  "onboarding_sign_in_button",
   "onboarding_skip_for_now",
   "password_hide",
   "password_show",

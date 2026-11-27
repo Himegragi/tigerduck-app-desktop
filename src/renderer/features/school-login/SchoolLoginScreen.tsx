@@ -1,0 +1,114 @@
+import { ChevronLeft, Eye, EyeOff, GraduationCap } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { SchoolLoginError, SchoolLoginSuccess } from "../../../shared/desktop-api";
+import type { TranslationKey } from "../../../shared/localization.mjs";
+import { useMessages } from "../../localization";
+import "./school-login.css";
+
+const errorKeys: Record<SchoolLoginError, TranslationKey> = {
+  "invalid-credentials": "error_sso_sign_in_failed",
+  "school-unavailable": "error_invalid_server_response",
+  unreachable: "error_network_unavailable",
+};
+
+type SchoolLoginScreenProps = {
+  initialStudentId?: string;
+  onSignedIn: (result: SchoolLoginSuccess) => void;
+} & (
+  | { onBack: () => void; onSkip?: never }
+  | { onSkip: () => void; onBack?: never }
+);
+
+// Follows MacLoginView: shown in place of the app until the student signs in or skips. When another
+// page asks for sign-in, the same screen offers Back instead of skipping.
+export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip }: SchoolLoginScreenProps) {
+  const messages = useMessages();
+  const studentId = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<SchoolLoginError>();
+
+  useEffect(() => {
+    (initialStudentId ? password.current : studentId.current)?.focus();
+  }, [initialStudentId]);
+
+  useEffect(() => {
+    if (!onBack || pending) return;
+    const goBack = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onBack();
+    };
+    document.addEventListener("keydown", goBack);
+    return () => document.removeEventListener("keydown", goBack);
+  }, [onBack, pending]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = studentId.current?.value.trim();
+    const passwordInput = password.current;
+    if (pending || !id || !passwordInput?.value) return;
+
+    setPending(true);
+    setError(undefined);
+    setShowPassword(false);
+    const submittedPassword = passwordInput.value;
+    passwordInput.value = "";
+    try {
+      const response = await window.tigerDuck.signInToSchool(id, submittedPassword);
+      if (response.ok) onSignedIn(response);
+      else if (response.error !== "busy") setError(response.error);
+    } catch {
+      setError("school-unavailable");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="school-login" aria-labelledby="school-login-subtitle">
+      {onBack && (
+        <button type="button" className="school-login-back" onClick={onBack} disabled={pending}>
+          <ChevronLeft size={18} aria-hidden="true" />
+          {messages.action_back}
+        </button>
+      )}
+      <div className="school-login-content">
+        <div className="school-login-heading">
+          <GraduationCap size={52} aria-hidden="true" />
+          <h1>{messages.app_name}</h1>
+          <p id="school-login-subtitle">{messages.desktop_sign_in_subtitle}</p>
+        </div>
+        <form onSubmit={submit}>
+          <input ref={studentId} aria-label={messages.sign_in_student_id} placeholder={messages.sign_in_student_id}
+            autoComplete="username" maxLength={128} autoCapitalize="characters" spellCheck={false}
+            defaultValue={initialStudentId} required disabled={pending}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              password.current?.focus();
+            }} />
+          <div className="password-field">
+            <input ref={password} aria-label={messages.sign_in_password} placeholder={messages.sign_in_password}
+              autoComplete="current-password" maxLength={4096} spellCheck={false}
+              type={showPassword ? "text" : "password"} required disabled={pending} />
+            <button type="button" className="password-visibility" disabled={pending}
+              aria-label={showPassword ? messages.password_hide : messages.password_show}
+              onClick={() => setShowPassword((visible) => !visible)}>
+              {showPassword ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
+            </button>
+          </div>
+          {error && <p className="school-login-error" role="alert">{messages[errorKeys[error]]}</p>}
+          <button type="submit" className="school-button primary school-login-submit" disabled={pending}>
+            {pending ? messages.browser_sign_in_working : messages.action_sign_in}
+          </button>
+        </form>
+        {onSkip && (
+          <button type="button" className="school-login-link" onClick={onSkip} disabled={pending}>
+            {messages.onboarding_skip_for_now}
+          </button>
+        )}
+      </div>
+      <p className="school-login-disclaimer">{messages.desktop_sign_in_disclaimer}</p>
+    </main>
+  );
+}

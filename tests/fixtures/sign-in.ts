@@ -12,7 +12,7 @@ async function appMessages(page: Page) {
 /** The school sign-in screen, named in the app's current language. */
 export async function loginScreen(page: Page): Promise<Locator> {
   const messages = await appMessages(page);
-  return page.getByRole("dialog", { name: messages.onboarding_sign_in_button });
+  return page.getByRole("main", { name: messages.desktop_sign_in_subtitle });
 }
 
 /** Fills the sign-in screen and submits it. Returns the screen so callers can assert the outcome. */
