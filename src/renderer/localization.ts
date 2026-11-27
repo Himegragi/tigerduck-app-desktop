@@ -1,9 +1,8 @@
 import { createContext, useContext } from "react";
 import type { Localization } from "../shared/localization.mjs";
 
-export const LocalizationContext = createContext<(Localization & {
-  onLanguageChanged: (localization: Localization) => void;
-}) | null>(null);
+// The main process sends every window the new localization when the app language changes.
+export const LocalizationContext = createContext<Localization | null>(null);
 
 export function useMessages() {
   return useLocalization().messages;

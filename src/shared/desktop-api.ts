@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
   getLocalization: "app:get-localization",
   setAppLanguage: "app:set-language",
+  localizationChanged: "app:localization-changed",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
@@ -62,6 +63,7 @@ export interface DesktopApi {
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
   setAppLanguage(language: string): Promise<Localization>;
+  onLocalizationChanged(listener: (localization: Localization) => void): () => void;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;

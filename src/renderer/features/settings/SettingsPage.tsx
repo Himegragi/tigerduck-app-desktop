@@ -5,7 +5,7 @@ import { useLocalization } from "../../localization";
 import { TigerSyncSettings } from "./TigerSyncSettings";
 
 export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProps & { onSignedOut: () => void }) {
-  const { language, locale, messages, supportedLocales, onLanguageChanged } = useLocalization();
+  const { language, locale, messages, supportedLocales } = useLocalization();
   const [version, setVersion] = useState<string | null>();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -37,7 +37,7 @@ export function SettingsPage({ studentId, onLogin, onSignedOut }: SchoolPageProp
     setSavingLanguage(true);
     setLanguageSaveFailed(false);
     try {
-      onLanguageChanged(await window.tigerDuck.setAppLanguage(nextLanguage));
+      await window.tigerDuck.setAppLanguage(nextLanguage);
     } catch {
       setLanguageSaveFailed(true);
     } finally {

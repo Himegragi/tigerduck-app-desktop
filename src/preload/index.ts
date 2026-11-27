@@ -1,10 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
+import type { Localization } from "../shared/localization.mjs";
 
 const api: DesktopApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
   getLocalization: () => ipcRenderer.invoke(IPC_CHANNELS.getLocalization),
   setAppLanguage: (language) => ipcRenderer.invoke(IPC_CHANNELS.setAppLanguage, language),
+  onLocalizationChanged: (listener) => {
+    const notify = (_event: unknown, localization: Localization) => listener(localization);
+    ipcRenderer.on(IPC_CHANNELS.localizationChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
+  },
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
