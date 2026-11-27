@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -196,6 +197,31 @@ test("the Today card updates by itself when the next minute starts", async ({ pa
   await expect(row).toHaveText(/^08:10\s*Software Engineering$/);
   await page.clock.fastForward(60_000);
   await expect(row).toHaveText(/^08:10\s*Software Engineering\s*NOW$/, { timeout: 1500 });
+});
+
+test("without a network the Today card shows the saved timetable after a relaunch", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  const options = {
+    systemLanguages,
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    testKeystore: "available" as const,
+  };
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(`${monday}T07:00:00+08:00`);
+    await signIn(page);
+    await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Engineering/]);
+  }, testInfo, options);
+
+  schoolHandler.respond = (request) => request.destroy();
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(`${monday}T08:30:00+08:00`);
+    await page.reload();
+    await expect(todayCard(page).getByRole("listitem")).toHaveText([/^08:10\s*Software Engineering\s*NOW$/]);
+  }, testInfo, options);
 });
 
 test.describe("Traditional Chinese", () => {
