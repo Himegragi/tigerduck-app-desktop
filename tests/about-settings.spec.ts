@@ -15,6 +15,34 @@ async function openAboutTab(desktop: ElectronApplication, page: Page) {
   return settings;
 }
 
+/** Replaces the browser, so a link's URL is recorded instead of opened. */
+async function recordOpenedUrls(desktop: ElectronApplication) {
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedUrls", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+  return () => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls") as string[]);
+}
+
+test("關於分頁的 TigerDuck 連結在瀏覽器開啟 Mac 版的同一個網址", async ({ desktop, page }) => {
+  const settings = await openAboutTab(desktop, page);
+  const openedUrls = await recordOpenedUrls(desktop);
+  const panel = settings.getByRole("tabpanel", { name: "關於" });
+
+  const links = [
+    ["官網", "https://tigerduck.app"],
+    ["回饋/問題回報", "https://github.com/tigerduck-app/tigerduck-app/issues"],
+    ["隱私權政策", "https://tigerduck.app/privacy-policy"],
+    ["刪除帳號", "https://tigerduck.app/delete-account"],
+  ];
+  for (const [name, url] of links) {
+    await panel.getByRole("button", { name, exact: true }).click();
+    await expect.poll(openedUrls).toContain(url);
+  }
+  expect(await openedUrls()).toEqual(links.map(([, url]) => url));
+});
+
 test("關於分頁顯示 App 名稱、說明與這個版本的版本號", async ({ desktop, page }) => {
   const settings = await openAboutTab(desktop, page);
   const panel = settings.getByRole("tabpanel", { name: "關於" });
