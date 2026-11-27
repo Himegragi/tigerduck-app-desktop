@@ -49,7 +49,7 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
         >
           {messages.action_retry}
         </button>
-        {selected.summary && <p className="bulletin-body">{selected.summary}</p>}
+        {selected.summary?.trim() && <BulletinBody markdown={selected.summary.trim()} />}
       </>
     );
   }

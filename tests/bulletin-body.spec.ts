@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
@@ -20,12 +21,13 @@ const bulletin = {
 };
 
 function serveBulletin(
-  backendHandler: { respond: (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => void },
+  backendHandler: { respond: (request: IncomingMessage, response: ServerResponse) => void },
   detail: Record<string, unknown> | undefined,
+  listItem: typeof bulletin = bulletin,
 ) {
   backendHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
-    const data = path === "/v4/bulletins" ? { items: [bulletin], next_cursor: null }
+    const data = path === "/v4/bulletins" ? { items: [listItem], next_cursor: null }
       : path === "/v4/bulletins/taxonomy" ? { orgs: [{ id: "student_affairs", label: "學務處" }], tags: [] }
         : path === "/v4/bulletins/105" ? detail
           : undefined;
@@ -154,4 +156,15 @@ test("可以用滑鼠選取公告內文的文字，連結文字也可以", async
   expect(await page.evaluate(() => window.getSelection()?.toString()))
     .toBe("請在截止前繳交申請表，詳見申請說明。");
   expect(await browserHandoffs(desktop)).toEqual([]);
+});
+
+test("公告內文載入失敗時以 Markdown 顯示列表摘要", async ({ page, backendHandler }) => {
+  serveBulletin(backendHandler, undefined, { ...bulletin, summary: "**請注意：**逾期不受理" });
+
+  const detail = await openBulletin(page);
+  await expect(detail.getByRole("alert")).toHaveText("無法載入內文", { timeout: 3000 });
+  await expect(detail.getByRole("button", { name: "重試" })).toBeVisible();
+  await expect(detail.getByRole("strong")).toHaveText("請注意：");
+  await expect(detail).toContainText("逾期不受理");
+  await expect(detail).not.toContainText("**");
 });
