@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from "@playwright/test";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingHttpHeaders, RequestListener } from "node:http";
 import {
   changeEndpoint, confirmEndpointChange, endpointChangeAlert, endpointChangeSection, otherBackend, saveEndpoint,
@@ -294,4 +294,63 @@ test("行事曆的學校行事曆連結仍向 TigerDuck 預設伺服器取得，
   expect(defaultBackend.requests.map(({ path }) => path)).toContain("/links/ntust-calendar");
   expect(other.paths).not.toContain("/links/ntust-calendar");
   expect(other.paths).toContain("/v4/calendar/semesters");
+});
+
+test("改用預設位址後，自訂後端發的登入憑證不會送到預設位址", async ({
+  backendOrigin, schoolOrigin, backendHandler, schoolHandler,
+}, testInfo) => {
+  const otherToken = "other-backend-access-token";
+  await using other = await otherBackend((request, response) => {
+    if (request.method === "POST" && request.url === "/v4/auth/login") {
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ ...fakeTigerDuckSession, access_token: otherToken }));
+      return;
+    }
+    tigerDuckMeta(request, response);
+  });
+  const defaultBackend = recording(withFakeTigerDuckLogin(fakeTeachingTerm));
+  backendHandler.respond = defaultBackend.listener;
+  schoolHandler.respond = fakeSchoolLogin();
+  const launch = (run: (desktop: ElectronApplication, page: Page) => Promise<void>) => withDesktop(async (desktop) => {
+    await run(desktop, await desktop.firstWindow());
+  }, testInfo, {
+    systemLanguages: ["zh-TW"], testEndpoints: { backend: backendOrigin, school: schoolOrigin }, testKeystore: "available",
+  });
+
+  await launch(async (desktop, page) => {
+    await skipStartupLogin(page);
+    const settings = await otherSettings(desktop, page);
+    await changeEndpoint(settings, `${other.origin}/v4`);
+    await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+    await signInFromSettings(desktop, page);
+    await expect.poll(() => other.paths).toContain("/v4/auth/login");
+  });
+  // The saved address is gone, as when it no longer passes the rules: the default is used again.
+  await rm(desktopProfilePath(testInfo, "backend-endpoint-keystore.json"));
+  defaultBackend.requests.length = 0;
+
+  await launch(async (desktop, page) => {
+    await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).not.toBeNull();
+    await page.evaluate(() => window.tigerDuck.requestTigerSync());
+    await expect.poll(() => defaultBackend.requests.map(({ path }) => path)).toContain("/v4/auth/login");
+    await page.evaluate(() => window.tigerDuck.requestTigerSync());
+  });
+  expect(defaultBackend.requests.filter(({ headers }) => headers.authorization === `Bearer ${otherToken}`)).toEqual([]);
+  expect(defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(true);
+});
+
+test("登出沒能完整完成時，不改用新位址", async ({ desktop, page, backendHandler, schoolHandler, backendOrigin }, testInfo) => {
+  await using other = await otherBackend();
+  schoolHandler.respond = fakeSchoolLogin();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeTeachingTerm);
+  await signIn(page);
+  // A directory where the read bulletins are kept cannot be deleted as a file, so the sign-out fails.
+  await mkdir(desktopProfilePath(testInfo, "bulletin-read-ids.json"), { recursive: true });
+  const settings = await otherSettings(desktop, page);
+
+  const change = await changeEndpoint(settings, `${other.origin}/v4`);
+  await expect(change.getByRole("alert")).toHaveText("端點可以連線，但儲存失敗，請再試一次。");
+  await expect(effectiveEndpoint(settings)).toContainText(`${backendOrigin}/v4`);
+  expect(other.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
 });
