@@ -42,8 +42,8 @@ async function openForeignWindow(desktop: ElectronApplication, url: string, part
   return window;
 }
 
-function callDesktopApi(window: Page) {
-  return window.evaluate(() => window.tigerDuck.getAppVersion().then(() => "allowed", String));
+function callDesktopApi(target: Page) {
+  return target.evaluate(() => window.tigerDuck.getAppVersion().then(() => "allowed", String));
 }
 
 async function openAnotherDesktopWindow(desktop: ElectronApplication) {
