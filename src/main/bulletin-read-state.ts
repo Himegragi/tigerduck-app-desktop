@@ -8,18 +8,28 @@ function retainedIds(ids: Set<number>) {
   return [...ids].sort((left, right) => right - left).slice(0, maxRetainedIds);
 }
 
+function applyReadChange(previous: number[], ids: number[], isRead: boolean) {
+  const updated = new Set(previous);
+  for (const id of ids) {
+    if (isRead) updated.add(id);
+    else updated.delete(id);
+  }
+  return retainedIds(updated);
+}
+
 export class BulletinReadState {
   private pending = Promise.resolve();
   private readIds: number[] | undefined;
   private needsSave = false;
-  private readonly pendingReadChanges = new Map<number, boolean>();
+  private sessionReadIds: number[] = [];
+  private readonly pendingReadChanges: { ids: number[]; isRead: boolean }[] = [];
 
   constructor(private readonly file: string) {}
 
   getReadIds() {
     return this.run(async () => {
       const loaded = await this.loadIfNeeded();
-      if (!loaded) return this.sessionReadIds();
+      if (!loaded) return this.sessionReadIds;
       await this.save();
       return loaded;
     });
@@ -29,15 +39,11 @@ export class BulletinReadState {
     return this.run(async () => {
       const previous = await this.loadIfNeeded();
       if (!previous) {
-        for (const id of ids) this.pendingReadChanges.set(id, isRead);
-        return this.sessionReadIds();
+        this.pendingReadChanges.push({ ids, isRead });
+        this.sessionReadIds = applyReadChange(this.sessionReadIds, ids, isRead);
+        return this.sessionReadIds;
       }
-      const updated = new Set(previous);
-      for (const id of ids) {
-        if (isRead) updated.add(id);
-        else updated.delete(id);
-      }
-      const next = retainedIds(updated);
+      const next = applyReadChange(previous, ids, isRead);
       if (!this.needsSave && next.length === previous.length && next.every((id, index) => id === previous[index])) {
         return previous;
       }
@@ -53,7 +59,8 @@ export class BulletinReadState {
     return this.run(async () => {
       this.readIds = [];
       this.needsSave = false;
-      this.pendingReadChanges.clear();
+      this.pendingReadChanges.length = 0;
+      this.sessionReadIds = [];
       const directory = dirname(this.file);
       await rm(this.file, { force: true });
       for await (const temporary of glob(`${basename(this.file)}.*.tmp`, { cwd: directory })) {
@@ -68,33 +75,19 @@ export class BulletinReadState {
     return result;
   }
 
-  private sessionReadIds() {
-    const ids = new Set<number>();
-    for (const [id, isRead] of this.pendingReadChanges) {
-      if (isRead) ids.add(id);
-    }
-    const retained = retainedIds(ids);
-    if (ids.size > retained.length) {
-      for (const id of retained) ids.delete(id);
-      for (const id of ids) this.pendingReadChanges.delete(id);
-    }
-    return retained;
-  }
-
   private async loadIfNeeded() {
     if (this.readIds !== undefined) return this.readIds;
     const stored = await this.load();
     if (stored === undefined) return undefined;
 
-    const merged = new Set(stored);
-    for (const [id, isRead] of this.pendingReadChanges) {
-      if (isRead) merged.add(id);
-      else merged.delete(id);
-    }
-    this.readIds = retainedIds(merged);
+    // Apply the retention cap after each change, as if every read had succeeded.
+    this.readIds = this.pendingReadChanges.reduce(
+      (previous, { ids, isRead }) => applyReadChange(previous, ids, isRead), stored,
+    );
     this.needsSave = this.readIds.length !== stored.length ||
       this.readIds.some((id, index) => id !== stored[index]);
-    this.pendingReadChanges.clear();
+    this.pendingReadChanges.length = 0;
+    this.sessionReadIds = [];
     return this.readIds;
   }
 

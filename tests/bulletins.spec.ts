@@ -245,6 +245,40 @@ test("scrolling near the end resumes bulletin paging after three failures", asyn
   await expect(list.getByRole("button", { name: "Following background page" })).toBeVisible();
 });
 
+test("a visible feed tail resumes paging after recovery even without a scrollbar", async ({ page, backendHandler }) => {
+  await page.clock.install();
+  let attempts = 0;
+  let available = false;
+  backendHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
+    const hasCursor = url.searchParams.has("cursor");
+    if (hasCursor) {
+      attempts += 1;
+      if (!available) return response.writeHead(503).end();
+    }
+    const data = hasCursor
+      ? { items: [{ ...sampleBulletin, id: 104, title_clean: "Recovered page" }], next_cursor: null }
+      : { items: [sampleBulletin], next_cursor: 105 };
+    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
+  };
+  const thirdFailure = page.waitForEvent("console", {
+    predicate: (message) => attempts === 3 && message.text().startsWith("Unable to prefetch bulletin page"),
+  });
+  await skipStartupLogin(page);
+  const list = page.getByRole("region", { name: "公告", exact: true });
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem")).toBeInViewport();
+  expect(await list.evaluate((element) => element.scrollHeight)).toBe(
+    await list.evaluate((element) => element.clientHeight),
+  );
+  await thirdFailure;
+  available = true;
+  await page.clock.fastForward(12_000);
+  await expect(list.getByRole("button", { name: "Recovered page" })).toBeVisible({ timeout: 1500 });
+  expect(attempts).toBe(4);
+});
+
 test("公告內容載入失敗時可以重試選取的公告", async ({ page, backendHandler }) => {
   let detailAvailable = false;
   backendHandler.respond = (request, response) => {

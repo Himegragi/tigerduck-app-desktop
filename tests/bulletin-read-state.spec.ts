@@ -50,7 +50,7 @@ test("a busy read-state file keeps saved IDs and merges session changes when rea
 
 test("evicted session read IDs stay evicted when a busy file recovers", async ({ desktop, page }, testInfo) => {
   const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
-  await writeFile(file, "[]");
+  await writeFile(file, "[1]");
   await desktop.evaluate((_electron, file) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
     const read = fs.readFile;
@@ -68,6 +68,33 @@ test("evicted session read IDs stay evicted when a busy file recovers", async ({
   await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
   await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(remaining);
+});
+
+test("refresh rereads previously saved bulletin IDs after the file becomes readable", async ({
+  desktop, page,
+}, testInfo) => {
+  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+  await writeFile(file, JSON.stringify([grant.id]));
+  await desktop.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    fs.readFile = ((path: Parameters<typeof read>[0], ...args: unknown[]) => {
+      if (path !== file) return Reflect.apply(read, fs, [path, ...args]);
+      fs.readFile = read;
+      return Promise.reject(Object.assign(new Error("File is busy"), { code: "EBUSY" }));
+    }) as typeof read;
+  }, file);
+
+  await skipStartupLogin(page);
+  const unreadOnly = page.getByRole("checkbox", { name: "只看未讀" });
+  await unreadOnly.check();
+  const grantRow = page.getByRole("button", { name: grant.title });
+  await expect(grantRow).toHaveAccessibleDescription("未讀");
+  await page.getByRole("button", { name: "重新整理", exact: true }).click();
+  await expect(grantRow).toBeHidden({ timeout: 1500 });
+  await expect(page.getByRole("button", { name: courses.title })).toBeVisible();
+  await unreadOnly.uncheck();
+  await expect(grantRow).toHaveAccessibleDescription("");
 });
 
 test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {

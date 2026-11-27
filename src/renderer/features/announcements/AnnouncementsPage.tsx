@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   mergeBulletinPages,
   type BulletinListResult,
@@ -20,6 +20,7 @@ interface PageRequest {
 
 type ListFailure = Extract<BulletinListResult, { ok: false }>;
 const maxPrefetchFailures = 3;
+const visibleTailRetryDelay = 10_000;
 
 export function AnnouncementsPage() {
   const messages = useMessages();
@@ -34,14 +35,18 @@ export function AnnouncementsPage() {
   const [taxonomy, setTaxonomy] = useState<BulletinTaxonomy | null>();
   const [taxonomyAttempt, setTaxonomyAttempt] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [tailVisible, setTailVisible] = useState(false);
+  const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
-  const { readIds, setRead } = useBulletinReadState();
+  const { readIds, setRead, reload } = useBulletinReadState();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
-  const items = (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
+  const items = useMemo(() => (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
     (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
     (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
-  ));
+  )), [page, filters]);
+  const unreadItems = useMemo(() => items.filter(({ id }) => !readIds?.has(id)), [items, readIds]);
+  const visibleItems = unreadOnly ? unreadItems : items;
 
   useEffect(() => {
     let active = true;
@@ -82,7 +87,7 @@ export function AnnouncementsPage() {
         setFailure(result.reason);
       } else {
         console.warn("Unable to prefetch bulletin page", result.reason);
-        setPrefetchFailures((previous) => previous + 1);
+        setPrefetchFailures((previous) => Math.min(maxPrefetchFailures, previous + 1));
       }
       setRequest(null);
     });
@@ -90,17 +95,44 @@ export function AnnouncementsPage() {
   }, [cacheLoaded, request]);
 
   useEffect(() => {
-    const cursor = page?.nextCursor;
-    if (request || failure || cursor == null || prefetchFailures >= maxPrefetchFailures) return;
-    const timeout = window.setTimeout(() => setRequest({ cursor }), prefetchFailures ? 2000 : 200);
-    return () => window.clearTimeout(timeout);
-  }, [failure, page?.nextCursor, prefetchFailures, request]);
+    if (page?.nextCursor == null || !rows.current) {
+      setTailVisible(false);
+      return;
+    }
+    const tailIds = new Set(page.items.slice(-5).map(({ id }) => id));
+    const children = rows.current.children;
+    const visibleRows = new Set<Element>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visibleRows.add(entry.target);
+        else visibleRows.delete(entry.target);
+      }
+      setTailVisible(visibleRows.size > 0);
+    }, { root: list.current });
+    const tailRows = visibleItems.flatMap(({ id }, index) => tailIds.has(id) ? [children[index]] : []);
+    if (tailRows.length === 0) setTailVisible(false);
+    for (const row of tailRows) observer.observe(row);
+    return () => observer.disconnect();
+  }, [page, visibleItems]);
 
-  const unreadItems = items.filter(({ id }) => !readIds?.has(id));
-  const visibleItems = unreadOnly ? unreadItems : items;
+  useEffect(() => {
+    if (tailVisible) setPrefetchFailures((previous) => previous === maxPrefetchFailures ? 0 : previous);
+  }, [tailVisible]);
+
+  useEffect(() => {
+    const cursor = page?.nextCursor;
+    const exhausted = prefetchFailures >= maxPrefetchFailures;
+    if (request || failure || cursor == null || (exhausted && !tailVisible)) return;
+    // A tail already in view may never enter the viewport again, so retry it less often.
+    const delay = exhausted ? visibleTailRetryDelay : prefetchFailures ? 2000 : 200;
+    const timeout = window.setTimeout(() => setRequest({ cursor }), delay);
+    return () => window.clearTimeout(timeout);
+  }, [failure, page?.nextCursor, prefetchFailures, request, tailVisible]);
+
   const refreshing = request?.cursor === null;
 
   function refresh() {
+    reload();
     setFailure(undefined);
     setPrefetchFailures(0);
     setRequest({ cursor: null });
@@ -117,14 +149,7 @@ export function AnnouncementsPage() {
           onRefresh={refresh}
         />
       </div>
-      <section className="bulletin-list" aria-label={messages.feature_announcements} onScroll={(event) => {
-        if (prefetchFailures < maxPrefetchFailures || !page) return;
-        const tailIds = new Set(page.items.slice(-5).map(({ id }) => id));
-        const nearEnd = rows.current?.children[visibleItems.findIndex(({ id }) => tailIds.has(id))];
-        if (nearEnd && nearEnd.getBoundingClientRect().top < event.currentTarget.getBoundingClientRect().bottom) {
-          setPrefetchFailures(0);
-        }
-      }}>
+      <section ref={list} className="bulletin-list" aria-label={messages.feature_announcements}>
         <BulletinFilters taxonomy={taxonomy} selection={filters} onChange={setFilters} onRetry={() => {
           setTaxonomy(undefined);
           setTaxonomyAttempt((previous) => previous + 1);
