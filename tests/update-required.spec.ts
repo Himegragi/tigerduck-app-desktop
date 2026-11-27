@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import { openFromMore } from "./fixtures/navigation";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -146,7 +147,8 @@ for (const { request, retires, open } of [
     };
 
     await expect(await signInToSchool(page)).toHaveCount(0);
-    if (open) await page.getByRole("button", { name: open, exact: true }).click();
+    if (open === "Assignments") await openFromMore(page, open);
+    else if (open) await page.getByRole("button", { name: open, exact: true }).click();
     if (open === "Settings") await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 5000 });
   });
