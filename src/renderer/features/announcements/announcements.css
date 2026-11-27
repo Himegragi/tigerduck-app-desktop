@@ -129,8 +129,13 @@
   border-block-end: 1px solid var(--border);
 }
 
-.bulletin-toolbar .sync-controls {
+.bulletin-toolbar .sync-toolbar {
   margin-inline-start: auto;
+}
+
+.bulletin-offline {
+  margin: 0;
+  color: light-dark(#8d2833, #ffadb4);
 }
 
 .bulletin-list,

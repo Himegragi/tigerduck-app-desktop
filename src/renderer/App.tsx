@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import { defaultSidebarFeatures } from "../shared/device-settings";
 import type { TranslationKey } from "../shared/localization.mjs";
+import { GlobalSyncToolbar } from "./components/GlobalSyncToolbar";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { useDeviceSettings } from "./device-settings";
@@ -96,6 +97,8 @@ export function App() {
   };
   const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;
   const title: TranslationKey = shownFeature ? featureById(shownFeature).label : "feature_more";
+  // More's own list has no toolbar on the Mac app; the pages it opens do.
+  const syncServices = shownFeature ? featureById(shownFeature).syncServices : null;
   // A key per place keeps a feature opened inside More separate from the same feature pinned in the sidebar.
   const pageKey = `${selection.kind}-${shownFeature ?? ""}-${schoolLoginRevision}`;
 
@@ -133,11 +136,14 @@ export function App() {
               )}
               <h1 id="page-title">{messages[title]}</h1>
             </div>
-            {studentId && (
-              <span className="school-login-status" role="status">
-                {messages.desktop_settings_signed_in_ntust}
-              </span>
-            )}
+            <div className="page-header-end">
+              {studentId && (
+                <span className="school-login-status" role="status">
+                  {messages.desktop_settings_signed_in_ntust}
+                </span>
+              )}
+              {syncServices && <GlobalSyncToolbar services={syncServices} signedIn={!!studentId} />}
+            </div>
           </header>
           {schoolLogin?.passwordSaved === false && (
             <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>

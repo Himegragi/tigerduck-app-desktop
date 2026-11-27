@@ -94,6 +94,15 @@ async function openCalendar(page: Page) {
   await signInToSchool(page);
 }
 
+const offlineMessage = "Unable to connect. Please check your network connection.";
+
+/** Like the Mac app, "no network" shows in the status dot's details. */
+async function expectOffline(page: Page) {
+  await page.getByRole("button", { name: "Sync status" }).click();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
 test("the calendar shows school events and holidays on their Taipei dates", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -198,7 +207,7 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
 
-  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expectOffline(page);
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 5, 2027/ }).click();
   await expect(page.getByText(timedEvent)).toBeVisible();
@@ -223,11 +232,7 @@ test("the calendar restores saved public events and keeps them offline", async (
     await page.getByRole("button", { name: "Next month" }).click();
     await page.getByRole("button", { name: /February 4, 2027/ }).click();
     await expect(page.getByText(schoolEvent)).toBeVisible();
-    const status = page.getByRole("button", { name: "Sync status" });
-    await expect(status).toHaveAccessibleDescription("OK");
-    await page.clock.setFixedTime(new Date());
-    await status.click();
-    await expect(page.getByText("Just now", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
   }, testInfo, options);
 
   const pending = new Set<ServerResponse>();
@@ -243,34 +248,29 @@ test("the calendar restores saved public events and keeps them offline", async (
       await page.getByRole("button", { name: "Calendar", exact: true }).click();
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("button", { name: /February 4, 2027/ }).click();
-      await page.clock.setFixedTime(Date.now() + 150_000);
       const status = page.getByRole("button", { name: "Sync status" });
       const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-      const notice = page.getByRole("alert");
-      const oldAge = page.getByText("2 min ago", { exact: true });
+      const notice = page.getByText(offlineMessage, { exact: true });
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await expect(page.getByText(holiday)).toBeVisible();
       await expect(refresh).toBeDisabled();
-      await status.click();
-      await expect(oldAge).toBeVisible();
+      await expect(status).toHaveAccessibleDescription("Syncing…");
 
       offline = true;
       for (const response of pending) response.destroy();
-      await expect(notice).toHaveText("Unable to connect. Please check your network connection.");
       await expect(refresh).toBeEnabled();
       await expect(status).toHaveAccessibleDescription("Failed");
+      await status.click();
+      await expect(notice).toBeVisible();
       await expect(page.getByText(schoolEvent)).toBeVisible();
-      await expect(oldAge).toBeVisible();
       await page.keyboard.press("Escape");
 
       backendHandler.respond = holidayFeed("Rescheduled campus holiday");
-      await page.clock.setFixedTime(new Date());
       await refresh.click();
-      await expect(notice).toHaveCount(0);
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
-      await expect(status).toHaveAccessibleDescription("OK");
+      await expect(refresh).toBeEnabled();
       await status.click();
-      await expect(page.getByText("Just now", { exact: true })).toBeVisible();
+      await expect(notice).toHaveCount(0);
     }, testInfo, options);
   } finally {
     for (const response of pending) response.destroy();
@@ -315,16 +315,14 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   backendHandler.respond = withFakeTigerDuckLogin((request) => request.destroy());
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await openCalendar(page);
-  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expectOffline(page);
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toBeVisible();
   await expect(page.getByText(holiday)).toBeVisible();
   await dueDay.click();
   await expect(deadline).toHaveCount(0);
-  await status.click();
-  await expect(page.getByText("Never updated", { exact: true })).toHaveCount(0);
 });
 
 test("Moodle expiry asks for the school password again when the keystore is unavailable", async ({

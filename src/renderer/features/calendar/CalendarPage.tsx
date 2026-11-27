@@ -6,8 +6,8 @@ import {
 } from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
 import { useLocalization } from "../../localization";
+import { usePageRefresh } from "../../sync-status";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./calendar.css";
 
@@ -103,6 +103,7 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
     ]);
     setLoading(false);
   }, [refreshMoodle]);
+  usePageRefresh(useCallback(() => void refresh(), [refresh]));
   useWindowReturn(useCallback(() => {
     if (assignmentsDueOnReturn()) void refreshMoodle();
   }, [refreshMoodle]));
@@ -146,24 +147,15 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const eventsOn = (date: string) => events.filter(({ start, end }) => start <= date && date <= end);
   const dayEvents = eventsOn(selected);
   const monthTitle = monthFormat.format(month);
-  const offline = error === "offline" || assignmentError === "unreachable";
   const failed = error !== undefined || assignmentError !== undefined;
-  const lastUpdatedAt = [snapshot?.lastUpdatedAt, assignments?.lastUpdatedAt].filter(Boolean).sort()[0] ?? undefined;
 
   return (
     <div className="calendar-page">
       <div className="calendar-toolbar">
-        {offline && <NoNetworkNotice />}
         <button type="button" title={messages.desktop_action_jump_to_today} onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
         }}>{messages.calendar_today}</button>
-        <SyncControls
-          lastUpdatedAt={lastUpdatedAt}
-          isRefreshing={loading}
-          failed={failed}
-          onRefresh={() => void refresh()}
-        />
       </div>
       {error === "unavailable" && (
         <p className="calendar-error" role="alert">

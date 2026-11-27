@@ -6,8 +6,11 @@ import {
   type BulletinSummary,
   type BulletinTaxonomy,
 } from "../../../shared/bulletins";
-import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
+import type { SchoolPageProps } from "../../components/LoginRequired";
+import { RefreshButton } from "../../components/RefreshButton";
+import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { useMessages } from "../../localization";
+import { useSyncStatus } from "../../sync-status";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinListRow } from "./BulletinListRow";
@@ -24,8 +27,9 @@ type ListFailure = Extract<BulletinListResult, { ok: false }>;
 const maxPrefetchFailures = 3;
 const visibleTailRetryDelay = 10_000;
 
-export function AnnouncementsPage() {
+export function AnnouncementsPage({ studentId }: SchoolPageProps) {
   const messages = useMessages();
+  const syncStatus = useSyncStatus();
   const [page, setPage] = useState<BulletinPage>();
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>();
   const [cacheLoaded, setCacheLoaded] = useState(false);
@@ -145,13 +149,12 @@ export function AnnouncementsPage() {
   return (
     <div className="bulletins" style={paneWidth.style}>
       <div className="bulletin-toolbar">
-        {failure === "offline" && <NoNetworkNotice />}
-        <SyncControls
-          lastUpdatedAt={lastUpdatedAt}
-          isRefreshing={refreshing}
-          failed={failure !== undefined}
-          onRefresh={refresh}
-        />
+        {failure === "offline" && <p className="bulletin-offline" role="alert">{messages.error_network_unavailable}</p>}
+        {/* Like the Mac app's Announcements: its own dot for the TigerDuck server and its own refresh. */}
+        <div className="sync-toolbar">
+          {studentId && <SyncStatusDot status={syncStatus} services={["tigerSync"]} lastSyncedAt={lastUpdatedAt} />}
+          <RefreshButton disabled={refreshing} onRefresh={refresh} />
+        </div>
       </div>
       <section ref={list} className="bulletin-list" aria-label={messages.feature_announcements}>
         <BulletinSearchField value={search.query} onChange={search.setQuery} />

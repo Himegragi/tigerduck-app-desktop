@@ -1,6 +1,7 @@
 import { CalendarDays, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../shared/localization.mjs";
+import type { SyncService } from "../shared/sync-status";
 import type { SchoolPageProps } from "./components/LoginRequired";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
@@ -27,14 +28,28 @@ interface FeatureDefinition {
   Icon: LucideIcon;
   category: FeatureCategory;
   Page: ComponentType<SchoolPageProps>;
+  /**
+   * The servers the toolbar's status dot covers on this page (Mac MacFeatureDetail), or null for a
+   * page that refreshes itself and shows its own dot, as the Mac app's Announcements does.
+   */
+  syncServices: readonly SyncService[] | null;
 }
 
 /** Every feature the desktop app implements, in the Mac app's feature order. */
 export const features = [
-  { id: "home", label: "feature_home", Icon: House, category: "page", Page: HomePage },
-  { id: "classTable", label: "feature_class_table", Icon: Table2, category: "page", Page: TimetablePage },
-  { id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage },
-  { id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage },
+  { id: "home", label: "feature_home", Icon: House, category: "page", Page: HomePage, syncServices: ["moodle", "tigerSync"] },
+  {
+    id: "classTable", label: "feature_class_table", Icon: Table2, category: "page", Page: TimetablePage,
+    syncServices: ["courseSelection", "moodle", "tigerSync"],
+  },
+  {
+    id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage,
+    syncServices: ["moodle", "courseSelection", "tigerSync"],
+  },
+  {
+    id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage,
+    syncServices: null,
+  },
 ] as const satisfies readonly FeatureDefinition[];
 
 export type Feature = (typeof features)[number];

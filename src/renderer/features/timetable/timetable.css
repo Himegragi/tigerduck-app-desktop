@@ -10,10 +10,6 @@
   margin-block-end: 12px;
 }
 
-.timetable-toolbar .sync-controls {
-  margin-inline-start: auto;
-}
-
 .timetable-metadata {
   font-size: 0.875rem;
   color: var(--muted);
