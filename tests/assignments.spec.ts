@@ -43,6 +43,41 @@ test("opening an assignment shows its Moodle instructions and formal submission 
   await expect(detail).not.toContainText("hidden script content");
 });
 
+test("assignment filter selection survives navigation for the app session", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  await signInFromAssignments(page);
+
+  const filters = page.getByRole("group", { name: "Assignment filter" });
+  const ignored = filters.getByRole("button", { name: "Ignored", exact: true });
+  await expect(filters.getByRole("button", { name: "Incomplete", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await ignored.click();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await openAssignments(page);
+  await expect(ignored).toHaveAttribute("aria-pressed", "true", { timeout: 1500 });
+});
+
+test("All assignments move past-due work below upcoming work on the minute tick", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  const time = new Date("2026-07-01T10:00:00Z");
+  await page.clock.install({ time });
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool({
+    graphDueAt: time.getTime() / 1000 + 30,
+    reportDueAt: time.getTime() / 1000 + 3600,
+  });
+  await signInFromAssignments(page);
+  await showAllAssignments(page);
+
+  const titles = page.getByRole("listitem").getByRole("button", { name: /^(Graph traversal|Group network report)$/ });
+  await expect(titles).toHaveText(["Graph traversal", "Group network report"]);
+  await page.clock.fastForward(60_000);
+  await expect(titles).toHaveText(["Group network report", "Graph traversal"], { timeout: 1500 });
+});
+
 test("Open in Moodle hands the assignment activity page to the system browser", async ({
   desktop, page, backendHandler, schoolHandler, schoolOrigin,
 }) => {

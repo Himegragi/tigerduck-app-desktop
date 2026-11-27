@@ -16,7 +16,7 @@ const errorMessages = {
 } satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
 const filters = ["incomplete", "all", "ignored"] as const;
-type AssignmentFilter = typeof filters[number];
+export type AssignmentFilter = typeof filters[number];
 const emptyMessages = {
   incomplete: "home_assignments_none_incomplete",
   all: "home_assignments_none",
@@ -25,12 +25,14 @@ const emptyMessages = {
 
 interface AssignmentsPageProps extends SchoolPageProps {
   initialAssignmentId?: number;
+  assignmentFilter: AssignmentFilter;
+  onAssignmentFilterChange: (filter: AssignmentFilter) => void;
 }
 
-export function AssignmentsPage({ studentId, onLogin, initialAssignmentId }: AssignmentsPageProps) {
+export function AssignmentsPage({ studentId, ...props }: AssignmentsPageProps) {
   return studentId
-    ? <AssignmentList key={studentId} onLogin={onLogin} initialAssignmentId={initialAssignmentId} />
-    : <LoginRequired messageKey="home_assignments_sign_in_required_message" onLogin={onLogin} />;
+    ? <AssignmentList key={studentId} {...props} />
+    : <LoginRequired messageKey="home_assignments_sign_in_required_message" onLogin={props.onLogin} />;
 }
 
 function statusLabel({ submission, dueAt, cutoffAt }: Assignment, now: number): TranslationKey | undefined {
@@ -45,14 +47,17 @@ function statusLabel({ submission, dueAt, cutoffAt }: Assignment, now: number): 
   return "assignment_detail_not_submitted";
 }
 
-function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPageProps, "studentId">) {
+function AssignmentList({
+  onLogin, initialAssignmentId, assignmentFilter, onAssignmentFilterChange,
+}: Omit<AssignmentsPageProps, "studentId">) {
   const { locale, messages } = useLocalization();
   const [snapshot, setSnapshot] = useState<AssignmentSnapshot>();
   const [error, setError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(initialAssignmentId);
-  const [filter, setFilter] = useState<AssignmentFilter>(initialAssignmentId === undefined ? "incomplete" : "all");
+  const [selectedFilter, setFilter] = useState(initialAssignmentId === undefined ? assignmentFilter : "all");
+  const [, setMinute] = useState(0);
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
   const [courseOverrides, setCourseOverrides] = useState<CourseOverrides>();
   const [overrideStatus, setOverrideStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -60,6 +65,11 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
   const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setMinute((minute) => minute + 1), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -147,6 +157,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   });
   const now = Date.now();
   const semester = snapshot?.semester;
+  // Cached assignments remain browsable while the first override read is pending.
+  const loadingOverrides = courseOverrides === undefined && overrideStatus === "loading";
+  const filter = loadingOverrides ? "all" : selectedFilter;
   const items = (snapshot?.items ?? []).map((item) => {
     const mark = marks?.[item.id];
     const ignoredByCourse = semester !== undefined &&
@@ -156,7 +169,8 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
     return { item, mark, ignoredByCourse, archived, incomplete };
   });
   const count = new Intl.NumberFormat(locale).format(items.filter(({ incomplete }) => incomplete).length);
-  const visible = items.filter(({ archived, incomplete }) =>
+  const canShowResults = filter === "all" || courseOverrides !== undefined;
+  const visible = (canShowResults ? items : []).filter(({ archived, incomplete }) =>
     filter === "all" || (filter === "ignored" ? archived : incomplete))
     .sort(({ item: a }, { item: b }) => {
       if (a.dueAt === null || b.dueAt === null) {
@@ -175,7 +189,8 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   return (
     <section className="assignments">
       <div className="assignments-toolbar">
-        {snapshot && <strong>{`${messages.course_detail_incomplete_assignments} (${count})`}</strong>}
+        {snapshot && courseOverrides !== undefined &&
+          <strong>{`${messages.course_detail_incomplete_assignments} (${count})`}</strong>}
         {error === "unreachable" && <NoNetworkNotice />}
         <SyncControls
           lastUpdatedAt={snapshot?.lastUpdatedAt ?? undefined}
@@ -200,13 +215,16 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
         <div className="assignment-filters" role="group" aria-label={messages.desktop_assignment_filter_label}>
           {filters.map((option) => (
             <button key={option} type="button" className="assignment-action"
-              aria-pressed={filter === option} onClick={() => setFilter(option)}>
+              aria-pressed={filter === option} disabled={loadingOverrides && option !== "all"} onClick={() => {
+                setFilter(option);
+                onAssignmentFilterChange(option);
+              }}>
               {messages[`assignment_filter_${option}`]}
             </button>
           ))}
         </div>
       )}
-      {snapshot && visible.length === 0 && <p>{messages[emptyMessages[filter]]}</p>}
+      {snapshot && canShowResults && visible.length === 0 && <p>{messages[emptyMessages[filter]]}</p>}
       {(markLoadFailed || overrideStatus === "failed") && (
         <p role="alert">
           {messages.bulletin_rules_load_failed}{" "}

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
-import { AssignmentsPage } from "./features/assignments/AssignmentsPage";
+import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { SchoolLoginDialog } from "./features/school-login/SchoolLoginDialog";
 import { SettingsPage } from "./features/settings/SettingsPage";
@@ -31,6 +31,7 @@ export function App() {
   const messages = useMessages();
   const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
   const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
+  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -75,6 +76,8 @@ export function App() {
       setDidSkipLogin(false);
     },
     initialAssignmentId,
+    assignmentFilter,
+    onAssignmentFilterChange: setAssignmentFilter,
     onOpenAssignment: (id: number) => {
       setInitialAssignmentId(id);
       setPage(assignmentsPage);

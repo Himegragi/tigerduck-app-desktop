@@ -266,6 +266,51 @@ test("a synced course ignore hides personal mark actions until the course is uni
   await expect(markAction(graph, "")).toBeVisible();
 });
 
+test("a failed first course override read leaves ignore-dependent results unconfirmed until Retry", async ({
+  desktop, page, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
+  const file = join(directory, "course-overrides.json");
+  await desktop.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    fs.readFile = ((path: Parameters<typeof read>[0], ...args: unknown[]) => path === file
+      ? Promise.reject(Object.assign(new Error("File is busy"), { code: "EBUSY" }))
+      : Reflect.apply(read, fs, [path, ...args])) as typeof read;
+    Reflect.set(fs, "restoreCourseOverrideRead", () => { fs.readFile = read; });
+  }, file);
+
+  await signInAndOpenAssignments(page, false);
+  await expect(assignmentFilter(page, "Incomplete")).toBeVisible();
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  const graph = page.getByRole("button", { name: "Graph traversal", exact: true });
+  await expect.soft(graph).toBeHidden({ timeout: 1000 });
+  await expect.soft(page.getByText(/^Incomplete assignments \(/)).toBeHidden({ timeout: 1000 });
+  await assignmentFilter(page, "Ignored").click();
+  await expect.soft(page.getByText("No ignored assignments")).toBeHidden({ timeout: 1000 });
+  await assignmentFilter(page, "All").click();
+  await expect(graph).toBeVisible();
+
+  await mkdir(directory, { recursive: true });
+  await writeFile(file, JSON.stringify({
+    data: { owner: accountCacheKey(fakeStudentId), courses: {
+      "client:1142:CS100001": { names: {}, ignoreAssignments: true },
+    } },
+    lastUpdatedAt: new Date().toISOString(),
+  }));
+  await desktop.evaluate(() => {
+    const fs = process.getBuiltinModule("node:fs/promises")!;
+    Reflect.get(fs, "restoreCourseOverrideRead")();
+  });
+  await retry.click();
+  await assignmentFilter(page, "Ignored").click();
+  await expect(graph).toBeVisible();
+  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+});
+
 test("course override reloads hide actions and preserve ignored assignments on failure", async ({
   desktop, page, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -385,6 +430,8 @@ test("a legacy assignment cache applies course ignores and waits for overrides b
   try {
     await expect(cached).toBeVisible();
     await expect(other).toBeVisible();
+    await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/^Incomplete assignments \(/)).toBeHidden();
     await expect(markAction(cached, "")).toBeHidden();
     await expect(markAction(other, "")).toBeHidden();
   } finally {
