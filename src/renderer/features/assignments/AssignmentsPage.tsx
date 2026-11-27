@@ -55,6 +55,8 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   const [filter, setFilter] = useState<AssignmentFilter>(initialAssignmentId === undefined ? "incomplete" : "all");
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
   const [courseOverrides, setCourseOverrides] = useState<CourseOverrides>();
+  const [overrideStatus, setOverrideStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [overrideLoadAttempt, setOverrideLoadAttempt] = useState(0);
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
   const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
@@ -83,16 +85,31 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
     let latest = 0;
     const load = () => {
       const read = ++latest;
+      setOverrideStatus("loading");
       void window.tigerDuck.getCourseOverrides().then((overrides) => {
-        if (active && read === latest) setCourseOverrides(overrides);
+        if (active && read === latest) {
+          setCourseOverrides(overrides);
+          setOverrideStatus("ready");
+        }
       }, () => {
-        if (active && read === latest) setCourseOverrides(undefined);
+        if (active && read === latest) setOverrideStatus("failed");
       });
     };
     const unsubscribe = window.tigerDuck.onCoursesSynced(load);
     load();
     return () => { active = false; unsubscribe(); };
-  }, []);
+  }, [overrideLoadAttempt]);
+
+  useEffect(() => {
+    if (!snapshot || snapshot.semester !== undefined) return;
+    let active = true;
+    void window.tigerDuck.getAssignmentSemester().then((semester) => {
+      if (active && semester !== undefined) {
+        setSnapshot((previous) => previous === snapshot ? { ...snapshot, semester } : previous);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [snapshot]);
 
   async function saveMark(id: number, mark: AssignmentPersonalMark | null) {
     await window.tigerDuck.setAssignmentPersonalMark(id, mark);
@@ -138,9 +155,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
     const incomplete = !archived && mark !== "locally_completed" && item.submission?.status !== "submitted";
     return { item, mark, ignoredByCourse, archived, incomplete };
   });
-  const count = new Intl.NumberFormat(locale).format(
-    items.filter(({ item, incomplete }) => incomplete && item.submission !== null).length,
-  );
+  const count = new Intl.NumberFormat(locale).format(items.filter(({ incomplete }) => incomplete).length);
   const visible = items.filter(({ archived, incomplete }) =>
     filter === "all" || (filter === "ignored" ? archived : incomplete))
     .sort(({ item: a }, { item: b }) => {
@@ -192,12 +207,18 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
         </div>
       )}
       {snapshot && visible.length === 0 && <p>{messages[emptyMessages[filter]]}</p>}
-      {markLoadFailed && (
+      {(markLoadFailed || overrideStatus === "failed") && (
         <p role="alert">
           {messages.bulletin_rules_load_failed}{" "}
           <button type="button" onClick={() => {
-            setMarkLoadFailed(false);
-            setMarkLoadAttempt((current) => current + 1);
+            if (markLoadFailed) {
+              setMarkLoadFailed(false);
+              setMarkLoadAttempt((current) => current + 1);
+            }
+            if (overrideStatus === "failed") {
+              setOverrideStatus("loading");
+              setOverrideLoadAttempt((current) => current + 1);
+            }
           }}>{messages.action_retry}</button>
         </p>
       )}
@@ -245,7 +266,7 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                     </div>
                   )}
                 </div>
-                {marks && courseOverrides && semester !== undefined && !submitted && !ignoredByCourse && (
+                {marks && overrideStatus === "ready" && semester !== undefined && !submitted && !ignoredByCourse && (
                   <AssignmentPersonalMarkActions
                     mark={mark}
                     titleId={titleId}

@@ -112,7 +112,7 @@ function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string |
 
 export class Assignments {
   private running?: { session: SchoolSession; refresh: Promise<AssignmentRefresh> };
-  private readonly latest = new WeakMap<SchoolSession, StoredAssignment[]>();
+  private readonly latest = new WeakMap<SchoolSession, SavedAssignments>();
 
   constructor(
     private readonly cache: (studentId: string) => LocalCache<SavedAssignments>,
@@ -127,9 +127,7 @@ export class Assignments {
     if (!session) return undefined;
     const saved = await this.cache(session.studentId).read();
     if (!saved || this.school.getSession() !== session) return undefined;
-    const semester = saved.data.semester ?? await this.teachingTerms.current();
-    if (this.school.getSession() !== session) return undefined;
-    return snapshot({ ...saved.data, semester }, saved.lastUpdatedAt);
+    return snapshot(saved.data, saved.lastUpdatedAt);
   }
 
   async refresh(): Promise<AssignmentRefresh> {
@@ -146,10 +144,17 @@ export class Assignments {
   }
 
   async find(assignmentId: unknown, session: SchoolSession): Promise<StoredAssignment | undefined> {
+    return (await this.findWithSemester(assignmentId, session))?.item;
+  }
+
+  async findWithSemester(assignmentId: unknown, session: SchoolSession) {
     if (!id(assignmentId) || this.school.getSession() !== session) return undefined;
-    const current = this.latest.get(session)?.find((item) => item.id === assignmentId);
-    const item = current ?? (await this.cache(session.studentId).read())?.data.items.find(({ id }) => id === assignmentId);
-    if (this.school.getSession() === session) return item;
+    const current = this.latest.get(session);
+    const currentItem = current?.items.find(({ id }) => id === assignmentId);
+    if (currentItem) return { item: currentItem, semester: current?.semester };
+    const saved = (await this.cache(session.studentId).read())?.data;
+    const item = saved?.items.find(({ id }) => id === assignmentId);
+    if (item && this.school.getSession() === session) return { item, semester: saved?.semester };
   }
 
   clear(session: SchoolSession | undefined) {
@@ -233,7 +238,7 @@ export class Assignments {
       const data = { items, semester: term };
       if (error) {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
-          this.latest.set(session, items);
+          this.latest.set(session, data);
         }
         return { error, snapshot: snapshot(data, previous?.lastUpdatedAt ?? null) };
       }
@@ -241,7 +246,7 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      this.latest.set(session, items);
+      this.latest.set(session, data);
       return { snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
     } catch (error) {
       return { error: assignmentError(error) };

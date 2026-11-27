@@ -4,7 +4,7 @@ import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentRefresh } from "../shared/assignments";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
-import { courseLanguage } from "../shared/course-overrides";
+import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import { accountCacheKey } from "./account-cache-key";
@@ -236,6 +236,12 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
     return assignments.read();
   });
+  handle(IPC_CHANNELS.getAssignmentSemester, async (...args) => {
+    const session = school.getSession();
+    if (args.length !== 0 || !session) throw new Error("Invalid assignment semester request");
+    const semester = await teachingTerms.current();
+    return school.getSession() === session ? semester : undefined;
+  });
   handle(IPC_CHANNELS.refreshAssignments, async (...args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     if (school.getSession() && !net.isOnline()) return { error: "unreachable" };
@@ -385,6 +391,14 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
     if (args.length !== 2 || !session || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 ||
         (mark !== null && !isAssignmentPersonalMark(mark))) {
       throw new Error("Invalid assignment personal mark update");
+    }
+    const assignment = await assignments.findWithSemester(id, session);
+    if (!assignment) throw new Error("Assignment unavailable");
+    const semester = assignment.semester ?? await teachingTerms.current();
+    if (school.getSession() !== session) throw new Error("School session changed");
+    const overrides = await courseOverrides.read();
+    if (overrides[courseOverrideKey(semester, assignment.item.courseNo)]?.ignoreAssignments === true) {
+      throw new Error("Course assignments are ignored");
     }
     await assignmentPersonalMarks.set(session.studentId, id, mark, () => school.getSession() === session);
     if (school.getSession() !== session) throw new Error("School session changed");

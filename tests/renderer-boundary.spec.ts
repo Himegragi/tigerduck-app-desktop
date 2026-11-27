@@ -14,6 +14,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
     .toEqual([
       "getAppVersion",
       "getAssignmentPersonalMarks",
+      "getAssignmentSemester",
       "getBulletin",
       "getBulletinTaxonomy",
       "getCachedAssignments",

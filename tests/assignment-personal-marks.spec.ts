@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
+import { IPC_CHANNELS } from "../src/shared/desktop-api";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -255,12 +256,77 @@ test("a synced course ignore hides personal mark actions until the course is uni
   await assignmentFilter(page, "Ignored").click();
   await expect(graph.getByText("Ignored", { exact: true })).toBeVisible();
   await expect(markAction(graph, "")).toBeHidden();
+  await expect(page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(11, "locally_completed")))
+    .rejects.toThrow("Course assignments are ignored");
 
   ignored = false;
   revision++;
   await refresh.click();
   await assignmentFilter(page, "Incomplete").click();
   await expect(markAction(graph, "")).toBeVisible();
+});
+
+test("course override reloads hide actions and preserve ignored assignments on failure", async ({
+  desktop, page, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
+  const file = join(directory, "course-overrides.json");
+  const saveOverrides = (ignoreReport: boolean) => writeFile(file, JSON.stringify({
+    data: { owner: accountCacheKey(fakeStudentId), courses: {
+      "client:1142:CS100001": { names: {}, ignoreAssignments: true },
+      "client:1142:CS200001": { names: {}, ignoreAssignments: ignoreReport },
+    } },
+    lastUpdatedAt: new Date().toISOString(),
+  }));
+  await mkdir(directory, { recursive: true });
+  await saveOverrides(false);
+
+  await signInAndOpenAssignments(page, false);
+  const incomplete = page.getByText("Incomplete assignments (1)", { exact: true });
+  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
+  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
+  await expect(incomplete).toBeVisible();
+  await expect(graph).toBeHidden();
+  await expect(markAction(report, "")).toBeVisible();
+
+  await saveOverrides(true);
+  await desktop.evaluate(({ app, BrowserWindow }, { file, channel }) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    const gate = Promise.withResolvers<void>();
+    Reflect.set(app, "releaseCourseOverrides", gate.resolve);
+    fs.readFile = (async (path: Parameters<typeof read>[0], ...args: unknown[]) => {
+      if (path === file) {
+        fs.readFile = read;
+        await gate.promise;
+        throw Object.assign(new Error("File is busy"), { code: "EBUSY" });
+      }
+      return Reflect.apply(read, fs, [path, ...args]);
+    }) as typeof read;
+    BrowserWindow.getAllWindows()[0].webContents.send(channel);
+  }, { file, channel: IPC_CHANNELS.coursesSynced });
+
+  try {
+    await expect.soft(markAction(report, "")).toBeHidden();
+    await expect(incomplete).toBeVisible();
+  } finally {
+    await desktop.evaluate(({ app }) => Reflect.get(app, "releaseCourseOverrides")());
+  }
+  await expect.soft(incomplete).toBeVisible();
+  await expect.soft(graph).toBeHidden();
+  await expect.soft(markAction(report, "")).toBeHidden();
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
+  await expect(graph).toBeHidden();
+  await expect(report).toBeHidden();
+  await assignmentFilter(page, "Ignored").click();
+  await expect(report.getByText("Ignored", { exact: true })).toBeVisible();
+  await expect(markAction(report, "")).toBeHidden();
 });
 
 test("a legacy assignment cache applies course ignores and waits for overrides before showing mark actions", async ({
@@ -271,7 +337,14 @@ test("a legacy assignment cache applies course ignores and waits for overrides b
     if (request.url?.startsWith("/webservice/rest/server.php")) return request.socket.destroy();
     return school(request, response);
   };
-  backendHandler.respond = fakeTeachingTerm;
+  const releaseTerm = Promise.withResolvers<void>();
+  backendHandler.respond = (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      void releaseTerm.promise.then(() => fakeTeachingTerm(request, response));
+    } else {
+      fakeTeachingTerm(request, response);
+    }
+  };
   const owner = accountCacheKey(fakeStudentId);
   const assignments = desktopProfilePath(testInfo, "feature-cache", "personal", "assignments");
   const overrides = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
@@ -309,12 +382,14 @@ test("a legacy assignment cache applies course ignores and waits for overrides b
   await signInAndOpenAssignments(page, false);
   const cached = page.getByRole("listitem").filter({ hasText: "Cached assignment" });
   const other = page.getByRole("listitem").filter({ hasText: "Other assignment" });
-  await expect(cached).toBeVisible();
   try {
+    await expect(cached).toBeVisible();
+    await expect(other).toBeVisible();
     await expect(markAction(cached, "")).toBeHidden();
     await expect(markAction(other, "")).toBeHidden();
   } finally {
     await desktop.evaluate(({ app }) => Reflect.get(app, "releaseCourseOverrides")());
+    releaseTerm.resolve();
   }
 
   await expect(markAction(other, "")).toBeVisible();

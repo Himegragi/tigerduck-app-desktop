@@ -28,12 +28,17 @@ export function semesterCode(value: string) {
 
 export class TeachingTerms {
   private readonly teachingCalendar: LocalCache<TeachingTerm[]>;
+  private loading?: Promise<string>;
 
   constructor(cacheDirectory: string, private readonly origin = backendOrigin) {
     this.teachingCalendar = new LocalCache(join(cacheDirectory, "semester", "teaching-terms.json"), isTeachingCalendar);
   }
 
-  async current() {
+  current() {
+    return this.loading ??= this.resolveCurrent().finally(() => { this.loading = undefined; });
+  }
+
+  private async resolveCurrent() {
     const today = taipeiDate(new Date());
     const teachingTerms = await this.readTeachingTerms();
     if (teachingTerms) {

@@ -16,6 +16,7 @@ const api: DesktopApi = {
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
+  getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),

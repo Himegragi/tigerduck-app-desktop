@@ -23,6 +23,7 @@ export const IPC_CHANNELS = {
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
   getCachedAssignments: "assignments:cached-list",
+  getAssignmentSemester: "assignments:get-semester",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   openAssignmentInMoodle: "assignments:open-in-moodle",
@@ -72,6 +73,7 @@ export interface DesktopApi {
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
+  getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   openAssignmentInMoodle(id: number): Promise<void>;

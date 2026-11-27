@@ -266,6 +266,19 @@ test("Moodle expiry prompts for the school password again when the keystore is u
   });
 });
 
+test("the incomplete count includes new assignments with unknown submission status", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool({ failReportStatus: true });
+  await signInFromAssignments(page);
+
+  const rows = page.getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "Group network report" })).toBeVisible();
+  await expect(page.getByText("Incomplete assignments (2)", { exact: true })).toBeVisible();
+});
+
 test("a partial refresh shows changed assignments and keeps their last known submission status", async ({
   page, backendHandler, schoolHandler,
 }) => {
