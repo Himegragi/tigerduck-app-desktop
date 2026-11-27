@@ -112,3 +112,36 @@ test("對方不是 TigerDuck 後端或連不上時拒絕儲存並說明原因", 
   await expect(change.getByRole("status")).toHaveText("");
   await expect(effective).toContainText(`${backendOrigin}/v4`);
 });
+
+test("公開網址必須用 HTTPS，區域網路與本機位址可以用 HTTP", async ({ desktop, page }) => {
+  await using other = await otherBackend();
+  await skipStartupLogin(page);
+  const settings = await openOtherSettings(desktop, page);
+  const change = settings.getByRole("region", { name: "更改端點" });
+  await expect(change).toContainText("除了私有 IP 範圍，僅允許 HTTPS");
+
+  // Alternate the two answers, so each check is seen to replace the previous message.
+  const insecure = "這個位址必須使用 https。";
+  const allowed = "無法連線到該端點：External HTTP is disabled in ordinary tests";
+  for (const [base, message] of [
+    ["http://api.example.com/v4", insecure],
+    ["http://192.168.0.10:1/v4", allowed],
+    ["http://8.8.8.8/v4", insecure],
+    ["http://[fd00::1]:1/v4", allowed],
+    ["http://100.64.0.1/v4", insecure],
+    ["http://[::ffff:10.0.0.1]:1/v4", allowed],
+    ["http://printer.local/v4", insecure],
+    ["http://dev.localhost:1/v4", allowed],
+    ["http://[::ffff:8.8.8.8]/v4", insecure],
+  ]) {
+    await saveEndpoint(settings, base);
+    await expect(change.getByRole("alert"), base).toHaveText(message);
+  }
+  expect(other.paths).toEqual([]);
+
+  const port = new URL(other.origin).port;
+  await saveEndpoint(settings, `https://127.0.0.1:${port}/v4`);
+  await expect(change.getByRole("status")).toHaveText("已儲存。因為是私有位址，已將 https 改為 http。");
+  await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`http://127.0.0.1:${port}/v4`);
+  await expect(change.getByRole("textbox", { name: "API 端點" })).toHaveValue(`http://127.0.0.1:${port}/v4`);
+});
