@@ -116,6 +116,8 @@ export const translationKeys = [
   "desktop_sign_in_disclaimer",
   "desktop_sign_in_subtitle",
   "desktop_sign_out_failed",
+  "desktop_widget_more_count",
+  "desktop_widget_now",
   "error_invalid_server_response",
   "error_moodle_invalid_token",
   "error_moodle_site_maintenance",
@@ -135,6 +137,7 @@ export const translationKeys = [
   "home_assignments_none",
   "home_assignments_none_incomplete",
   "home_assignments_no_ignored",
+  "home_section_today_courses",
   "home_section_upcoming_assignments",
   "onboarding_skip_for_now",
   "password_hide",
@@ -187,6 +190,7 @@ export const translationKeys = [
   "weekday_thu_short",
   "weekday_tue_short",
   "weekday_wed_short",
+  "widget_no_classes_today",
 ] as const;
 
 export type TranslationKey = (typeof translationKeys)[number];
