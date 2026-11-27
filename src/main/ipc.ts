@@ -1,4 +1,4 @@
-import { app, ipcMain, net, shell } from "electron";
+import { app, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
@@ -194,52 +194,45 @@ export function registerDesktopIpc(
     return signingOut;
   }
 
-  function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
-    ipcMain.handle(channel, (event, ...args: unknown[]) => {
-      if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
-      return operation(...args);
-    });
-  }
-
-  handle(IPC_CHANNELS.getAppVersion, (...args) => {
+  windows.handle(IPC_CHANNELS.getAppVersion, (args) => {
     if (args.length !== 0) throw new Error("Invalid app version request");
     return app.getVersion();
   });
-  handle(IPC_CHANNELS.getLocalization, (...args) => {
+  windows.handle(IPC_CHANNELS.getLocalization, (args) => {
     if (args.length !== 0) throw new Error("Invalid localization request");
     return localization.getCurrent();
   });
-  handle(IPC_CHANNELS.setAppLanguage, (...args) => {
+  windows.handle(IPC_CHANNELS.setAppLanguage, (args) => {
     if (args.length !== 1) throw new Error("Invalid app language request");
     return localization.setLanguage(args[0]).then((current) => {
       windows.broadcast(IPC_CHANNELS.localizationChanged, current);
       return current;
     });
   });
-  handle(IPC_CHANNELS.openSettingsWindow, async (...args) => {
+  windows.handle(IPC_CHANNELS.openSettingsWindow, async (args) => {
     if (args.length !== 0) throw new Error("Invalid settings window request");
     await windows.show("settings");
   });
-  handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
+  windows.handle(IPC_CHANNELS.getUpdateRequired, (args) => {
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();
   });
-  handle(IPC_CHANNELS.getBackendEndpoint, (...args) => {
+  windows.handle(IPC_CHANNELS.getBackendEndpoint, (args) => {
     if (args.length !== 0) throw new Error("Invalid backend endpoint request");
     return backendEndpoint.state();
   });
-  handle(IPC_CHANNELS.saveBackendEndpoint, (...args) => {
+  windows.handle(IPC_CHANNELS.saveBackendEndpoint, (args) => {
     const [value] = args;
     if (args.length !== 1 || typeof value !== "string" || value.length > 2048) {
       throw new Error("Invalid backend endpoint update");
     }
     return endpointChange.save(value);
   });
-  handle(IPC_CHANNELS.resetBackendEndpoint, (...args) => {
+  windows.handle(IPC_CHANNELS.resetBackendEndpoint, (args) => {
     if (args.length !== 0) throw new Error("Invalid backend endpoint reset");
     return endpointChange.reset();
   });
-  handle(IPC_CHANNELS.confirmBackendEndpointChange, async (...args) => {
+  windows.handle(IPC_CHANNELS.confirmBackendEndpointChange, async (args) => {
     if (args.length !== 0) throw new Error("Invalid backend endpoint confirmation");
     // No sign-in starts between the sign-out and the new endpoint being stored.
     changingEndpoint = true;
@@ -250,40 +243,39 @@ export function registerDesktopIpc(
       changingEndpoint = false;
     }
   });
-  handle(IPC_CHANNELS.getTlsPinPrompt, (...args) => {
+  windows.handle(IPC_CHANNELS.getTlsPinPrompt, (args) => {
     if (args.length !== 0) throw new Error("Invalid certificate prompt request");
     return schoolPins.currentPrompt() ?? null;
   });
-  handle(IPC_CHANNELS.answerTlsPinPrompt, (...args) => {
+  windows.handle(IPC_CHANNELS.answerTlsPinPrompt, (args) => {
     const [id, proceed] = args;
     if (args.length !== 2 || !Number.isSafeInteger(id) || typeof proceed !== "boolean") {
       throw new Error("Invalid certificate prompt answer");
     }
     return schoolPins.answerPrompt(id as number, proceed);
   });
-  handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
+  windows.handle(IPC_CHANNELS.openTigerDuckWebsite, (args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
   });
-  handle(IPC_CHANNELS.openAboutLink, (...args) => {
+  windows.handle(IPC_CHANNELS.openAboutLink, (args) => {
     if (args.length !== 1 || !isAboutLink(args[0])) throw new Error("Invalid about link request");
     return shell.openExternal(aboutLinkUrls[args[0]]);
   });
   // The screen asks for itself, so the protection follows the window that shows it.
-  ipcMain.handle(IPC_CHANNELS.setScreenCaptureProtected, (event, ...args: unknown[]) => {
-    if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
+  windows.handle(IPC_CHANNELS.setScreenCaptureProtected, (args, sender) => {
     if (args.length !== 1 || typeof args[0] !== "boolean") throw new Error("Invalid screen capture request");
-    windows.setScreenCaptureProtected(event.sender, args[0]);
+    windows.setScreenCaptureProtected(sender, args[0]);
   });
-  handle(IPC_CHANNELS.openServerStatus, (...args) => {
+  windows.handle(IPC_CHANNELS.openServerStatus, (args) => {
     if (args.length !== 0) throw new Error("Invalid server status request");
     return shell.openExternal(serverStatusPage);
   });
-  handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedBulletinList, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
     return bulletinCache.readList();
   });
-  handle(IPC_CHANNELS.listBulletins, async (...args): Promise<BulletinListResult> => {
+  windows.handle(IPC_CHANNELS.listBulletins, async (args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
@@ -301,7 +293,7 @@ export function registerDesktopIpc(
     if (refresh === bulletinRefresh) await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
     return { ok: true, data: page, lastUpdatedAt };
   });
-  handle(IPC_CHANNELS.getBulletinTaxonomy, async (...args) => {
+  windows.handle(IPC_CHANNELS.getBulletinTaxonomy, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
     try {
       const generation = endpointGeneration;
@@ -321,35 +313,35 @@ export function registerDesktopIpc(
     return { ...detail, hasSource: source !== undefined };
   }
 
-  handle(IPC_CHANNELS.getCachedBulletin, async (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid cached bulletin detail request");
     const detail = await bulletinCache.readDetail(args[0]);
     return detail && toDesktopDetail(detail);
   });
-  handle(IPC_CHANNELS.getBulletin, async (...args) => {
+  windows.handle(IPC_CHANNELS.getBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
     const generation = endpointGeneration;
     const detail = await bulletins.detail(args[0]);
     if (generation === endpointGeneration) await bulletinCache.recordDetail(detail);
     return toDesktopDetail(detail);
   });
-  handle(IPC_CHANNELS.openBulletinSource, (...args) => {
+  windows.handle(IPC_CHANNELS.openBulletinSource, (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin source request");
     const source = bulletinSources.get(args[0]);
     if (!source) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
   });
-  handle(IPC_CHANNELS.openBulletinLink, (...args) => {
+  windows.handle(IPC_CHANNELS.openBulletinLink, (args) => {
     const url = args.length === 1 ? bulletinLinkUrl(args[0]) : undefined;
     if (!url) throw new Error("Invalid bulletin link request");
     return shell.openExternal(url);
   });
-  handle(IPC_CHANNELS.getReadBulletinIds, (...args) => {
+  windows.handle(IPC_CHANNELS.getReadBulletinIds, (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
     if (signingOut) return [];
     return bulletinReadState.getReadIds();
   });
-  handle(IPC_CHANNELS.setBulletinsRead, (...args) => {
+  windows.handle(IPC_CHANNELS.setBulletinsRead, (args) => {
     const [ids, isRead] = args;
     if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
       throw new Error("Invalid bulletin read state update");
@@ -357,7 +349,7 @@ export function registerDesktopIpc(
     if (signingOut) return [];
     return bulletinReadState.setRead(ids, isRead);
   });
-  handle(IPC_CHANNELS.signInToSchool, async (...args) => {
+  windows.handle(IPC_CHANNELS.signInToSchool, async (args) => {
     const [studentId, password, tigerSyncEnabled] = args;
     if (args.length !== 3 ||
         typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
@@ -391,33 +383,33 @@ export function registerDesktopIpc(
       if (signedIn) void tigerSync.request();
     }
   });
-  handle(IPC_CHANNELS.getSchoolStudentId, async (...args) => {
+  windows.handle(IPC_CHANNELS.getSchoolStudentId, async (args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
     await restoringSchool;
     return school.getSession()?.studentId ?? null;
   });
-  handle(IPC_CHANNELS.getCachedCalendar, (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
     return calendar.read();
   });
-  handle(IPC_CHANNELS.refreshCalendar, (...args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
+  windows.handle(IPC_CHANNELS.refreshCalendar, (args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
     return syncStatus.track(undefined, async (): Promise<CalendarRefreshResult> => {
       if (!net.isOnline()) return { ok: false, error: "offline" };
       return calendar.refresh();
     }, (result) => result.ok ? { ok: true } : { error: result.error === "offline" ? "offline" : "failed" });
   });
-  handle(IPC_CHANNELS.getCachedAssignments, (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedAssignments, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
     return assignments.read();
   });
-  handle(IPC_CHANNELS.getAssignmentSemester, async (...args) => {
+  windows.handle(IPC_CHANNELS.getAssignmentSemester, async (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid assignment semester request");
     const semester = await teachingTerms.current();
     return school.getSession() === session ? semester : undefined;
   });
-  handle(IPC_CHANNELS.refreshAssignments, async (...args): Promise<AssignmentRefresh> => {
+  windows.handle(IPC_CHANNELS.refreshAssignments, async (args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     const session = school.getSession();
     if (!session) return assignments.refresh();
@@ -434,7 +426,7 @@ export function registerDesktopIpc(
       return { error: assignmentSyncErrors[result.error], lastSyncedAt };
     });
   });
-  handle(IPC_CHANNELS.openAssignmentInMoodle, async (...args) => {
+  windows.handle(IPC_CHANNELS.openAssignmentInMoodle, async (args) => {
     const session = school.getSession();
     if (args.length !== 1 || !session) throw new Error("Invalid Moodle assignment request");
     const assignment = await assignments.find(args[0], session);
@@ -443,18 +435,18 @@ export function registerDesktopIpc(
     url.searchParams.set("id", String(assignment.cmid));
     await shell.openExternal(url.href);
   });
-  handle(IPC_CHANNELS.signOut, (...args) => {
+  windows.handle(IPC_CHANNELS.signOut, (args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
     return signOut();
   });
-  handle(IPC_CHANNELS.getTigerSyncPreferences, async (...args) => {
+  windows.handle(IPC_CHANNELS.getTigerSyncPreferences, async (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync preferences request");
     const { value } = await syncSettings.read(session.studentId, () => school.getSession() === session);
     if (session !== school.getSession()) throw new Error("School session changed");
     return value;
   });
-  handle(IPC_CHANNELS.setTigerSyncPreferences, async (...args) => {
+  windows.handle(IPC_CHANNELS.setTigerSyncPreferences, async (args) => {
     const [patch] = args;
     const session = school.getSession();
     if (args.length !== 1 || !session || signingOut || writingSyncPreferences || !isRecord(patch) ||
@@ -476,7 +468,7 @@ export function registerDesktopIpc(
       void tigerSync.request();
     }
   });
-  handle(IPC_CHANNELS.getTigerSyncConflict, (...args) => {
+  windows.handle(IPC_CHANNELS.getTigerSyncConflict, (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
     const courses = courseSync.conflict(session);
@@ -487,7 +479,7 @@ export function registerDesktopIpc(
       categories: [...courses?.categories ?? [], "sync_assignments"],
     };
   });
-  handle(IPC_CHANNELS.resolveTigerSyncConflict, (...args) => {
+  windows.handle(IPC_CHANNELS.resolveTigerSyncConflict, (args) => {
     const session = school.getSession();
     if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
       throw new Error("Invalid TigerSync conflict answer");
@@ -496,7 +488,7 @@ export function registerDesktopIpc(
     assignmentMarkSync.resolve(session, args[0], true);
     void tigerSync.request();
   });
-  handle(IPC_CHANNELS.getAssignmentMarkConflict, async (...args) => {
+  windows.handle(IPC_CHANNELS.getAssignmentMarkConflict, async (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid assignment mark conflict request");
     const marks = assignmentMarkSync.differingMarks(session);
@@ -508,7 +500,7 @@ export function registerDesktopIpc(
     if (school.getSession() !== session) throw new Error("School session changed");
     return items;
   });
-  handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (...args) => {
+  windows.handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (args) => {
     const session = school.getSession();
     if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
       throw new Error("Invalid assignment mark conflict answer");
@@ -516,7 +508,7 @@ export function registerDesktopIpc(
     assignmentMarkSync.resolve(session, args[0], false);
     void tigerSync.request();
   });
-  handle(IPC_CHANNELS.requestTigerSync, (...args) => {
+  windows.handle(IPC_CHANNELS.requestTigerSync, (args) => {
     if (args.length !== 0) throw new Error("Invalid TigerSync request");
     return tigerSync.request();
   });
@@ -568,11 +560,11 @@ export function registerDesktopIpc(
       broadcasting = false;
     })();
   });
-  handle(IPC_CHANNELS.getSyncStatus, (...args) => {
+  windows.handle(IPC_CHANNELS.getSyncStatus, (args) => {
     if (args.length !== 0) throw new Error("Invalid sync status request");
     return readSyncStatus();
   });
-  handle(IPC_CHANNELS.refreshTimetable, (...args) => {
+  windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (!school.getSession()) return refreshTimetable();
     return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
@@ -591,26 +583,26 @@ export function registerDesktopIpc(
     void tigerSync.request();
     return cached ? { status: "updated", snapshot: cached } as const : result;
   }
-  handle(IPC_CHANNELS.getCachedCourseChanges, (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
     return courseChanges.readCached();
   });
-  handle(IPC_CHANNELS.refreshCourseChanges, (...args) => {
+  windows.handle(IPC_CHANNELS.refreshCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
   });
-  handle(IPC_CHANNELS.getCachedTimetable, async (...args) => {
+  windows.handle(IPC_CHANNELS.getCachedTimetable, async (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     const session = school.getSession();
     if (!session) return undefined;
     const result = await courseSync.readTimetable(session, () => school.getSession() === session);
     return school.getSession() === session ? result : undefined;
   });
-  handle(IPC_CHANNELS.getCourseOverrides, (...args) => {
+  windows.handle(IPC_CHANNELS.getCourseOverrides, (args) => {
     if (args.length !== 0) throw new Error("Invalid course overrides request");
     return courseOverrides.read();
   });
-  handle(IPC_CHANNELS.saveCourseOverride, async (...args) => {
+  windows.handle(IPC_CHANNELS.saveCourseOverride, async (args) => {
     const [semester, courseNo, edit] = args;
     const session = school.getSession();
     if (args.length !== 3 || !session || !isSemester(semester) || typeof courseNo !== "string" ||
@@ -623,14 +615,14 @@ export function registerDesktopIpc(
     void tigerSync.request();
     return saved;
   });
-  handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (...args) => {
+  windows.handle(IPC_CHANNELS.getAssignmentPersonalMarks, async (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid assignment personal marks request");
     const marks = await assignmentPersonalMarks.read(session.studentId, () => school.getSession() === session);
     if (school.getSession() !== session) throw new Error("School session changed");
     return marks;
   });
-  handle(IPC_CHANNELS.setAssignmentPersonalMark, async (...args) => {
+  windows.handle(IPC_CHANNELS.setAssignmentPersonalMark, async (args) => {
     const [id, mark] = args;
     const session = school.getSession();
     if (args.length !== 2 || !session || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 ||
