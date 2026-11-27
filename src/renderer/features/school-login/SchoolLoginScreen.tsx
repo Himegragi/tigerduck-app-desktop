@@ -1,6 +1,6 @@
 import { ChevronLeft, Eye, EyeOff, GraduationCap } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { SchoolLoginError, SchoolLoginSuccess } from "../../../shared/desktop-api";
+import type { SchoolLoginError } from "../../../shared/desktop-api";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { useMessages } from "../../localization";
 import "./school-login.css";
@@ -14,15 +14,15 @@ const errorKeys: Record<SchoolLoginError, TranslationKey> = {
 
 type SchoolLoginScreenProps = {
   initialStudentId?: string;
-  onSignedIn: (result: SchoolLoginSuccess) => void;
 } & (
   | { onBack: () => void; onSkip?: never }
   | { onSkip: () => void; onBack?: never }
 );
 
 // Follows MacLoginView: shown in place of the app until the student signs in or skips. When another
-// page asks for sign-in, the same screen offers Back instead of skipping.
-export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip }: SchoolLoginScreenProps) {
+// page asks for sign-in, the same screen offers Back instead of skipping. A successful sign-in reaches
+// every window through `onSchoolAccountChanged`, which is what closes this screen.
+export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLoginScreenProps) {
   const messages = useMessages();
   const studentId = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
@@ -58,8 +58,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSignedIn, onSkip
     passwordInput.value = "";
     try {
       const response = await window.tigerDuck.signInToSchool(id, submittedPassword, tigerSyncEnabled);
-      if (response.ok) onSignedIn(response);
-      else if (response.error !== "busy") setError(response.error);
+      if (!response.ok && response.error !== "busy") setError(response.error);
     } catch {
       setError("school-unavailable");
     } finally {

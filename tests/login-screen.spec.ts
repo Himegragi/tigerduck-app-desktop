@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -13,7 +14,7 @@ async function expectFullWindow(page: Page, login: Locator) {
   }).toEqual({ x: 0, y: 0, ...size });
 }
 
-test("the sign-in screen fills the window at first launch and again after sign-out", async ({ page, schoolHandler }) => {
+test("the sign-in screen fills the window at first launch and again after sign-out", async ({ desktop, page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin();
   const login = await loginScreen(page);
   await expect(login).toBeVisible();
@@ -28,8 +29,7 @@ test("the sign-in screen fills the window at first launch and again after sign-o
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutInSettings(desktop, page);
 
   await expect(login).toBeVisible();
   await expectFullWindow(page, login);

@@ -6,6 +6,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
@@ -79,14 +80,15 @@ test("clicking a Home assignment opens its Moodle activity page in the browser",
     .toBe(`${schoolOrigin}/mod/assign/view.php?id=1011`);
 });
 
-test("Home shows no assignment list once the student signs out", async ({ page, backendHandler, schoolHandler }) => {
+test("Home shows no assignment list once the student signs out", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 
-  await page.getByRole("navigation").getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutInSettings(desktop, page);
   await skipStartupLogin(page);
   await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
 

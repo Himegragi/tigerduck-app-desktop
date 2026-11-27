@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -41,7 +42,7 @@ async function refreshClassTable(page: Page) {
 }
 
 test("signing in with Enable TigerSync off keeps TigerSync from syncing until it is turned on", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeSchoolLogin();
   const events: string[] = [];
@@ -56,8 +57,8 @@ test("signing in with Enable TigerSync off keeps TigerSync from syncing until it
 
   await refreshClassTable(page);
   await expect.poll(() => events).toContain("preferences:off");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const master = page.getByRole("switch", { name: "Sync course information" });
+  const settings = await openSettings(desktop, page, "tigersync");
+  const master = settings.getByRole("switch", { name: "Sync course information" });
   await expect(master).not.toBeChecked();
 
   await master.click();
@@ -67,7 +68,9 @@ test("signing in with Enable TigerSync off keeps TigerSync from syncing until it
   expect(events.slice(0, turnedOn).every((event) => event === "preferences:off")).toBe(true);
 });
 
-test("signing in with Enable TigerSync on syncs as usual", async ({ page, schoolHandler, backendHandler }) => {
+test("signing in with Enable TigerSync on syncs as usual", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
   schoolHandler.respond = fakeSchoolLogin();
   const events: string[] = [];
   backendHandler.respond = recordTigerSync(events);
@@ -83,8 +86,8 @@ test("signing in with Enable TigerSync on syncs as usual", async ({ page, school
   await refreshClassTable(page);
   await expect.poll(() => events.some(isSyncRequest)).toBe(true);
   expect(events).not.toContain("preferences:off");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("switch", { name: "Sync course information" })).toBeChecked();
+  const settings = await openSettings(desktop, page, "tigersync");
+  await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeChecked();
 });
 
 test("Check server status opens the TigerDuck status page in the browser", async ({ desktop, page }) => {

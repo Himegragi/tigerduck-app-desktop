@@ -4,6 +4,7 @@ import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
@@ -182,7 +183,7 @@ test("a cached deadline stays openable when Moodle is offline", async ({
   await openCalendar(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Announcements", exact: true }).click();
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
 
@@ -267,7 +268,7 @@ test("the calendar restores saved public events and keeps them offline", async (
 });
 
 test("signing out preserves the public calendar and clears Moodle deadlines", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
@@ -293,8 +294,7 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   const pendingRefresh = page.evaluate(() => window.tigerDuck.refreshCalendar());
   try {
     await requested.promise;
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutInSettings(desktop, page);
     await expect(await loginScreen(page)).toBeVisible();
   } finally {
     release.resolve();

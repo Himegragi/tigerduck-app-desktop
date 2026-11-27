@@ -8,6 +8,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openFromMore } from "./fixtures/navigation";
+import { openSettings, signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -28,7 +29,7 @@ async function signInAndOpenAssignments(page: Page, showAll = true) {
 }
 
 test("TigerSync exchanges personal marks and leaves formal Moodle status intact", async ({
-  page, backendHandler, schoolHandler,
+  desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   let uploaded: unknown;
@@ -105,9 +106,9 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   phoneAssignmentId = 11;
   revision++;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Use Server", exact: true }).click();
+  const settings = await openSettings(desktop, page, "tigersync");
+  await expect(settings.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: "Use Server", exact: true }).click();
   await openFromMore(page, "Assignments");
   await assignmentFilter(page, "All").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
@@ -115,7 +116,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
 
 for (const keepLocal of [false, true]) {
   test(`assignment sync stays off until re-enabled and applies ${keepLocal ? "Use Local" : "Use Server"}`, async ({
-    page, backendHandler, schoolHandler,
+    desktop, page, backendHandler, schoolHandler,
   }) => {
     schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
     let revision = 1;
@@ -155,9 +156,8 @@ for (const keepLocal of [false, true]) {
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
     await expect(markAction(graph, "archived")).toBeVisible();
-    const settings = page.getByRole("button", { name: "Settings", exact: true });
-    await settings.click();
-    const syncAssignments = page.getByRole("switch", { name: "Assignments", exact: true });
+    const settings = await openSettings(desktop, page, "tigersync");
+    const syncAssignments = settings.getByRole("switch", { name: "Assignments", exact: true });
     await syncAssignments.click();
     await expect.poll(() => reported).toMatchObject({ cloud_sync_enabled: true, sync_assignments: false });
 
@@ -169,15 +169,15 @@ for (const keepLocal of [false, true]) {
     await markAction(graph, "").click();
     await expect(markAction(graph, "locally_completed")).toBeVisible();
     await expect(markAction(report, "")).toBeVisible();
-    await settings.click();
+    await openSettings(desktop, page, "tigersync");
     await expect(syncAssignments).not.toBeChecked();
     expect(patches).toEqual([]);
 
     await syncAssignments.click();
-    await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
     expect(patches).toEqual([]);
-    await page.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+    await settings.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
+    await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
 
     if (keepLocal) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
@@ -516,7 +516,7 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
 });
 
 test("signing out clears personal marks even while edits are being saved", async ({
-  page, backendHandler, schoolHandler,
+  desktop, page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
@@ -526,8 +526,7 @@ test("signing out clears personal marks even while edits are being saved", async
   await markAction(graph, "").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).evaluate(async (button) => {
+  await (await signOutButton(desktop, page)).evaluate(async (button) => {
     // Queue edits for Graph traversal and start sign-out in the same renderer turn.
     const writes = Array.from({ length: 12 }, () => window.tigerDuck.setAssignmentPersonalMark(11, "archived"));
     (button as HTMLButtonElement).click();

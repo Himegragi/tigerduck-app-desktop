@@ -4,8 +4,8 @@ import { featureById, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
 import "./sidebar.css";
 
-/** What the main window shows: a pinned feature, the More page, or (until it moves out) the settings page. */
-export type SidebarSelection = { kind: "feature"; id: FeatureId } | { kind: "more"; opened?: FeatureId } | { kind: "settings" };
+/** What the main window shows: a pinned feature or the More page. Settings opens its own window. */
+export type SidebarSelection = { kind: "feature"; id: FeatureId } | { kind: "more"; opened?: FeatureId };
 
 interface SidebarProps {
   pinned: readonly FeatureId[];
@@ -45,7 +45,7 @@ export function Sidebar({ pinned, selection, onSelect, onOpenSettings }: Sidebar
           })}
         </div>
         <div className="sidebar-footer">
-          {item("settings", "feature_settings", Settings, selection.kind === "settings", onOpenSettings)}
+          {item("settings", "feature_settings", Settings, false, onOpenSettings)}
         </div>
       </nav>
     </aside>

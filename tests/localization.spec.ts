@@ -69,7 +69,7 @@ test("choosing an app language updates the interface and survives a relaunch", a
   }, testInfo, { systemLanguages: ["ja-JP"], testEndpoints });
 });
 
-test("navigation and page content use the same system language", async ({ page, backendHandler }) => {
+test("navigation and page content use the same system language", async ({ desktop, page, backendHandler }) => {
   backendHandler.respond = (_request, response) => {
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ items: [], next_cursor: null }));
@@ -83,8 +83,11 @@ test("navigation and page content use the same system language", async ({ page, 
   await sidebar.getByRole("button", { name: "Mededelingen" }).click();
   await expect(page.getByText("Nog geen mededelingen")).toBeVisible();
 
+  const opened = desktop.waitForEvent("window");
   await sidebar.getByRole("button", { name: "Instellingen" }).click();
-  await expect(page.getByText("Versie", { exact: true })).toBeVisible();
+  const settings = await opened;
+  await settings.getByRole("tab", { name: "Over", exact: true }).click();
+  await expect(settings.getByText("Versie", { exact: true })).toBeVisible();
 });
 
 test.describe("a supported script in a secondary system language", () => {

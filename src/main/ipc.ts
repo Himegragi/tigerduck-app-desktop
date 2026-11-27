@@ -262,7 +262,9 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
         () => school.getSession() === session,
       );
       if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
-      return backendError ? { ...result, backendError } : result;
+      const login = backendError ? { ...result, backendError } : result;
+      windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
+      return login;
     } finally {
       signingIn = false;
     }
@@ -332,6 +334,7 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
     signingOut = clearAccount().finally(() => {
       signingOut = undefined;
     });
+    void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
     return signingOut;
   });
   handle(IPC_CHANNELS.getTigerSyncPreferences, async (...args) => {

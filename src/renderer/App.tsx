@@ -1,13 +1,13 @@
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
-import { SettingsPage } from "./features/settings/SettingsPage";
 import { defaultPinnedFeatureIds, featureById, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
+import { useSchoolAccount } from "./school-account";
 import { Sidebar, type SidebarSelection } from "./Sidebar";
 import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
 
@@ -40,16 +40,22 @@ export function App() {
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
   useWindowReturn(syncTigerSyncOnReturn);
-  useEffect(() => {
-    void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
-  }, []);
 
-  function signIn(result: SchoolLoginSuccess) {
-    setStudentId(result.studentId);
-    setSchoolLogin(result);
-    setSchoolLoginRevision((revision) => revision + 1);
-    setLoginOpen(false);
-  }
+  // Signing in or out in either window updates this one.
+  useSchoolAccount((update) => {
+    setStudentId(update.studentId);
+    if (update.kind === "signed-in") {
+      setSchoolLogin(update.login);
+      setSchoolLoginRevision((revision) => revision + 1);
+      setLoginOpen(false);
+    } else if (update.kind === "signed-out") {
+      setSchoolLogin(undefined);
+      setSelection(firstSelection());
+      setInitialAssignmentId(undefined);
+      setLoginOpen(false);
+      setDidSkipLogin(false);
+    }
+  });
 
   function select(next: SidebarSelection) {
     setInitialAssignmentId(undefined);
@@ -61,7 +67,6 @@ export function App() {
   if (studentId === null && !didSkipLogin) {
     return (
       <SchoolLoginScreen
-        onSignedIn={signIn}
         onSkip={() => {
           setSelection(selectionShowing("announcements"));
           setDidSkipLogin(true);
@@ -81,10 +86,8 @@ export function App() {
       setSelection(selectionShowing("assignments"));
     },
   };
-  const shownFeature = selection.kind === "feature" ? selection.id : selection.kind === "more" ? selection.opened : undefined;
-  const title: TranslationKey = shownFeature
-    ? featureById(shownFeature).label
-    : selection.kind === "settings" ? "feature_settings" : "feature_more";
+  const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;
+  const title: TranslationKey = shownFeature ? featureById(shownFeature).label : "feature_more";
   // A key per place keeps a feature opened inside More separate from the same feature pinned in the sidebar.
   const pageKey = `${selection.kind}-${shownFeature ?? ""}-${schoolLoginRevision}`;
 
@@ -93,21 +96,7 @@ export function App() {
       const { Page } = featureById(shownFeature);
       return <Page key={pageKey} {...pageProps} />;
     }
-    if (selection.kind === "more") return <MorePage key={pageKey} onOpen={(opened) => select({ kind: "more", opened })} />;
-    return (
-      <SettingsPage
-        key={pageKey}
-        {...pageProps}
-        onSignedOut={() => {
-          setStudentId(null);
-          setSchoolLogin(undefined);
-          setSelection(firstSelection());
-          setInitialAssignmentId(undefined);
-          setLoginOpen(false);
-          setDidSkipLogin(false);
-        }}
-      />
-    );
+    return <MorePage key={pageKey} onOpen={(opened) => select({ kind: "more", opened })} />;
   }
 
   // The page stays mounted behind the sign-in screen so Back returns to it unchanged.
@@ -118,12 +107,7 @@ export function App() {
           pinned={pinned}
           selection={selection}
           onSelect={select}
-          onOpenSettings={() => {
-            // Until account and TigerSync move into the settings window, the main window keeps
-            // their first-version page and the sidebar entry opens both.
-            select({ kind: "settings" });
-            void window.tigerDuck.openSettingsWindow().catch(() => {});
-          }}
+          onOpenSettings={() => void window.tigerDuck.openSettingsWindow().catch(() => {})}
         />
         <main aria-labelledby="page-title">
           <header className="page-header">
@@ -160,7 +144,6 @@ export function App() {
         <SchoolLoginScreen
           initialStudentId={studentId ?? undefined}
           onBack={() => setLoginOpen(false)}
-          onSignedIn={signIn}
         />
       )}
     </>
