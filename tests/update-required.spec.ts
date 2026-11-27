@@ -126,7 +126,7 @@ test("after Got it the app stays usable and later retirements do not ask again",
 
 for (const { request, retires, open } of [
   { request: "school sign-in", retires: (path: string) => path === "/v4/auth/login" },
-  // Home's Today card loads the timetable, course changes and calendar, which sends the next four requests.
+  // Home's Today card and assignment list send the next four requests right after sign-in.
   { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync") },
   { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters" },
   { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes" },
