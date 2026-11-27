@@ -80,6 +80,11 @@ async function signIn(page: Page) {
   await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await openClassTable(page);
+}
+
+async function openClassTable(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
 }
 
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
@@ -250,6 +255,7 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
+    await openClassTable(page);
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);
@@ -529,6 +535,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
   schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
+    await openClassTable(page);
     await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
