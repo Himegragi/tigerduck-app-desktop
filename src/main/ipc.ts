@@ -33,6 +33,7 @@ import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin } from "./school/school-login";
+import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
@@ -101,6 +102,8 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences);
+  registerSignOutCheckIpc(windows, new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
+    assignmentPersonalMarks, assignmentMarkSync));
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
 
   async function clearAccount() {
