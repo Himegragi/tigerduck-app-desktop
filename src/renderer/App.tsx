@@ -1,28 +1,15 @@
-import { CalendarDays, ClipboardList, House, Megaphone, Settings, Table2 } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
-import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
-import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
-import { CalendarPage } from "./features/calendar/CalendarPage";
-import { HomePage } from "./features/home/HomePage";
+import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
+import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { SettingsPage } from "./features/settings/SettingsPage";
-import { TimetablePage } from "./features/timetable/TimetablePage";
+import { defaultPinnedFeatureIds, featureById, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
+import { Sidebar, type SidebarSelection } from "./Sidebar";
 import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
-
-const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
-const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
-
-const pages = [
-  { id: "home", label: "feature_home", Icon: House, Page: HomePage },
-  { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
-  assignmentsPage,
-  { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
-  announcementsPage,
-  { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
-] as const;
 
 const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "backend-unavailable": "error_sign_in_failed",
@@ -30,9 +17,20 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "moodle-verification-failed": "error_moodle_invalid_token",
 };
 
+const pinned = defaultPinnedFeatureIds;
+
+/** Shows a feature where the sidebar has it, or inside More when it is not pinned, as the Mac app routes. */
+function selectionShowing(id: FeatureId): SidebarSelection {
+  return pinned.includes(id) ? { kind: "feature", id } : { kind: "more", opened: id };
+}
+
+function firstSelection(): SidebarSelection {
+  return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
+}
+
 export function App() {
   const messages = useMessages();
-  const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
+  const [selection, setSelection] = useState<SidebarSelection>(firstSelection);
   const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
@@ -42,7 +40,6 @@ export function App() {
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
   useWindowReturn(syncTigerSyncOnReturn);
-  const { Page } = page;
   useEffect(() => {
     void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
   }, []);
@@ -54,6 +51,11 @@ export function App() {
     setLoginOpen(false);
   }
 
+  function select(next: SidebarSelection) {
+    setInitialAssignmentId(undefined);
+    setSelection(next);
+  }
+
   if (studentId === undefined) return null;
 
   if (studentId === null && !didSkipLogin) {
@@ -61,7 +63,7 @@ export function App() {
       <SchoolLoginScreen
         onSignedIn={signIn}
         onSkip={() => {
-          setPage(announcementsPage);
+          setSelection(selectionShowing("announcements"));
           setDidSkipLogin(true);
         }}
       />
@@ -71,55 +73,74 @@ export function App() {
   const pageProps = {
     studentId,
     onLogin: () => setLoginOpen(true),
-    onSignedOut: () => {
-      setStudentId(null);
-      setSchoolLogin(undefined);
-      setPage(pages[0]);
-      setInitialAssignmentId(undefined);
-      setLoginOpen(false);
-      setDidSkipLogin(false);
-    },
     initialAssignmentId,
     assignmentFilter,
     onAssignmentFilterChange: setAssignmentFilter,
     onOpenAssignment: (id: number) => {
       setInitialAssignmentId(id);
-      setPage(assignmentsPage);
+      setSelection(selectionShowing("assignments"));
     },
   };
+  const shownFeature = selection.kind === "feature" ? selection.id : selection.kind === "more" ? selection.opened : undefined;
+  const title: TranslationKey = shownFeature
+    ? featureById(shownFeature).label
+    : selection.kind === "settings" ? "feature_settings" : "feature_more";
+  // A key per place keeps a feature opened inside More separate from the same feature pinned in the sidebar.
+  const pageKey = `${selection.kind}-${shownFeature ?? ""}-${schoolLoginRevision}`;
+
+  function page() {
+    if (shownFeature) {
+      const { Page } = featureById(shownFeature);
+      return <Page key={pageKey} {...pageProps} />;
+    }
+    if (selection.kind === "more") return <MorePage key={pageKey} onOpen={(opened) => select({ kind: "more", opened })} />;
+    return (
+      <SettingsPage
+        key={pageKey}
+        {...pageProps}
+        onSignedOut={() => {
+          setStudentId(null);
+          setSchoolLogin(undefined);
+          setSelection(firstSelection());
+          setInitialAssignmentId(undefined);
+          setLoginOpen(false);
+          setDidSkipLogin(false);
+        }}
+      />
+    );
+  }
 
   // The page stays mounted behind the sign-in screen so Back returns to it unchanged.
   return (
     <>
       <div className="app-shell" hidden={loginOpen}>
-        <aside className="sidebar">
-          <div className="app-name">{messages.app_name}</div>
-          <nav aria-label={messages.app_name}>
-            {pages.map((item) => {
-              const { id, label, Icon } = item;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-current={page.id === id ? "page" : undefined}
-                  onClick={() => {
-                    setInitialAssignmentId(undefined);
-                    setPage(item);
-                    // Until account and TigerSync move into the settings window, the main window keeps
-                    // their first-version page and the sidebar entry opens both.
-                    if (id === "settings") void window.tigerDuck.openSettingsWindow().catch(() => {});
-                  }}
-                >
-                  <Icon size={19} aria-hidden="true" />
-                  {messages[label]}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+        <Sidebar
+          pinned={pinned}
+          selection={selection}
+          onSelect={select}
+          onOpenSettings={() => {
+            // Until account and TigerSync move into the settings window, the main window keeps
+            // their first-version page and the sidebar entry opens both.
+            select({ kind: "settings" });
+            void window.tigerDuck.openSettingsWindow().catch(() => {});
+          }}
+        />
         <main aria-labelledby="page-title">
           <header className="page-header">
-            <h1 id="page-title">{messages[page.label]}</h1>
+            <div className="page-title">
+              {selection.kind === "more" && selection.opened && (
+                <button
+                  type="button"
+                  className="page-back"
+                  aria-label={messages.action_back}
+                  title={messages.action_back}
+                  onClick={() => select({ kind: "more" })}
+                >
+                  <ChevronLeft size={20} aria-hidden="true" />
+                </button>
+              )}
+              <h1 id="page-title">{messages[title]}</h1>
+            </div>
             {studentId && (
               <span className="school-login-status" role="status">
                 {messages.desktop_settings_signed_in_ntust}
@@ -132,7 +153,7 @@ export function App() {
           {studentId && backendError && (
             <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
           )}
-          <Page key={schoolLoginRevision} {...pageProps} />
+          {page()}
         </main>
       </div>
       {loginOpen && (

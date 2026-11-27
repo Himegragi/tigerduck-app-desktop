@@ -1,14 +1,15 @@
 import { expect, test } from "./fixtures/network";
+import { openFromMore } from "./fixtures/navigation";
 import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
-test("五個頁面可透過側邊欄切換", async ({ page }) => {
+test("側邊欄的頁面可以互相切換", async ({ page }) => {
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await expect(page.getByRole("heading", { name: "公告" })).toBeVisible();
 
-  for (const name of ["作業", "行事曆", "公告", "設定", "課表"]) {
+  for (const name of ["首頁", "行事曆", "公告", "設定", "課表"]) {
     const item = sidebar.getByRole("button", { name });
     await item.click();
     await expect(item).toHaveAttribute("aria-current", "page");
@@ -28,7 +29,8 @@ test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ pa
   ];
 
   for (const [name, message] of features) {
-    await sidebar.getByRole("button", { name }).click();
+    if (name === "作業") await openFromMore(page, name);
+    else await sidebar.getByRole("button", { name }).click();
     await expect(explanation).toBeVisible();
     await expect(page.getByText(message, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "登入", exact: true }).click();
