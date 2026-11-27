@@ -1,5 +1,6 @@
 import { CookieJar } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
+import { schoolFetch } from "./school-fetch";
 import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
@@ -93,14 +94,8 @@ export class SchoolHttp {
       throw new SchoolRequestError();
     }
 
-    // Loopback fixtures receive requests for the same paths. Redirect and cookie rules
-    // still operate on logical school origins, including Secure and domain attributes.
-    const target = this.testOrigin ? new URL(this.testOrigin) : url;
-    if (this.testOrigin) {
-      target.pathname = url.pathname;
-      target.search = url.search;
-    }
-
+    // Redirect and cookie rules operate on logical school origins, including Secure and
+    // domain attributes, even when a test build sends the request to a fake server.
     const headers = new Headers({
       accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "accept-language": "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7",
@@ -115,13 +110,13 @@ export class SchoolHttp {
 
     let response: Response;
     try {
-      response = await fetch(target, {
+      response = await schoolFetch(url, {
         method: form ? "POST" : "GET",
         headers,
         body: form?.fields,
         redirect: "manual",
         signal,
-      });
+      }, this.testOrigin);
     } catch {
       throw new SchoolRequestError("unreachable");
     }

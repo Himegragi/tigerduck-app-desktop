@@ -6,6 +6,7 @@ import { basename, extname, join, toNamespacedPath } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { AssignmentAttachment } from "../../shared/assignments";
 import type { PersonalCaches } from "../personal-caches";
+import { schoolFetch } from "../school/school-fetch";
 import { moodleOrigin } from "../school/school-http";
 
 export interface StoredAttachment extends AssignmentAttachment {
@@ -70,7 +71,7 @@ export class AssignmentAttachments {
   private readonly pending = new Set<Promise<unknown>>();
   private account = new AbortController();
 
-  constructor(personalCaches: PersonalCaches, private readonly schoolOrigin = moodleOrigin) {
+  constructor(personalCaches: PersonalCaches, private readonly testSchoolOrigin: string | undefined) {
     this.directory = personalCaches.registerDirectory("attachments", async () => {
       this.account.abort();
       this.account = new AbortController();
@@ -130,12 +131,12 @@ export class AssignmentAttachments {
     const directory = join(this.directory, basename(staging));
     const path = join(directory, filename);
     try {
-      const response = await fetch(new URL(attachment.path, this.schoolOrigin), {
+      const response = await schoolFetch(new URL(attachment.path, moodleOrigin), {
         method: "POST",
         body: new URLSearchParams({ token }),
         redirect: "error",
         signal,
-      });
+      }, this.testSchoolOrigin);
       const served = mimeType(response.headers.get("content-type"));
       const expected = attachment.mimeType === "document/unknown" ? "" : attachment.mimeType;
       const isFile = served === expected || (served !== "text/html" && served !== "application/json");

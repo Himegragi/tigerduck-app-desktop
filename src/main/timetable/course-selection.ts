@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { isWeekday, type ClassMeeting, type TimetableCourse } from "../../shared/timetable";
-import { schoolSourceUrl } from "../network-endpoints";
+import { schoolFetch } from "../school/school-fetch";
 import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
 const queryCourseOrigin = "https://querycourse.ntust.edu.tw";
@@ -98,14 +98,13 @@ export class CourseQuery {
   }
 
   private async request(path: string, body?: Record<string, string | number>): Promise<unknown[]> {
-    const url = schoolSourceUrl(new URL(path, queryCourseOrigin).href, this.testOrigin)!;
-    const response = await fetch(url, {
+    const response = await schoolFetch(new URL(path, queryCourseOrigin), {
       method: body ? "POST" : "GET",
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
-    }).catch(() => { throw new SchoolRequestError("unreachable"); });
+    }, this.testOrigin).catch(() => { throw new SchoolRequestError("unreachable"); });
     if (!response.ok) throw new Error("QueryCourse request failed");
     const value: unknown = await response.json();
     if (!Array.isArray(value)) throw new Error("Invalid QueryCourse response");
