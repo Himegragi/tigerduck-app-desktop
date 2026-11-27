@@ -76,3 +76,60 @@ test("Sign out asks first when a mark is not synced with TigerSync, and Cancel k
   await expect(await loginScreen(page)).toHaveCount(0);
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
 });
+
+test("confirming Sign out signs out and deletes the marks TigerSync did not hold", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  backendHandler.respond = fakeTigerSync().respond;
+  await signInWithTigerSyncOff(page);
+  await markComplete(page, "Graph traversal");
+
+  const signOut = await signOutButton(desktop, page);
+  const settings = signOut.page();
+  await signOut.click();
+  const alert = settings.getByRole("alertdialog", { name: "Sign out", exact: true });
+  await alert.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(settings.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
+
+  await signInWithTigerSyncOff(page);
+  await expect(upcomingAssignments(page).getByRole("button", { name: /^Graph traversal/ })).toBeVisible();
+});
+
+test("Sign out signs out at once when TigerSync holds every mark", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  const tigerSync = fakeTigerSync();
+  backendHandler.respond = tigerSync.respond;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await markComplete(page, "Graph traversal");
+  await expect.poll(() => tigerSync.sent).toEqual(["locally_completed"]);
+  // The mark counts as synced once TigerSync's reply is saved.
+  await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
+
+  const signOut = await signOutButton(desktop, page);
+  const settings = signOut.page();
+  await signOut.click();
+  await expect(await loginScreen(page)).toBeVisible();
+  await expect(settings.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("Sign out signs out at once when nothing was changed with TigerSync off", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeAssignmentSchool();
+  backendHandler.respond = fakeTigerSync().respond;
+  await signInWithTigerSyncOff(page);
+  await expect(upcomingAssignments(page).getByRole("button", { name: /^Graph traversal/ })).toBeVisible();
+
+  const signOut = await signOutButton(desktop, page);
+  const settings = signOut.page();
+  await signOut.click();
+  await expect(await loginScreen(page)).toBeVisible();
+  await expect(settings.getByText("Not signed in", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+});
