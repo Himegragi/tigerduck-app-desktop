@@ -141,6 +141,7 @@ export const translationKeys = [
   "password_show",
   "school_mail_attachments",
   "settings_account_ntust_system",
+  "settings_api_endpoint_effective_title",
   "settings_language",
   "settings_section_about",
   "settings_section_account",

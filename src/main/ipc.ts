@@ -12,7 +12,8 @@ import { accountCacheKey } from "./account-cache-key";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
-import { BackendHttp, productionBackendOrigin } from "./backend-http";
+import type { BackendEndpoint } from "./backend-endpoint";
+import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
@@ -41,10 +42,10 @@ import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings"
 
 const tigerDuckWebsite = "https://tigerduck.app";
 
-export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization) {
+export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization, backendEndpoint: BackendEndpoint) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
-  const backendHttp = new BackendHttp(() => endpoints.backend ?? productionBackendOrigin);
+  const backendHttp = new BackendHttp(() => backendEndpoint.root());
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
@@ -131,6 +132,10 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
   handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();
+  });
+  handle(IPC_CHANNELS.getBackendEndpoint, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid backend endpoint request");
+    return backendEndpoint.state();
   });
   handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
