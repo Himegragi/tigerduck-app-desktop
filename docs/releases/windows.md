@@ -48,10 +48,10 @@ flowchart LR
 
 The feed defaults to the proposed public repository's `releases/latest/download/` URL. To use another HTTPS feed, pass its base URL to the packaging command. The URL is embedded in the package.
 
-Without a usable cached blockmap, Windows updates from `releases/latest/download/` always fall back to a full download because `Provider.getBlockMapFiles` in electron-updater 6.8.12 resolves the installed version's blockmap under the same feed URL, which serves only the newest release's assets, so a differential download in this case requires attaching the installed version's blockmap to the new release.
-
 ```powershell
 npm run package:win -- nsis:x64 --config.publish.url=https://updates.example.org/desktop/
 ```
+
+Without a usable cached blockmap, Windows updates from `releases/latest/download/` fall back to a full download. electron-updater 6.8.12 (`Provider.getBlockMapFiles`) requests the installed version's blockmap under the same feed URL, and that URL serves only the newest release's assets. A differential download in this case needs the installed version's blockmap attached to the new release.
 
 To verify the update flow on a native Windows runner, run `npm run build` followed by `node tests/packaged-updates.mjs`. The test uses unsigned installers, a temporary install directory, and the real `%LOCALAPPDATA%` NSIS updater cache under a unique package name. A loopback feed serves both blockmaps for the differential case and returns 404 for the old blockmap in the full-download case, matching the production `releases/latest/download/` feed. Both cases reuse the same two built packages.
