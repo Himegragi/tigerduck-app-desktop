@@ -12,7 +12,7 @@ export function BulletinMetadata({ bulletin, publisherLabels, showTime = false }
 
   const dateFormatter = new Intl.DateTimeFormat(locale, showTime
     ? { timeZone: "Asia/Taipei", dateStyle: "medium", timeStyle: "short" }
-    : { timeZone: "Asia/Taipei", year: "numeric", month: "numeric", day: "numeric" });
+    : { timeZone: "Asia/Taipei", month: "short", day: "numeric" });
 
   return (
     <span className="bulletin-metadata">
