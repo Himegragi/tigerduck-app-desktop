@@ -16,7 +16,7 @@ function bulletin(id: number, title: string, summary: string | null, postedAt = 
     content_tags: [],
     importance: "normal",
     summary,
-    source_url: null,
+    source_url: `https://bulletin.ntust.edu.tw/p/bulletin-${id}`,
     posted_at: postedAt,
     is_deleted: false,
     source: "manual",
@@ -55,4 +55,24 @@ test("公告列表每則顯示摘要，過長時只顯示兩行", async ({ page 
   expect(clampedHeight).toBeGreaterThan(oneLineHeight * 1.5);
   expect(clampedHeight).toBeLessThan(oneLineHeight * 2.5);
   expect(await clamped.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+});
+
+test("公告內容以台北時間顯示發布日期與時分", async ({ page }) => {
+  await skipStartupLogin(page);
+  await page.getByRole("button", { name: /短摘要公告/ }).click();
+  const article = page.getByRole("region", { name: "短摘要公告" }).getByRole("article");
+  await expect(article).toContainText("公告內文", { timeout: 3000 });
+  await expect(article.locator("time")).toHaveText("2026年11月26日 下午2:05");
+});
+
+test.describe("English bulletin publish time", () => {
+  test.use({ systemLanguages: ["en-US"] });
+
+  test("the bulletin shows its publish date and time in Taipei", async ({ page }) => {
+    await skipStartupLogin(page, "Skip for now");
+    await page.getByRole("button", { name: /短摘要公告/ }).click();
+    const article = page.getByRole("region", { name: "短摘要公告" }).getByRole("article");
+    await expect(article).toContainText("公告內文", { timeout: 3000 });
+    await expect(article.locator("time")).toHaveText(/^Nov 26, 2026, 2:05\sPM$/);
+  });
 });
