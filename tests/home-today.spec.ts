@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { RequestListener } from "node:http";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -122,6 +123,68 @@ test("the Today card applies today's cancellations, room changes and time change
 
   await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
   await expect(rows.first()).toHaveText(/^08:30\s*Software Engineering\s*IB-502\s*NOW$/);
+});
+
+/** A school calendar whose only event is on another day, so the academic calendar alone decides class days. */
+function withSchoolCalendar(school: RequestListener): RequestListener {
+  const calendarPage = "/p/404-1048-78935.php";
+  const calendarFile = "/var/file/48/1048/img/calendar.ics";
+  return (request, response) => {
+    if (request.url === calendarPage) {
+      const [year, month] = new Intl.DateTimeFormat("sv-SE", {
+        year: "numeric", month: "2-digit", timeZone: "Asia/Taipei",
+      }).format().split("-").map(Number);
+      const schoolYear = year - (month >= 8 ? 1911 : 1912);
+      return response.writeHead(200, { "content-type": "text/html" })
+        .end(`<a href="..${calendarFile}">${schoolYear} Calendar</a>`);
+    }
+    if (request.url === calendarFile) {
+      return response.writeHead(200, { "content-type": "text/calendar" })
+        .end([
+          "BEGIN:VCALENDAR", "VERSION:2.0",
+          "BEGIN:VEVENT", "UID:registration", "SUMMARY:Registration",
+          "DTSTART;VALUE=DATE:20260216", "DTEND;VALUE=DATE:20260217", "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n"));
+    }
+    return school(request, response);
+  };
+}
+
+test("the Today card says there are no classes on a holiday, outside the term and on a day without classes", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = withSchoolCalendar(fakeTimetable("Software Engineering"));
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url === "/links/ntust-calendar") {
+      return response.writeHead(307, { location: "https://www.academic.ntust.edu.tw/p/404-1048-78935.php" }).end();
+    }
+    if (request.url !== "/v4/calendar/semesters") return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      revision: 1,
+      semesters: [{ code: timetableSemester, start: "2026-02-16", end: "2026-06-30" }],
+      holidays: [{ id: 7, name_zh: "和平紀念日補假", name_en: "Peace Memorial Day", start: monday, end: monday }],
+    }));
+  });
+  await page.clock.setFixedTime(`${monday}T07:00:00+08:00`);
+  await signIn(page);
+
+  const card = todayCard(page);
+  const noClasses = card.getByText("No classes today", { exact: true });
+  await expect(noClasses).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(0);
+
+  await reopenHomeAt(page, "2026-03-09T07:00:00+08:00");
+  await expect(card.getByRole("listitem")).toHaveText([/^08:10\s*Software Engineering$/]);
+  await expect(noClasses).toHaveCount(0);
+
+  await reopenHomeAt(page, "2026-03-11T07:00:00+08:00");
+  await expect(noClasses).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(0);
+
+  await reopenHomeAt(page, "2026-07-06T07:00:00+08:00");
+  await expect(noClasses).toBeVisible();
+  await expect(card.getByRole("listitem")).toHaveCount(0);
 });
 
 test.describe("Traditional Chinese", () => {

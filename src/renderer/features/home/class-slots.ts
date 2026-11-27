@@ -1,3 +1,4 @@
+import type { CalendarEvent } from "../../../shared/calendar";
 import type { CourseChange } from "../../../shared/course-changes";
 import { periods, weekdays, type Timetable, type Weekday } from "../../../shared/timetable";
 
@@ -125,4 +126,22 @@ export function classSlotsOn(day: string, timetable: Timetable, changes: CourseC
     const dayChanges = newestFirst.filter((change) => change.course_no === course.courseNo);
     return runs(dayPeriods).flatMap((run) => meetingSlots(course.courseNo, day, run, dayChanges));
   }).sort((a, b) => a.start.getTime() - b.start.getTime());
+}
+
+/**
+ * Whether the school holds classes on `day`, as the Mac app's `QuietDayCalendar` decides: the day
+ * falls in a term (any day does while no term is known) and no holiday covers it.
+ */
+export function isClassDay(day: string, events: CalendarEvent[]): boolean {
+  const terms = new Map<string, { start?: string; end?: string }>();
+  for (const event of events) {
+    if (event.source !== "semester") continue;
+    const term = terms.get(event.term) ?? {};
+    term[event.boundary] = event.start;
+    terms.set(event.term, term);
+  }
+  const spans = [...terms.values()].filter((term) => term.start && term.end);
+  const inSession = !spans.length || spans.some((term) => term.start! <= day && day <= term.end!);
+  const holiday = events.some((event) => event.source === "holiday" && event.start <= day && day <= event.end);
+  return inSession && !holiday;
 }

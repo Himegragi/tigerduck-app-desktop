@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import type { CalendarEvent } from "../../../shared/calendar";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { Timetable, TimetableRefresh } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
 import { useCourseChanges } from "../timetable/useCourseChanges";
-import { classSlotsOn, type ClassSlot } from "./class-slots";
+import { classSlotsOn, isClassDay, type ClassSlot } from "./class-slots";
 
 export interface HomeClass extends ClassSlot {
   name: string;
@@ -24,6 +25,7 @@ export function useHomeCourses(): HomeCourses {
   const [timetable, setTimetable] = useState<Timetable>();
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const changes = useCourseChanges(0);
+  const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -45,10 +47,23 @@ export function useHomeCourses(): HomeCourses {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const cached = await window.tigerDuck.getCachedCalendar().catch(() => undefined);
+      if (!active) return;
+      if (cached) setCalendar(cached.data);
+      const result = await window.tigerDuck.refreshCalendar().catch(() => undefined);
+      if (active && result?.ok) setCalendar(result.snapshot.data);
+    }
+    void load();
+    return () => { active = false; };
+  }, []);
+
   return {
     known: Boolean(timetable),
     classesOn(day) {
-      if (!timetable) return [];
+      if (!timetable || !isClassDay(day, calendar)) return [];
       const dayChanges = changes?.term === timetable.semester ? changes.changes : [];
       return classSlotsOn(day, timetable, dayChanges).map((slot) => {
         const override = overrides?.[courseOverrideKey(timetable.semester, slot.courseNo)];
