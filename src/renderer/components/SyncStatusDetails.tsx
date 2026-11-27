@@ -30,23 +30,6 @@ function ageText(messages: Messages, locale: string, syncedAt: string | null | u
   return messages.sync_status_days_ago_short.replace(/%(?:1\$)?d/, number.format(Math.floor(hours / 24)));
 }
 
-/**
- * Whether the signed-in student has TigerSync on, read while the details are open and again on every
- * status change, since switching it in Settings asks TigerSync to sync. Unknown until read.
- */
-function useTigerSyncEnabled(open: boolean, status: SyncStatus | undefined) {
-  const [enabled, setEnabled] = useState<boolean>();
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    void window.tigerDuck.getTigerSyncPreferences().then((preferences) => {
-      if (active) setEnabled(preferences.cloud_sync_enabled);
-    }, () => {});
-    return () => { active = false; };
-  }, [open, status]);
-  return enabled;
-}
-
 interface SyncStatusDetailsProps {
   /** The popover's id, which the dot names as its target. */
   id: string;
@@ -55,14 +38,17 @@ interface SyncStatusDetailsProps {
   services: readonly SyncService[];
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
+  /** Whether the student has TigerSync on; undefined until read. */
+  tigerSyncEnabled: boolean | undefined;
   onOpenChange: (open: boolean) => void;
 }
 
-export function SyncStatusDetails({ id, status, services, lastSyncedAt, onOpenChange }: SyncStatusDetailsProps) {
+export function SyncStatusDetails({
+  id, status, services, lastSyncedAt, tigerSyncEnabled, onOpenChange,
+}: SyncStatusDetailsProps) {
   const { messages, locale } = useLocalization();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const tigerSyncEnabled = useTigerSyncEnabled(open, status);
 
   // The Mac popover re-renders its age text every 30 seconds.
   useEffect(() => {

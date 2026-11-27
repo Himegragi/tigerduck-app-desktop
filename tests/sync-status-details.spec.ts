@@ -99,6 +99,30 @@ test("with TigerSync off, a reachable TigerSync server reads Minimal until Tiger
   await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: OK", "Last updated: Just now"]);
 });
 
+test("with TigerSync off, Announcements' dot reads Minimal like its only row until TigerSync is turned on", async ({
+  desktop, page,
+}) => {
+  const login = await loginScreen(page);
+  await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
+  await signIn(page);
+  const status = page.getByRole("button", { name: "Sync status" });
+  // Home also lists Moodle, so its dot keeps the summary.
+  await expect(status).toHaveAccessibleDescription("OK");
+
+  await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Announcements");
+  await expect(status).toHaveAccessibleDescription("Minimal");
+  await openDetails(page);
+  await expect.poll(() => rows(page)).toEqual(["TigerSync: Minimal", "Last updated: Never updated"]);
+  await page.keyboard.press("Escape");
+
+  const settings = await openSettings(desktop, page, "tigersync");
+  await settings.getByRole("switch", { name: "Sync course information" }).click();
+  await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeChecked();
+  await page.bringToFront();
+  await expect(status).toHaveAccessibleDescription("OK");
+});
+
 test("with TigerSync off, an unreachable TigerSync server still reads Failed", async ({ page, backendHandler }) => {
   backendHandler.respond = fakeTigerSync({ failure: 500 }, fakeTeachingTerm);
   const login = await loginScreen(page);

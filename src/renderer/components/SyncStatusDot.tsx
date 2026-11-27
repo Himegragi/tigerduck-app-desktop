@@ -19,6 +19,23 @@ function summary(status: SyncStatus | undefined, services: readonly SyncService[
   return states.includes("ok") ? "ok" : "unknown";
 }
 
+/**
+ * Whether the signed-in student has TigerSync on, read while `needed` and again on every status change,
+ * since switching it in Settings asks TigerSync to sync. Unknown until read.
+ */
+function useTigerSyncEnabled(needed: boolean, status: SyncStatus | undefined) {
+  const [enabled, setEnabled] = useState<boolean>();
+  useEffect(() => {
+    if (!needed) return;
+    let active = true;
+    void window.tigerDuck.getTigerSyncPreferences().then((preferences) => {
+      if (active) setEnabled(preferences.cloud_sync_enabled);
+    }, () => {});
+    return () => { active = false; };
+  }, [needed, status]);
+  return enabled;
+}
+
 interface SyncStatusDotProps {
   status: SyncStatus | undefined;
   /** The servers this page depends on, which decide the dot's colour. */
@@ -34,6 +51,11 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
   const [dimmed, setDimmed] = useState(false);
   const syncing = status?.syncing ?? false;
   const state = summary(status, services);
+  // Mac's minimal sync: with TigerSync off, a reachable TigerSync server reads Minimal, and so does
+  // the dot when that is the only server the page depends on.
+  const onlyTigerSync = services.every((service) => service === "tigerSync");
+  const tigerSyncEnabled = useTigerSyncEnabled(open || onlyTigerSync, status);
+  const minimal = onlyTigerSync && tigerSyncEnabled === false && state === "ok";
 
   // Restarts on every change the Mac dot restarts on; it never dims while syncing or open.
   useEffect(() => {
@@ -43,7 +65,7 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
     return () => window.clearTimeout(timer);
   }, [open, syncing, state]);
 
-  const text = syncing ? messages.sync_status_syncing : {
+  const text = syncing ? messages.sync_status_syncing : minimal ? messages.sync_status_minimal : {
     ok: messages.sync_status_ok,
     failed: messages.sync_status_failed,
     unknown: messages.bulletin_push_status_unknown,
@@ -67,7 +89,7 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
           : <span className="sync-status-mark" data-state={state} aria-hidden="true" />}
       </button>
       <SyncStatusDetails id={popover} status={status} services={services} lastSyncedAt={lastSyncedAt}
-        onOpenChange={setOpen} />
+        tigerSyncEnabled={tigerSyncEnabled} onOpenChange={setOpen} />
     </>
   );
 }
