@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CourseChanges } from "../../../shared/course-changes";
+import { useGlobalRefresh } from "../../global-refresh";
 import { useWindowReturn } from "../../window-return";
 
-export function useCourseChanges(requestNumber: number) {
+export function useCourseChanges() {
   const [feed, setFeed] = useState<CourseChanges>();
   const latest = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (refreshing = window.tigerDuck.refreshCourseChanges()) => {
     const request = ++latest.current;
-    const fresh = await window.tigerDuck.refreshCourseChanges().catch(() => undefined);
+    const fresh = await refreshing.catch(() => undefined);
     if (request === latest.current && fresh) setFeed(fresh);
   }, []);
   useEffect(() => {
@@ -23,8 +24,9 @@ export function useCourseChanges(requestNumber: number) {
       active = false;
       latest.current++;
     };
-  }, [requestNumber, refresh]);
-  // Like the Mac app, returning to the window always checks the public course-change feed.
+  }, [refresh]);
+  // Like the Mac app, returning to the window and a global refresh always check the public course-change feed.
   useWindowReturn(useCallback(() => void refresh(), [refresh]));
+  useGlobalRefresh(useCallback(({ courseChanges }) => void refresh(courseChanges), [refresh]));
   return feed;
 }

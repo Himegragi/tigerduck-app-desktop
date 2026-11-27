@@ -48,6 +48,13 @@ const schoolCalendar: RequestListener = (request, response) => {
     ].join("\r\n"));
     return;
   }
+  // The class table, which the calendar's status dot also covers.
+  if (request.url === "/QueryCourse/api//courses") {
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+      { CourseNo: "CS100001", Semester: "1152", CourseName: "Algorithms", Node: "M1", ClassRoomNo: "TR-501" },
+    ]));
+    return;
+  }
   void assignmentSchool(request, response);
 };
 
@@ -238,10 +245,16 @@ test("the calendar restores saved public events and keeps them offline", async (
 
   const pending = new Set<ServerResponse>();
   let offline = false;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  const unreachable: RequestListener = (request, response) => {
     if (offline) request.socket.destroy();
     else pending.add(response);
-  });
+  };
+  backendHandler.respond = withFakeTigerDuckLogin(unreachable);
+  // Course selection is out of reach too, so the class table fails along with TigerSync.
+  schoolHandler.respond = (request, response) => {
+    if (/^\/(ChooseList|QueryCourse)\//.test(request.url ?? "")) unreachable(request, response);
+    else schoolCalendar(request, response);
+  };
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
@@ -266,10 +279,13 @@ test("the calendar restores saved public events and keeps them offline", async (
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await page.keyboard.press("Escape");
 
-      backendHandler.respond = holidayFeed("Rescheduled campus holiday");
+      // Refresh updates everything, so once every server answers again the dot is back to OK.
+      backendHandler.respond = fakeTigerSync({}, holidayFeed("Rescheduled campus holiday"));
+      schoolHandler.respond = schoolCalendar;
       await refresh.click();
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
       await expect(refresh).toBeEnabled();
+      await expect(status).toHaveAccessibleDescription("OK");
       await status.click();
       await expect(notice).toHaveCount(0);
     }, testInfo, options);
