@@ -6,7 +6,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
-import { fakeTigerSync } from "./fixtures/tigersync";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { switchAwayAndBack } from "./fixtures/window-return";
 
 // How the app fetches Moodle assignments, seen through Home's assignment list.
@@ -127,7 +127,7 @@ test("assignments combine the cached school roster and live Moodle courses durin
 test("Home keeps the saved assignments while Moodle is offline and updates them when it is reachable again", async ({
   page, backendHandler, schoolHandler,
 }) => {
-  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
@@ -163,7 +163,7 @@ test("Home keeps the saved assignments while Moodle is offline and updates them 
 test("signing out clears the assignments Home saved, so the next student never sees them", async ({
   desktop, page, backendHandler, schoolHandler,
 }) => {
-  backendHandler.respond = fakeTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
   const live = fakeAssignmentSchool();
   schoolHandler.respond = live;
   await signInToSchool(page);
