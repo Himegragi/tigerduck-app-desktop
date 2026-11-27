@@ -6,7 +6,8 @@ import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { SettingsPage } from "./features/settings/SettingsPage";
-import { defaultPinnedFeatureIds, featureById, type FeatureId } from "./feature-registry";
+import { useDeviceSettings } from "./device-settings";
+import { featureById, pinnedFeatureIds, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
 import { Sidebar, type SidebarSelection } from "./Sidebar";
 import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
@@ -17,20 +18,20 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "moodle-verification-failed": "error_moodle_invalid_token",
 };
 
-const pinned = defaultPinnedFeatureIds;
-
 /** Shows a feature where the sidebar has it, or inside More when it is not pinned, as the Mac app routes. */
-function selectionShowing(id: FeatureId): SidebarSelection {
+function selectionShowing(id: FeatureId, pinned: readonly FeatureId[]): SidebarSelection {
   return pinned.includes(id) ? { kind: "feature", id } : { kind: "more", opened: id };
 }
 
-function firstSelection(): SidebarSelection {
+function firstSelection(pinned: readonly FeatureId[]): SidebarSelection {
   return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
 }
 
 export function App() {
   const messages = useMessages();
-  const [selection, setSelection] = useState<SidebarSelection>(firstSelection);
+  const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
+  const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
+  const [chosenSelection, setSelection] = useState<SidebarSelection>();
   const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
@@ -56,14 +57,19 @@ export function App() {
     setSelection(next);
   }
 
-  if (studentId === undefined) return null;
+  if (studentId === undefined || !sidebarFeatures) return null;
+  if (!chosenSelection) {
+    setSelection(firstSelection(pinned));
+    return null;
+  }
+  const selection = chosenSelection;
 
   if (studentId === null && !didSkipLogin) {
     return (
       <SchoolLoginScreen
         onSignedIn={signIn}
         onSkip={() => {
-          setSelection(selectionShowing("announcements"));
+          setSelection(selectionShowing("announcements", pinned));
           setDidSkipLogin(true);
         }}
       />
@@ -78,7 +84,7 @@ export function App() {
     onAssignmentFilterChange: setAssignmentFilter,
     onOpenAssignment: (id: number) => {
       setInitialAssignmentId(id);
-      setSelection(selectionShowing("assignments"));
+      setSelection(selectionShowing("assignments", pinned));
     },
   };
   const shownFeature = selection.kind === "feature" ? selection.id : selection.kind === "more" ? selection.opened : undefined;
@@ -101,7 +107,7 @@ export function App() {
         onSignedOut={() => {
           setStudentId(null);
           setSchoolLogin(undefined);
-          setSelection(firstSelection());
+          setSelection(firstSelection(pinned));
           setInitialAssignmentId(undefined);
           setLoginOpen(false);
           setDidSkipLogin(false);

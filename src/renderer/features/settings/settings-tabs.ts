@@ -4,6 +4,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { AboutSettings } from "./about/AboutSettings";
 import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
+import { SidebarSettings } from "./sidebar/SidebarSettings";
 
 export interface SettingsTab {
   id: string;
@@ -18,7 +19,7 @@ export interface SettingsTab {
 export const settingsTabs: readonly SettingsTab[] = [
   { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings] },
   { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings] },
-  { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [] },
+  { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [SidebarSettings] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [] },
   { id: "tigersync", label: "cloud_sync_title", Icon: CloudSync, sections: [] },
   { id: "other", label: "settings_section_other_settings", Icon: CircleEllipsis, sections: [] },

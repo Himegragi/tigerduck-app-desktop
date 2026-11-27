@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import {
   deviceSettingValidators,
+  deviceSettingsAtLaunch,
   deviceSettingsFrom,
   isDeviceSettingKey,
   type DeviceSettings,
@@ -36,7 +37,7 @@ export class DeviceSettingsStore {
       console.error("Unable to read the device settings", error);
       return undefined;
     });
-    return new DeviceSettingsStore(file, deviceSettingsFrom(stored?.data ?? {}));
+    return new DeviceSettingsStore(file, deviceSettingsAtLaunch(stored?.data ?? {}));
   }
 
   get(): DeviceSettings {
@@ -49,9 +50,10 @@ export class DeviceSettingsStore {
     }
     let saved: StoredSettings = {};
     await this.file.update((stored) => (saved = { ...stored, [key]: value }));
+    // Only the changed setting takes its saved value: the others keep what this launch started with.
     const previous = this.current;
-    this.current = deviceSettingsFrom(saved);
-    if (Object.entries(this.current).some(([name, setting]) => previous[name as keyof DeviceSettings] !== setting)) {
+    this.current = { ...previous, [key]: deviceSettingsFrom(saved)[key] };
+    if (JSON.stringify(this.current[key]) !== JSON.stringify(previous[key])) {
       this.listeners.forEach((listener) => listener(this.current));
     }
     return this.current;
