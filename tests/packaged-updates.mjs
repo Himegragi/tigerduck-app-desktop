@@ -20,6 +20,7 @@ assert(windows || appImage, "Run on a supported native desktop architecture.");
 const exec = promisify(execFile);
 const scratch = await mkdtemp(join(tmpdir(), "tigerduck-updates-"));
 const productName = `TigerDuck-Update-Test-${basename(scratch).split("-").at(-1)}`;
+const packageName = productName.toLowerCase();
 const installDir = join(scratch, "installed");
 const oldVersion = "1.0.0";
 const newVersion = "1.0.1";
@@ -34,9 +35,9 @@ const uninstaller = join(installDir, `Uninstall ${productName}.exe`);
 
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-if (windows) {
-  env.LOCALAPPDATA = join(scratch, "local-app-data");
-} else {
+// Use NSIS's real installer cache with a unique package name for this run.
+const nsisCache = windows ? join(env.LOCALAPPDATA, `${packageName}-updater`) : null;
+if (appImage) {
   // Use Xvfb's X11 display even when WSLg exports a Wayland socket.
   if (env.DISPLAY) delete env.WAYLAND_DISPLAY;
   env.APPIMAGE_EXTRACT_AND_RUN ??= "1";
@@ -44,6 +45,9 @@ if (windows) {
 }
 
 let serveUpdate = false;
+const servedBlockmaps = new Set();
+let servedRange = false;
+let requestedFullArtifact = false;
 const { promise: failedCheck, resolve: finishCheck } = Promise.withResolvers();
 const server = createServer((request, response) => {
   void (async () => {
@@ -54,17 +58,39 @@ const server = createServer((request, response) => {
         finishCheck();
         return;
       }
-    } else if (path === `/${artifact(newVersion)}` && request.headers.range) {
-      // Exercise the full-download fallback when the host cannot serve a range.
-      response.writeHead(416).end();
-      return;
-    } else if (path !== `/${artifact(newVersion)}`) {
+    }
+
+    const isUpdateArtifact = path === `/${artifact(newVersion)}`;
+    const isOldBlockmap = windows && path === `/${artifact(oldVersion)}.blockmap`;
+    const isNewBlockmap = windows && path === `/${artifact(newVersion)}.blockmap`;
+    if (path !== `/${manifest}` && !isUpdateArtifact && !isOldBlockmap && !isNewBlockmap) {
       response.writeHead(404).end();
       return;
     }
 
-    const file = join(nextBuild, basename(path));
-    response.writeHead(200, { "Content-Length": (await stat(file)).size });
+    const file = join(isOldBlockmap ? currentBuild : nextBuild, basename(path));
+    const { size } = await stat(file);
+    if (isUpdateArtifact && request.headers.range) {
+      // Both packaging configs use single byte ranges for differential updates.
+      const match = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range);
+      const start = Number(match?.[1]);
+      const end = Number(match?.[2]);
+      if (!match || start > end || end >= size) {
+        response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+        return;
+      }
+      response.writeHead(206, {
+        "Content-Length": end - start + 1,
+        "Content-Range": `bytes ${start}-${end}/${size}`,
+      });
+      servedRange = true;
+      createReadStream(file, { start, end }).on("error", () => response.destroy()).pipe(response);
+      return;
+    }
+
+    response.writeHead(200, { "Content-Length": size });
+    if (isOldBlockmap || isNewBlockmap) servedBlockmaps.add(path);
+    if (isUpdateArtifact) requestedFullArtifact = true;
     createReadStream(file).on("error", () => response.destroy()).pipe(response);
   })().catch((error) => response.destroy(error));
 });
@@ -81,7 +107,7 @@ async function packageVersion(version, output) {
       appId: `com.tigerduck.desktop.updatetest.${basename(scratch)}`,
       productName,
       directories: { output },
-      extraMetadata: { version },
+      extraMetadata: { name: packageName, version },
       publish: { url: `http://127.0.0.1:${server.address().port}/` },
     },
   });
@@ -146,7 +172,7 @@ try {
       windowsVerbatimArguments: true,
       timeout: 60_000,
     });
-    await mkdir(env.LOCALAPPDATA);
+    await access(join(nsisCache, "installer.exe"));
   } else {
     await mkdir(installDir);
     await copyFile(join(currentBuild, artifact(oldVersion)), executable);
@@ -165,6 +191,14 @@ try {
     await expect.poll(logs, { timeout: 60_000 }).toContain(
       `TigerDuck update ${newVersion} ready to install on quit`,
     );
+    if (windows) {
+      for (const version of [oldVersion, newVersion]) {
+        const blockmap = `/${artifact(version)}.blockmap`;
+        assert(servedBlockmaps.has(blockmap), `The local feed did not serve ${blockmap}`);
+      }
+    }
+    assert(servedRange, "The local feed did not serve any update byte ranges");
+    assert(!requestedFullArtifact, "The updater requested the full update artifact");
   });
   if (windows) {
     // NSIS applies the update in a detached process after the desktop app exits.
@@ -187,6 +221,7 @@ try {
   if (windows) {
     const installed = await access(uninstaller).then(() => true, () => false);
     if (installed) await exec(uninstaller, ["/S"], { timeout: 60_000 });
+    await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
   }
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
 }
