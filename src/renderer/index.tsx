@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { desktopPageAt } from "../shared/desktop-pages";
 import type { Localization } from "../shared/localization.mjs";
+import { AppAccent } from "./accent";
 import { SettingsWindow } from "./features/settings/SettingsWindow";
 import { LocalizationContext } from "./localization";
 import { MainWindow } from "./MainWindow";
@@ -17,6 +18,7 @@ function render(localization: Localization) {
   renderer.render(
     <StrictMode>
       <LocalizationContext value={localization}>
+        <AppAccent />
         <Window />
       </LocalizationContext>
     </StrictMode>,

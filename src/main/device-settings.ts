@@ -51,7 +51,10 @@ export class DeviceSettingsStore {
     await this.file.update((stored) => (saved = { ...stored, [key]: value }));
     const previous = this.current;
     this.current = deviceSettingsFrom(saved);
-    if (Object.entries(this.current).some(([name, setting]) => previous[name as keyof DeviceSettings] !== setting)) {
+    // Settings such as the accent are objects read afresh from the file, so compare their contents.
+    const changed = Object.entries(this.current)
+      .some(([name, setting]) => JSON.stringify(previous[name as keyof DeviceSettings]) !== JSON.stringify(setting));
+    if (changed) {
       this.listeners.forEach((listener) => listener(this.current));
     }
     return this.current;
