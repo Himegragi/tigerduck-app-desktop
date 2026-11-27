@@ -1,3 +1,5 @@
+import type { AssignmentPersonalMark } from "./assignment-personal-marks";
+
 export const tigerSyncSwitches = ["cloud_sync_enabled", "sync_courses", "sync_course_names", "sync_course_colors", "sync_assignments"] as const;
 export type TigerSyncSwitch = (typeof tigerSyncSwitches)[number];
 export type TigerSyncCategory = Exclude<TigerSyncSwitch, "cloud_sync_enabled">;
@@ -19,4 +21,12 @@ export const defaultTigerSyncPreferences: TigerSyncPreferences = {
 export function syncEnabled(preferences: TigerSyncPreferences, category: TigerSyncCategory) {
   return preferences.cloud_sync_enabled && preferences[category] &&
     (category === "sync_assignments" || preferences.sync_courses);
+}
+
+/** One assignment whose personal mark differs between this device and the server. */
+export interface AssignmentMarkConflictItem {
+  id: number;
+  title: string;
+  local: AssignmentPersonalMark;
+  server: AssignmentPersonalMark;
 }

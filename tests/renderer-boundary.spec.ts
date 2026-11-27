@@ -18,6 +18,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
     .toEqual([
       "answerTlsPinPrompt",
       "getAppVersion",
+      "getAssignmentMarkConflict",
       "getAssignmentPersonalMarks",
       "getAssignmentSemester",
       "getBackendEndpoint",
@@ -59,6 +60,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "refreshCourseChanges",
       "refreshTimetable",
       "requestTigerSync",
+      "resolveAssignmentMarkConflict",
       "resolveTigerSyncConflict",
       "saveBackendEndpoint",
       "saveCourseOverride",
