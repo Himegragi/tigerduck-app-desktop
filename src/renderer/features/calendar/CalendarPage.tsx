@@ -22,6 +22,9 @@ const sourceNames = {
   moodle: "calendar_source_moodle",
 } as const;
 
+// Mac's day-cell order (MacCalendarDayCell); desktop has no exam events.
+const markerOrder =["moodle", "school", "holiday", "semester"] as const;
+
 type DayEvent = CalendarEvent | {
   id: string;
   source: "moodle";
@@ -194,7 +197,8 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
             const date = monthDate(month, 0, index + 1);
             const key = dayKey(date);
             const dayItems = eventsOn(key);
-            const sourceMarkers = new Set(dayItems.map((event) => event.source));
+            const sourceMarkers = markerOrder
+              .filter((source) => dayItems.some((event) => event.source === source)).slice(0, 3);
             const label = messages.a11y_calendar_day.replace(/%1\$[@s]|%2\$(?:ll)?d/g, (placeholder) =>
               placeholder.startsWith("%1") ? dayFormat.format(date) : numbers.format(dayItems.length));
             return (
@@ -203,7 +207,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
                 onClick={() => setSelected(key)}>
                 {numbers.format(index + 1)}
                 <span className="calendar-day-markers" aria-hidden="true">
-                  {[...sourceMarkers].map((source) => <span className="calendar-marker" key={source} data-source={source} />)}
+                  {sourceMarkers.map((source) => <span className="calendar-marker" key={source} data-source={source} />)}
                 </span>
               </button>
             );
