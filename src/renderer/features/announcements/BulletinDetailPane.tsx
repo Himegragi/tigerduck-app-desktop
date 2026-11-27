@@ -63,7 +63,7 @@ export function BulletinDetailPane({ selected, publisherLabels }: {
   return (
     <article>
       <h2>{detail.title}</h2>
-      <BulletinMetadata bulletin={detail} publisherLabels={publisherLabels} />
+      <BulletinMetadata bulletin={detail} publisherLabels={publisherLabels} showTime />
       {body ? <p className="bulletin-body">{body}</p> : <p>{messages.desktop_bulletins_no_body}</p>}
       {detail.hasSource && (
         <button type="button" className="bulletin-action" onClick={openSource}>

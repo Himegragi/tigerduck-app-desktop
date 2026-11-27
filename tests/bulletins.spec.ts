@@ -45,7 +45,7 @@ test("匿名裝置可瀏覽公告標題、發布單位與日期", async ({ page,
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toBeVisible({ timeout: 3000 });
   await expect(row).toContainText("學務處");
-  await expect(row).toContainText("2026/11/26");
+  await expect(row).toContainText("11月26日");
 });
 
 test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHandler }) => {
@@ -360,7 +360,7 @@ test.describe("English bulletins", () => {
     await expect(page.getByRole("region", { name: "Select a bulletin" })).toBeVisible();
     const row = page.getByRole("button", { name: /生活助學金申請/ });
     await expect(row).toContainText("學務處");
-    await expect(row.locator("time")).toHaveText("11/26/2026");
+    await expect(row.locator("time")).toHaveText("Nov 26");
     await row.click();
     const detail = page.getByRole("region", { name: "生活助學金申請" });
     await expect(detail.getByRole("button", { name: "View original" })).toBeVisible();

@@ -143,6 +143,39 @@ test("a Moodle deadline marks its Taipei date and opens the matching assignment"
   await expect(row.getByRole("button", { name: "Mark complete", exact: true })).toBeVisible();
 });
 
+test("a day with four kinds of events shows only the first three dots in the Mac order", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/semesters") return academicCalendar(request, response);
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      revision: 1,
+      semesters: [{ code: "1152", start: "2027-02-05", end: "2027-07-31" }],
+      holidays: [{ id: 1, name_zh: "校園假日", name_en: holiday, start: "2027-02-04", end: "2027-02-05" }],
+    }));
+  });
+  await openCalendar(page);
+
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  const busyDay = page.getByRole("button", { name: /February 5, 2027/ });
+  await busyDay.click();
+  const events = page.getByRole("region", { name: /February 5, 2027/ }).getByRole("listitem");
+  await expect(events).toHaveCount(4);
+  for (const kind of ["Moodle", "School", "Holiday", "Semester"]) {
+    await expect(events.filter({ hasText: kind })).toHaveCount(1);
+  }
+
+  const dots = busyDay.locator(".calendar-marker");
+  await expect(dots).toHaveCount(3);
+  for (const [index, kind] of ["Moodle", "School", "Holiday"].entries()) {
+    const colour = await events.filter({ hasText: kind }).locator(".calendar-marker")
+      .evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    await expect(dots.nth(index)).toHaveCSS("background-color", colour);
+  }
+});
+
 test("a cached deadline stays openable when Moodle is offline", async ({
   page, schoolHandler, backendHandler,
 }) => {
