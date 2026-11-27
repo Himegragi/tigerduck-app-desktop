@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { mergeBulletinPages, type BulletinPage, type BulletinSummary, type BulletinTaxonomy } from "../shared/bulletins";
 import { isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
@@ -57,6 +58,13 @@ export class BulletinCache {
   constructor(private readonly directory: string) {
     this.list = new LocalCache(join(directory, "list.json"), isCachedPage);
     this.taxonomy = new LocalCache(join(directory, "taxonomy.json"), isCachedTaxonomy);
+  }
+
+  /** Mac's BulletinFeed.forgetPreviousEndpointBulletins: forgets the list, the bulletins and the taxonomy. */
+  async clear() {
+    this.details.clear();
+    await Promise.all([this.list.clear(), this.taxonomy.clear(), rm(join(this.directory, "details"), { recursive: true, force: true })])
+      .catch(() => console.warn("Unable to clear the bulletin cache"));
   }
 
   async readList() {

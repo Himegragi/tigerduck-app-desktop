@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import type { BackendEndpointSaveResult, BackendEndpointState } from "../shared/backend-endpoint";
+import type { BackendEndpointRejection, BackendEndpointState } from "../shared/backend-endpoint";
 import { LocalCache } from "./local-cache";
+import { SecureStore } from "./secure-store";
 
 /** The Mac app's production base (AppConstants.productionPushServerURL). */
 export const productionBackendEndpoint = "https://api.tigerduck.app/v4";
@@ -8,37 +9,54 @@ export const productionBackendRoot = "https://api.tigerduck.app/";
 
 const probeTimeout = 10_000;
 
+export type BackendEndpointCheck =
+  | { ok: true; url: string; /** https:// was switched to http:// for a private host. */ rewritten: boolean }
+  | { ok: false; error: Exclude<BackendEndpointRejection, "save-failed"> }
+  | { ok: false; error: "unreachable"; detail: string };
+
+const isText = (value: unknown): value is string => typeof value === "string";
+
 /**
  * Which TigerDuck backend the app talks to (Mac ADR 0022). A base URL names the API version in
  * its last path segment; the backend's own paths start one level up, at the base's root.
+ *
+ * Like the Mac app's Keychain item, the saved address is kept in the OS keystore, the same one that
+ * holds the school password. Without a keystore it is kept in a file in the settings folder.
  */
 export class BackendEndpoint {
-  private saving = Promise.resolve();
+  private readonly listeners = new Set<() => void>();
 
   private constructor(
-    private readonly storage: LocalCache<string>,
+    private readonly keystore: SecureStore<string>,
+    private readonly file: LocalCache<string>,
     private readonly defaultBase: string,
     private override: string | undefined,
+    private rejected: string | undefined,
   ) {}
 
   /** `testOrigin` is the test build's fake backend, which replaces the production default. */
   static async load(profile: string, testOrigin?: string) {
-    const storage = new LocalCache(join(profile, "backend-endpoint.json"),
-      (value): value is string => typeof value === "string");
+    const keystore = new SecureStore(join(profile, "backend-endpoint-keystore.json"), isText);
+    const file = new LocalCache(join(profile, "backend-endpoint.json"), isText);
     const defaultBase = testOrigin ? `${testOrigin}/v4` : productionBackendEndpoint;
-    let stored: string | undefined;
-    try {
-      stored = (await storage.read())?.data;
-    } catch {
-      // An unreadable file leaves the default in use; it is not rewritten until the student saves.
+    let stored = await keystore.read();
+    if (stored === undefined) {
+      try {
+        stored = (await file.read())?.data;
+      } catch {
+        // An unreadable file leaves the default in use; it is not rewritten until the student saves.
+      }
     }
-    // Like the Mac app, every read checks the stored value against the rules again.
-    const override = stored !== undefined && isAllowed(URL.parse(stored)) ? stored : undefined;
-    return new BackendEndpoint(storage, defaultBase, override);
+    // Like the Mac app, every read checks the stored value against the rules again, and a value
+    // that fails them is shown to the student while the default is used.
+    if (!stored) return new BackendEndpoint(keystore, file, defaultBase, undefined, undefined);
+    return isAllowed(URL.parse(stored))
+      ? new BackendEndpoint(keystore, file, defaultBase, stored, undefined)
+      : new BackendEndpoint(keystore, file, defaultBase, undefined, stored);
   }
 
   state(): BackendEndpointState {
-    return { effective: this.effective(), saved: this.override ?? null };
+    return { effective: this.effective(), saved: this.override ?? null, rejected: this.rejected ?? null };
   }
 
   /** Where the backend's paths, such as `/v4/sync`, resolve. */
@@ -46,14 +64,18 @@ export class BackendEndpoint {
     return rootOf(new URL(this.effective()));
   }
 
-  /** Mac's DebugEndpointStore.check then store: the endpoint must pass the rules and answer as TigerDuck. */
-  save(value: string): Promise<BackendEndpointSaveResult> {
-    const result = this.saving.then(() => this.checkAndStore(value));
-    this.saving = result.then(() => {}, () => {});
-    return result;
+  /** The default backend's root, for the few links the Mac app always takes from TigerDuck's own server. */
+  defaultRoot(): string {
+    return rootOf(new URL(this.defaultBase));
   }
 
-  private async checkAndStore(value: string): Promise<BackendEndpointSaveResult> {
+  /** Mac's AuthTokenManager.isSameBackend against the endpoint in use; `null` names the default. */
+  isInUse(base: string | null): boolean {
+    return serverKey(new URL(base ?? this.defaultBase)) === serverKey(new URL(this.effective()));
+  }
+
+  /** Mac's DebugEndpointStore.check: the endpoint must pass the rules and answer as TigerDuck. */
+  async check(value: string): Promise<BackendEndpointCheck> {
     const submitted = value.trim();
     const parsed = URL.parse(submitted);
     if (!submitted || !parsed?.hostname) return { ok: false, error: "malformed" };
@@ -62,20 +84,50 @@ export class BackendEndpoint {
 
     const probe = await probeTigerDuck(url);
     if (probe !== "ok") return probe;
+    return { ok: true, url: url.href, rewritten: submitted.toLowerCase().startsWith("https://") && url.protocol === "http:" };
+  }
 
+  /**
+   * Stores a checked endpoint, or clears it with `null`, and tells the listeners. Returns false when
+   * nothing could be written, which leaves the endpoint in use unchanged.
+   */
+  async store(base: string | null): Promise<boolean> {
     try {
-      await this.storage.write(url.href);
+      if (base === null) {
+        await Promise.all([this.keystore.clear(), this.file.clear()]);
+      } else if (await this.keystore.write(base)) {
+        await this.file.clear();
+      } else {
+        await this.file.write(base);
+        await this.keystore.clear();
+      }
     } catch {
-      return { ok: false, error: "save-failed" };
+      return false;
     }
-    this.override = url.href;
-    const rewritten = submitted.toLowerCase().startsWith("https://") && url.protocol === "http:";
-    return { ok: true, endpoint: this.state(), rewritten };
+    this.override = base ?? undefined;
+    this.rejected = undefined;
+    for (const listener of this.listeners) listener();
+    return true;
+  }
+
+  /** Mac's endpointDidChange: runs after the stored endpoint changes. */
+  onChange(listener: () => void) {
+    this.listeners.add(listener);
   }
 
   private effective() {
     return this.override ?? this.defaultBase;
   }
+}
+
+/**
+ * Mac's isSameBackend: a base spelled with or without a trailing slash, with its scheme and host in
+ * either case, or for `/v3` instead of `/v4`, names the same server.
+ */
+function serverKey(base: URL) {
+  const segments = pathSegments(base);
+  if (segments.at(-1) === "v3") segments[segments.length - 1] = "v4";
+  return [base.protocol, base.hostname, base.port, segments.join("/"), base.search].join(" ");
 }
 
 function pathSegments(base: URL) {
@@ -161,7 +213,7 @@ function metaUrl(base: URL, name: string) {
 }
 
 /** Mac's EndpointHealthCheck.probe: `/health` says ok and `/version` names an API v4 path. */
-async function probeTigerDuck(base: URL): Promise<"ok" | BackendEndpointSaveResult> {
+async function probeTigerDuck(base: URL): Promise<"ok" | Exclude<BackendEndpointCheck, { ok: true }>> {
   try {
     const health = await metaJson(metaUrl(base, "health"));
     if (!hasString(health, "status") || health.status.toLowerCase() !== "ok") return { ok: false, error: "not-backend" };

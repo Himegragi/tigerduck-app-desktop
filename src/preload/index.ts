@@ -32,6 +32,8 @@ const api: DesktopApi = {
   },
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
   saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
+  resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
+  confirmBackendEndpointChange: () => ipcRenderer.invoke(IPC_CHANNELS.confirmBackendEndpointChange),
   openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
   openAboutLink: (link) => ipcRenderer.invoke(IPC_CHANNELS.openAboutLink, link),
   setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),

@@ -1,0 +1,297 @@
+import type { ElectronApplication, Page } from "@playwright/test";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import type { IncomingHttpHeaders, RequestListener } from "node:http";
+import {
+  changeEndpoint, confirmEndpointChange, endpointChangeAlert, endpointChangeSection, otherBackend, saveEndpoint,
+  tigerDuckMeta,
+} from "./fixtures/backend-endpoint";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { fakeSchoolLogin, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openSettings, signInFromSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { fakeTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
+
+// Like the Mac app (ADR 0022, DebugEndpointViewModel, EndpointChangeSignOut): moving to another
+// backend asks first and signs out before the new address is used, so the login token issued by
+// one backend never reaches another.
+
+test.use({ systemLanguages: ["zh-TW"] });
+
+const bearer = `Bearer ${fakeTigerDuckSession.access_token}`;
+
+/** Wraps `respond` so every request's path, method and headers are kept, in order. */
+function recording(respond: RequestListener) {
+  const requests: Array<{ method?: string; path: string; headers: IncomingHttpHeaders }> = [];
+  const listener: RequestListener = (request, response) => {
+    requests.push({
+      method: request.method, path: new URL(request.url ?? "/", "http://127.0.0.1").pathname, headers: request.headers,
+    });
+    respond(request, response);
+  };
+  return { requests, listener };
+}
+
+function effectiveEndpoint(settings: Page) {
+  return settings.getByRole("region", { name: "目前端點", exact: true });
+}
+
+async function otherSettings(desktop: ElectronApplication, page: Page) {
+  return openSettings(desktop, page, "other");
+}
+
+async function signIn(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+}
+
+test("登入中改成另一個後端時先詢問，取消就什麼都不變", async ({ desktop, page, backendHandler, schoolHandler }) => {
+  await using other = await otherBackend();
+  schoolHandler.respond = fakeSchoolLogin();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeTeachingTerm);
+  await signIn(page);
+  const settings = await otherSettings(desktop, page);
+
+  await saveEndpoint(settings, `${other.origin}/v4`);
+  const alert = await endpointChangeAlert(settings);
+  await expect(alert).toContainText("登入後，這個端點會收到你的學號和 Moodle token。已登入的帳號都會登出。");
+  await expect(alert.getByRole("button")).toHaveText(["取消", "更改"]);
+  await alert.getByRole("button", { name: "取消", exact: true }).click();
+
+  await expect(alert).toHaveCount(0);
+  await expect(effectiveEndpoint(settings)).not.toContainText(other.origin);
+  await expect(await loginScreen(page)).toHaveCount(0);
+  expect(other.paths).toEqual(["/health", "/version"]);
+});
+
+test("確認更換後先登出，再改用新位址，登入憑證不會送到新位址", async ({
+  desktop, page, backendHandler, schoolHandler, backendOrigin,
+}) => {
+  await using other = await otherBackend();
+  const old = recording(withFakeTigerDuckLogin(fakeTeachingTerm));
+  schoolHandler.respond = fakeSchoolLogin();
+  backendHandler.respond = old.listener;
+  await signIn(page);
+  const settings = await otherSettings(desktop, page);
+
+  const change = await changeEndpoint(settings, `${other.origin}/v4`);
+  await expect(change.getByRole("status")).toHaveText("已儲存。");
+  await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+  await expect(await loginScreen(page)).toBeVisible();
+
+  // The old backend's session is revoked there, with the token it issued.
+  const logout = old.requests.find(({ method, path }) => method === "POST" && path === "/v3/auth/logout");
+  expect(logout?.headers.authorization).toBe(bearer);
+  await page.evaluate(() => window.tigerDuck.requestTigerSync());
+  await skipStartupLogin(page);
+  await expect.poll(() => other.paths).toContain("/v4/bulletins");
+  expect(other.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+  expect(backendOrigin).not.toBe(other.origin);
+});
+
+test("改成同一個後端的另一種寫法時直接儲存，不詢問也不登出", async ({
+  desktop, page, backendHandler, schoolHandler, backendOrigin,
+}) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  backendHandler.respond = withFakeTigerDuckLogin(tigerDuckMeta);
+  await signIn(page);
+  const settings = await otherSettings(desktop, page);
+
+  const change = await saveEndpoint(settings, `${backendOrigin}/v3/`);
+  await expect(change.getByRole("status")).toHaveText("已儲存。");
+  await expect(await endpointChangeAlert(settings)).toHaveCount(0);
+  await expect(change.getByRole("button", { name: "重設為預設值", exact: true })).toBeEnabled();
+  await expect(await loginScreen(page)).toHaveCount(0);
+});
+
+test("重設為預設值前先詢問，確認後登出並回到預設位址", async ({
+  desktop, page, backendHandler, schoolHandler, backendOrigin,
+}) => {
+  const old = recording(tigerDuckMeta);
+  backendHandler.respond = old.listener;
+  await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
+  schoolHandler.respond = fakeSchoolLogin();
+  await skipStartupLogin(page);
+  let settings = await otherSettings(desktop, page);
+  const change = await endpointChangeSection(settings);
+  const reset = change.getByRole("button", { name: "重設為預設值", exact: true });
+  await expect(reset).toBeDisabled();
+
+  // Signed out, the alert still asks, with nothing more to say.
+  await saveEndpoint(settings, `${other.origin}/v4`);
+  await expect(await endpointChangeAlert(settings))
+    .toHaveAccessibleDescription("登入後，這個端點會收到你的學號和 Moodle token。已登入的帳號都會登出。");
+  await confirmEndpointChange(settings);
+  await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+  await expect(reset).toBeEnabled();
+
+  await signInFromSettings(desktop, page);
+  settings = await otherSettings(desktop, page);
+  old.requests.length = 0;
+  await reset.click();
+  await confirmEndpointChange(settings);
+
+  await expect(change.getByRole("status")).toHaveText("已重設為預設端點。");
+  await expect(effectiveEndpoint(settings)).toContainText(`${backendOrigin}/v4`);
+  await expect(change.getByRole("textbox", { name: "API 端點", exact: true })).toHaveValue("");
+  await expect(reset).toBeDisabled();
+  await expect(await loginScreen(page)).toBeVisible();
+  const logout = other.requests.find(({ path }) => path === "/v3/auth/logout");
+  expect(logout?.headers.authorization).toBe(bearer);
+  expect(old.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+});
+
+test.describe("確認視窗列出登出會造成的影響", () => {
+  test.use({ systemLanguages: ["en-US"] });
+
+  test("the alert says data not synced with TigerSync will be deleted", async ({
+    desktop, page, backendHandler, schoolHandler,
+  }) => {
+    await using other = await otherBackend();
+    schoolHandler.respond = fakeAssignmentSchool();
+    backendHandler.respond = fakeTigerSync().respond;
+    await signInWithTigerSyncOff(page);
+    await markComplete(page, "Graph traversal");
+    const settings = await otherSettings(desktop, page);
+
+    await saveEndpoint(settings, `${other.origin}/v4`);
+    await expect(await endpointChangeAlert(settings)).toHaveAccessibleDescription(
+      "After you sign in, this endpoint receives your student ID and Moodle token. Any signed-in accounts will be signed out. " +
+      "Data not synced with TigerSync will be deleted.");
+  });
+
+  test("the alert says data synced with TigerSync stays on the current endpoint", async ({
+    desktop, page, backendHandler, schoolHandler,
+  }) => {
+    await using other = await otherBackend();
+    schoolHandler.respond = fakeAssignmentSchool();
+    const tigerSync = fakeTigerSync();
+    backendHandler.respond = tigerSync.respond;
+    await signIn(page);
+    await markComplete(page, "Graph traversal");
+    await expect.poll(() => tigerSync.sent).toEqual(["locally_completed"]);
+    await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
+    const settings = await otherSettings(desktop, page);
+
+    await saveEndpoint(settings, `${other.origin}/v4`);
+    await expect(await endpointChangeAlert(settings)).toHaveAccessibleDescription(
+      "After you sign in, this endpoint receives your student ID and Moodle token. Any signed-in accounts will be signed out. " +
+      "Data synced with TigerSync will stay on the current endpoint.");
+  });
+});
+
+test("儲存的位址不再符合規則時，說明原因並改用預設位址", async ({ backendOrigin, schoolOrigin, backendHandler }, testInfo) => {
+  const requests: string[] = [];
+  backendHandler.respond = (request, response) => {
+    requests.push(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
+    response.writeHead(404).end();
+  };
+  await mkdir(desktopProfilePath(testInfo), { recursive: true });
+  await writeFile(desktopProfilePath(testInfo, "backend-endpoint.json"),
+    JSON.stringify({ data: "http://api.example.com/v4", lastUpdatedAt: new Date().toISOString() }));
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await skipStartupLogin(page);
+    await expect.poll(() => requests).toContain("/v4/bulletins");
+    const settings = await otherSettings(desktop, page);
+
+    await expect(effectiveEndpoint(settings)).toContainText(`${backendOrigin}/v4`);
+    const stale = settings.getByRole("region", { name: "已儲存的端點不再有效", exact: true });
+    await expect(stale).toContainText("http://api.example.com/v4");
+    await expect(stale).toContainText("它不再符合下方規則，目前使用預設端點。請重新儲存或清除。");
+    const change = await endpointChangeSection(settings);
+    await expect(change.getByRole("textbox", { name: "API 端點", exact: true })).toHaveValue("http://api.example.com/v4");
+  }, testInfo, {
+    systemLanguages: ["zh-TW"], testEndpoints: { backend: backendOrigin, school: schoolOrigin }, testKeystore: "unavailable",
+  });
+});
+
+async function profileText(testInfo: Parameters<typeof desktopProfilePath>[0]) {
+  const profile = desktopProfilePath(testInfo);
+  const files = await readdir(profile, { recursive: true, withFileTypes: true });
+  const texts = await Promise.all(files.filter((file) => file.isFile())
+    .map((file) => readFile(`${file.parentPath}/${file.name}`).then((data) => data.toString("latin1"), () => "")));
+  return texts.join("\n");
+}
+
+for (const [keystore, title] of [
+  ["available", "有作業系統保管機制時，位址加密保存，重新開啟後仍沿用"],
+  ["unavailable", "沒有作業系統保管機制時，位址存在設定資料夾，重新開啟後仍沿用"],
+] as const) {
+  test(title, async ({ backendOrigin, schoolOrigin }, testInfo) => {
+    await using other = await otherBackend();
+    const launch = (run: (desktop: ElectronApplication, page: Page) => Promise<void>) => withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await skipStartupLogin(page);
+      await run(desktop, page);
+    }, testInfo, {
+      systemLanguages: ["zh-TW"], testEndpoints: { backend: backendOrigin, school: schoolOrigin }, testKeystore: keystore,
+    });
+
+    await launch(async (desktop, page) => {
+      const settings = await otherSettings(desktop, page);
+      const change = await changeEndpoint(settings, `${other.origin}/v4`);
+      await expect(change.getByRole("status")).toHaveText("已儲存。");
+    });
+    const host = new URL(other.origin).host;
+    if (keystore === "available") {
+      expect(await profileText(testInfo)).not.toContain(host);
+    } else {
+      expect(await readFile(desktopProfilePath(testInfo, "backend-endpoint.json"), "utf8")).toContain(host);
+    }
+
+    await launch(async (desktop, page) => {
+      const settings = await otherSettings(desktop, page);
+      await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+    });
+  });
+}
+
+test("換到另一個後端後，舊後端的公告與課程異動快取不再使用", async ({ desktop, page, backendHandler }) => {
+  const bulletin = {
+    id: 105, title: "舊後端的公告", title_clean: null, canonical_org: null, content_tags: [], summary: null,
+    posted_at: "2026-11-26T00:00:00Z", is_deleted: false,
+  };
+  backendHandler.respond = (request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const body = path === "/v4/bulletins" ? { items: [bulletin], next_cursor: null }
+      : path === "/v4/calendar/course-changes" ? { term: "1142", changes: [] }
+        : undefined;
+    if (!body) return response.writeHead(404).end();
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+  };
+  await using other = await otherBackend();
+  await skipStartupLogin(page);
+  await expect(page.getByRole("button", { name: /舊後端的公告/ })).toBeVisible();
+  await page.evaluate(() => window.tigerDuck.refreshCourseChanges());
+  expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeTruthy();
+  expect(await page.evaluate(() => window.tigerDuck.getCachedCourseChanges())).toBeTruthy();
+
+  const settings = await otherSettings(desktop, page);
+  await changeEndpoint(settings, `${other.origin}/v4`);
+  await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+
+  expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeUndefined();
+  expect(await page.evaluate(() => window.tigerDuck.getCachedCourseChanges())).toBeUndefined();
+});
+
+test("行事曆的學校行事曆連結仍向 TigerDuck 預設伺服器取得，不跟著自訂位址", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  const defaultBackend = recording((_request, response) => response.writeHead(404).end());
+  backendHandler.respond = defaultBackend.listener;
+  await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
+  schoolHandler.respond = fakeSchoolLogin();
+  await skipStartupLogin(page);
+  const settings = await otherSettings(desktop, page);
+  await changeEndpoint(settings, `${other.origin}/v4`);
+  await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
+  await signInFromSettings(desktop, page);
+  await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).not.toBeNull();
+
+  await page.evaluate(() => window.tigerDuck.refreshCalendar());
+  expect(defaultBackend.requests.map(({ path }) => path)).toContain("/links/ntust-calendar");
+  expect(other.paths).not.toContain("/links/ntust-calendar");
+  expect(other.paths).toContain("/v4/calendar/semesters");
+});

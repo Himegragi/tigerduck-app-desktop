@@ -24,6 +24,7 @@ import { CalendarClient } from "./calendar/calendar-client";
 import { TeachingTerms } from "./calendar/teaching-terms";
 import type { DesktopWindows } from "./desktop-windows";
 import type { DeviceSettingsStore } from "./device-settings";
+import { BackendEndpointChange } from "./endpoint-change";
 import { LocalCache } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
@@ -72,7 +73,8 @@ export function registerDesktopIpc(
   const school = new SchoolLogin(userData, endpoints.school);
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
-    new CalendarClient(backendHttp, endpoints.school),
+    // Like the Mac app, the school calendar link always comes from TigerDuck's own server.
+    new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), endpoints.school),
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
@@ -100,12 +102,30 @@ export function registerDesktopIpc(
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
+  let changingEndpoint = false;
+  let bulletinRefresh: { lastUpdatedAt?: string } = {};
+  /** Bumped when the backend changes, so a bulletin answer from the old backend is not cached. */
+  let endpointGeneration = 0;
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences);
-  registerSignOutCheckIpc(windows, new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, assignmentMarkSync));
+    assignmentMarkSync, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
+  const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
+    assignmentPersonalMarks, assignmentMarkSync);
+  registerSignOutCheckIpc(windows, signOutCheck);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
+  const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
+    async isSignedIn() {
+      await restoringSchool;
+      return !!school.getSession() || await backend.isSignedIn();
+    },
+    signOut,
+  });
+  // Mac's endpointDidChange: what the old backend served is not shown as the new one's.
+  backendEndpoint.onChange(() => {
+    bulletinRefresh = {};
+    endpointGeneration += 1;
+    void Promise.all([bulletinCache.clear(), courseChanges.forget(), teachingTerms.forget(), calendar.forget()]);
+  });
 
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
@@ -122,6 +142,15 @@ export function registerDesktopIpc(
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
+  }
+
+  function signOut() {
+    if (signingOut) return signingOut;
+    signingOut = clearAccount().finally(() => {
+      signingOut = undefined;
+    });
+    void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
+    return signingOut;
   }
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -163,7 +192,22 @@ export function registerDesktopIpc(
     if (args.length !== 1 || typeof value !== "string" || value.length > 2048) {
       throw new Error("Invalid backend endpoint update");
     }
-    return backendEndpoint.save(value);
+    return endpointChange.save(value);
+  });
+  handle(IPC_CHANNELS.resetBackendEndpoint, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid backend endpoint reset");
+    return endpointChange.reset();
+  });
+  handle(IPC_CHANNELS.confirmBackendEndpointChange, async (...args) => {
+    if (args.length !== 0) throw new Error("Invalid backend endpoint confirmation");
+    // No sign-in starts between the sign-out and the new endpoint being stored.
+    changingEndpoint = true;
+    tigerSync.cancel();
+    try {
+      return await endpointChange.confirm();
+    } finally {
+      changingEndpoint = false;
+    }
   });
   handle(IPC_CHANNELS.getTlsPinPrompt, (...args) => {
     if (args.length !== 0) throw new Error("Invalid certificate prompt request");
@@ -198,7 +242,6 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
     return bulletinCache.readList();
   });
-  let bulletinRefresh: { lastUpdatedAt?: string } = {};
   handle(IPC_CHANNELS.listBulletins, async (...args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
@@ -220,8 +263,9 @@ export function registerDesktopIpc(
   handle(IPC_CHANNELS.getBulletinTaxonomy, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
     try {
+      const generation = endpointGeneration;
       const taxonomy = await bulletins.taxonomy();
-      await bulletinCache.recordTaxonomy(taxonomy);
+      if (generation === endpointGeneration) await bulletinCache.recordTaxonomy(taxonomy);
       return taxonomy;
     } catch (error) {
       const cached = await bulletinCache.readTaxonomy();
@@ -243,8 +287,9 @@ export function registerDesktopIpc(
   });
   handle(IPC_CHANNELS.getBulletin, async (...args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
+    const generation = endpointGeneration;
     const detail = await bulletins.detail(args[0]);
-    await bulletinCache.recordDetail(detail);
+    if (generation === endpointGeneration) await bulletinCache.recordDetail(detail);
     return toDesktopDetail(detail);
   });
   handle(IPC_CHANNELS.openBulletinSource, (...args) => {
@@ -278,7 +323,7 @@ export function registerDesktopIpc(
         typeof password !== "string" || !password || password.length > 4096 || typeof tigerSyncEnabled !== "boolean") {
       throw new Error("Invalid school login request");
     }
-    if (signingOut || signingIn) return { ok: false, error: "busy" } as const;
+    if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     tigerSync.cancel();
     const previous = school.getSession();
@@ -353,12 +398,7 @@ export function registerDesktopIpc(
   });
   handle(IPC_CHANNELS.signOut, (...args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
-    if (signingOut) return signingOut;
-    signingOut = clearAccount().finally(() => {
-      signingOut = undefined;
-    });
-    void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
-    return signingOut;
+    return signOut();
   });
   handle(IPC_CHANNELS.getTigerSyncPreferences, async (...args) => {
     const session = school.getSession();
