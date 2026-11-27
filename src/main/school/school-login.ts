@@ -228,21 +228,21 @@ export class SchoolLogin {
     try {
       const { studentId } = credentials;
       const connection = await this.authenticate(credentials);
-      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
+      if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       const passwordSaved = !remember || await this.credentials.write(credentials).catch(() => false);
       if (!passwordSaved) {
         // An earlier account's credentials must not be used at the next launch.
         await this.credentials.clear().catch(() => {});
       }
-      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
+      if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       await this.rememberedAccount.update((previous) =>
         generation === this.sessionGeneration && previous !== studentId ? studentId : undefined).catch(() => {});
-      if (generation !== this.sessionGeneration) return { ok: false, error: "school-unavailable" };
+      if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       this.session = { studentId, connection };
       return { ok: true, studentId, passwordSaved };
     } catch (error) {
-      if (!remember && generation === this.sessionGeneration &&
-          error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
+      if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
+      if (!remember && error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
         await Promise.allSettled([this.credentials.clear(), this.rememberedAccount.clear()]);
       }
       return { ok: false, error: error instanceof SchoolRequestError ? error.kind : "school-unavailable" };

@@ -212,7 +212,7 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
         { studentId: session.studentId, moodleToken: session.connection.moodleToken },
         () => school.getSession() === session,
       );
-      if (school.getSession() !== session) return { ok: false, error: "school-unavailable" } as const;
+      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
       return backendError ? { ...result, backendError } : result;
     } finally {
       signingIn = false;

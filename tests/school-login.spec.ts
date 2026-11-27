@@ -29,6 +29,45 @@ test.describe("English school sign-in", () => {
     await submit.click();
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   });
+
+  for (const stage of ["school", "backend"] as const) {
+    test(`sign-out superseding ${stage} sign-in leaves the dialog quiet`, async ({
+      page, schoolHandler, backendHandler,
+    }) => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const schoolLogin = fakeSchoolLogin();
+      schoolHandler.respond = (request, response) => {
+        if (stage === "backend") return schoolLogin(request, response);
+        started.resolve();
+        void release.promise.then(() => schoolLogin(request, response));
+      };
+      backendHandler.respond = (request, response) => {
+        if (request.method !== "POST" || request.url !== "/v4/auth/login") return response.writeHead(404).end();
+        request.resume();
+        started.resolve();
+        void release.promise.then(() => response.writeHead(503).end());
+      };
+      const login = page.getByRole("dialog", { name: "Sign in to school system" });
+      const submit = login.getByRole("button", { name: "Sign in", exact: true });
+      let signedOut: Promise<void> | undefined;
+      try {
+        await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
+        await login.getByLabel("Password", { exact: true }).fill(fakePassword);
+        await submit.click();
+        await started.promise;
+        signedOut = page.evaluate(() => window.tigerDuck.signOut());
+        if (stage === "school") await signedOut;
+        else await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+      } finally {
+        release.resolve();
+        await signedOut;
+      }
+      await expect(submit).toBeEnabled();
+      await expect(login.getByRole("alert")).toHaveCount(0);
+      await expect(page.evaluate(() => window.tigerDuck.getSchoolStudentId())).resolves.toBeNull();
+    });
+  }
 });
 
 function startupLogin(page: Page) {
