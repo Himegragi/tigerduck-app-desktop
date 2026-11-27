@@ -50,6 +50,7 @@ export function App() {
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [signedOutBehindLogin, setSignedOutBehindLogin] = useState(false);
   const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
@@ -59,17 +60,26 @@ export function App() {
   useSchoolAccount((update) => {
     setStudentId(update.studentId);
     if (update.kind === "signed-in") {
+      setSignedOutBehindLogin(false);
       setSchoolLogin(update.login);
       setSchoolLoginRevision((revision) => revision + 1);
       setLoginOpen(false);
     } else if (update.kind === "signed-out") {
       setSchoolLogin(undefined);
-      // Like a launch, the next sign-in starts from More and is seeded again.
-      setSelection(undefined);
-      setLoginOpen(false);
       setDidSkipLogin(false);
+      // An open sign-in screen stays, so a sign-in as another student, which signs the earlier one
+      // out first, can still show why the new password was refused. Otherwise, like a launch, the
+      // next sign-in starts from More and is seeded again.
+      if (loginOpen) setSignedOutBehindLogin(true);
+      else setSelection(undefined);
     }
   });
+
+  function closeLogin() {
+    setLoginOpen(false);
+    if (signedOutBehindLogin) setSelection(undefined);
+    setSignedOutBehindLogin(false);
+  }
 
   if (studentId === undefined || !sidebarFeatures) return null;
   const sidebarKey = JSON.stringify(sidebarFeatures);
@@ -80,7 +90,7 @@ export function App() {
   }
   const selection = chosenSelection;
 
-  if (studentId === null && !didSkipLogin) {
+  if (studentId === null && !didSkipLogin && !loginOpen) {
     return (
       <SchoolLoginScreen
         onSkip={() => {
@@ -157,7 +167,7 @@ export function App() {
       {loginOpen && (
         <SchoolLoginScreen
           initialStudentId={studentId ?? undefined}
-          onBack={() => setLoginOpen(false)}
+          onBack={closeLogin}
         />
       )}
     </>

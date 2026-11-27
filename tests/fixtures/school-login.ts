@@ -35,6 +35,8 @@ const loginForm = `<form id="loginForm" action="/account/login">
 const mobileToken = Buffer.from("fixture-signature:::fixture-webservice-token:::").toString("base64url");
 
 interface FakeSchoolOptions {
+  /** The student IDs the school accepts with `fakePassword`. Defaults to `fakeStudentId` alone. */
+  studentIds?: readonly string[];
   rejectMoodleLogin?: boolean;
   mobileToken?: string;
   credentialAction?: string;
@@ -91,7 +93,8 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
           cookie === "antiforgery=yes" &&
           fields.get("__RequestVerificationToken") === "token&cookie" &&
           fields.get("captcha") === "") {
-        if (fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+        if (!(options.studentIds ?? [fakeStudentId]).includes(fields.get("Username") ?? "") ||
+            fields.get("Password") !== fakePassword) {
           return html(`<div class="validation-summary-errors">Login rejected</div>${loginForm}`);
         }
         if (options.credentialRedirect) {

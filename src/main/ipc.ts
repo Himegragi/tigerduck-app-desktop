@@ -7,7 +7,7 @@ import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
-import { IPC_CHANNELS } from "../shared/desktop-api";
+import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { TimetableRefresh } from "../shared/timetable";
@@ -34,7 +34,7 @@ import { PersonalCaches } from "./personal-caches";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
-import { SchoolLogin } from "./school/school-login";
+import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
@@ -133,6 +133,36 @@ export function registerDesktopIpc(
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
+  }
+
+  // Signs in to the school, applies the sign-in screen's TigerSync choice and signs in to the
+  // backend. Every window hears of a successful sign-in.
+  async function signInAs(
+    studentId: string, password: string, tigerSyncEnabled: boolean, previous: SchoolSession | undefined,
+  ): Promise<SchoolLoginResult> {
+    const result = await school.signIn({ studentId, password });
+    const session = school.getSession();
+    if (!result.ok || !session?.connection) return result;
+    assignments.clear(previous);
+    tigerSync.clear();
+    syncStatus.reset();
+    // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
+    // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
+    try {
+      await syncSettings.change(session.studentId, { cloud_sync_enabled: tigerSyncEnabled }, () => school.getSession() === session);
+    } catch {
+      if (school.getSession() === session) await school.signOut().catch(() => {});
+      return { ok: false, error: "school-unavailable" } as const;
+    }
+    if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+    const backendError = await backend.signIn(
+      { studentId: session.studentId, moodleToken: session.connection.moodleToken },
+      () => school.getSession() === session,
+    );
+    if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+    const login = backendError ? { ...result, backendError } : result;
+    windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
+    return login;
   }
 
   function handle<T>(channel: string, operation: (...args: unknown[]) => T) {
@@ -294,30 +324,21 @@ export function registerDesktopIpc(
     let signedIn = false;
     tigerSync.cancel();
     const previous = school.getSession();
+    // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
+    // sign-out, so the earlier account's data is gone even when the new password is refused. The
+    // sign-in screen has already asked when that deletes data not synced with TigerSync.
+    const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
     try {
-      const result = await school.signIn({ studentId, password });
-      const session = school.getSession();
-      if (!result.ok || !session?.connection) return result;
-      assignments.clear(previous);
-      tigerSync.clear();
-      syncStatus.reset();
-      // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
-      // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
-      try {
-        await syncSettings.change(session.studentId, { cloud_sync_enabled: tigerSyncEnabled }, () => school.getSession() === session);
-      } catch {
-        if (school.getSession() === session) await school.signOut().catch(() => {});
-        return { ok: false, error: "school-unavailable" } as const;
+      if (replacing) {
+        const cleared = await clearAccount().then(() => true, () => false);
+        if (!cleared) {
+          windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
+          return { ok: false, error: "school-unavailable" } as const;
+        }
       }
-      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
-      const backendError = await backend.signIn(
-        { studentId: session.studentId, moodleToken: session.connection.moodleToken },
-        () => school.getSession() === session,
-      );
-      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
-      const login = backendError ? { ...result, backendError } : result;
-      windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
-      signedIn = true;
+      const login = await signInAs(studentId, password, tigerSyncEnabled, previous);
+      if (replacing && !login.ok) windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
+      signedIn = login.ok;
       return login;
     } finally {
       signingIn = false;
