@@ -49,3 +49,25 @@ test("搜尋公告只列出標題或摘要符合的公告，清除後回到原�
   await search.fill("");
   await expect(rows).toHaveText([/^生活助學金申請/, /^Python 程式工作坊/, /^圖書館導覽/, /^辦公時間異動/]);
 });
+
+test("搜尋與處室、只看未讀篩選同時生效", async ({ page }) => {
+  await skipStartupLogin(page);
+  const list = page.getByRole("region", { name: "公告", exact: true });
+  const rows = list.locator(".bulletin-row");
+  const search = list.getByRole("searchbox", { name: "搜尋公告" });
+  await expect(rows).toHaveCount(4);
+
+  await search.fill("助學");
+  await page.getByText("處室", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "圖書館" }).check();
+  await expect(rows).toHaveText([/^圖書館導覽/]);
+
+  await page.getByRole("checkbox", { name: "圖書館" }).uncheck();
+  await expect(rows).toHaveText([/^生活助學金申請/, /^圖書館導覽/]);
+  await rows.filter({ hasText: "圖書館導覽" }).click();
+  await page.getByRole("checkbox", { name: "只看未讀" }).check();
+  await expect(rows).toHaveText([/^生活助學金申請/]);
+
+  await search.fill("");
+  await expect(rows).toHaveText([/^生活助學金申請/, /^Python 程式工作坊/, /^辦公時間異動/]);
+});
