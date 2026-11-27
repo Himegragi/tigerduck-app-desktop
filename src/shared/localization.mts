@@ -101,6 +101,7 @@ export const translationKeys = [
   "desktop_assignment_mark_complete",
   "desktop_bulletins_empty",
   "desktop_bulletins_no_body",
+  "desktop_bulletins_no_matches",
   "desktop_bulletins_select_one",
   "desktop_class_table_empty_title",
   "desktop_school_password_not_saved",

@@ -181,9 +181,11 @@ export function AnnouncementsPage() {
             <progress aria-label={messages.feature_announcements} />
           </div>
         )}
-        {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
-        {hasFilters && page?.nextCursor === null && items.length === 0 && (
-          <p role="status">{messages.bulletin_no_match_message}</p>
+        {!hasFilters && !search.active && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
+        {(hasFilters || search.active) && page?.nextCursor === null && items.length === 0 && (
+          <p role="status">
+            {search.active ? messages.desktop_bulletins_no_matches : messages.bulletin_no_match_message}
+          </p>
         )}
         {unreadOnly && page?.nextCursor === null && items.length > 0 && visibleItems.length === 0 && (
           <p>{messages.bulletin_no_unread_title}</p>

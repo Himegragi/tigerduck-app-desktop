@@ -46,8 +46,14 @@ test("搜尋公告只列出標題或摘要符合的公告，清除後回到原�
   await search.fill("週三");
   await expect(rows).toHaveText([/^Python 程式工作坊/]);
 
+  const noMatches = list.getByRole("status").filter({ hasText: "找不到符合的結果" });
+  await search.fill("獎學金");
+  await expect(rows).toHaveCount(0);
+  await expect(noMatches).toBeVisible();
+
   await search.fill("");
   await expect(rows).toHaveText([/^生活助學金申請/, /^Python 程式工作坊/, /^圖書館導覽/, /^辦公時間異動/]);
+  await expect(noMatches).toHaveCount(0);
 });
 
 test("搜尋與處室、只看未讀篩選同時生效", async ({ page }) => {
