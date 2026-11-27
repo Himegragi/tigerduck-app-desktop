@@ -260,12 +260,17 @@ async function verifyUpdate(mode) {
     assert(!requestedFullArtifact, "The updater requested the full update artifact");
   });
   if (windows) {
-    // NSIS applies the update in a detached process after the desktop app exits.
+    // NSIS replaces the executable before it finishes extracting the app resources.
+    const installer = basename(artifact(newVersion), ".exe");
     await expect.poll(async () => {
       try {
         const { stdout } = await exec("powershell.exe", [
-          "-NoProfile", "-Command", "(Get-Item -LiteralPath $env:TEST_TIGERDUCK_EXE).VersionInfo.FileVersion",
-        ], { env: { ...env, TEST_TIGERDUCK_EXE: executable } });
+          "-NoProfile", "-Command", [
+            "if (-not (Get-Process -Name $env:TEST_TIGERDUCK_INSTALLER -ErrorAction SilentlyContinue)) {",
+            "(Get-Item -LiteralPath $env:TEST_TIGERDUCK_EXE).VersionInfo.FileVersion",
+            "}",
+          ].join(" "),
+        ], { env: { ...env, TEST_TIGERDUCK_EXE: executable, TEST_TIGERDUCK_INSTALLER: installer } });
         return stdout.trim();
       } catch {
         return undefined;
