@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
+import type { DeviceSettings } from "../shared/device-settings";
 import type { Localization } from "../shared/localization.mjs";
 
 const api: DesktopApi = {
@@ -12,6 +13,13 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
   },
   openSettingsWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openSettingsWindow),
+  getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
+  setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
+  onDeviceSettingsChanged: (listener) => {
+    const notify = (_event: unknown, settings: DeviceSettings) => listener(settings);
+    ipcRenderer.on(IPC_CHANNELS.deviceSettingsChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.deviceSettingsChanged, notify);
+  },
   getUpdateRequired: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateRequired),
   onUpdateRequired: (listener) => {
     const notify = () => listener();
