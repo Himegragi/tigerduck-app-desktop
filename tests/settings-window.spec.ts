@@ -78,3 +78,25 @@ test("在設定視窗改語言，主視窗與設定視窗的文字一起更新",
   await expect(page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "Settings" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
+
+test("關閉主視窗時 App 結束，設定視窗一併關閉", async ({ desktop, page }) => {
+  await skipStartupLogin(page);
+  await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  const child = desktop.process();
+  const closed = desktop.waitForEvent("close");
+
+  await page.close();
+  await closed;
+  expect(child.exitCode).toBe(0);
+});
+
+test("只關閉設定視窗時主視窗留著，之後還能再打開設定", async ({ desktop, page }) => {
+  await skipStartupLogin(page);
+  const settings = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  await settings.close();
+  expect(await windowCount(desktop)).toBe(1);
+
+  const reopened = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
+  await expect(reopened.getByRole("tab", { name: "一般" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("navigation", { name: "TigerDuck" })).toBeVisible();
+});
