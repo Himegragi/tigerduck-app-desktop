@@ -48,6 +48,8 @@ flowchart LR
 
 The feed defaults to the proposed public repository's `releases/latest/download/` URL. To use another HTTPS feed, pass its base URL to the packaging command. The URL is embedded in the package.
 
+Without a usable cached blockmap, Windows updates from `releases/latest/download/` always fall back to a full download because `Provider.getBlockMapFiles` in electron-updater 6.8.12 resolves the installed version's blockmap under the same feed URL, which serves only the newest release's assets, so a differential download in this case requires attaching the installed version's blockmap to the new release.
+
 ```powershell
 npm run package:win -- nsis:x64 --config.publish.url=https://updates.example.org/desktop/
 ```
