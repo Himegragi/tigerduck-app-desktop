@@ -4,15 +4,11 @@ import type { LocalCache } from "../local-cache";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SchoolTimetable } from "../timetable/timetable";
 import { isSemester } from "../timetable/course-selection";
-import { assignmentAttachments, isStoredAttachment, type StoredAttachment } from "./assignment-attachments";
 import { relevantCourses } from "./assignment-courses";
-import { assignmentDescription } from "./assignment-description";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignment-http";
 
-type StoredAssignment = Omit<Assignment, "attachments"> & { attachments?: StoredAttachment[] };
-
 export interface SavedAssignments {
-  items: StoredAssignment[];
+  items: Assignment[];
   semester?: string;
 }
 
@@ -32,14 +28,12 @@ function savedDate(value: unknown) {
   return value === null || (id(value) && value <= 8_640_000_000_000_000);
 }
 
-function validAssignment(item: unknown): item is StoredAssignment {
+function validAssignment(item: unknown): item is Assignment {
   if (!object(item)) return false;
   const { submission } = item;
   return id(item.id) && id(item.cmid) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
-    (item.description === undefined || typeof item.description === "string") &&
-    (item.attachments === undefined || (Array.isArray(item.attachments) && item.attachments.every(isStoredAttachment))) &&
     object(submission) && (submission.status === "submitted" || submission.status === "unsubmitted") &&
     savedDate(submission.submittedAt) && savedDate(submission.extensionDueAt);
 }
@@ -53,23 +47,18 @@ export function isSavedAssignments(value: unknown): value is SavedAssignments {
 function assignmentRows(value: unknown, courses: ReturnType<typeof relevantCourses>) {
   const response = record(value);
   if (!Array.isArray(response.courses)) throw new AssignmentRequestError();
-  const rows = new Map<number, StoredAssignment>();
+  const rows = new Map<number, Assignment>();
   for (const entry of response.courses) {
     const { id: courseId, assignments } = record(entry);
     if (!id(courseId) || !Array.isArray(assignments)) throw new AssignmentRequestError();
     const course = courses.get(courseId);
     if (!course) continue;
     for (const entry of assignments) {
-      const {
-        id: assignmentId, cmid, name, duedate, cutoffdate, nosubmissions, intro, introformat, introattachments,
-      } = record(entry);
+      const { id: assignmentId, cmid, name, duedate, cutoffdate, nosubmissions } = record(entry);
       if (typeof nosubmissions === "number" && nosubmissions !== 0) continue;
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
       rows.set(assignmentId, {
-        ...course, id: assignmentId, cmid, title: name,
-        description: assignmentDescription(intro, introformat),
-        attachments: assignmentAttachments(introattachments),
-        dueAt: date(duedate), cutoffAt: date(cutoffdate), submission: null,
+        ...course, id: assignmentId, cmid, title: name, dueAt: date(duedate), cutoffAt: date(cutoffdate), submission: null,
       });
     }
   }
@@ -89,7 +78,7 @@ function parseSubmission(response: unknown): NonNullable<Assignment["submission"
   };
 }
 
-function withSubmission(row: StoredAssignment, submission: Assignment["submission"]): StoredAssignment {
+function withSubmission(row: Assignment, submission: Assignment["submission"]): Assignment {
   const extension = submission?.extensionDueAt ?? null;
   if (extension === null) return { ...row, submission };
   return {
@@ -103,8 +92,9 @@ function withSubmission(row: StoredAssignment, submission: Assignment["submissio
 function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string | null): AssignmentSnapshot {
   return {
     semester,
-    items: items.map(({ attachments, ...item }) => ({
-      ...item, attachments: attachments?.map(({ id, name }) => ({ id, name })),
+    // Caches saved by earlier versions also hold assignment instructions and attachments, which stay out of the app.
+    items: items.map(({ id, cmid, title, courseNo, courseName, dueAt, cutoffAt, submission }) => ({
+      id, cmid, title, courseNo, courseName, dueAt, cutoffAt, submission,
     })),
     lastUpdatedAt,
   };
@@ -143,7 +133,7 @@ export class Assignments {
     }
   }
 
-  async find(assignmentId: unknown, session: SchoolSession): Promise<StoredAssignment | undefined> {
+  async find(assignmentId: unknown, session: SchoolSession): Promise<Assignment | undefined> {
     return (await this.findWithSemester(assignmentId, session))?.item;
   }
 

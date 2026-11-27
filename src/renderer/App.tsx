@@ -2,7 +2,6 @@ import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
-import type { AssignmentFilter } from "./features/assignments/AssignmentsPage";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
 import { defaultPinnedFeatureIds, featureById, type FeatureId } from "./feature-registry";
@@ -31,8 +30,6 @@ function firstSelection(): SidebarSelection {
 export function App() {
   const messages = useMessages();
   const [selection, setSelection] = useState<SidebarSelection>(firstSelection);
-  const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
-  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -51,16 +48,10 @@ export function App() {
     } else if (update.kind === "signed-out") {
       setSchoolLogin(undefined);
       setSelection(firstSelection());
-      setInitialAssignmentId(undefined);
       setLoginOpen(false);
       setDidSkipLogin(false);
     }
   });
-
-  function select(next: SidebarSelection) {
-    setInitialAssignmentId(undefined);
-    setSelection(next);
-  }
 
   if (studentId === undefined) return null;
 
@@ -78,13 +69,6 @@ export function App() {
   const pageProps = {
     studentId,
     onLogin: () => setLoginOpen(true),
-    initialAssignmentId,
-    assignmentFilter,
-    onAssignmentFilterChange: setAssignmentFilter,
-    onOpenAssignment: (id: number) => {
-      setInitialAssignmentId(id);
-      setSelection(selectionShowing("assignments"));
-    },
   };
   const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;
   const title: TranslationKey = shownFeature ? featureById(shownFeature).label : "feature_more";
@@ -96,7 +80,7 @@ export function App() {
       const { Page } = featureById(shownFeature);
       return <Page key={pageKey} {...pageProps} />;
     }
-    return <MorePage key={pageKey} onOpen={(opened) => select({ kind: "more", opened })} />;
+    return <MorePage key={pageKey} onOpen={(opened) => setSelection({ kind: "more", opened })} />;
   }
 
   // The page stays mounted behind the sign-in screen so Back returns to it unchanged.
@@ -106,7 +90,7 @@ export function App() {
         <Sidebar
           pinned={pinned}
           selection={selection}
-          onSelect={select}
+          onSelect={setSelection}
           onOpenSettings={() => void window.tigerDuck.openSettingsWindow().catch(() => {})}
         />
         <main aria-labelledby="page-title">
@@ -118,7 +102,7 @@ export function App() {
                   className="page-back"
                   aria-label={messages.action_back}
                   title={messages.action_back}
-                  onClick={() => select({ kind: "more" })}
+                  onClick={() => setSelection({ kind: "more" })}
                 >
                   <ChevronLeft size={20} aria-hidden="true" />
                 </button>

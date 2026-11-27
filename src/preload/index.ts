@@ -62,7 +62,6 @@ const api: DesktopApi = {
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
-  openAssignmentAttachment: (id, attachmentId) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentAttachment, id, attachmentId),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   getTigerSyncPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncPreferences),

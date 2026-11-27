@@ -49,7 +49,6 @@ export const IPC_CHANNELS = {
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   openAssignmentInMoodle: "assignments:open-in-moodle",
-  openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
   getTigerSyncPreferences: "tigersync:get-preferences",
@@ -122,7 +121,6 @@ export interface DesktopApi {
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   openAssignmentInMoodle(id: number): Promise<void>;
-  openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
   refreshTimetable(): Promise<TimetableRefresh>;
