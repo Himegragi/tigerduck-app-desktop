@@ -90,6 +90,29 @@ test("repeated marks of one bulletin keep pending recovery work bounded", async 
   await expect(state.getReadIds()).resolves.toEqual(stored.slice(0, -1));
 });
 
+for (const [name, sequence] of [
+  ["another bulletin", [[5, true], [5, false], [6, true]]],
+  ["the same bulletin", [[5, true], [5, false], [5, true]]],
+] as const) {
+  test(`a mark of ${name} after an unmark recovers like a readable file`, async () => {
+    const stored = [100];
+    const readableFile = test.info().outputPath("readable.json");
+    await writeFile(readableFile, JSON.stringify(stored));
+    const readable = new BulletinReadState(readableFile);
+    const lockedFile = test.info().outputPath("locked.json");
+    await mkdir(lockedFile, { recursive: true });
+    const locked = new BulletinReadState(lockedFile);
+
+    for (const [id, isRead] of sequence) {
+      await readable.setRead([id], isRead);
+      await locked.setRead([id], isRead);
+    }
+    await rmdir(lockedFile);
+    await writeFile(lockedFile, JSON.stringify(stored));
+    await expect(locked.getReadIds()).resolves.toEqual(await readable.getReadIds());
+  });
+}
+
 test("refresh rereads previously saved bulletin IDs after the file becomes readable", async ({
   desktop, page,
 }, testInfo) => {
