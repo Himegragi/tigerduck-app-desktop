@@ -6,6 +6,7 @@ import { signInToSchool } from "./sign-in";
 
 const tabLabels = {
   general: "desktop_settings_tab_general",
+  appearance: "desktop_settings_tab_appearance",
   account: "settings_section_account",
   tigersync: "cloud_sync_title",
   about: "settings_section_about",
