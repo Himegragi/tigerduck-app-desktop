@@ -126,9 +126,10 @@ export class Assignments {
     const session = this.school.getSession();
     if (!session) return undefined;
     const saved = await this.cache(session.studentId).read();
-    if (this.school.getSession() === session && saved) {
-      return snapshot(saved.data, saved.lastUpdatedAt);
-    }
+    if (!saved || this.school.getSession() !== session) return undefined;
+    const semester = saved.data.semester ?? await this.teachingTerms.current();
+    if (this.school.getSession() !== session) return undefined;
+    return snapshot({ ...saved.data, semester }, saved.lastUpdatedAt);
   }
 
   async refresh(): Promise<AssignmentRefresh> {

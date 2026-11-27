@@ -15,6 +15,18 @@
   margin-inline-start: auto;
 }
 
+.assignment-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block: 12px;
+}
+
+.assignment-filters .assignment-action[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
 .assignments [role="alert"] button,
 .assignment-action {
   padding: 6px 12px;

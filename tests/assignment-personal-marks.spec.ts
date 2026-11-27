@@ -15,12 +15,16 @@ const markAction = (row: ReturnType<Page["getByRole"]>, mark: "" | "archived" | 
     exact: true,
   });
 
-async function signInAndOpenAssignments(page: Page) {
+const assignmentFilter = (page: Page, name: "All" | "Ignored" | "Incomplete") =>
+  page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name, exact: true });
+
+async function signInAndOpenAssignments(page: Page, showAll = true) {
   const login = page.getByRole("dialog", { name: "Sign in to school system" });
   await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
   await login.getByLabel("Password", { exact: true }).fill(fakePassword);
   await login.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  if (showAll) await assignmentFilter(page, "All").click();
 }
 
 test("TigerSync exchanges personal marks and leaves formal Moodle status intact", async ({
@@ -86,7 +90,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
     is_submitted: false,
   })]);
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
-  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
   await expect(markAction(graph, "locally_completed")).toHaveAccessibleDescription("Graph traversal");
 
   await markAction(graph, "locally_completed").click();
@@ -105,6 +109,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use Server", exact: true }).click();
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  await assignmentFilter(page, "All").click();
   await expect(markAction(graph, "locally_completed")).toBeVisible();
 });
 
@@ -160,6 +165,7 @@ for (const keepLocal of [false, true]) {
     phoneMarks.set(31, "archived");
     revision++;
     await assignments.click();
+    await assignmentFilter(page, "All").click();
     await markAction(graph, "archived").click();
     await markAction(graph, "").click();
     await expect(markAction(graph, "locally_completed")).toBeVisible();
@@ -178,6 +184,7 @@ for (const keepLocal of [false, true]) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
     }
     await assignments.click();
+    await assignmentFilter(page, "All").click();
     await expect(markAction(graph, keepLocal ? "locally_completed" : "archived")).toBeVisible();
     await expect(markAction(report, keepLocal ? "" : "archived")).toBeVisible();
     if (!keepLocal) expect(patches).toEqual([]);
@@ -198,7 +205,7 @@ test("students set and clear a personal completion mark alongside formal Moodle 
   await expect(markAction(graph, "locally_completed")).toBeVisible();
   await expect(graph.getByText("Submission", { exact: true })).toBeVisible();
   await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
-  await expect(incomplete).toBeVisible();
+  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
 
   await markAction(graph, "locally_completed").click();
   await expect(markAction(graph, "")).toBeVisible();
@@ -239,18 +246,90 @@ test("a synced course ignore hides personal mark actions until the course is uni
     return fakeTeachingTerm(request, response);
   });
 
-  await signInAndOpenAssignments(page);
+  await signInAndOpenAssignments(page, false);
   const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
   const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await expect(markAction(report, "")).toBeVisible();
+  await expect(graph).toBeHidden();
+  await assignmentFilter(page, "Ignored").click();
+  await expect(graph.getByText("Ignored", { exact: true })).toBeVisible();
   await expect(markAction(graph, "")).toBeHidden();
-  await expect(graph.getByRole("button", { name: "Graph traversal" })).toBeVisible();
 
   ignored = false;
   revision++;
   await refresh.click();
+  await assignmentFilter(page, "Incomplete").click();
   await expect(markAction(graph, "")).toBeVisible();
+});
+
+test("a legacy assignment cache applies course ignores and waits for overrides before showing mark actions", async ({
+  desktop, page, backendHandler, schoolHandler,
+}, testInfo) => {
+  const school = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php")) return request.socket.destroy();
+    return school(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const owner = accountCacheKey(fakeStudentId);
+  const assignments = desktopProfilePath(testInfo, "feature-cache", "personal", "assignments");
+  const overrides = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
+  const overrideFile = join(overrides, "course-overrides.json");
+  const lastUpdatedAt = new Date().toISOString();
+  const cachedAssignment = {
+    id: 11, cmid: 1011, title: "Cached assignment", courseNo: "CS100001", courseName: "Algorithms",
+    dueAt: null, cutoffAt: null, submission: { status: "unsubmitted", submittedAt: null, extensionDueAt: null },
+  };
+  await Promise.all([mkdir(assignments, { recursive: true }), mkdir(overrides, { recursive: true })]);
+  await Promise.all([
+    writeFile(join(assignments, `${owner}.json`), JSON.stringify({
+      data: { items: [cachedAssignment, { ...cachedAssignment, id: 31, title: "Other assignment", courseNo: "CS200001" }] },
+      lastUpdatedAt,
+    })),
+    writeFile(overrideFile, JSON.stringify({
+      data: { owner, courses: {
+        "client:1142:CS100001": { names: {}, ignoreAssignments: true },
+        "client:1141:CS200001": { names: {}, ignoreAssignments: true },
+      } },
+      lastUpdatedAt,
+    })),
+  ]);
+  await desktop.evaluate(({ app }, path) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    const gate = Promise.withResolvers<void>();
+    Reflect.set(app, "releaseCourseOverrides", gate.resolve);
+    fs.readFile = (async (file: Parameters<typeof read>[0], ...args: unknown[]) => {
+      if (file === path) await gate.promise;
+      return Reflect.apply(read, fs, [file, ...args]);
+    }) as typeof read;
+  }, overrideFile);
+
+  await signInAndOpenAssignments(page, false);
+  const cached = page.getByRole("listitem").filter({ hasText: "Cached assignment" });
+  const other = page.getByRole("listitem").filter({ hasText: "Other assignment" });
+  await expect(cached).toBeVisible();
+  try {
+    await expect(markAction(cached, "")).toBeHidden();
+    await expect(markAction(other, "")).toBeHidden();
+  } finally {
+    await desktop.evaluate(({ app }) => Reflect.get(app, "releaseCourseOverrides")());
+  }
+
+  await expect(markAction(other, "")).toBeVisible();
+  await expect(cached).toBeHidden();
+  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+  await assignmentFilter(page, "Ignored").click();
+  await expect(other).toBeHidden();
+  await expect(cached.getByText("Ignored", { exact: true })).toBeVisible();
+  await expect(markAction(cached, "")).toBeHidden();
+  await expect(markAction(cached, "archived")).toBeHidden();
+  await cached.getByRole("button", { name: "Cached assignment" }).click();
+  await expect(cached.getByRole("article")).toContainText("Not submitted yet");
+  await assignmentFilter(page, "All").click();
+  await expect(cached).toBeVisible();
+  await expect(other).toBeVisible();
 });
 
 test("unsent marks survive relaunch and sync for their own assignments", async ({
@@ -303,6 +382,7 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await page.getByRole("button", { name: "Assignments", exact: true }).click();
+    await assignmentFilter(page, "All").click();
     const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
     const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
     await expect(markAction(graph, "locally_completed")).toBeVisible();

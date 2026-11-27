@@ -12,6 +12,10 @@ async function openAssignments(page: Page) {
   await page.getByRole("button", { name: "Assignments", exact: true }).click();
 }
 
+async function showAllAssignments(page: Page) {
+  await page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name: "All", exact: true }).click();
+}
+
 async function signInFromAssignments(page: Page) {
   await skipStartupLogin(page, "Skip for now");
   await openAssignments(page);
@@ -187,6 +191,7 @@ test("assignments show the teaching term and school roster with formal Moodle su
   schoolHandler.respond = fakeAssignmentSchool();
   await signInFromAssignments(page);
 
+  await showAllAssignments(page);
   const rows = page.getByRole("listitem");
   const graph = rows.filter({ hasText: "Graph traversal" });
   await expect(graph).toContainText("Algorithms");
@@ -207,6 +212,7 @@ test("refreshing assignments after Moodle expires signs in again and uses the ne
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signInFromAssignments(page);
+    await showAllAssignments(page);
     await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
 
     schoolHandler.respond = fakeAssignmentSchool({
@@ -232,6 +238,7 @@ test("Moodle expiry prompts for the school password again when the keystore is u
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signInFromAssignments(page);
+    await showAllAssignments(page);
     await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
 
     schoolHandler.respond = fakeAssignmentSchool({
@@ -249,6 +256,7 @@ test("Moodle expiry prompts for the school password again when the keystore is u
     await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
     await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
 
+    await showAllAssignments(page);
     await expect(page.getByText("Updated group network report", { exact: true })).toBeVisible();
     await expect(prompt).toHaveCount(0);
   }, testInfo, {
@@ -264,6 +272,7 @@ test("a partial refresh shows changed assignments and keeps their last known sub
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInFromAssignments(page);
+  await showAllAssignments(page);
   const status = page.getByRole("button", { name: "Sync status" });
   const oldAge = page.getByText("2 min ago", { exact: true });
   await expect(status).toHaveAccessibleDescription("OK");
@@ -309,6 +318,7 @@ test("assignments open from the cache while offline and update when Moodle is re
   const oldAge = page.getByText("2 min ago", { exact: true });
   try {
     await openAssignments(page);
+    await showAllAssignments(page);
     await offlineRequest.promise;
     await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Graph traversal", exact: true }).click();
@@ -362,6 +372,7 @@ test("assignments combine the cached school roster and live Moodle courses durin
     return moodle(request, response);
   };
   await openAssignments(page);
+  await showAllAssignments(page);
 
   await expect(page.getByText("Graph traversal", { exact: true })).toBeVisible();
   await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
@@ -378,6 +389,7 @@ test("signing out clears saved assignments and their last successful update", as
   await signInFromAssignments(page);
   const status = page.getByRole("button", { name: "Sync status" });
   await expect(status).toHaveAccessibleDescription("OK");
+  await showAllAssignments(page);
   await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();

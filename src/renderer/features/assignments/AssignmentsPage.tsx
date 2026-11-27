@@ -15,6 +15,14 @@ const errorMessages = {
   unavailable: "course_moodle_refresh_failed",
 } satisfies Record<Exclude<AssignmentError, "unreachable">, TranslationKey>;
 
+const filters = ["incomplete", "all", "ignored"] as const;
+type AssignmentFilter = typeof filters[number];
+const emptyMessages = {
+  incomplete: "home_assignments_none_incomplete",
+  all: "home_assignments_none",
+  ignored: "home_assignments_no_ignored",
+} satisfies Record<AssignmentFilter, TranslationKey>;
+
 interface AssignmentsPageProps extends SchoolPageProps {
   initialAssignmentId?: number;
 }
@@ -44,8 +52,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(initialAssignmentId);
+  const [filter, setFilter] = useState<AssignmentFilter>(initialAssignmentId === undefined ? "incomplete" : "all");
   const [marks, setMarks] = useState<AssignmentPersonalMarks>();
-  const [courseOverrides, setCourseOverrides] = useState<CourseOverrides>({});
+  const [courseOverrides, setCourseOverrides] = useState<CourseOverrides>();
   const [markLoadFailed, setMarkLoadFailed] = useState(false);
   const [markLoadAttempt, setMarkLoadAttempt] = useState(0);
   const focusAssignment = useCallback((row: HTMLLIElement | null) => row?.focus(), []);
@@ -76,7 +85,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
       const read = ++latest;
       void window.tigerDuck.getCourseOverrides().then((overrides) => {
         if (active && read === latest) setCourseOverrides(overrides);
-      }, () => {});
+      }, () => {
+        if (active && read === latest) setCourseOverrides(undefined);
+      });
     };
     const unsubscribe = window.tigerDuck.onCoursesSynced(load);
     load();
@@ -118,10 +129,33 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Taipei",
   });
   const now = Date.now();
-  const items = [...(snapshot?.items ?? [])].sort((a, b) =>
-    (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity) || a.id - b.id);
-  const incomplete = items.filter(({ submission }) => submission?.status === "unsubmitted").length;
-  const count = new Intl.NumberFormat(locale).format(incomplete);
+  const semester = snapshot?.semester;
+  const items = (snapshot?.items ?? []).map((item) => {
+    const mark = marks?.[item.id];
+    const ignoredByCourse = semester !== undefined &&
+      courseOverrides?.[courseOverrideKey(semester, item.courseNo)]?.ignoreAssignments === true;
+    const archived = ignoredByCourse || mark === "archived";
+    const incomplete = !archived && mark !== "locally_completed" && item.submission?.status !== "submitted";
+    return { item, mark, ignoredByCourse, archived, incomplete };
+  });
+  const count = new Intl.NumberFormat(locale).format(
+    items.filter(({ item, incomplete }) => incomplete && item.submission !== null).length,
+  );
+  const visible = items.filter(({ archived, incomplete }) =>
+    filter === "all" || (filter === "ignored" ? archived : incomplete))
+    .sort(({ item: a }, { item: b }) => {
+      if (a.dueAt === null || b.dueAt === null) {
+        if (a.dueAt === b.dueAt) return a.title.localeCompare(b.title, locale);
+        return a.dueAt === null ? 1 : -1;
+      }
+      if (filter === "ignored") return b.dueAt - a.dueAt;
+      if (filter === "all") {
+        if (a.dueAt >= now && b.dueAt < now) return -1;
+        if (b.dueAt >= now && a.dueAt < now) return 1;
+        if (a.dueAt < now) return b.dueAt - a.dueAt;
+      }
+      return a.dueAt - b.dueAt;
+    });
 
   return (
     <section className="assignments">
@@ -147,7 +181,17 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
           )}
         </p>
       )}
-      {snapshot && items.length === 0 && <p>{messages.home_assignments_none}</p>}
+      {snapshot && (
+        <div className="assignment-filters" role="group" aria-label={messages.desktop_assignment_filter_label}>
+          {filters.map((option) => (
+            <button key={option} type="button" className="assignment-action"
+              aria-pressed={filter === option} onClick={() => setFilter(option)}>
+              {messages[`assignment_filter_${option}`]}
+            </button>
+          ))}
+        </div>
+      )}
+      {snapshot && visible.length === 0 && <p>{messages[emptyMessages[filter]]}</p>}
       {markLoadFailed && (
         <p role="alert">
           {messages.bulletin_rules_load_failed}{" "}
@@ -157,15 +201,14 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
           }}>{messages.action_retry}</button>
         </p>
       )}
-      {items.length > 0 && (
+      {visible.length > 0 && (
         <ul className="assignment-list">
-          {items.map((item) => {
+          {visible.map(({ item, mark, ignoredByCourse, archived }) => {
             const status = statusLabel(item, now);
+            const submitted = item.submission?.status === "submitted";
             const expanded = selectedId === item.id;
             const isDestination = item.id === initialAssignmentId;
             const titleId = `assignment-title-${item.id}`;
-            const ignoredByCourse = snapshot?.semester &&
-              courseOverrides[courseOverrideKey(snapshot.semester, item.courseNo)]?.ignoreAssignments;
             return (
               <li
                 key={item.id}
@@ -186,7 +229,10 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                   <p className="assignments-meta">{item.courseName || item.courseNo}</p>
                 </div>
                 <div className="assignment-deadline">
-                  {status && (
+                  {archived && !submitted && (
+                    <div className="assignment-status">{messages.assignment_filter_ignored}</div>
+                  )}
+                  {status && (!ignoredByCourse || submitted) && (
                     <>
                       <div className="assignment-field-label">{messages.assignment_detail_submission}</div>
                       <span className="assignment-status">{messages[status]}</span>
@@ -199,9 +245,9 @@ function AssignmentList({ onLogin, initialAssignmentId }: Omit<AssignmentsPagePr
                     </div>
                   )}
                 </div>
-                {marks && item.submission?.status !== "submitted" && !ignoredByCourse && (
+                {marks && courseOverrides && semester !== undefined && !submitted && !ignoredByCourse && (
                   <AssignmentPersonalMarkActions
-                    mark={marks[item.id]}
+                    mark={mark}
                     titleId={titleId}
                     onChange={(mark) => saveMark(item.id, mark)}
                   />
