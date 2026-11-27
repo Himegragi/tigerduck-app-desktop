@@ -64,3 +64,65 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+.tigersync-status {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tigersync-status h3 {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.tigersync-status-rows {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.tigersync-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 14px;
+}
+
+.tigersync-status-row + .tigersync-status-row {
+  border-block-start: 1px solid var(--border);
+}
+
+.tigersync-status-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  color: var(--muted);
+}
+
+/* Mac's system green and orange status symbols and red error caption. */
+.tigersync-status-ok {
+  display: inline-flex;
+  color: light-dark(#34c759, #30d158);
+}
+
+.tigersync-status-pending {
+  display: inline-flex;
+  color: light-dark(#ff9500, #ff9f0a);
+}
+
+.tigersync-status-error {
+  color: light-dark(#ff3b30, #ff453a);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+/* Like Mac, the device ID is monospaced and can be selected and copied. */
+.tigersync-status-device-id {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
