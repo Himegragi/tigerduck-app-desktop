@@ -54,3 +54,22 @@ test("signing in with Enable TigerSync off keeps TigerSync from syncing until it
   expect(turnedOn).toBeGreaterThan(-1);
   expect(events.slice(0, turnedOn).every((event) => event === "preferences:off")).toBe(true);
 });
+
+test("signing in with Enable TigerSync on syncs as usual", async ({ page, schoolHandler, backendHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  const events: string[] = [];
+  backendHandler.respond = recordTigerSync(events);
+
+  const login = await loginScreen(page);
+  await expect(login.getByRole("switch", { name: "Enable TigerSync", exact: true })).toBeChecked();
+  await expect(login.getByRole("switch", { name: "Enable TigerSync", exact: true })).toHaveAccessibleDescription(
+    "TigerSync lets you sync your chosen information across all your devices that have TigerSync turned on. " +
+    "Information not enabled for TigerSync stays on this device only.",
+  );
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  await expect.poll(() => events).toContain("GET /v4/sync/revision");
+  expect(events).not.toContain("preferences:off");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Sync course information" })).toBeChecked();
+});
