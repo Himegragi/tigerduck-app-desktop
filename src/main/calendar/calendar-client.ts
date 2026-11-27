@@ -2,6 +2,7 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
 import type { BackendHttp } from "../backend-http";
 import { isNetworkUnavailable } from "../network-unavailable";
+import { schoolFetch } from "../school/school-fetch";
 import { academicCalendarPath, isTeachingTerm } from "./teaching-terms";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
@@ -142,12 +143,7 @@ export class CalendarClient {
   }
 
   private schoolRequest(url: URL, signal: AbortSignal) {
-    const target = this.testSchoolOrigin ? new URL(this.testSchoolOrigin) : url;
-    if (this.testSchoolOrigin) {
-      target.pathname = url.pathname;
-      target.search = url.search;
-    }
-    return fetch(target, this.requestInit(signal));
+    return schoolFetch(url, this.requestInit(signal), this.testSchoolOrigin);
   }
 
   private requestInit(signal: AbortSignal): RequestInit {
