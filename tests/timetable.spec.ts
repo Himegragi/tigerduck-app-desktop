@@ -5,6 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -303,6 +304,27 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   await expect(monday).not.toContainText("IB-301");
   await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
     .toContainText("TR-202");
+});
+
+test("returning to the window shows a class cancelled in the meantime", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  let changes: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, changes }));
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await signIn(page);
+  const monday = page.getByRole("table", { name: "Class table" })
+    .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  await expect(monday).toContainText("IB-301");
+
+  changes = [{ id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] }];
+  await switchAwayAndBack(page);
+  await expect(monday).toContainText("Cancelled");
+  await expect(monday).not.toContainText("IB-301");
 });
 
 test("the timetable resolves overlapping room, time, assessment, online and note changes for the next Taipei occurrence", async ({

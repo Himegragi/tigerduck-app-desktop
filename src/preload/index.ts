@@ -43,6 +43,7 @@ const api: DesktopApi = {
   setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
+  requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
   onCoursesSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);
