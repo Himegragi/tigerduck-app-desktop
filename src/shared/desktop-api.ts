@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  schoolAccountChanged: "school:account-changed",
   getCachedAssignments: "assignments:cached-list",
   getAssignmentSemester: "assignments:get-semester",
   getCachedCalendar: "calendar:cached",
@@ -88,6 +89,8 @@ export interface DesktopApi {
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
   signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
+  onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;

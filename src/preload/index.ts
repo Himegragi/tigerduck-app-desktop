@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
+import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { Localization } from "../shared/localization.mjs";
 
 const api: DesktopApi = {
@@ -31,6 +31,11 @@ const api: DesktopApi = {
   setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
   signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  onSchoolAccountChanged: (listener) => {
+    const notify = (_event: unknown, login: SchoolLoginSuccess | null) => listener(login);
+    ipcRenderer.on(IPC_CHANNELS.schoolAccountChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.schoolAccountChanged, notify);
+  },
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
