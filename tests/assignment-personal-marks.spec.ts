@@ -179,10 +179,13 @@ for (const keepLocal of [false, true]) {
     expect(patches).toEqual([]);
 
     await syncAssignments.click();
-    await expect(settings.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
+    const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    await expect(conflict).toHaveAccessibleDescription(
+      "Sync was re-enabled and your local data differs from the server: Assignment status: different on server",
+    );
     expect(patches).toEqual([]);
-    await settings.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
-    await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+    await conflict.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
+    await expect(conflict).toBeHidden();
 
     if (keepLocal) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);

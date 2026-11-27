@@ -5,8 +5,7 @@
 }
 
 .tigersync-settings h2,
-.tigersync-settings p,
-.tigersync-conflict h3 {
+.tigersync-settings p {
   margin: 0;
 }
 
@@ -27,8 +26,4 @@
 
 .tigersync-settings legend {
   padding: 0;
-}
-
-.tigersync-conflict {
-  margin-block-start: 0.5rem;
 }
