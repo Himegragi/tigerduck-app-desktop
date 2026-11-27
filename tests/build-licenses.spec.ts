@@ -1,0 +1,64 @@
+import { spawnSync } from "node:child_process";
+import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect, test, type TestInfo } from "@playwright/test";
+
+/**
+ * A project with real translations and sources, whose package-lock.json ships one made-up package,
+ * `left-pad`, so the licence list's inputs can be broken one at a time.
+ */
+async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean; licenseFile: boolean }) {
+  const project = testInfo.outputPath("project");
+  const electron = resolve(project, "node_modules/electron");
+  await Promise.all([mkdir(electron, { recursive: true }), mkdir(resolve(project, "app-translation"), { recursive: true })]);
+  await Promise.all([
+    cp("app-translation/source", resolve(project, "app-translation/source"), { recursive: true }),
+    cp("app-translation/config", resolve(project, "app-translation/config"), { recursive: true }),
+    copyFile("app-translation/LICENSE", resolve(project, "app-translation/LICENSE")),
+    cp("src", resolve(project, "src"), { recursive: true }),
+    copyFile("node_modules/electron/package.json", resolve(electron, "package.json")),
+    copyFile("node_modules/electron/LICENSE", resolve(electron, "LICENSE")),
+    writeFile(resolve(project, "package-lock.json"), JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "tigerduck-desktopapp" },
+        "node_modules/electron": { version: "45.5.0", dev: true },
+        "node_modules/left-pad": { version: "1.3.0", license: "WTFPL" },
+      },
+    })),
+  ]);
+  if (leftPad.installed) {
+    const dir = resolve(project, "node_modules/left-pad");
+    await mkdir(dir, { recursive: true });
+    await writeFile(resolve(dir, "package.json"), JSON.stringify({ name: "left-pad", version: "1.3.0", license: "WTFPL" }));
+    if (leftPad.licenseFile) await writeFile(resolve(dir, "LICENSE"), "Copyright (c) 2026 left-pad authors\n");
+  }
+  return project;
+}
+
+function build(project: string) {
+  return spawnSync(process.execPath, [resolve("scripts/build.mjs")], { cwd: project, encoding: "utf8" });
+}
+
+// Playwright requires a destructured fixtures parameter.
+// eslint-disable-next-line no-empty-pattern
+test("the build fails when a package that ships with the app has no licence file", async ({}, testInfo) => {
+  const result = build(await projectShipping(testInfo, { installed: true, licenseFile: false }));
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("left-pad 1.3.0 ships with the app but has no LICENSE or COPYING file");
+});
+
+// eslint-disable-next-line no-empty-pattern
+test("the build fails when a package that ships with the app is not installed", async ({}, testInfo) => {
+  const result = build(await projectShipping(testInfo, { installed: false, licenseFile: false }));
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("left-pad 1.3.0 ships with the app but is not installed");
+});
+
+// eslint-disable-next-line no-empty-pattern
+test("the build fails when the app bundles a package the licence list does not name", async ({}, testInfo) => {
+  // The list names only left-pad, while the sources bundle React and the rest.
+  const result = build(await projectShipping(testInfo, { installed: true, licenseFile: true }));
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/The app bundles \S*node_modules[/\\]\S+, which is not in the licence list/);
+});
