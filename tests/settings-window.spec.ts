@@ -94,7 +94,7 @@ test("只關閉設定視窗時主視窗留著，之後還能再打開設定", as
   await skipStartupLogin(page);
   const settings = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
   await settings.close();
-  expect(await windowCount(desktop)).toBe(1);
+  await expect.poll(() => windowCount(desktop)).toBe(1);
 
   const reopened = await settingsWindowOpenedBy(desktop, () => page.keyboard.press("Control+Comma"));
   await expect(reopened.getByRole("tab", { name: "一般" })).toHaveAttribute("aria-selected", "true");
