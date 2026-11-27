@@ -52,4 +52,4 @@ The feed defaults to the proposed public repository's `releases/latest/download/
 npm run package:win -- nsis:x64 --config.publish.url=https://updates.example.org/desktop/
 ```
 
-To verify the update flow on a native Windows runner, run `npm run build` followed by `node tests/packaged-updates.mjs`. The test uses isolated unsigned installations and a loopback feed.
+To verify the update flow on a native Windows runner, run `npm run build` followed by `node tests/packaged-updates.mjs`. The test uses unsigned installers, a temporary install directory, and the real `%LOCALAPPDATA%` NSIS updater cache under a unique package name. A loopback feed serves both blockmaps for the differential case and returns 404 for the old blockmap in the full-download case, matching the production `releases/latest/download/` feed. Both cases reuse the same two built packages.

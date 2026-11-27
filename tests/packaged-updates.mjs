@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import console from "node:console";
 import { once } from "node:events";
 import { createReadStream } from "node:fs";
 import { access, copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
@@ -45,7 +46,9 @@ if (appImage) {
 }
 
 let serveUpdate = false;
+let omitOldBlockmap = false;
 const servedBlockmaps = new Set();
+let missingOldBlockmap = false;
 let servedRange = false;
 let requestedFullArtifact = false;
 const { promise: failedCheck, resolve: finishCheck } = Promise.withResolvers();
@@ -63,6 +66,11 @@ const server = createServer((request, response) => {
     const isUpdateArtifact = path === `/${artifact(newVersion)}`;
     const isOldBlockmap = windows && path === `/${artifact(oldVersion)}.blockmap`;
     const isNewBlockmap = windows && path === `/${artifact(newVersion)}.blockmap`;
+    if (isOldBlockmap && omitOldBlockmap) {
+      missingOldBlockmap = true;
+      response.writeHead(404).end();
+      return;
+    }
     if (path !== `/${manifest}` && !isUpdateArtifact && !isOldBlockmap && !isNewBlockmap) {
       response.writeHead(404).end();
       return;
@@ -167,12 +175,7 @@ try {
   await packageVersion(newVersion, nextBuild);
 
   if (windows) {
-    // NSIS expects the unquoted /D switch last, including for paths with spaces.
-    await exec(join(currentBuild, artifact(oldVersion)), ["/S", `/D=${installDir}`], {
-      windowsVerbatimArguments: true,
-      timeout: 60_000,
-    });
-    await access(join(nsisCache, "installer.exe"));
+    await installOldVersion();
   } else {
     await mkdir(installDir);
     await copyFile(join(currentBuild, artifact(oldVersion)), executable);
@@ -187,10 +190,66 @@ try {
   process.stdout.write("TigerDuck remained usable with the update feed unavailable.\n");
 
   serveUpdate = true;
+  await verifyUpdate("differential");
+  if (windows) {
+    const started = Date.now();
+    await exec(uninstaller, ["/S"], { timeout: 60_000 });
+    await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    await installOldVersion();
+    omitOldBlockmap = true;
+    await verifyUpdate("full");
+    process.stdout.write(`Full-download case took ${((Date.now() - started) / 1000).toFixed(1)} s with the same packages.\n`);
+  }
+} finally {
+  server.close();
+  server.closeAllConnections();
+  if (windows) {
+    try {
+      const installed = await access(uninstaller).then(() => true, () => false);
+      if (installed) await exec(uninstaller, ["/S"], { timeout: 60_000 });
+    } catch (error) {
+      console.error("Could not uninstall update test app", error);
+      process.exitCode = 1;
+    }
+    try {
+      await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+    } catch (error) {
+      console.error("Could not remove update test installer cache", error);
+      process.exitCode = 1;
+    }
+  }
+  try {
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  } catch (error) {
+    console.error("Could not remove update test scratch directory", error);
+    process.exitCode = 1;
+  }
+}
+
+async function installOldVersion() {
+  // NSIS expects the unquoted /D switch last, including for paths with spaces.
+  await exec(join(currentBuild, artifact(oldVersion)), ["/S", `/D=${installDir}`], {
+    windowsVerbatimArguments: true,
+    timeout: 60_000,
+  });
+  await access(join(nsisCache, "installer.exe"));
+}
+
+async function verifyUpdate(mode) {
+  servedBlockmaps.clear();
+  missingOldBlockmap = false;
+  servedRange = false;
+  requestedFullArtifact = false;
   await waitForVersion(executable, oldVersion, async (logs) => {
     await expect.poll(logs, { timeout: 60_000 }).toContain(
       `TigerDuck update ${newVersion} ready to install on quit`,
     );
+    if (mode === "full") {
+      assert(missingOldBlockmap, "The local feed did not return 404 for the old blockmap");
+      assert(requestedFullArtifact, "The updater did not request the full update artifact");
+      assert(!servedRange, "The local feed served update byte ranges during the full download");
+      return;
+    }
     if (windows) {
       for (const version of [oldVersion, newVersion]) {
         const blockmap = `/${artifact(version)}.blockmap`;
@@ -214,14 +273,5 @@ try {
     }, { timeout: 60_000 }).toBe(newVersion);
   }
   await waitForVersion(executable, newVersion);
-  process.stdout.write(`TigerDuck ${newVersion} installed and launched from the local feed.\n`);
-} finally {
-  server.close();
-  server.closeAllConnections();
-  if (windows) {
-    const installed = await access(uninstaller).then(() => true, () => false);
-    if (installed) await exec(uninstaller, ["/S"], { timeout: 60_000 });
-    await rm(nsisCache, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
-  }
-  await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  process.stdout.write(`TigerDuck ${newVersion} installed and launched after the ${mode} download.\n`);
 }
