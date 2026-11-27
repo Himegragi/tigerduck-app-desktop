@@ -105,9 +105,9 @@ test("after Got it the app stays usable and later retirements do not ask again",
 
 for (const { request, retires, open } of [
   { request: "school sign-in", retires: (path: string) => path === "/v4/auth/login" },
-  { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync"),
-    open: "Class table" },
-  { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters", open: "Assignments" },
+  // Home's assignment list sends these right after sign-in.
+  { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync") },
+  { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters" },
   { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes", open: "Class table" },
   { request: "the school calendar link", retires: (path: string) => path === "/links/ntust-calendar", open: "Calendar" },
   { request: "sign-out", retires: (path: string) => path === "/v3/auth/logout", open: "Settings" },
