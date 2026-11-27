@@ -87,3 +87,34 @@ test("pinning, moving and removing in Settings update the main sidebar at once a
     await expect(pinnedList(settings).getByRole("listitem")).toHaveText(edited);
   }, testInfo, { systemLanguages });
 });
+
+test("removing the page the main window shows selects the first pinned feature, or More once nothing is pinned", async ({
+  desktop,
+  page,
+}) => {
+  await skipStartupLogin(page);
+  const sidebar = mainSidebar(page);
+  const title = page.getByRole("heading", { level: 1 });
+  await sidebar.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(title).toHaveText("Calendar");
+  const settings = await openSidebarSettings(desktop, page);
+  const pinned = pinnedList(settings).getByRole("listitem");
+
+  await pinned.filter({ hasText: "Calendar" }).getByRole("button", { name: "Remove from sidebar" }).click();
+  await expect(title).toHaveText("Home");
+  await expect(sidebar.getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // Removing a page the main window is not showing leaves it where it is.
+  await pinned.filter({ hasText: "Class table" }).getByRole("button", { name: "Remove from sidebar" }).click();
+  await expect(sidebar.getByRole("button")).toHaveText(["Home", "Announcements", "More", "Settings"]);
+  await expect(title).toHaveText("Home");
+
+  await pinned.filter({ hasText: "Home" }).getByRole("button", { name: "Remove from sidebar" }).click();
+  await expect(title).toHaveText("Announcements");
+  await pinned.filter({ hasText: "Announcements" }).getByRole("button", { name: "Remove from sidebar" }).click();
+  await expect(title).toHaveText("More");
+  await expect(sidebar.getByRole("button", { name: "More", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("button")).toHaveText(["More", "Settings"]);
+  await expect(pinnedList(settings)).toHaveCount(0);
+  await expect(settings.getByText("Nothing pinned. Add a feature from the right.")).toBeVisible();
+});

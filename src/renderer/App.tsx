@@ -27,11 +27,18 @@ function firstSelection(pinned: readonly FeatureId[]): SidebarSelection {
   return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
 }
 
+/** Mac's seedSelectionIfNeeded: a page that is no longer pinned gives way to the first pinned one, else More. */
+function seededSelection(selection: SidebarSelection, pinned: readonly FeatureId[]): SidebarSelection {
+  if (selection.kind === "feature" && !pinned.includes(selection.id)) return firstSelection(pinned);
+  return selection;
+}
+
 export function App() {
   const messages = useMessages();
   const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
   const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
   const [chosenSelection, setSelection] = useState<SidebarSelection>();
+  const [seededFor, setSeededFor] = useState<string>();
   const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
   const [studentId, setStudentId] = useState<string | null>();
@@ -58,8 +65,11 @@ export function App() {
   }
 
   if (studentId === undefined || !sidebarFeatures) return null;
-  if (!chosenSelection) {
-    setSelection(firstSelection(pinned));
+  // Like the Mac main window, the selection is checked again whenever the pinned features change.
+  const pinnedKey = JSON.stringify(pinned);
+  if (!chosenSelection || pinnedKey !== seededFor) {
+    setSeededFor(pinnedKey);
+    setSelection(chosenSelection ? seededSelection(chosenSelection, pinned) : firstSelection(pinned));
     return null;
   }
   const selection = chosenSelection;
