@@ -2,6 +2,7 @@ import { CircleEllipsis, CircleUser, CloudSync, Info, Palette, PanelLeft, Settin
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
+import { HomeDisplaySettings } from "./general/HomeDisplaySettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
 
 export interface SettingsTab {
@@ -15,7 +16,7 @@ export interface SettingsTab {
 // The Mac app's settings tabs, in its order (MacSettingsScene.swift). A tab ticket adds
 // its section component file and lists it in that tab's `sections`.
 export const settingsTabs: readonly SettingsTab[] = [
-  { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings] },
+  { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings, HomeDisplaySettings] },
   { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings] },
   { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [] },

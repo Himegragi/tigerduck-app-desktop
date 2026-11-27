@@ -4,6 +4,7 @@ import type { AssignmentPersonalMarks } from "../../../shared/assignment-persona
 import type { Assignment, AssignmentSnapshot } from "../../../shared/assignments";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
+import { useDeviceSettings } from "../../device-settings";
 import { useLocalization } from "../../localization";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./home-assignments.css";
@@ -68,11 +69,11 @@ function absoluteDue(dueAt: number) {
   return part.second === "00" ? time : `${time}:${part.second}`;
 }
 
-// Mac's default due label: past due dates show the full time, later ones count down
-// in hours up to three days and in days after that.
-function dueLabel(dueAt: number | null, now: number, messages: Record<TranslationKey, string>) {
+// Mac's due label: past due dates, or all of them with "Show full due date" on, show the full
+// time; later ones count down in hours up to three days and in days after that.
+function dueLabel(dueAt: number | null, now: number, absolute: boolean, messages: Record<TranslationKey, string>) {
   if (dueAt === null) return "—";
-  if (dueAt < now) return absoluteDue(dueAt);
+  if (absolute || dueAt < now) return absoluteDue(dueAt);
   const interval = dueAt - now;
   const days = Math.ceil(interval / 86_400_000);
   const [key, count] = days > 3
@@ -107,6 +108,7 @@ function visibleRows(rows: Row[], filter: AssignmentFilter, now: number, locale:
 
 export function HomeAssignments() {
   const { locale, messages } = useLocalization();
+  const showAbsoluteTime = useDeviceSettings()?.showAbsoluteAssignmentTime ?? false;
   const [filter, setFilter] = useState(sessionFilter);
   const [snapshot, setSnapshot] = useState<AssignmentSnapshot>();
   // null once the lookup settles without a semester; course-wide ignores then cannot apply.
@@ -253,7 +255,7 @@ export function HomeAssignments() {
                     <span className="home-assignment-badge" data-tint={badge.tint}>{messages[badge.key]}</span>
                   )}
                   <span className="home-assignment-due" data-urgent={urgent || undefined}>
-                    {dueLabel(item.dueAt, now, messages)}
+                    {dueLabel(item.dueAt, now, showAbsoluteTime, messages)}
                   </span>
                 </button>
               </li>

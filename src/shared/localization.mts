@@ -151,6 +151,7 @@ export const translationKeys = [
   "settings_account_ntust_system",
   "settings_check_server_status",
   "settings_color_theme",
+  "settings_home_full_due_date",
   "settings_language",
   "settings_section_about",
   "settings_section_account",

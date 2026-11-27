@@ -7,16 +7,20 @@ export type ColorTheme = (typeof colorThemes)[number];
 export interface DeviceSettings {
   /** The app's appearance in every window. Mac: `appAppearance`. */
   colorTheme: ColorTheme;
+  /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
+  showAbsoluteAssignmentTime: boolean;
 }
 
 export type DeviceSettingKey = keyof DeviceSettings;
 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
+  showAbsoluteAssignmentTime: false,
 };
 
 export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unknown) => value is DeviceSettings[Key] } = {
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
+  showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
 };
 
 export function isDeviceSettingKey(key: unknown): key is DeviceSettingKey {
