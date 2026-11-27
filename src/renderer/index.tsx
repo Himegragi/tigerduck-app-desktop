@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Localization } from "../shared/localization.mjs";
 import { App } from "./App";
+import { UpdateRequiredAlert } from "./features/updates/UpdateRequiredAlert";
 import { LocalizationContext } from "./localization";
 import "./styles.css";
 
@@ -16,6 +17,7 @@ function render(localization: Localization) {
     <StrictMode>
       <LocalizationContext value={localization}>
         <App />
+        <UpdateRequiredAlert />
       </LocalizationContext>
     </StrictMode>,
   );

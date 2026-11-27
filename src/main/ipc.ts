@@ -11,6 +11,7 @@ import { accountCacheKey } from "./account-cache-key";
 import { AssignmentAttachments } from "./assignments/assignment-attachments";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
+import { BackendHttp, productionBackendOrigin } from "./backend-http";
 import { BackendSession } from "./backend-session";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
@@ -37,28 +38,32 @@ import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
+const tigerDuckWebsite = "https://tigerduck.app";
+
 export function registerDesktopIpc(windows: DesktopWindows, localization: AppLocalization) {
   const endpoints = readTestNetworkEndpoints();
   const userData = app.getPath("userData");
-  const bulletins = new BulletinClient(endpoints.backend);
+  const backendHttp = new BackendHttp(() => endpoints.backend ?? productionBackendOrigin);
+  backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
+  const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const cacheDirectory = join(userData, "feature-cache");
-  const teachingTerms = new TeachingTerms(cacheDirectory, endpoints.backend);
+  const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
-    new CalendarClient(endpoints),
+    new CalendarClient(backendHttp, endpoints.school),
     school,
   );
-  const backend = new BackendSession(userData, app.getVersion(), endpoints.backend);
+  const backend = new BackendSession(userData, app.getVersion(), backendHttp);
   const assignmentAttachments = new AssignmentAttachments(personalCaches, endpoints.school);
-  const courseChanges = new CourseChangesFeed(cacheDirectory, endpoints.backend);
+  const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
-  const syncClient = new TigerSyncClient(backend, endpoints.backend);
+  const syncClient = new TigerSyncClient(backend, backendHttp);
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
@@ -117,6 +122,14 @@ export function registerDesktopIpc(windows: DesktopWindows, localization: AppLoc
       windows.broadcast(IPC_CHANNELS.localizationChanged, current);
       return current;
     });
+  });
+  handle(IPC_CHANNELS.getUpdateRequired, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid update required request");
+    return backendHttp.isUpdateRequired();
+  });
+  handle(IPC_CHANNELS.openTigerDuckWebsite, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid website request");
+    return shell.openExternal(tigerDuckWebsite);
   });
   handle(IPC_CHANNELS.getCachedBulletinList, (...args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");

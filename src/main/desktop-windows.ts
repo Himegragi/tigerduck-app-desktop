@@ -57,6 +57,14 @@ export class DesktopWindows {
     }
   }
 
+  /** Sends only to the windows showing `page`, for events the Mac app shows in one kind of window. */
+  send(page: DesktopPage, channel: string, ...args: unknown[]) {
+    const url = desktopPageUrl(page);
+    for (const [contents, pageUrl] of this.pages) {
+      if (pageUrl === url && !contents.isDestroyed()) contents.send(channel, ...args);
+    }
+  }
+
   onFocus(listener: () => void) {
     this.focusListeners.add(listener);
   }

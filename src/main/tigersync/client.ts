@@ -1,3 +1,4 @@
+import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
 import { isRecord } from "../timetable/course-selection";
 
@@ -31,7 +32,7 @@ export function isRevision(value: unknown): value is number {
 export class TigerSyncClient {
   constructor(
     private readonly backend: BackendSession,
-    private readonly origin = "https://api.tigerduck.app",
+    private readonly http: BackendHttp,
   ) {}
 
   async request(
@@ -44,7 +45,7 @@ export class TigerSyncClient {
       checkSyncAccount(account);
       if (authorization?.studentId !== account.studentId) throw new Error("TigerDuck authorization unavailable");
       const endpoint = typeof path === "function" ? path(authorization.clientDeviceId) : path;
-      const response = await fetch(new URL("/v4" + endpoint, this.origin), {
+      const response = await this.http.fetch("/v4" + endpoint, {
         method: options?.method,
         headers: {
           authorization: `Bearer ${authorization.accessToken}`,

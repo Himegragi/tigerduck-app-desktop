@@ -11,6 +11,13 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.localizationChanged, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
   },
+  getUpdateRequired: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateRequired),
+  onUpdateRequired: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.updateRequired, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.updateRequired, notify);
+  },
+  openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),

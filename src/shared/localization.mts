@@ -4,6 +4,7 @@ export const systemLanguage = "system";
 export const translationKeys = [
   "a11y_calendar_day",
   "action_cancel",
+  "action_got_it",
   "action_open_in_moodle",
   "action_reset",
   "action_retry",
@@ -157,6 +158,9 @@ export const translationKeys = [
   "sync_status_ok",
   "sync_status_syncing",
   "sync_status_title",
+  "update_required_action",
+  "update_required_message",
+  "update_required_title",
   "weekday_fri_short",
   "weekday_mon_short",
   "weekday_sat_short",
