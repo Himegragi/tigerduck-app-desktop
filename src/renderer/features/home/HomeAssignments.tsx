@@ -1,9 +1,10 @@
 import { CheckCircle2, Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
+import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentSnapshot } from "../../../shared/assignments";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
+import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useLocalization } from "../../localization";
 import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./home-assignments.css";
@@ -36,6 +37,8 @@ const badges: Record<RowStatus, { key?: TranslationKey; tint: string }> = {
 
 interface Row {
   item: Assignment;
+  mark: AssignmentPersonalMark | undefined;
+  ignoredByCourse: boolean;
   archived: boolean;
   locallyCompleted: boolean;
   submitted: boolean;
@@ -117,6 +120,8 @@ export function HomeAssignments() {
   const [readAttempt, setReadAttempt] = useState(0);
   const [, setMinute] = useState(0);
   const [refreshAttempt, setRefreshAttempt] = useState(0);
+  const [menu, setMenu] = useState<{ id: number; position: ContextMenuPosition }>();
+  const [saveFailed, setSaveFailed] = useState(false);
   useWindowReturn(useCallback(() => {
     if (assignmentsDueOnReturn()) setRefreshAttempt((attempt) => attempt + 1);
   }, []));
@@ -184,9 +189,12 @@ export function HomeAssignments() {
   const language = courseLanguage(locale);
   const rows: Row[] = ready ? snapshot.items.map((item) => {
     const override = semester === null ? undefined : courseOverrides[courseOverrideKey(semester, item.courseNo)];
+    const ignoredByCourse = override?.ignoreAssignments === true;
     return {
       item,
-      archived: override?.ignoreAssignments === true || marks[item.id] === "archived",
+      mark: marks[item.id],
+      ignoredByCourse,
+      archived: ignoredByCourse || marks[item.id] === "archived",
       locallyCompleted: marks[item.id] === "locally_completed",
       submitted: item.submission?.status === "submitted",
     };
@@ -199,6 +207,33 @@ export function HomeAssignments() {
       ?.names[language]?.value) || courseName;
     return !courseNo || !name || name === courseNo ? name : `${name} • ${courseNo}`;
   }
+
+  function saveMark(id: number, mark: AssignmentPersonalMark | null) {
+    setSaveFailed(false);
+    // Saving broadcasts the new marks, which reloads the list.
+    window.tigerDuck.setAssignmentPersonalMark(id, mark).catch(() => setSaveFailed(true));
+  }
+
+  // The Mac app's context menu: Open in Moodle, then the personal marks that fit the row's status.
+  // Submitted work and courses whose assignments are all ignored offer no marks.
+  function menuEntries({ item, mark, ignoredByCourse, submitted }: Row): ContextMenuEntry[] {
+    const marking: ContextMenuEntry[] = ignoredByCourse || submitted ? [] : mark === "archived"
+      ? [{ label: messages.assignment_ignore_undo, onSelect: () => saveMark(item.id, null) }]
+      : mark === "locally_completed"
+        ? [{ label: messages.assignment_mark_complete_undo, onSelect: () => saveMark(item.id, null) }]
+        : [
+          { label: messages.desktop_assignment_mark_complete, onSelect: () => saveMark(item.id, "locally_completed") },
+          { label: messages.assignment_ignore, onSelect: () => saveMark(item.id, "archived") },
+        ];
+    return [
+      {
+        label: messages.desktop_action_open_in_moodle,
+        onSelect: () => void window.tigerDuck.openAssignmentInMoodle(item.id).catch(() => {}),
+      },
+      ...(marking.length > 0 ? ["separator" as const, ...marking] : []),
+    ];
+  }
+  const menuRow = menu && visible.find(({ item }) => item.id === menu.id);
 
   return (
     <section className="home-assignments" aria-labelledby="home-assignments-title">
@@ -223,6 +258,7 @@ export function HomeAssignments() {
           </button>
         </p>
       )}
+      {saveFailed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
       {ready && visible.length === 0 && (
         <p className="home-assignments-empty">
           <EmptyIcon size={20} aria-hidden="true" />
@@ -243,6 +279,10 @@ export function HomeAssignments() {
                   type="button"
                   className="home-assignment"
                   onClick={() => void window.tigerDuck.openAssignmentInMoodle(item.id).catch(() => {})}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    setMenu({ id: item.id, position: contextMenuPosition(event) });
+                  }}
                 >
                   <span className="home-assignment-dot" data-tint={badge?.tint ?? "secondary"} aria-hidden="true" />
                   <span className="home-assignment-text">
@@ -260,6 +300,10 @@ export function HomeAssignments() {
             );
           })}
         </ul>
+      )}
+      {menu && menuRow && (
+        <ContextMenu label={menuRow.item.title} position={menu.position} entries={menuEntries(menuRow)}
+          onClose={() => setMenu(undefined)} />
       )}
     </section>
   );
