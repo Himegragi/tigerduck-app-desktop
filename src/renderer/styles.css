@@ -127,19 +127,3 @@ main {
 .empty-state p {
   margin: 0;
 }
-
-.settings-list {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 24px 28px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.settings-list dd {
-  margin: 0;
-  color: var(--muted);
-}

@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -7,13 +8,15 @@ test.use({ systemLanguages: ["zh-TW"] });
 test.describe("English school sign-in", () => {
   test.use({ systemLanguages: ["en-US"] });
 
-  test("Settings opens a localized sign-in dialog and confirms school sign-in", async ({ page, schoolHandler }) => {
+  test("Settings opens a localized sign-in screen and confirms school sign-in", async ({
+    desktop, page, schoolHandler,
+  }) => {
     schoolHandler.respond = (_request, response) => response.writeHead(503).end();
     await skipStartupLogin(page, "Skip for now");
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const settings = await openSettings(desktop, page, "account");
+    await settings.getByRole("button", { name: "Sign in", exact: true }).click();
 
-    const login = await loginScreen(page);
+    const login = await loginScreen(settings);
     const password = login.getByLabel("Password", { exact: true });
     const submit = login.getByRole("button", { name: "Sign in", exact: true });
     await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);

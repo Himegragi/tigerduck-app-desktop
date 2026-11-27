@@ -1,5 +1,5 @@
 import { CalendarDays, ClipboardList, House, Megaphone, Settings, Table2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import type { TranslationKey } from "../shared/localization.mjs";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
@@ -7,9 +7,9 @@ import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/A
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HomePage } from "./features/home/HomePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
-import { SettingsPage } from "./features/settings/SettingsPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 import { useMessages } from "./localization";
+import { useSchoolAccount } from "./school-account";
 import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
 
 const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
@@ -21,7 +21,6 @@ const pages = [
   assignmentsPage,
   { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
   announcementsPage,
-  { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
 ] as const;
 
 const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
@@ -43,23 +42,28 @@ export function App() {
   const backendError = schoolLogin?.backendError;
   useWindowReturn(syncTigerSyncOnReturn);
   const { Page } = page;
-  useEffect(() => {
-    void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
-  }, []);
 
-  function signIn(result: SchoolLoginSuccess) {
-    setStudentId(result.studentId);
-    setSchoolLogin(result);
-    setSchoolLoginRevision((revision) => revision + 1);
-    setLoginOpen(false);
-  }
+  // Signing in or out in either window updates this one.
+  useSchoolAccount((update) => {
+    setStudentId(update.studentId);
+    if (update.kind === "signed-in") {
+      setSchoolLogin(update.login);
+      setSchoolLoginRevision((revision) => revision + 1);
+      setLoginOpen(false);
+    } else if (update.kind === "signed-out") {
+      setSchoolLogin(undefined);
+      setPage(pages[0]);
+      setInitialAssignmentId(undefined);
+      setLoginOpen(false);
+      setDidSkipLogin(false);
+    }
+  });
 
   if (studentId === undefined) return null;
 
   if (studentId === null && !didSkipLogin) {
     return (
       <SchoolLoginScreen
-        onSignedIn={signIn}
         onSkip={() => {
           setPage(announcementsPage);
           setDidSkipLogin(true);
@@ -71,14 +75,6 @@ export function App() {
   const pageProps = {
     studentId,
     onLogin: () => setLoginOpen(true),
-    onSignedOut: () => {
-      setStudentId(null);
-      setSchoolLogin(undefined);
-      setPage(pages[0]);
-      setInitialAssignmentId(undefined);
-      setLoginOpen(false);
-      setDidSkipLogin(false);
-    },
     initialAssignmentId,
     assignmentFilter,
     onAssignmentFilterChange: setAssignmentFilter,
@@ -105,9 +101,6 @@ export function App() {
                   onClick={() => {
                     setInitialAssignmentId(undefined);
                     setPage(item);
-                    // Until account and TigerSync move into the settings window, the main window keeps
-                    // their first-version page and the sidebar entry opens both.
-                    if (id === "settings") void window.tigerDuck.openSettingsWindow().catch(() => {});
                   }}
                 >
                   <Icon size={19} aria-hidden="true" />
@@ -115,6 +108,10 @@ export function App() {
                 </button>
               );
             })}
+            <button type="button" onClick={() => void window.tigerDuck.openSettingsWindow().catch(() => {})}>
+              <Settings size={19} aria-hidden="true" />
+              {messages.feature_settings}
+            </button>
           </nav>
         </aside>
         <main aria-labelledby="page-title">
@@ -139,7 +136,6 @@ export function App() {
         <SchoolLoginScreen
           initialStudentId={studentId ?? undefined}
           onBack={() => setLoginOpen(false)}
-          onSignedIn={signIn}
         />
       )}
     </>

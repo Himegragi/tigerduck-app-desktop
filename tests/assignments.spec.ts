@@ -5,6 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -178,8 +179,7 @@ test("Moodle attachments open from the personal cache and sign-out clears it dur
 
   await attachment.click();
   await streaming.promise;
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutInSettings(desktop, page);
   await expect(await loginScreen(page)).toBeVisible();
   await disconnected.promise;
   await expect(stat(personalCache)).rejects.toMatchObject({ code: "ENOENT" });
@@ -350,7 +350,7 @@ test("assignments open from the cache while offline and update when Moodle is re
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
   await page.clock.setFixedTime(Date.now() + 150_000);
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Announcements", exact: true }).click();
   const offlineRequest = Promise.withResolvers<void>();
   const disconnect = Promise.withResolvers<void>();
   schoolHandler.respond = (request) => {
@@ -427,7 +427,7 @@ test("assignments combine the cached school roster and live Moodle courses durin
 });
 
 test("signing out clears saved assignments and their last successful update", async ({
-  page, backendHandler, schoolHandler,
+  desktop, page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
   const live = fakeAssignmentSchool();
@@ -438,8 +438,7 @@ test("signing out clears saved assignments and their last successful update", as
   await showAllAssignments(page);
   await expect(page.getByText("Group network report", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutInSettings(desktop, page);
   schoolHandler.respond = (request, response) => {
     if (request.url?.startsWith("/webservice/rest/server.php")) return request.destroy();
     return live(request, response);

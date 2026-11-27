@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -124,17 +125,17 @@ test("after Got it the app stays usable and later retirements do not ask again",
   await expect(alert).toHaveCount(0);
 });
 
-for (const { request, retires, open } of [
+for (const { request, retires, open, signsOut } of [
   { request: "school sign-in", retires: (path: string) => path === "/v4/auth/login" },
   { request: "TigerSync", retires: (path: string) => path.startsWith("/v4/devices/") || path.startsWith("/v4/sync"),
     open: "Class table" },
   { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters", open: "Assignments" },
   { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes", open: "Class table" },
   { request: "the school calendar link", retires: (path: string) => path === "/links/ntust-calendar", open: "Calendar" },
-  { request: "sign-out", retires: (path: string) => path === "/v3/auth/logout", open: "Settings" },
+  { request: "sign-out", retires: (path: string) => path === "/v3/auth/logout", signsOut: true },
 ]) {
   test(`a retirement answered to ${request} asks the student to update`, async ({
-    page, backendHandler, schoolHandler,
+    desktop, page, backendHandler, schoolHandler,
   }) => {
     schoolHandler.respond = fakeSchoolLogin();
     backendHandler.respond = (incoming, response) => {
@@ -147,7 +148,7 @@ for (const { request, retires, open } of [
 
     await expect(await signInToSchool(page)).toHaveCount(0);
     if (open) await page.getByRole("button", { name: open, exact: true }).click();
-    if (open === "Settings") await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    if (signsOut) await signOutInSettings(desktop, page);
     await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 5000 });
   });
 }

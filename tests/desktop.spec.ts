@@ -8,7 +8,7 @@ test("五個頁面可透過側邊欄切換", async ({ page }) => {
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await expect(page.getByRole("heading", { name: "公告" })).toBeVisible();
 
-  for (const name of ["作業", "行事曆", "公告", "設定", "課表"]) {
+  for (const name of ["作業", "行事曆", "公告", "課表"]) {
     const item = sidebar.getByRole("button", { name });
     await item.click();
     await expect(item).toHaveAttribute("aria-current", "page");

@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import type { TigerSyncConflict, TigerSyncPreferences, TigerSyncSwitch } from "../../../shared/tigersync";
-import { useMessages } from "../../localization";
+import type { TigerSyncConflict, TigerSyncPreferences, TigerSyncSwitch } from "../../../../shared/tigersync";
+import { useMessages } from "../../../localization";
+import type { SettingsSectionProps } from "../settings-tabs";
 import "./tigersync-settings.css";
 
-export function TigerSyncSettings() {
+/** The TigerSync tab: the first version's switches, shown while signed in. */
+export function TigerSyncSettings({ studentId }: SettingsSectionProps) {
+  return studentId ? <TigerSyncSwitches key={studentId} /> : null;
+}
+
+function TigerSyncSwitches() {
   const messages = useMessages();
   const [preferences, setPreferences] = useState<TigerSyncPreferences>();
   const [conflict, setConflict] = useState<TigerSyncConflict>();

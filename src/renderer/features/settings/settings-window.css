@@ -72,3 +72,18 @@
   max-inline-size: 60%;
   font: inherit;
 }
+
+.settings-window[hidden] {
+  display: none;
+}
+
+.settings-row-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.settings-section .school-login-error {
+  margin-inline-start: 4px;
+}
