@@ -1,4 +1,4 @@
-import { app, ipcMain } from "electron";
+import { app } from "electron";
 import { join } from "node:path";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import {
@@ -66,18 +66,11 @@ export class DeviceSettingsStore {
 
 /** Lets every desktop window read and change the device settings, and tells all of them about changes. */
 export function registerDeviceSettingsIpc(windows: DesktopWindows, settings: DeviceSettingsStore) {
-  function handle(channel: string, operation: (...args: unknown[]) => unknown) {
-    ipcMain.handle(channel, (event, ...args: unknown[]) => {
-      if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
-      return operation(...args);
-    });
-  }
-
-  handle(IPC_CHANNELS.getDeviceSettings, (...args) => {
+  windows.handle(IPC_CHANNELS.getDeviceSettings, (args) => {
     if (args.length !== 0) throw new Error("Invalid device settings request");
     return settings.get();
   });
-  handle(IPC_CHANNELS.setDeviceSetting, (...args) => {
+  windows.handle(IPC_CHANNELS.setDeviceSetting, (args) => {
     if (args.length !== 2) throw new Error("Invalid device setting request");
     return settings.set(args[0], args[1]);
   });

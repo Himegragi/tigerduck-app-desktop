@@ -1,4 +1,3 @@
-import { ipcMain } from "electron";
 import type { BackendEndpointChangeNote } from "../shared/backend-endpoint";
 import { IPC_CHANNELS } from "../shared/desktop-api";
 import { syncEnabled, type TigerSyncCategory } from "../shared/tigersync";
@@ -146,8 +145,7 @@ export class SignOutCheck {
 }
 
 export function registerSignOutCheckIpc(windows: DesktopWindows, check: SignOutCheck) {
-  ipcMain.handle(IPC_CHANNELS.deletesUnsyncedData, (event, ...args: unknown[]) => {
-    if (!windows.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
+  windows.handle(IPC_CHANNELS.deletesUnsyncedData, (args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out check request");
     return check.deletesUnsyncedData();
   });

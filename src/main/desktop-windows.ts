@@ -1,4 +1,4 @@
-import { BrowserWindow, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
+import { BrowserWindow, ipcMain, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
 import { join } from "node:path";
 import { createRendererSession, desktopPageUrl, type DesktopPage } from "./renderer-session";
 
@@ -77,7 +77,18 @@ export class DesktopWindows {
     }
   }
 
-  isDesktopRequest({ sender, senderFrame }: IpcMainInvokeEvent) {
+  /**
+   * Answers `channel` only for the main frame of a page these windows opened; any other sender is
+   * refused before `listener` runs. `sender` is the asking page.
+   */
+  handle<T>(channel: string, listener: (args: unknown[], sender: WebContents) => T) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      if (!this.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
+      return listener(args, event.sender);
+    });
+  }
+
+  private isDesktopRequest({ sender, senderFrame }: IpcMainInvokeEvent) {
     const url = this.pages.get(sender);
     return url !== undefined && !!senderFrame && senderFrame === sender.mainFrame && senderFrame.url === url;
   }
