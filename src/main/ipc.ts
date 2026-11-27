@@ -334,6 +334,10 @@ export function registerDesktopIpc(contents: WebContents, localization: AppLocal
     assignmentMarkSync.resolve(session, args[0]);
     void tigerSync.request();
   });
+  handle(IPC_CHANNELS.requestTigerSync, (...args) => {
+    if (args.length !== 0) throw new Error("Invalid TigerSync request");
+    return tigerSync.request();
+  });
   handle(IPC_CHANNELS.refreshTimetable, async (...args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     const session = school.getSession();

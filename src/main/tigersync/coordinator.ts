@@ -26,7 +26,6 @@ export class TigerSyncCoordinator {
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
     timer.unref();
-    contents.on("focus", () => void this.request());
     contents.once("destroyed", () => {
       clearInterval(timer);
       this.clear();

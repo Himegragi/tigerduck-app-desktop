@@ -34,6 +34,7 @@ export const IPC_CHANNELS = {
   setTigerSyncPreferences: "tigersync:set-preferences",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
+  requestTigerSync: "tigersync:request",
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
@@ -58,6 +59,7 @@ export interface DesktopApi {
   setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
+  requestTigerSync(): Promise<void>;
   onCoursesSynced(listener: () => void): () => void;
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;

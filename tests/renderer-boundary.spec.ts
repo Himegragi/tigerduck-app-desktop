@@ -39,6 +39,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "refreshCalendar",
       "refreshCourseChanges",
       "refreshTimetable",
+      "requestTigerSync",
       "resolveTigerSyncConflict",
       "saveCourseOverride",
       "setAppLanguage",
