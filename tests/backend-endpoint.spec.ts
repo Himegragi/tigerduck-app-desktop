@@ -77,3 +77,38 @@ test("改成另一個 TigerDuck 後端後，之後的請求都送到新位址", 
   await expect.poll(() => other.paths).toContain("/v4/bulletins");
   expect(oldPaths.slice(oldRequests)).not.toContain("/v4/bulletins");
 });
+
+test("對方不是 TigerDuck 後端或連不上時拒絕儲存並說明原因", async ({ desktop, page, backendOrigin }) => {
+  await using notFound = await otherBackend((_request, response) => response.writeHead(404).end());
+  await using noVersion = await otherBackend((request, response) => {
+    if (request.url === "/api/health") {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "OK" }));
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ version: "1" }));
+  });
+  const closed = await otherBackend();
+  await closed[Symbol.asyncDispose]();
+  await skipStartupLogin(page);
+  const settings = await openOtherSettings(desktop, page);
+  const effective = settings.getByRole("region", { name: "目前端點" });
+
+  for (const [backend, base, probed] of [
+    [notFound, `${notFound.origin}/v4`, ["/health"]],
+    [noVersion, `${noVersion.origin}/api/v4`, ["/api/health", "/api/version"]],
+  ] as const) {
+    const change = await saveEndpoint(settings, base);
+    await expect.poll(() => backend.paths).toEqual(probed);
+    await expect(change.getByRole("button", { name: "儲存" })).toBeEnabled();
+    await expect(change.getByRole("alert")).toHaveText("該位址有回應，但不是 TigerDuck 後端。");
+  }
+
+  const change = await saveEndpoint(settings, `${closed.origin}/v4`);
+  await expect(change.getByRole("alert")).toHaveText(/^無法連線到該端點：.*ECONNREFUSED/);
+
+  await saveEndpoint(settings, "api.example.com/v4");
+  await expect(change.getByRole("alert"))
+    .toHaveText("這不是有效的網址，請包含通訊協定，例如 https://api.example.com/v3");
+  await expect(change.getByRole("status")).toHaveText("");
+  await expect(effective).toContainText(`${backendOrigin}/v4`);
+});
