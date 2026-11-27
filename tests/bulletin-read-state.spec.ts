@@ -48,6 +48,28 @@ test("a busy read-state file keeps saved IDs and merges session changes when rea
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual([400, 300, 100]);
 });
 
+test("evicted session read IDs stay evicted when a busy file recovers", async ({ desktop, page }, testInfo) => {
+  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+  await writeFile(file, "[]");
+  await desktop.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const read = fs.readFile;
+    let failures = 3;
+    fs.readFile = ((path: Parameters<typeof read>[0], ...args: unknown[]) => path === file && failures-- > 0
+      ? Promise.reject(Object.assign(new Error("File is busy"), { code: "EBUSY" }))
+      : Reflect.apply(read, fs, [path, ...args])) as typeof read;
+  }, file);
+
+  const retained = Array.from({ length: 1000 }, (_, index) => 1001 - index);
+  await expect(page.evaluate((ids) => window.tigerDuck.setBulletinsRead(ids, true), [...retained, 1]))
+    .resolves.toEqual(retained);
+  const remaining = retained.slice(1);
+  await expect(page.evaluate(() => window.tigerDuck.setBulletinsRead([1001], false))).resolves.toEqual(remaining);
+  await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
+  await expect(page.evaluate(() => window.tigerDuck.getReadBulletinIds())).resolves.toEqual(remaining);
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(remaining);
+});
+
 test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
   await skipStartupLogin(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });

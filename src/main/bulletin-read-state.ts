@@ -73,7 +73,12 @@ export class BulletinReadState {
     for (const [id, isRead] of this.pendingReadChanges) {
       if (isRead) ids.add(id);
     }
-    return retainedIds(ids);
+    const retained = retainedIds(ids);
+    if (ids.size > retained.length) {
+      for (const id of retained) ids.delete(id);
+      for (const id of ids) this.pendingReadChanges.delete(id);
+    }
+    return retained;
   }
 
   private async loadIfNeeded() {
