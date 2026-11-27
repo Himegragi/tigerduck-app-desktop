@@ -118,7 +118,8 @@ function TigerSyncSwitches() {
                     {messages.sync_content_class_table_all}
                   </label>
                   {control("sync_course_colors", messages.cloud_sync_course_colours, !preferences.sync_courses)}
-                  {control("sync_course_names", messages.cloud_sync_custom_course_names, !preferences.sync_courses)}
+                  {/* Like Mac, course names sync on their own, so this switch never waits for All courses. */}
+                  {control("sync_course_names", messages.cloud_sync_custom_course_names)}
                 </fieldset>
               )}
               {control("sync_assignments", messages.cloud_sync_assignments)}

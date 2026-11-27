@@ -16,7 +16,11 @@ export const defaultTigerSyncPreferences: TigerSyncPreferences = {
   sync_assignments: true,
 };
 
+/**
+ * Whether TigerSync syncs `category` now. Like Mac, course colours follow All courses, while course
+ * names and assignments sync on their own.
+ */
 export function syncEnabled(preferences: TigerSyncPreferences, category: TigerSyncCategory) {
   return preferences.cloud_sync_enabled && preferences[category] &&
-    (category === "sync_assignments" || preferences.sync_courses);
+    (category !== "sync_course_colors" || preferences.sync_courses);
 }
