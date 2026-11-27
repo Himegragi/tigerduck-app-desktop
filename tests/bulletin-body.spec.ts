@@ -72,3 +72,39 @@ test("點公告內文的連結會用瀏覽器開啟該網址", async ({ desktop,
     .toEqual(["https://www.ntust.edu.tw/apply?year=115&type=a"]);
   await expect(page.getByRole("region", { name: "生活助學金申請" })).toBeVisible();
 });
+
+test("公告內文的程式碼與危險標記不會被執行", async ({ desktop, page, backendHandler }) => {
+  serveBulletin(backendHandler, detailWithBody([
+    "請在截止前繳交申請表。",
+    "",
+    "<script>window.bulletinScriptRan = true</script>",
+    "",
+    "<img src=\"x\" onerror=\"window.bulletinImageRan = true\" alt=\"公告圖片\">",
+    "",
+    "<a href=\"javascript:window.bulletinHtmlLinkRan = true\">HTML 連結</a>",
+    "",
+    "[腳本連結](javascript:window.bulletinLinkRan=true) [本機檔案](file:///C:/Windows/System32/calc.exe)",
+  ].join("\n")));
+  await recordBrowserHandoffs(desktop);
+
+  const detail = await openBulletin(page);
+  const article = detail.getByRole("article");
+  await expect(article).toContainText("請在截止前繳交申請表。", { timeout: 3000 });
+  await expect(article).toContainText("<script>window.bulletinScriptRan = true</script>");
+  await expect(article.getByRole("img")).toHaveCount(0);
+  await expect(article.getByRole("link")).toHaveCount(0);
+  await article.getByText("腳本連結").click();
+  await article.getByText("本機檔案").click();
+  await article.getByText(/HTML 連結/).click();
+  await expect(page.evaluate(() => window.tigerDuck.openBulletinLink("file:///C:/Windows/System32/calc.exe")))
+    .rejects.toThrow("Invalid bulletin link request");
+
+  expect(await page.evaluate(() => [
+    Reflect.get(window, "bulletinScriptRan"),
+    Reflect.get(window, "bulletinImageRan"),
+    Reflect.get(window, "bulletinHtmlLinkRan"),
+    Reflect.get(window, "bulletinLinkRan"),
+  ])).toEqual([undefined, undefined, undefined, undefined]);
+  expect(await browserHandoffs(desktop)).toEqual([]);
+  await expect(detail).toBeVisible();
+});
