@@ -1,7 +1,7 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
-import { skipStartupLogin } from "./fixtures/electron";
+import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -144,4 +144,40 @@ test("公開網址必須用 HTTPS，區域網路與本機位址可以用 HTTP", 
   await expect(change.getByRole("status")).toHaveText("已儲存。因為是私有位址，已將 https 改為 http。");
   await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`http://127.0.0.1:${port}/v4`);
   await expect(change.getByRole("textbox", { name: "API 端點" })).toHaveValue(`http://127.0.0.1:${port}/v4`);
+});
+
+test.describe("正式建置", () => {
+  test.use({ desktopBuild: "production" });
+
+  test("不理會測試用的環境變數，但可以在設定中改後端位址，重新開啟後仍沿用", async ({
+    backendOrigin, schoolOrigin,
+  }, testInfo) => {
+    await using other = await otherBackend();
+    const launch = (run: (desktop: ElectronApplication) => Promise<void>) => withDesktop(run, testInfo, {
+      systemLanguages: ["zh-TW"],
+      build: "production",
+      testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    });
+
+    await launch(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await skipStartupLogin(page);
+      const settings = await openOtherSettings(desktop, page);
+      const effective = settings.getByRole("region", { name: "目前端點" });
+      await expect(effective).toContainText("https://api.tigerduck.app/v4");
+
+      const change = await saveEndpoint(settings, `${other.origin}/v4`);
+      await expect(change.getByRole("status")).toHaveText("已儲存。");
+      await expect(effective).toContainText(`${other.origin}/v4`);
+    });
+
+    other.paths.length = 0;
+    await launch(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await skipStartupLogin(page);
+      await expect.poll(() => other.paths).toContain("/v4/bulletins");
+      const settings = await openOtherSettings(desktop, page);
+      await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`${other.origin}/v4`);
+    });
+  });
 });
