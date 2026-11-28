@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { URL } from "node:url";
-import { developmentLocale, translationKeys } from "../src/shared/localization.mts";
+import { developmentLocale, systemFallbackLocale, translationKeys } from "../src/shared/localization.mts";
 
 const minimumLocales = 60;
 const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "live_activity_status_assignment_short", "settings_sync_toggle_label"]);
@@ -66,6 +66,9 @@ export async function generateLocalizations() {
   }
   if (!locales.has(developmentLocale)) {
     throw new Error(`Missing development locale ${developmentLocale}`);
+  }
+  if (!locales.has(systemFallbackLocale)) {
+    throw new Error(`Missing system fallback locale ${systemFallbackLocale}`);
   }
 
   return Object.fromEntries(locales);

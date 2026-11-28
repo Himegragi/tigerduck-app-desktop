@@ -27,7 +27,7 @@ test("Settings offers every bundled locale and defaults to Follow system", async
   const settings = await openSettings(desktop, page);
   const picker = settings.getByRole("combobox", { name: "Taal (Language)" });
   await expect(picker).toHaveValue("system");
-  await expect(picker.getByRole("option").first()).toHaveText("Systeem volgen");
+  await expect(picker.getByRole("option").first()).toHaveText("Systeem volgen (Reserve Engels)");
   await expect(picker.getByRole("option", { name: "日本語", exact: true })).toHaveAttribute("value", "ja");
   await expect(picker.getByRole("option", { name: "Français", exact: true })).toHaveAttribute("value", "fr");
 
@@ -57,7 +57,7 @@ test("choosing an app language updates the interface and survives a relaunch", a
     await expect(picker).toHaveValue("en");
     await expect(settings.getByRole("tab", { name: "General" })).toBeVisible();
 
-    await picker.selectOption({ label: "Follow system" });
+    await picker.selectOption({ label: "Follow system (Fallback English)" });
     await expect(settings.getByRole("tab", { name: "Algemeen" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "TigerDuck" }).getByRole("button", { name: "Instellingen" }))
       .toBeVisible();
@@ -104,9 +104,9 @@ test.describe("a supported script in a secondary system language", () => {
 test.describe("no supported system language", () => {
   test.use({ systemLanguages: ["af-ZA"] });
 
-  test("uses TigerDuck's development language", async ({ page }) => {
+  test("falls back to English like the Mac app", async ({ page }) => {
     const login = await loginScreen(page);
-    await expect(login.getByRole("button", { name: "暫時跳過", exact: true })).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await expect(login.getByRole("button", { name: "Skip for now", exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 });

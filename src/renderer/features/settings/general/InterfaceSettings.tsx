@@ -36,9 +36,7 @@ export function InterfaceSettings() {
           disabled={saving}
           onChange={(event) => void changeLanguage(event.target.value)}
         >
-          {/* Mac's "Follow system (Fallback English)" would be wrong here: the desktop falls back to
-              TigerDuck's development language. The shared theme label is a generic "Follow system". */}
-          <option value={systemLanguage}>{messages.settings_theme_system}</option>
+          <option value={systemLanguage}>{messages.settings_language_follow_system}</option>
           {languages.map(({ tag, name }) => (
             <option key={tag} value={tag} lang={tag}>{name}</option>
           ))}

@@ -1,5 +1,7 @@
 export const developmentLocale = "zh-Hant";
 export const systemLanguage = "system";
+/** Like the Mac app, "Follow system" uses English when no system language is bundled. */
+export const systemFallbackLocale = "en";
 
 export const translationKeys = [
   "a11y_calendar_day",
@@ -226,6 +228,7 @@ export const translationKeys = [
   "settings_feedback_bug_report",
   "settings_home_full_due_date",
   "settings_language",
+  "settings_language_follow_system",
   "settings_learn_more_backend",
   "settings_licenses_section_third_party",
   "settings_licenses_unavailable",
