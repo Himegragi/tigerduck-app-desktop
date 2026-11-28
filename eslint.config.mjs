@@ -7,6 +7,21 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
+    files: ["src/**"],
+    ignores: ["src/main/desktop-windows.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression > MemberExpression.callee[object.name='ipcMain']" +
+            ":matches([computed=false][property.name=/^(handle|handleOnce|on|once)$/]," +
+            " [computed=true][property.value=/^(handle|handleOnce|on|once)$/])",
+          message: "Register IPC handlers through handle() in src/main/desktop-windows.ts.",
+        },
+      ],
+    },
+  },
+  {
     files: ["tests/**"],
     rules: {
       "no-restricted-syntax": [
