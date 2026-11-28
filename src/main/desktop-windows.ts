@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-restricted-imports -- This module owns the guarded IPC registration helper.
 import { BrowserWindow, ipcMain, type BrowserWindowConstructorOptions, type IpcMainInvokeEvent, type Session, type WebContents } from "electron";
 import { join } from "node:path";
 import { createRendererSession, desktopPageUrl, type DesktopPage } from "./renderer-session";
@@ -82,6 +83,7 @@ export class DesktopWindows {
    * refused before `listener` runs. `sender` is the asking page.
    */
   handle<T>(channel: string, listener: (args: unknown[], sender: WebContents) => T) {
+    // eslint-disable-next-line no-restricted-syntax -- The helper validates the sender before invoking the handler.
     ipcMain.handle(channel, (event, ...args: unknown[]) => {
       if (!this.isDesktopRequest(event)) throw new Error("Invalid desktop request sender");
       return listener(args, event.sender);
