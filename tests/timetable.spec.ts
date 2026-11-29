@@ -134,6 +134,42 @@ for (const { name, node, periods } of [
   });
 }
 
+test("Show all periods updates the timetable and survives restart", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: "TC" });
+  const options = {
+    systemLanguages,
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    testKeystore: "available" as const,
+  };
+  const labels = (page: Page) => page.getByRole("table", { name: "Class table" }).getByRole("rowheader").locator("span");
+  const toggle = (settings: Page) => settings.getByRole("region", { name: "Class table", exact: true })
+    .getByRole("switch", { name: "Show all periods" });
+  const all = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D"];
+  const compact = ["1", "2", "3", "4", "6", "7", "8", "9", "10", "C"];
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(labels(page)).toHaveText(compact);
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).not.toBeChecked();
+    await toggle(settings).check();
+    await expect(labels(page)).toHaveText(all);
+  }, testInfo, options);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(labels(page)).toHaveText(all);
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).toBeChecked();
+    await toggle(settings).uncheck();
+    await expect(labels(page)).toHaveText(compact);
+  }, testInfo, options);
+});
+
 test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },

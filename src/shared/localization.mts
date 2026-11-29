@@ -240,6 +240,7 @@ export const translationKeys = [
   "settings_delete_account",
   "settings_feedback_bug_report",
   "settings_home_full_due_date",
+  "settings_class_table_all_periods",
   "settings_language",
   "settings_language_follow_system",
   "settings_learn_more_backend",
