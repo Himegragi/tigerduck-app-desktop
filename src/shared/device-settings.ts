@@ -35,6 +35,7 @@ export interface DeviceSettings {
   colorTheme: ColorTheme;
   /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
   showAbsoluteAssignmentTime: boolean;
+  alwaysShowAllPeriods: boolean;
   /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
   accent: Accent;
   /**
@@ -63,6 +64,7 @@ export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
   showAbsoluteAssignmentTime: false,
+  alwaysShowAllPeriods: false,
   accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
   accentGradientOnWidgets: false,
   sidebarFeatures: [...defaultSidebarFeatures],
@@ -83,6 +85,7 @@ function isAccent(value: unknown): value is Accent {
 export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unknown) => value is DeviceSettings[Key] } = {
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
   showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
+  alwaysShowAllPeriods: (value): value is boolean => typeof value === "boolean",
   accent: isAccent,
   accentGradientOnWidgets: (value): value is boolean => typeof value === "boolean",
   sidebarFeatures: (value): value is string[] =>
