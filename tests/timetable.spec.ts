@@ -36,6 +36,65 @@ async function expectOffline(page: Page) {
   await page.keyboard.press("Escape");
 }
 
+test("an empty timetable shows loading until the school answers each roster query", async ({ page, schoolHandler }) => {
+  const school = fakeTimetable("Distributed Systems");
+  let emptyRoster = true;
+  let gate = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") {
+      await gate.promise;
+      if (emptyRoster) return response.end("<table><tr><th>Course number</th></tr></table>");
+    }
+    return school(request, response);
+  };
+  const loading = page.getByRole("status").filter({ hasText: /Loading/ });
+  const empty = page.getByText("No courses in this semester", { exact: true });
+  try {
+    await signIn(page);
+    await expect(loading).toBeVisible();
+    await expect(empty).toBeHidden();
+    gate.resolve();
+    await expect(empty).toBeVisible();
+    await expect(loading).toBeHidden();
+
+    emptyRoster = false;
+    gate = Promise.withResolvers<void>();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(loading).toHaveText("Loading 123-2…");
+    await expect(empty).toBeHidden();
+    gate.resolve();
+    await expect(page.getByRole("table").getByText("Distributed Systems").first()).toBeVisible();
+    await expect(loading).toBeHidden();
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("a failed historical query replaces its loading state with the refresh error", async ({ page, schoolHandler }) => {
+  const school = fakeTimetable("Software Engineering", { historical: true });
+  const gate = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (request.url?.startsWith("/StuScoreQueryServ/StuScoreQuery/DisplayAll")) {
+      await gate.promise;
+      return response.writeHead(500).end();
+    }
+    return school(request, response);
+  };
+  try {
+    await signIn(page);
+    await page.getByRole("button", { name: "Semester 1232" }).click();
+    await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+    const loading = page.getByRole("status").filter({ hasText: "Loading 122-2…" });
+    await expect(loading).toBeVisible();
+    gate.resolve();
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toBeVisible();
+    await expect(loading).toBeHidden();
+    await expect(page.getByText("No courses in this semester")).toBeHidden();
+  } finally {
+    gate.resolve();
+  }
+});
+
 test("General switches English course abbreviations on the open timetable", async ({ page, desktop, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable(".NET Programming", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Special Topics 2040", node: "T1", room: "IB-102" },

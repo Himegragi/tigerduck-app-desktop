@@ -1,4 +1,5 @@
 import { useCourseDisplayName } from "./course-display-name";
+import { CalendarDays } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
@@ -57,7 +58,13 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
-  if (!courses.length) return <p className="timetable-message">{messages.desktop_class_table_empty_title}</p>;
+  if (!courses.length) return (
+    <div className="timetable-placeholder">
+      <CalendarDays aria-hidden="true" />
+      <strong>{messages.desktop_class_table_empty_title}</strong>
+      <span>{messages.desktop_class_table_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</span>
+    </div>
+  );
 
   const changesByMeeting = meetingChanges(courses, changes, today,
     (day, period) => (counts.get(`${day}-${period}`) ?? 0) > 1);
