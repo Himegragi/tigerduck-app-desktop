@@ -1,3 +1,4 @@
+import { useClassroomDisplay } from "./classroom-display";
 import { useEffect, useRef, useState } from "react";
 import { Check, Plus, ListFilter } from "lucide-react";
 import type { CatalogCourse, CachedTimetable, Timetable } from "../../../shared/timetable";
@@ -31,6 +32,7 @@ function matches(courses: CatalogCourse[], text: string) {
 }
 
 function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
+  const displayRoom = useClassroomDisplay();
   const { messages, locale } = useLocalization();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -88,7 +90,7 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
             <span><strong>{course.schoolName}{course.alternateName && course.alternateName !== course.schoolName
               ? ` (${course.alternateName})` : ""}</strong>
               <small>{formatMessage(messages.add_course_result_meta, course.courseNo, course.instructor, course.credits)}</small>
-              <small>{[...new Set(course.meetings.map(meeting => meeting.room))].filter(Boolean).join(", ")}</small>
+              <small>{[...new Set(course.meetings.map(meeting => displayRoom(meeting.room)))].filter(Boolean).join(", ")}</small>
               <small>{slots(course).join(", ")}</small>
               {!!conflicts.length && <small>{formatMessage(messages.course_search_conflicts_with,
                 new Intl.ListFormat(locale).format(conflicts))}</small>}

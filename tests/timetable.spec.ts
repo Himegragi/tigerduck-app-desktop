@@ -52,6 +52,40 @@ test("General switches English course abbreviations on the open timetable", asyn
   await expect(table.getByText("Special Topics 2040", { exact: true })).toBeVisible();
 });
 
+test("English classroom abbreviations update the timetable and survive restart", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  const full = "Gongguan International Conference Room";
+  const short = "Gongguan Intl Conf Rm";
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: full },
+    { courseNo: "CS4456789", courseName: "Studio", node: "W1", room: "Studio Z" },
+  ] });
+  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const };
+  const room = (page: Page, name: string) => page.getByRole("table").getByText(name, { exact: true });
+  const toggle = (page: Page) => page.getByRole("switch", { name: "Use English classroom abbreviations" });
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(room(page, short)).toBeVisible();
+    await expect(room(page, "Studio Z")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).toBeChecked();
+    await toggle(settings).uncheck();
+    await expect(room(page, full)).toBeVisible();
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(room(page, full)).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).not.toBeChecked();
+    await toggle(settings).check();
+    await expect(room(page, short)).toBeVisible();
+  }, testInfo, options);
+});
+
 test("a long course name occupies three lines above the room", async ({ page, schoolHandler }) => {
   const name = "Advanced Methods in Computational Science and Engineering ".repeat(5).trim();
   schoolHandler.respond = fakeTimetable(name);

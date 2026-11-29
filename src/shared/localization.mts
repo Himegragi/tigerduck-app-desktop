@@ -317,6 +317,7 @@ export const translationKeys = [
   "settings_class_table_all_periods",
   "settings_section_abbreviation",
   "settings_use_english_course_abbreviation",
+  "settings_use_english_classroom_abbreviation",
   "settings_language",
   "settings_language_follow_system",
   "settings_learn_more_backend",
