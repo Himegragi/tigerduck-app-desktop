@@ -5,6 +5,7 @@ import {
   taipeiDate, taipeiTimeZone, type CalendarEvent, type CalendarRefreshError, type CalendarSnapshot,
 } from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
+import { courseLanguage } from "../../../shared/course-overrides";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useGlobalRefresh, type GlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
@@ -53,7 +54,7 @@ function eventTitle(event: DayEvent, locale: string, messages: Messages) {
     case "school":
     case "moodle": return event.title;
     case "holiday":
-      return ["zh", "yue"].includes(new Intl.Locale(locale).language)
+      return courseLanguage(locale) === "zh"
         ? event.nameZh || event.nameEn : event.nameEn || event.nameZh;
     case "semester":
       return messages[event.boundary === "start" ? "calendar_semester_start" : "calendar_semester_end"]

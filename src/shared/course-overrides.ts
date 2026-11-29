@@ -1,7 +1,7 @@
 export type CourseLanguage = "en" | "zh";
 
 export function courseLanguage(locale: string): CourseLanguage {
-  return locale.startsWith("zh") ? "zh" : "en";
+  return ["zh", "yue"].includes(new Intl.Locale(locale).language) ? "zh" : "en";
 }
 
 export const courseDisplayNameLimit = 200;

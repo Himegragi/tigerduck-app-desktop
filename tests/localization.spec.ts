@@ -2,11 +2,16 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { version } from "../package.json";
+import { courseLanguage } from "../src/shared/course-overrides";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["nl-BE"] });
+
+test("Cantonese uses Chinese course names", () => {
+  expect(courseLanguage("yue-HK")).toBe("zh");
+});
 
 async function openSettings(desktop: ElectronApplication, page: Page) {
   const opened = desktop.waitForEvent("window");
