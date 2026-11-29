@@ -31,11 +31,29 @@ for (const { oid, path } of files) {
   } else if (bytes.includes(0)) {
     console.error(`${path}: contains a NUL byte`);
   } else {
+    let text;
     try {
-      if (!decoder.decode(bytes).includes("\uFFFD")) continue;
-      console.error(`${path}: contains U+FFFD`);
+      text = decoder.decode(bytes);
     } catch {
       console.error(`${path}: invalid UTF-8`);
+      process.exitCode = 1;
+      continue;
+    }
+    if (text.includes("\uFFFD")) {
+      console.error(`${path}: contains U+FFFD`);
+    } else if (path === "scripts/pending-desktop-translations.json") {
+      // Code-page loss still produces valid UTF-8. Check message values only.
+      for (const [locale, messages] of Object.entries(JSON.parse(text))) {
+        for (const [key, value] of Object.entries(messages)) {
+          if (/\?{2,}/.test(value)) {
+            console.error(`${path}: ${locale}.${key} contains repeated question marks (possible encoding loss)`);
+            process.exitCode = 1;
+          }
+        }
+      }
+      continue;
+    } else {
+      continue;
     }
   }
   process.exitCode = 1;
