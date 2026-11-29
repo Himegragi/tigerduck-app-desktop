@@ -76,6 +76,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
         ignored={override?.ignoreAssignments}
         onIgnore={onIgnore && (() => onIgnore(course.courseNo, !override?.ignoreAssignments))}
         name={displayName(course.schoolName, override)}
+        instructor={course.instructor}
         color={override?.color?.value ?? colors[course.courseNo]}
         room={room}
         change={change}

@@ -52,6 +52,23 @@ test("General switches English course abbreviations on the open timetable", asyn
   await expect(table.getByText("Special Topics 2040", { exact: true })).toBeVisible();
 });
 
+test("a long course name occupies three lines above the room", async ({ page, schoolHandler }) => {
+  const name = "Advanced Methods in Computational Science and Engineering ".repeat(5).trim();
+  schoolHandler.respond = fakeTimetable(name);
+  await signIn(page);
+  const tile = page.getByRole("button", { name: /^Advanced Methods/ }).first();
+  const title = tile.getByText(name, { exact: true });
+  await expect(title).toBeVisible();
+  const heightInLines = await title.evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 1);
+    return element.getBoundingClientRect().height / range.getBoundingClientRect().height;
+  });
+  expect(Math.round(heightInLines)).toBe(3);
+  await expect(tile.getByText("IB-301")).toBeVisible();
+});
+
 test("whole course tiles keep their palette fills when a colliding course joins the roster", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Geometry");
   await signIn(page);
@@ -1116,6 +1133,7 @@ test("a catalog course keeps its palette fill through an offline relaunch", asyn
   await page.keyboard.press("Escape");
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+  await expect(table.getByRole("button", { name: /Calculus/ }).getByText("John Wang")).toBeVisible();
   const fill = "rgba(78, 205, 196, 0.4)";
   await expect(table.getByRole("button", { name: /Calculus/ })).toHaveCSS("background-color", fill);
   await desktop.close();
