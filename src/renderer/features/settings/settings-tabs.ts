@@ -3,6 +3,7 @@ import type { ComponentType } from "react";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { AboutSettings } from "./about/AboutSettings";
 import { SchoolAccountSettings } from "./account/SchoolAccountSettings";
+import { ReassignCourseColors } from "./appearance/ReassignCourseColors";
 import { AccentColorSettings } from "./appearance/AccentColorSettings";
 import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
 import { CourseAbbreviationSettings } from "./general/CourseAbbreviationSettings";
@@ -33,7 +34,7 @@ export interface SettingsTab {
 // its section component file and lists it in that tab's `sections`.
 export const settingsTabs: readonly SettingsTab[] = [
   { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings, HomeDisplaySettings, TimetableDisplaySettings, CourseAbbreviationSettings] },
-  { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings, AccentColorSettings] },
+  { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings, AccentColorSettings, ReassignCourseColors] },
   { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [SidebarSettings] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [SchoolAccountSettings] },
   { id: "tigersync", label: "cloud_sync_title", Icon: CloudSync, sections: [TigerSyncSettings] },

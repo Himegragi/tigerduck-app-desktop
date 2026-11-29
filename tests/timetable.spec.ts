@@ -6,6 +6,7 @@ import { mkdir, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { openCourseEditor, fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
@@ -1106,6 +1107,83 @@ test("a catalog course keeps its palette fill through an offline relaunch", asyn
     await expect(calculus).toHaveCSS("background-color", fill);
   }, testInfo, desktopOptions);
 });
+
+test("Appearance reassigns every course color only after confirmation and keeps the colors offline", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS1234549", courseName: "Logic", node: "W1", room: "IB-102" },
+  ] });
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  const names = ["Geometry", "Logic"];
+  const custom = "rgb(218, 85, 20)";
+  const colors: string[] = [];
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const tiles = names.map(name => page.getByRole("button", { name: new RegExp("^" + name) }).first());
+    for (const tile of tiles) {
+      await openCourseEditor(tile, "Edit color");
+      const editor = page.getByRole("dialog", { name: "Edit color" });
+      await editor.getByLabel("Custom color").fill("#da5514");
+      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(tile).toHaveCSS("border-inline-start-color", custom);
+    }
+    const settings = await openSettings(desktop, page, "appearance");
+    const reset = settings.getByRole("button", { name: "Reassign course colors", exact: true });
+    const alert = settings.getByRole("alertdialog", { name: "Reassign course colors?" });
+    await reset.click();
+    await alert.getByRole("button", { name: "Cancel" }).click();
+    await expect(alert).toBeHidden();
+    for (const tile of tiles) await expect(tile).toHaveCSS("border-inline-start-color", custom);
+    await reset.click();
+    await alert.getByRole("button", { name: "Confirm" }).click();
+    for (const tile of tiles) {
+      await expect(tile).not.toHaveCSS("border-inline-start-color", custom);
+      colors.push(await tile.evaluate(el => getComputedStyle(el).borderInlineStartColor));
+    }
+    expect(colors[0]).not.toBe(colors[1]);
+  }, testInfo, options);
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    for (const [i, name] of names.entries()) {
+      await expect(page.getByRole("button", { name: new RegExp("^" + name) }).first())
+        .toHaveCSS("border-inline-start-color", colors[i]);
+    }
+  }, testInfo, options);
+});
+
+test("reassigning a known Moodle course restores its Moodle color offline", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const roster = fakeTimetable("Algorithms", { term: "1142", courseNo: "CS100001" });
+  const moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => request.url?.startsWith("/webservice/")
+    ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect(page.getByText("Graph traversal", { exact: true }).first()).toBeVisible();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^Algorithms/ }).first()).toBeVisible();
+  }, testInfo, options);
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    const settings = await openSettings(desktop, page, "appearance");
+    await settings.getByRole("button", { name: "Reassign course colors" }).click();
+    await settings.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    // Moodle course ID 1 uses the second color in Mac's readable Moodle palette.
+    await expect(page.getByRole("button", { name: /^Algorithms/ }).first())
+      .toHaveCSS("border-inline-start-color", "rgb(94, 150, 207)");
+  }, testInfo, options);
+});
+
 for (const enabled of [true, false]) {
   test(`manually added courses ${enabled ? "round trip through TigerSync" : "stay local with All courses off"}`, async ({
     page, desktop, schoolHandler, backendHandler, desktopOptions,

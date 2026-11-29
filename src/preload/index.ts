@@ -108,6 +108,7 @@ const api: DesktopApi = {
   getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
   refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),
   getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),
+  reassignCourseColors: () => ipcRenderer.invoke(IPC_CHANNELS.reassignCourseColors),
   saveCourseOverride: (semester, courseNo, edit) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
   getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),

@@ -39,7 +39,7 @@ import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
-import { colorTimetable, isSavedColors } from "./timetable/course-colors";
+import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
@@ -590,8 +590,7 @@ export function registerDesktopIpc(
     try {
       const overrides = await courseOverrides.read();
       if (!isCurrent()) return undefined;
-      const reserved = Object.values(overrides).flatMap(course => course.color?.value ? [course.color.value.toLowerCase()] : []);
-      return await colorTimetable(snapshot, accountCacheKey(session.studentId), isCurrent, colorCache, reserved);
+      return await colorTimetable(snapshot, accountCacheKey(session.studentId), isCurrent, colorCache, overrides);
     } catch {
       // Keep the timetable available if personal colors cannot be read. Retry on the next load.
       return isCurrent() ? snapshot : undefined;
@@ -678,6 +677,26 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCourseOverrides, (args) => {
     if (args.length !== 0) throw new Error("Invalid course overrides request");
     return courseOverrides.read();
+  });
+  windows.handle(IPC_CHANNELS.reassignCourseColors, async (args) => {
+    if (args.length) throw new Error("Invalid color reassignment request");
+    const session = school.getSession();
+    if (!session) return;
+    const snapshot = await readOwnTimetable(session);
+    if (!snapshot || school.getSession() !== session) return;
+    const { semester } = snapshot.data;
+    const colors = resetCourseColors(snapshot.data, await assignments.courseIds(session));
+    await courseOverrides.update(session, () => school.getSession() === session, overrides => {
+      const editedAt = new Date().toISOString();
+      for (const [courseNo, value] of Object.entries(colors)) {
+        const course = overrides[courseOverrideKey(semester, courseNo)] ??= { names: {} };
+        course.reassignedColor = value;
+        course.color = { value, editedAt };
+      }
+    });
+    if (school.getSession() !== session) return;
+    windows.broadcast(IPC_CHANNELS.coursesSynced);
+    void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.saveCourseOverride, async (args) => {
     const [semester, courseNo, edit] = args;
