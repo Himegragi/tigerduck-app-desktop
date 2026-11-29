@@ -35,6 +35,13 @@ export interface Timetable {
   courses: TimetableCourse[];
 }
 
+export interface ImportedTimetable {
+  id: string;
+  studentId: string;
+  nickname: string;
+  terms: Timetable[];
+}
+
 export interface CachedTimetable {
   data: Timetable;
   lastUpdatedAt: string;

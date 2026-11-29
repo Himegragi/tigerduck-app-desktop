@@ -1,17 +1,21 @@
+import { withDesktop } from "./fixtures/electron";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable } from "./fixtures/timetable";
+import { decodeTimetableShare } from "../src/shared/timetable-share";
+import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
+const ownId = "B00015990";
+
 test.beforeEach(async ({ page, backendHandler, schoolHandler }) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [ownId] });
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect(await signInToSchool(page, { studentId: ownId })).toHaveCount(0);
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
 });
 
@@ -69,3 +73,67 @@ for (const [image, message] of [
     await expect(alert.getByRole("textbox")).toHaveValue("B00015999");
   });
 }
+
+test("confirmed classmate timetable uses school details and survives restart", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  const backendTraffic: string[] = [];
+  const backend = backendHandler.respond;
+  backendHandler.respond = (request, response) => {
+    backendTraffic.push(request.url ?? "");
+    request.on("data", chunk => backendTraffic.push(chunk.toString()));
+    return backend(request, response);
+  };
+  const school = schoolHandler.respond;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url !== "/QueryCourse/api//courses") return school(req, res);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.headers.cookie || req.headers.authorization) {
+      return res.writeHead(400).end();
+    }
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
+      Semester, CourseNo, CourseName: Semester === "1151" && CourseNo === "CS5140701" ? "Compiler Design" : `${Semester} ${CourseNo}`,
+      Node: "W3", ClassRoomNo: "IB-405",
+    }]));
+  };
+  await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "Import", exact: true });
+  await dialog.getByRole("textbox").fill("  ");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("textbox").fill("Alex");
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ })).toBeVisible();
+  await page.getByRole("combobox").filter({ has: page.getByRole("option", { name: "114H" }) }).selectOption({ label: "114H" });
+  await expect(page.getByText("114H CS5001701")).toBeVisible();
+  await expect(page.getByText("Compiler Design")).toHaveCount(0);
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  await page.getByRole("button", { name: "Share class table" }).click();
+  const share = page.getByRole("dialog", { name: "Share class table" });
+  await share.getByRole("button", { name: "Copy link" }).click();
+  await expect(share.getByRole("status")).toHaveText("Link copied");
+  const link = await desktop.evaluate(({ clipboard }) => clipboard.readText());
+  expect(decodeTimetableShare(link)).toMatchObject({
+    studentId: ownId, terms: [{ semester: timetableSemester, courseNos: [timetableCourseNo] }],
+  });
+  await share.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: ownId });
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await desktop.close();
+  schoolHandler.respond = school;
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await reopened.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: "Alex" });
+    await expect(reopened.getByText("Compiler Design")).toBeVisible();
+  }, testInfo, desktopOptions);
+  expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
+});

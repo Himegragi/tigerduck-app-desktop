@@ -41,6 +41,7 @@ import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
+import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
@@ -88,6 +89,8 @@ export function registerDesktopIpc(
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
   const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
+  const imports = new ImportedTimetables(school, endpoints.school,
+    personalCaches.register("timetable/imported.json", isSavedImports));
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
@@ -598,6 +601,16 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
+  });
+  windows.handle(IPC_CHANNELS.getImportedTimetables, (args) => {
+    if (args.length) throw new Error("Invalid imported class tables request");
+    return imports.read();
+  });
+  windows.handle(IPC_CHANNELS.importTimetable, (args) => {
+    const [code, nickname] = args;
+    if (args.length !== 2 || typeof code !== "string" || code.length > 32768 ||
+        typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
+    return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale));
   });
   windows.handle(IPC_CHANNELS.getCachedTimetable, async (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");

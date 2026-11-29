@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
-import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
+import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
@@ -22,6 +22,12 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
+  const [people, setPeople] = useState<ImportedTimetable[]>([]);
+  const [personId, setPersonId] = useState("");
+  const [termIndex, setTermIndex] = useState(0);
+  const person = people.find(entry => entry.id === personId);
+  const imported = person?.terms[termIndex];
+  const displayed = imported ?? snapshot?.data;
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
@@ -30,6 +36,14 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
   const [selection, setSelection] = useState<{ semester: string; courseNo: string; mode: "detail" | "edit" }>();
+
+  useEffect(() => {
+    let active = true;
+    void window.tigerDuck.getImportedTimetables().then(saved => {
+      if (active) setPeople(current => [...saved, ...current.filter(entry => !saved.some(p => p.id === entry.id))]);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [refresh]);
 
   useEffect(() => {
     let active = true;
@@ -74,35 +88,48 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
     setRefresh({ timetable });
   }, []));
 
-  const semester = snapshot?.data.semester;
+  const semester = displayed?.semester;
   const selectedCourse = semester === selection?.semester
-    ? snapshot?.data.courses.find((course) => course.courseNo === selection?.courseNo)
+    ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
-  const selectedOverride = selection && overrides?.[courseOverrideKey(selection.semester, selection.courseNo)];
+  const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
 
   return (
     <div className="timetable">
       <div className="timetable-toolbar">
-        {snapshot && (
+        {people.length > 0 && <select aria-label={messages.a11y_class_table_switch} value={personId}
+          onChange={event => { setPersonId(event.target.value); setTermIndex(0); setSelection(undefined); }}>
+          <option value="">{studentId}</option>
+          {people.map(entry => <option key={entry.id} value={entry.id}>{entry.nickname}</option>)}
+        </select>}
+        {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
+          value={termIndex} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
+          {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
+        </select> : displayed && (
           <div className="timetable-metadata">
-            <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
+            <span>{messages.class_table_semester_picker_label} {displayed.semester}</span>
           </div>
         )}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
-        <TimetableImageImport studentId={studentId} />
+        <TimetableImageImport studentId={studentId} onImport={entry => {
+          setPeople(current => [...current, entry]);
+          setPersonId(entry.id);
+          setTermIndex(0);
+          setSelection(undefined);
+        }} />
       </div>
-      {problem === "unavailable" && (
+      {!person && problem === "unavailable" && (
         <p className="timetable-message" role="alert">
           {messages.course_moodle_refresh_failed}
         </p>
       )}
-      {problem === "session-expired" && (
+      {!person && problem === "session-expired" && (
         <p className="timetable-message" role="alert">
           {messages.error_session_expired}{" "}
           <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
         </p>
       )}
-      {overridesFailed && (
+      {!person && overridesFailed && (
         <div className="timetable-message">
           <span role="alert">{messages.bulletin_rules_load_failed}</span>{" "}
           <button type="button" onClick={() => {
@@ -111,14 +138,14 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
           }}>{messages.action_retry}</button>
         </div>
       )}
-      {snapshot && (
+      {displayed && (
         <TimetableGrid
-          courses={snapshot.data.courses}
-          changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
-          courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
+          courses={displayed.courses}
+          changes={!person && changes?.term === displayed.semester ? changes.changes : undefined}
+          courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
-          onSelect={(courseNo) => setSelection({ semester: snapshot.data.semester, courseNo, mode: "detail" })}
-          onEdit={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo, mode: "edit" }))}
+          onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
+          onEdit={!person && overrides ? ((courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "edit" })) : undefined}
         />
       )}
       {selection?.mode === "detail" && selectedCourse && (
@@ -127,7 +154,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
           color={selectedOverride?.color?.value ?? undefined}
           onClose={() => setSelection(undefined)}
         >
-          {overrides && !selectedOverride?.ignoreAssignments && (
+          {!person && overrides && !selectedOverride?.ignoreAssignments && (
             <CourseAssignments semester={selection.semester} courseNo={selectedCourse.courseNo} />
           )}
         </CourseDetailPanel>

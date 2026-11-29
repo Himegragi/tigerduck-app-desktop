@@ -10,7 +10,7 @@ import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
-import type { CachedTimetable, TimetableRefresh } from "./timetable";
+import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
 import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
@@ -71,6 +71,8 @@ export const IPC_CHANNELS = {
   syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
+  getImportedTimetables: "timetable:imported",
+  importTimetable: "timetable:import",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
@@ -159,6 +161,8 @@ export interface DesktopApi {
    */
   deletesUnsyncedData(): Promise<boolean>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  getImportedTimetables(): Promise<ImportedTimetable[]>;
+  importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;

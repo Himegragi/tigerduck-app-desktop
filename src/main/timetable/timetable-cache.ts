@@ -13,7 +13,7 @@ function isMeeting(value: unknown): value is ClassMeeting {
     "room" in value && typeof value.room === "string";
 }
 
-function isCourse(value: unknown): value is TimetableCourse {
+export function isCourse(value: unknown): value is TimetableCourse {
   return typeof value === "object" && value !== null &&
     "courseNo" in value && typeof value.courseNo === "string" && courseNumberPattern.test(value.courseNo) &&
     "schoolName" in value && typeof value.schoolName === "string" && Boolean(value.schoolName.trim()) &&

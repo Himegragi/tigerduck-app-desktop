@@ -2,6 +2,7 @@ import { ScanQrCode } from "lucide-react";
 import jsQR from "jsqr";
 import { useEffect, useRef, useState } from "react";
 import { decodeTimetableShare, ShareCodeError, type SharedTimetable } from "../../../shared/timetable-share";
+import type { ImportedTimetable } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
 
 async function readImage(file: File) {
@@ -20,7 +21,7 @@ async function readImage(file: File) {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     const qr = jsQR(pixels.data, pixels.width, pixels.height);
     if (!qr) break;
-    try { return decodeTimetableShare(qr.data); } catch (error) {
+    try { return { ...decodeTimetableShare(qr.data), code: qr.data }; } catch (error) {
       if (error instanceof ShareCodeError && (error.reason === "newer" || failure.reason === "unrelated")) failure = error;
     }
     const { topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner } = qr.location;
@@ -36,19 +37,21 @@ async function readImage(file: File) {
   throw failure;
 }
 
-export function TimetableImageImport({ studentId }: { studentId: string }) {
+export function TimetableImageImport({ studentId, onImport }: { studentId: string; onImport: (person: ImportedTimetable) => void }) {
   const { messages, locale } = useLocalization();
   const picker = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<SharedTimetable>();
+  const [preview, setPreview] = useState<SharedTimetable & { code: string }>();
   const [problem, setProblem] = useState<"own" | "unrelated" | "damaged" | "newer">();
+  const [failed, setFailed] = useState(false);
   const [nickname, setNickname] = useState("");
   useEffect(() => {
     if (problem || preview) dialog.current?.showModal();
   }, [problem, preview]);
 
   async function select(file: File) {
+    setFailed(false);
     setBusy(true);
     try {
       const table = await readImage(file);
@@ -59,6 +62,17 @@ export function TimetableImageImport({ studentId }: { studentId: string }) {
       }
     } catch (error) {
       setProblem(error instanceof ShareCodeError ? error.reason : "unrelated");
+    } finally { setBusy(false); }
+  }
+  async function confirm() {
+    if (!preview || busy || !nickname.trim()) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      onImport(await window.tigerDuck.importTimetable(preview.code, nickname));
+      dialog.current?.close();
+    } catch {
+      setFailed(true);
     } finally { setBusy(false); }
   }
   const problems = {
@@ -75,11 +89,12 @@ export function TimetableImageImport({ studentId }: { studentId: string }) {
       if (file) void select(file);
     }} />
     {(preview || problem) && <dialog ref={dialog} className="timetable-import" aria-labelledby="import-title"
+      onCancel={event => { if (busy) event.preventDefault(); }}
       onClose={() => { setPreview(undefined); setProblem(undefined); }}>
       <h2 id="import-title">{problem ? messages.class_table_import_failed : messages.class_table_import}</h2>
       {problem && <p>{problems[problem]}</p>}
       {preview && <>
-        <label>{messages.class_table_nickname}<input value={nickname} onChange={e => setNickname(e.target.value)} /></label>
+        <label>{messages.class_table_nickname}<input disabled={busy} value={nickname} onChange={e => setNickname(e.target.value)} /></label>
         <dl>
           {preview.studentId && <><dt>{messages.sign_in_student_id}</dt><dd>{preview.studentId}</dd></>}
           <dt>{messages.class_table_semester_picker_label}</dt>
@@ -90,8 +105,9 @@ export function TimetableImageImport({ studentId }: { studentId: string }) {
             <dd>{preview.sharedAt.toLocaleString(locale, { dateStyle: "short", timeStyle: "short" })}</dd></>}
         </dl>
       </>}
-      <footer><button onClick={() => dialog.current?.close()}>{problem ? messages.action_confirm : messages.action_cancel}</button>
-        {preview && <button disabled>{messages.action_import}</button>}</footer>
+      {failed && <p role="alert">{messages.class_table_import_lookup_failed}</p>}
+      <footer><button disabled={busy} onClick={() => dialog.current?.close()}>{problem ? messages.action_confirm : messages.action_cancel}</button>
+        {preview && <button disabled={busy || !nickname.trim()} onClick={() => void confirm()}>{messages.action_import}</button>}</footer>
     </dialog>}
   </>;
 }
