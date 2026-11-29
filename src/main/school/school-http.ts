@@ -7,7 +7,9 @@ export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
 export const moodleOrigin = "https://moodle2.ntust.edu.tw";
 export const courseRosterPath = "/ChooseList/D01/D01";
-const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin]);
+export const scoreRoot = new URL("https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/");
+export const scoreDisplay = new URL("StuScoreQuery/DisplayAll", scoreRoot);
+const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
   "AppleWebKit/605.1.15 (KHTML, like Gecko)";

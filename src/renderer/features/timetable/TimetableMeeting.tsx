@@ -9,9 +9,10 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, color, room, change, onSelect, onEdit }: {
+export function TimetableMeeting({ name, colorOnly, color, room, change, onSelect, onEdit }: {
   name: string;
   color?: string;
+  colorOnly?: boolean;
   room?: string;
   change?: MeetingChange;
   onSelect: () => void;
@@ -51,7 +52,7 @@ export function TimetableMeeting({ name, color, room, change, onSelect, onEdit }
       </button>
       {menu && onEdit && (
         <ContextMenu position={menu} label={name} onClose={() => setMenu(undefined)}
-          entries={[{ label: messages.class_table_rename_title, onSelect: onEdit }]} />
+          entries={[{ label: colorOnly ? messages.course_color_picker_title : messages.class_table_rename_title, onSelect: onEdit }]} />
       )}
       {notes.length > 0 && (
         <details className="timetable-change-notes">

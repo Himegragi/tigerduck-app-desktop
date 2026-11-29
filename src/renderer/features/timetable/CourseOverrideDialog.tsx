@@ -5,13 +5,14 @@ import { useMessages } from "../../localization";
 
 interface CourseOverrideDialogProps {
   course: TimetableCourse;
+  colorOnly?: boolean;
   name: string | null;
   color: string | null;
   onClose: () => void;
   onSave: (edit: CourseOverrideEdit) => Promise<void>;
 }
 
-export function CourseOverrideDialog({ course, name, color, onClose, onSave }: CourseOverrideDialogProps) {
+export function CourseOverrideDialog({ course, colorOnly, name, color, onClose, onSave }: CourseOverrideDialogProps) {
   const messages = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [draftName, setDraftName] = useState(name ?? "");
@@ -19,7 +20,7 @@ export function CourseOverrideDialog({ course, name, color, onClose, onSave }: C
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const selectedName = draftName.trim() || null;
-  const nameChanged = selectedName !== name;
+  const nameChanged = !colorOnly && selectedName !== name;
   const colorChanged = draftColor !== color;
 
   useEffect(() => {
@@ -50,18 +51,20 @@ export function CourseOverrideDialog({ course, name, color, onClose, onSave }: C
         event.preventDefault();
         if (!pending) onClose();
       }}>
-      <h2 id="course-override-title">{messages.class_table_rename_title}</h2>
+      <h2 id="course-override-title">{colorOnly ? messages.course_color_picker_title : messages.class_table_rename_title}</h2>
       <p>{messages.class_table_rename_default_label.replace("%1$s", () => course.schoolName)}</p>
       <form onSubmit={submit}>
         <fieldset disabled={pending}>
-          <label htmlFor="course-display-name">{messages.class_table_course_name}</label>
-          <div className="course-override-field">
-            <input id="course-display-name" value={draftName} placeholder={course.schoolName}
-              maxLength={courseDisplayNameLimit} onChange={(event) => setDraftName(event.target.value)} />
-            <button type="button" disabled={!draftName} onClick={() => setDraftName("")}>
-              {messages.class_table_rename_revert}
-            </button>
-          </div>
+          {!colorOnly && <>
+            <label htmlFor="course-display-name">{messages.class_table_course_name}</label>
+            <div className="course-override-field">
+              <input id="course-display-name" value={draftName} placeholder={course.schoolName}
+                maxLength={courseDisplayNameLimit} onChange={(event) => setDraftName(event.target.value)} />
+              <button type="button" disabled={!draftName} onClick={() => setDraftName("")}>
+                {messages.class_table_rename_revert}
+              </button>
+            </div>
+          </>}
           <label id="course-color-label" htmlFor="course-color">{messages.course_color_picker_custom_label}</label>
           <div className="course-override-field">
             <input id="course-color" type="color" value={draftColor ?? "#174b91"}

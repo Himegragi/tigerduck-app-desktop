@@ -58,6 +58,37 @@ test("clicking a course shows its detail header over the timetable until dismiss
   await expect(course).toBeFocused();
 });
 
+test("switching to a historical semester shows its courses and restricts editing", async ({ page, schoolHandler }) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId] });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+
+  const current = page.getByRole("button", { name: /^Software Engineering/ }).first();
+  await expect(current).toBeVisible();
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await expect(page.getByRole("menuitem", { name: "1222", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "1212", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  const historical = page.getByRole("button", { name: /Algorithms/ });
+  await expect(historical).toContainText("IB-201");
+  await expect(current).toHaveCount(0);
+  await historical.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Edit color" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit color" });
+  await expect(editor.getByRole("textbox", { name: "Course name" })).toHaveCount(0);
+  await editor.locator('input[type="color"]').fill("#ba4321");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(historical).toHaveCSS("border-inline-start-color", "rgb(186, 67, 33)");
+  await page.getByRole("button", { name: "Semester 1222" }).click();
+  await page.getByRole("menuitem", { name: "1232", exact: true }).click();
+  await expect(current).toBeVisible();
+  await expect(historical).toHaveCount(0);
+  await openCourseEditor(current);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);

@@ -22,6 +22,7 @@ export function fakeTimetable(
   options: {
     term?: string;
     closed?: boolean;
+    historical?: boolean;
     overlap?: boolean;
     selectionCookie?: string;
     extraCourses?: ExtraCourse[];
@@ -57,18 +58,29 @@ export function fakeTimetable(
         </table>
       `);
     }
+    if (options.historical && path === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      return response.end(`<div class="box"><div class="box-header"><h2>歷年學業成績列表</h2></div>
+        <table><tr><td>1</td><td>1222</td><td>CS7654321</td><td>Algorithms</td><td>3</td>
+        <td>A</td><td></td><td></td><td>N</td></tr></table></div>`);
+    }
     if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
         { Semester: "1241", LoginEnable: false },
         { Semester: "unrecognized", LoginEnable: true },
         { Semester: term, LoginEnable: !options.closed },
         { Semester: "1222", LoginEnable: !options.closed },
+        { Semester: "1212", LoginEnable: false },
       ]));
     }
     if (path === "/QueryCourse/api//courses" && request.method === "POST") {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      if (options.historical && body.Semester === "1222" && body.CourseNo === "CS7654321") {
+        return response.end(JSON.stringify([
+          { Semester: "1222", CourseNo: "CS7654321", CourseName: "Algorithms", Node: "W3", ClassRoomNo: "IB-201" },
+        ]));
+      }
       if (options.overlap && body.CourseNo === overlappingCourse) {
         return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
           { Semester: term, CourseNo: overlappingCourse, CourseName: "Networks", Node: "M2", ClassRoomNo: "TR-101" },
