@@ -290,7 +290,7 @@ test("switching to a historical semester shows its courses and restricts editing
   const editor = page.getByRole("dialog", { name: "Edit color" });
   await expect(editor.getByRole("textbox", { name: "Course name" })).toHaveCount(0);
   await editor.locator('input[type="color"]').fill("#ba4321");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(historical).toHaveCSS("border-inline-start-color", "rgb(186, 67, 33)");
   await page.getByRole("button", { name: "Semester 1222" }).click();
   await page.getByRole("menuitem", { name: "1232", exact: true }).click();
@@ -734,7 +734,7 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
   const colorEditor = page.getByRole("dialog", { name: "Edit color" });
   await colorEditor.getByLabel("Custom color").fill("#da5514");
-  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(monday.getByRole("button", { name: /Software Lab.*Assessment.*IB-502/ }))
     .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   await expect(monday.getByText("Midterm exam")).toBeVisible();
@@ -917,6 +917,24 @@ test("a course display name applies to every meeting and can be restored to its 
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
 });
 
+test("picking a palette swatch immediately recolors every course meeting", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+  const tiles = page.getByRole("table").getByRole("button", { name: /^Software Eng/ });
+  await openCourseEditor(tiles.first(), "Edit color");
+  const picker = page.getByRole("dialog", { name: "Edit color" });
+  await expect(picker.getByRole("button", { name: /^Color [0-9]+$/ })).toHaveCount(20);
+  const teal = picker.getByRole("button", { name: "Color 2", exact: true });
+  await teal.click();
+  await expect(picker).toBeHidden();
+  for (const tile of await tiles.all()) {
+    await expect(tile).toHaveCSS("background-color", "rgba(78, 205, 196, 0.4)");
+  }
+  await openCourseEditor(tiles.first(), "Edit color");
+  await expect(teal).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByLabel("Custom color")).toHaveValue("#4ecdc4");
+});
+
 test("a course color applies to every meeting and restoring it keeps the display name", async ({
   page, schoolHandler,
 }) => {
@@ -933,7 +951,9 @@ test("a course color applies to every meeting and restoring it keeps the display
   await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
   const colorEditor = page.getByRole("dialog", { name: "Edit color" });
   await colorEditor.getByLabel("Custom color").fill("#da5514");
-  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".timetable-meeting").filter({ hasText: "Software Lab" }).first())
+    .toHaveCSS("background-color", "rgba(218, 85, 20, 0.4)");
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   const renamed = table.getByRole("button", { name: /^Software Lab/ });
@@ -947,7 +967,6 @@ test("a course color applies to every meeting and restoring it keeps the display
   await page.keyboard.press("Escape");
   await openCourseEditor(renamed.first(), "Edit color");
   await colorEditor.getByRole("button", { name: "Reset" }).click();
-  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(colorEditor).toBeHidden();
   await expect(renamed.first()).toHaveCSS("border-inline-start-color", defaultColor);
 });
@@ -974,7 +993,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
     const colorEditor = page.getByRole("dialog", { name: "Edit color" });
     await colorEditor.getByLabel("Custom color").fill("#da5514");
-    await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
+    await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }, testInfo, options);
@@ -1086,7 +1105,7 @@ test("TigerSync uploads school meetings and reconciles independent course edits"
   await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Desktop Name/ }).first(), "Edit color");
   const colorEditor = page.getByRole("dialog", { name: "Edit color" });
   await colorEditor.getByLabel("Custom color").fill("#da5514");
-  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => payloads).toContainEqual({ custom_name: "Desktop Name", locale: "en", age_ms: expect.any(Number) });
   await expect.poll(() => payloads).toContainEqual({ color_hex: "#da5514", age_ms: expect.any(Number) });
   await expect(table.getByRole("button", { name: /^Desktop Name/ }).first())
@@ -1311,7 +1330,7 @@ test("Appearance reassigns every course color only after confirmation and keeps 
       await openCourseEditor(tile, "Edit color");
       const editor = page.getByRole("dialog", { name: "Edit color" });
       await editor.getByLabel("Custom color").fill("#da5514");
-      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await editor.getByRole("button", { name: "Close", exact: true }).click();
       await expect(tile).toHaveCSS("border-inline-start-color", custom);
     }
     const settings = await openSettings(desktop, page, "appearance");
