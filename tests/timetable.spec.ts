@@ -1,6 +1,8 @@
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { dirname } from "node:path";
+import { mkdir, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -655,6 +657,49 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
   await expect(firstPeriod).toContainText("IB-301");
   await expect(overlap).toContainText("Networks");
   await expect(table.getByText("IB-502")).toHaveCount(0);
+});
+
+test("an old bilingual profile shows its latest nonempty course name across languages", async ({
+  backendOrigin, schoolOrigin, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
+    { courseNo: "CS2222222", courseName: "Networks", node: "T3", room: "IB-100" },
+    { courseNo: "CS3333333", courseName: "Geometry", node: "W3", room: "IB-200" },
+  ] });
+  const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/course-overrides.json");
+  const editedAt = "2026-01-12T00:00:00Z";
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify({
+    lastUpdatedAt: editedAt,
+    data: {
+      owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+      courses: {
+        [`client:${semester}:${courseNo}`]: { names: {
+          en: { value: "Older alias", editedAt: "2026-01-10T00:00:00Z", synced: true },
+          zh: { value: "軟體設計", editedAt, synced: true },
+        } },
+        [`client:${semester}:CS2222222`]: { names: {
+          en: { value: "Surviving alias", editedAt: "2026-01-01T00:00:00Z" },
+          zh: { value: null, editedAt },
+        } },
+        [`client:${semester}:CS3333333`]: { names: {
+          en: { value: "English tie", editedAt }, zh: { value: "Chinese tie", editedAt },
+        } },
+      },
+    },
+  }));
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const tiles = page.getByRole("table").getByRole("button", { name: /^軟體設計/ });
+    await expect(tiles).toHaveCount(3);
+    const settings = await openSettings(desktop, page, "general");
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await expect(tiles).toHaveCount(3);
+    await expect(page.getByRole("button", { name: /^Surviving alias/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^English tie/ })).toBeVisible();
+  }, testInfo, { systemLanguages: ["en-US"], testEndpoints: { backend: backendOrigin, school: schoolOrigin } });
 });
 
 test("a course display name applies to every meeting and can be restored to its school name", async ({

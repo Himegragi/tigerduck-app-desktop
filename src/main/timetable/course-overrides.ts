@@ -1,6 +1,6 @@
 import { accountCacheKey } from "../account-cache-key";
 import {
-  courseDisplayNameLimit, courseOverrideKey,
+  courseDisplayNameLimit, courseNameLocale, courseOverrideKey,
   type CourseLanguage, type CourseOverride, type CourseOverrideEdit, type CourseOverrideField, type CourseOverrides,
 } from "../../shared/course-overrides";
 import type { LocalCache } from "../local-cache";
@@ -107,7 +107,11 @@ export class LocalCourseOverrides {
         saved.ignoreAssignmentsPendingAt = editedAt;
       }
       if (edit.name !== undefined) {
-        saved.nameLocale ??= locale;
+        saved.nameLocale = courseNameLocale(saved, locale);
+        if (edit.name === null) {
+          const other = saved.nameLocale === "en" ? "zh" : "en";
+          if (saved.names[other]?.value) saved.names[other] = { value: null, editedAt };
+        }
         saved.names[saved.nameLocale] = { value: edit.name, editedAt };
       }
       if (edit.color !== undefined) saved.color = { value: edit.color?.toLowerCase() ?? null, editedAt };
