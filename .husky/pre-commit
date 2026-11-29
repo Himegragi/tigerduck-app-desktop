@@ -1,6 +1,0 @@
-if ! command -v npm >/dev/null 2>&1; then
-  echo "npm not found: skipping pre-commit checks"
-  exit 0
-fi
-
-npm run typecheck && npm run lint

@@ -15,7 +15,7 @@
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && node scripts/check-utf8.mjs",
-    "prepare": "husky",
+    "prepare": "git config core.hooksPath .githooks",
     "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win"
   },
@@ -40,7 +40,6 @@
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
-    "husky": "^9.1.7",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0"
   },
