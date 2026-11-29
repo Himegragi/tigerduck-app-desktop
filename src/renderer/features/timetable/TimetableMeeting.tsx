@@ -1,3 +1,4 @@
+import { useClassroomDisplay } from "./classroom-display";
 import { ArrowLeftRight, BookOpen, Clock, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
@@ -24,11 +25,12 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
   const { locale, messages } = useLocalization();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const language = new Intl.Locale(locale).language;
+  const displayRoom = useClassroomDisplay();
   const assessment = change?.assessment;
   const cancelled = change?.cancelled;
   const location = change?.location;
   const changedTime = change?.time;
-  const displayedRoom = location?.kind === "online" ? messages.course_change_online : location?.room ?? room;
+  const displayedRoom = location?.kind === "online" ? messages.course_change_online : displayRoom(location?.room ?? room ?? "");
   const notes = [
     localizedNote(location?.kind === "online" ? location.change : undefined, language),
     ...(change?.notes.map((note) => localizedNote(note, language)) ?? []),

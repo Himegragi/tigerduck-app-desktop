@@ -1,3 +1,4 @@
+import { useClassroomDisplay } from "./classroom-display";
 import { periods, type TimetableCourse } from "../../../shared/timetable";
 import type { CourseChange } from "../../../shared/course-changes";
 import { useLocalization } from "../../localization";
@@ -9,20 +10,21 @@ export function CourseMeetingCards({ course, meeting, changes = [] }: {
 }) {
   const { locale, messages } = useLocalization();
   const { selected, meetings } = detailMeetingChanges(course, changes, todayInTaipei(), meeting);
+  const displayRoom = useClassroomDisplay();
   const rooms = course.meetings.filter(({ weekday, period }) =>
     weekday === meeting?.day && meeting.periods.includes(period)).map(({ room }) => room).filter(Boolean);
   const first = periods[meeting?.periods[0] as keyof typeof periods];
   const last = periods[meeting?.periods.at(-1) as keyof typeof periods];
   const time = first && last ? `${first[0]}–${last[1]}` : meeting?.periods.join(", ");
   const location = selected?.location;
-  const room = location?.kind === "online" ? messages.course_change_online : location?.room ?? [...new Set(rooms)].join(" / ");
+  const room = location?.kind === "online" ? messages.course_change_online : location?.room ? displayRoom(location.room) : [...new Set(rooms.map(displayRoom))].join(" / ");
   const shownTime = selected?.cancelled ? messages.course_card_cancelled : selected?.timeRange ?? time;
   const dateLabel = new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" });
   const note = (change: CourseChange) => locale.startsWith("zh") ? change.note_zh : change.note_en || change.note_zh;
   const summaries = meetings.flatMap(({ date, entries }) => {
     const parts = entries.flatMap(({ change, onCards }) => [
       !onCards && change.cancelled && messages.course_card_cancelled,
-      !onCards && change.location?.kind === "room" && change.location.room,
+      !onCards && change.location?.kind === "room" && displayRoom(change.location.room),
       !onCards && change.timeRange,
       change.location?.kind === "online" && messages.course_change_online,
       change.location?.kind === "online" && note(change.location.change),
