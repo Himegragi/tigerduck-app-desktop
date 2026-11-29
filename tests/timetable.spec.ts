@@ -6,7 +6,7 @@ import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
-import { switchAwayAndBack } from "./fixtures/window-return";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -249,8 +249,10 @@ test("returning to the window shows a class cancelled in the meantime", async ({
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   let changes: unknown[] = [];
+  const requests: { at: number }[] = [];
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    requests.push({ at: Date.now() });
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, changes }));
   });
   await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
@@ -258,6 +260,8 @@ test("returning to the window shows a class cancelled in the meantime", async ({
   const monday = page.getByRole("table", { name: "Class table" })
     .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("IB-301");
+  // A refresh shares a course-change request still in flight, so let the sign-in request finish first.
+  await quiet(requests);
 
   changes = [{ id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] }];
   await switchAwayAndBack(page);
