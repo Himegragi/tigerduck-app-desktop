@@ -78,6 +78,8 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  hasMoodleCourse: "timetable:has-moodle-course",
+  openMoodleCourse: "timetable:open-moodle-course",
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
   getImportedTimetables: "timetable:imported",
@@ -85,6 +87,7 @@ export const IPC_CHANNELS = {
   timetableLinkAvailable: "timetable:link-available",
   importTimetable: "timetable:import",
   renameImportedTimetable: "timetable:rename-imported",
+  deleteImportedTimetable: "timetable:delete-imported",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
@@ -180,6 +183,8 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
+  openMoodleCourse(semester: string, courseNo: string): Promise<void>;
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
@@ -187,6 +192,7 @@ export interface DesktopApi {
   onTimetableLinkAvailable(listener: () => void): () => void;
   importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;
   renameImportedTimetable(id: string, nickname: string): Promise<string>;
+  deleteImportedTimetable(id: string): Promise<void>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;

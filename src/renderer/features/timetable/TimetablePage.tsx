@@ -206,7 +206,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
           setSelection(undefined);
         }}>
           {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
-            openPicker={openPicker} busy={busy} onRename={async draft => {
+            openPicker={openPicker} busy={busy} onDelete={async () => {
+              await window.tigerDuck.deleteImportedTimetable(person.id);
+              setPeople(current => current.filter(entry => entry.id !== person.id));
+              setPersonId(current => current === person.id ? "" : current);
+            }} onRename={async draft => {
               const nickname = await window.tigerDuck.renameImportedTimetable(person.id, draft);
               setPeople(current => current.map(entry => entry.id === person.id ? { ...entry, nickname } : entry));
             }} />}
@@ -258,7 +262,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         />
       )}
       {selection?.mode === "detail" && selectedCourse && (
-        <CourseDetailPanel
+        <CourseDetailPanel showsMoodle={!person}
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo) + language}
           semester={selection.semester} courseNo={selectedCourse.courseNo}
           name={displayName(selectedCourse.schoolName, selectedOverride)}

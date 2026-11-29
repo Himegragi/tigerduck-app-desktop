@@ -211,14 +211,14 @@ test("person menu switches between own, direct and Other class tables", async ({
   await expect(ownTile).toBeVisible();
 });
 
-async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }) {
+async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }, nickname = "Alex") {
   const school = schoolHandler.respond;
   schoolHandler.respond = (req, res) => req.url === "/QueryCourse/api//courses"
     ? res.writeHead(200, { "content-type": "application/json" }).end("[]") : school(req, res);
   try {
     await selectImage(page, "ONE_TERM");
     const preview = page.getByRole("dialog", { name: "Add class table" });
-    await preview.getByRole("textbox").fill("Alex");
+    await preview.getByRole("textbox").fill(nickname);
     await preview.getByRole("button", { name: "Import", exact: true }).click();
     const people = page.getByRole("button", { name: "Switch class table" });
     await choosePerson(page, ownId);
@@ -227,6 +227,37 @@ async function importClassmate(page: Page, schoolHandler: { respond: RequestList
     schoolHandler.respond = school;
   }
 }
+
+test("deleting a selected classmate requires confirmation and persists after restart", async ({
+  page, desktop, desktopOptions, schoolHandler,
+}, testInfo) => {
+  const picker = await importClassmate(page, schoolHandler, "Alex");
+  await importClassmate(page, schoolHandler, "Beth");
+  await choosePerson(page, "Alex");
+  async function requestDelete() {
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete user" }).click();
+    return page.getByRole("alertdialog", { name: "Delete Alex?" });
+  }
+  await (await requestDelete()).getByRole("button", { name: "Cancel" }).click();
+  await expect(picker).toHaveText("Alex");
+  await (await requestDelete()).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(picker).toHaveText(ownId);
+  await expect(page.getByRole("button", { name: /Software Eng.*IB-301/ }).first()).toBeVisible();
+  async function checkRemaining(window: Page) {
+    await window.getByRole("button", { name: "Switch class table" }).click();
+    await expect(window.getByRole("menuitemradio", { name: "Alex" })).toHaveCount(0);
+    await window.getByRole("menuitemradio", { name: "Beth" }).click();
+    await expect(window.getByRole("button", { name: "Switch class table" })).toHaveText("Beth");
+  }
+  await checkRemaining(page);
+  await desktop.close();
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await checkRemaining(reopened);
+  }, testInfo, desktopOptions);
+});
 
 test("More Actions opens the image picker for another class table", async ({ page, schoolHandler }) => {
   await importClassmate(page, schoolHandler);

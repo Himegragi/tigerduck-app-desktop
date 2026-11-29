@@ -23,7 +23,7 @@ import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bull
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
-import { TeachingTerms } from "./calendar/teaching-terms";
+import { semesterCode, TeachingTerms } from "./calendar/teaching-terms";
 import type { DesktopWindows } from "./desktop-windows";
 import type { DeviceSettingsStore } from "./device-settings";
 import { BackendEndpointChange } from "./endpoint-change";
@@ -639,6 +639,24 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
   });
+  async function moodleCourseId(args: unknown[]) {
+    const [semester, courseNo] = args;
+    if (args.length !== 2 || !isSemester(semester) || typeof courseNo !== "string" || !courseNumberPattern.test(courseNo)) {
+      throw new Error("Invalid Moodle course request");
+    }
+    const session = school.getSession();
+    if (!session) return;
+    const ids = await assignments.courseIds(session);
+    if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
+  }
+  windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
+  windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {
+    const id = await moodleCourseId(args);
+    if (!id) throw new Error("Moodle course unavailable");
+    const url = new URL("/course/view.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("id", String(id));
+    await shell.openExternal(url.href);
+  });
   const courseQuery = new CourseQuery(endpoints.school);
   windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
     if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
@@ -660,6 +678,11 @@ export function registerDesktopIpc(
     if (args.length !== 2 || typeof code !== "string" || code.length > 32768 ||
         typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
     return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale));
+  });
+  windows.handle(IPC_CHANNELS.deleteImportedTimetable, (args) => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
+    return imports.delete(id);
   });
   windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
     const [id, nickname] = args;

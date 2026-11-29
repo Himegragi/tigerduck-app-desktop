@@ -1,29 +1,31 @@
 import { CircleEllipsis } from "lucide-react";
 import { useRef, useState } from "react";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
+import { formatMessage } from "../../components/SyncConflictAlert";
 import { useMessages } from "../../localization";
 
 interface Props {
   openPicker: () => void;
   busy: boolean;
   nickname: string;
+  onDelete: () => Promise<void>;
   onRename: (draft: string) => Promise<void>;
 }
 
-export function PersonActions({ openPicker, busy, nickname, onRename }: Props) {
+export function PersonActions({ openPicker, busy, nickname, onRename, onDelete }: Props) {
   const messages = useMessages();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function save() {
-    if (saving || !draft.trim()) return;
+  async function submit(action: () => Promise<void>) {
+    if (saving) return;
     setSaving(true);
     setFailed(false);
     try {
-      await onRename(draft);
-      dialog.current?.close();
+      await action();
     } catch {
       setFailed(true);
     } finally {
@@ -46,11 +48,30 @@ export function PersonActions({ openPicker, busy, nickname, onRename }: Props) {
           setFailed(false);
           dialog.current?.showModal();
         } },
+        { label: messages.class_table_delete_user, onSelect: () => {
+          setFailed(false);
+          deleteDialog.current?.showModal();
+        } },
       ]} onClose={() => setMenu(undefined)} />}
+    <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
+      onCancel={event => { if (saving) event.preventDefault(); }}>
+      <h2 id="delete-person-title">{formatMessage(messages.class_table_delete_user_confirm, nickname)}</h2>
+      {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
+      <div className="confirm-alert-actions">
+        <button type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>{messages.action_cancel}</button>
+        <button type="button" className="destructive" disabled={saving} onClick={() => void submit(onDelete)}>{messages.class_table_delete}</button>
+      </div>
+    </dialog>
     <dialog ref={dialog} className="timetable-import" aria-labelledby="rename-person-title"
       onCancel={event => { if (saving) event.preventDefault(); }}>
       <h2 id="rename-person-title">{messages.class_table_rename_title}</h2>
-      <form onSubmit={event => { event.preventDefault(); void save(); }}>
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (draft.trim()) void submit(async () => {
+          await onRename(draft);
+          dialog.current?.close();
+        });
+      }}>
         <label>{messages.class_table_nickname}
           <input disabled={saving} value={draft} onChange={event => setDraft(event.target.value)} />
         </label>
