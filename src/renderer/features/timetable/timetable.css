@@ -227,3 +227,18 @@
   justify-content: flex-end;
   margin-block-start: 16px;
 }
+
+.timetable-import {
+  width: min(380px, 85vw);
+  border: 0;
+  border-radius: 12px;
+  padding: 24px;
+  color: var(--text);
+  background: var(--surface);
+}
+.timetable-import::backdrop { background: rgb(0 0 0 / 35%); }
+.timetable-import h2 { margin-top: 0; }
+.timetable-import label { display: grid; gap: 6px; }
+.timetable-import dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.timetable-import dd { margin: 0; text-align: end; }
+.timetable-import footer { display: flex; justify-content: flex-end; gap: 8px; }

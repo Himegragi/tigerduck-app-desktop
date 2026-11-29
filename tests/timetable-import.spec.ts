@@ -1,0 +1,71 @@
+import type { Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { expect, test } from "./fixtures/network";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({ systemLanguages: ["en-US"] });
+
+test.beforeEach(async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+});
+
+const images = resolve(__dirname, "fixtures/share-codes");
+
+async function selectImage(page: Page, name: string) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Add class table" }).click(),
+  ]);
+  const png = readFileSync(resolve(images, name + ".png.base64"), "ascii");
+  await chooser.setFiles({ name: name + ".png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+}
+
+// Prepared images encode the Apple ADR 0023 vectors. LONGEST_STUDENT_ID carries the
+// bare packed text, as a QR scanner may receive it without the share host.
+const vectors = readFileSync(resolve(images, "ClassTableShareCodeVectors.txt"), "utf8");
+for (const block of vectors.split("REFUSED")[0].trim().split(/\r?\n\r?\n/).slice(1)) {
+  const [name, sender, ...lines] = block.split(/\r?\n/);
+  const id = sender.split(/[ ,]/)[1];
+  const terms = lines.slice(0, -1).map(line => line.trim().split(/:? /));
+  test(`previews the shared ${name} image`, async ({ page }) => {
+    await selectImage(page, name);
+    const preview = page.getByRole("dialog", { name: "Add class table" });
+    await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue(id);
+    for (const [term] of terms) await expect(preview).toContainText(term.slice(0, 3) + "-" + term[3]);
+    const count = terms.reduce((total, term) => total + term.length - 1, 0);
+    await expect(preview.getByText(String(count), { exact: true })).toBeVisible();
+  });
+}
+
+test("TAT image previews its courses and accepts a nickname", async ({ page }) => {
+  await selectImage(page, "tat");
+  const preview = page.getByRole("dialog", { name: "Add class table" });
+  await expect(preview.getByText("1", { exact: true })).toBeVisible();
+  const nickname = preview.getByRole("textbox", { name: "Nickname" });
+  await expect(nickname).toHaveValue("BOB");
+  await nickname.fill("Alex");
+  await expect(nickname).toHaveValue("Alex");
+  await preview.getByRole("button", { name: "Cancel" }).click();
+  await expect(preview).toBeHidden();
+});
+
+for (const [image, message] of [
+  ["damaged", "The share code is damaged or has been changed."],
+  ["newer", "This share code needs a newer version of the app."],
+  ["unrelated", "No class table share code was found in the image."],
+]) {
+  test(`reports the ${image} image and allows another selection`, async ({ page }) => {
+    await selectImage(page, image);
+    const alert = page.getByRole("dialog");
+    await expect(alert).toContainText(message);
+    await page.keyboard.press("Escape");
+    await selectImage(page, "ONE_TERM");
+    await expect(alert.getByRole("textbox")).toHaveValue("B00015999");
+  });
+}
