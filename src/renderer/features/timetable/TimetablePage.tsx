@@ -6,16 +6,17 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { TimetableImageImport } from "./TimetableImageImport";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
 export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
-  if (studentId) return <SignedInTimetable key={studentId} onLogin={onLogin} />;
+  if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
@@ -79,13 +80,14 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
 
   return (
     <div className="timetable">
-      {snapshot && (
-        <div className="timetable-toolbar">
+      <div className="timetable-toolbar">
+        {snapshot && (
           <div className="timetable-metadata">
             <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
           </div>
-        </div>
-      )}
+        )}
+        <TimetableImageImport studentId={studentId} />
+      </div>
       {problem === "unavailable" && (
         <p className="timetable-message" role="alert">
           {messages.course_moodle_refresh_failed}
