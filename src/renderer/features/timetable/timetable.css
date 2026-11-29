@@ -84,8 +84,9 @@
   outline-offset: 1px;
 }
 
-.timetable-slot + .timetable-slot {
-  margin-block-start: 4px;
+.timetable-lanes {
+  display: grid;
+  gap: 4px;
 }
 
 .timetable-meeting-cancelled strong {

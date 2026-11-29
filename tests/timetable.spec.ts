@@ -47,6 +47,39 @@ test("the selected semester's school roster appears in the weekly timetable", as
   await expect(table.getByText("Other semester")).toHaveCount(0);
 });
 
+test("overlapping courses stay side by side and can each be selected", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { overlap: true, extraCourses: [
+    { courseNo: "CS3456789", courseName: "Security", node: "M1, M2", room: "TR-101" },
+  ] });
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const sharedPeriod = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").first();
+  const names = ["Software Engineering", "Security", "Networks"];
+  const buttons = names.map((name) => sharedPeriod.getByRole("button", { name: new RegExp(name) }));
+  const boxes = [];
+  for (const [index, button] of buttons.entries()) {
+    await button.click();
+    await expect(page.getByRole("dialog")).toContainText(names[index]);
+    await page.keyboard.press("Escape");
+    boxes.push(await button.evaluate((element) => {
+      const { left, right, top, width } = element.getBoundingClientRect();
+      return { left, right, top, width };
+    }));
+  }
+  const earlierPeriod = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  for (const [index, name] of names.slice(0, 2).entries()) {
+    const earlier = await earlierPeriod.getByRole("button", { name: new RegExp(name) }).boundingBox();
+    expect(earlier?.x).toBeCloseTo(boxes[index].left);
+    expect(earlier?.width).toBeCloseTo(boxes[index].width);
+  }
+  boxes.sort((a, b) => a.left - b.left);
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right);
+    expect(boxes[i].top).toBe(boxes[0].top);
+  }
+});
+
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
   backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
 }, testInfo) => {

@@ -7,9 +7,10 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, color, room, change, onSelect }: {
+export function TimetableMeeting({ name, color, room, change, column, onSelect }: {
   name: string;
   color?: string;
+  column?: number;
   room?: string;
   change?: MeetingChange;
   onSelect?: () => void;
@@ -27,7 +28,7 @@ export function TimetableMeeting({ name, color, room, change, onSelect }: {
   ].filter(Boolean);
 
   return (
-    <div className="timetable-slot">
+    <div className="timetable-slot" style={{ gridColumn: column, gridRow: column && 1 }}>
       <button type="button"
         className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}
         disabled={!onSelect} onClick={onSelect} style={{ borderInlineStartColor: color }}>
