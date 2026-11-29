@@ -1,0 +1,30 @@
+.course-assignments {
+  display: grid;
+  gap: 8px;
+  border-block-start: 1px solid var(--border);
+  margin-block-start: 20px;
+  padding-block-start: 16px;
+}
+
+.course-assignments h3 { margin: 0; }
+
+.course-assignments button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.course-assignments button > svg:first-child { color: var(--accent); }
+.course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
+.course-assignments small { display: block; }
+.course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }

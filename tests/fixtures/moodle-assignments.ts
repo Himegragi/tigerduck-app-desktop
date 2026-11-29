@@ -17,6 +17,7 @@ export function fakeAssignmentSchool({
   webserviceToken = "fixture-webservice-token",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
+  extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
   const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
@@ -62,7 +63,7 @@ export function fakeAssignmentSchool({
             assignment(12, "Read-only instructions", 0, 1),
           ]],
           [2, [assignment(21, "Old algorithms homework")]],
-          [3, [assignment(31, reportTitle, reportDueAt)]],
+          [3, [assignment(31, reportTitle, reportDueAt), ...extraNetworkAssignments]],
           [4, [assignment(41, "Old networks homework")]],
           [5, [assignment(51, "Old history homework")]],
         ]);
