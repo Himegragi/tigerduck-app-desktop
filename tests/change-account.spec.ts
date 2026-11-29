@@ -57,13 +57,13 @@ async function signInAgain(
     await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     const table = page.getByRole("table", { name: "Class table" });
     if (rename) {
-      await openCourseEditor(table.getByRole("button", { name: /^Software Engineering/ }).first());
+      await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
       const editor = page.getByRole("dialog", { name: "Rename" });
       await editor.getByLabel("Course name").fill("Software Lab");
       await editor.getByRole("button", { name: "Save", exact: true }).click();
       await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
     } else {
-      await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+      await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
     }
 
     school = fakeTimetable("Software Engineering", {
@@ -128,7 +128,7 @@ test("Change signs in as the other student and deletes the edits TigerSync did n
 
     await expect(login).toHaveCount(0);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+    await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
     await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(0);
     await expect(stat(desktopProfilePath(testInfo, ...courseOverridesFile))).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -156,7 +156,7 @@ test("signing in again as another student does not ask when nothing would be los
     await expect(login).toHaveCount(0);
     await expect(changeAccountAlert(page)).toHaveCount(0);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+    await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
   });
 });
 

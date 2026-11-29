@@ -1,3 +1,4 @@
+import { useCourseDisplayName } from "./course-display-name";
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
@@ -22,6 +23,7 @@ interface TimetableGridProps {
 }
 
 export function TimetableGrid({ courses, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
+  const displayName = useCourseDisplayName(language);
   const messages = useMessages();
   const [today, setToday] = useState(todayInTaipei);
   const hasChanges = changes.length > 0;
@@ -64,7 +66,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     return (
       <TimetableMeeting
         key={course.courseNo}
-        name={override?.names[language]?.value ?? course.schoolName}
+        name={displayName(course.schoolName, override)}
         color={override?.color?.value ?? undefined}
         room={room}
         change={change}

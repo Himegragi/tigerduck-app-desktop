@@ -33,6 +33,7 @@ export const accentStopLimit = 5;
 export interface DeviceSettings {
   /** The app's appearance in every window. Mac: `appAppearance`. */
   colorTheme: ColorTheme;
+  useEnglishCourseAbbreviation: boolean;
   /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
   showAbsoluteAssignmentTime: boolean;
   /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
@@ -62,6 +63,7 @@ export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", 
 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
+  useEnglishCourseAbbreviation: true,
   showAbsoluteAssignmentTime: false,
   accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
   accentGradientOnWidgets: false,
@@ -84,6 +86,7 @@ export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unkno
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
   showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
   accent: isAccent,
+  useEnglishCourseAbbreviation: (value): value is boolean => typeof value === "boolean",
   accentGradientOnWidgets: (value): value is boolean => typeof value === "boolean",
   sidebarFeatures: (value): value is string[] =>
     Array.isArray(value) && value.every((id) => typeof id === "string") && new Set(value).size === value.length,

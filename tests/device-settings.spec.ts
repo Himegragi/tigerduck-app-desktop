@@ -45,6 +45,7 @@ test("several device settings changed in one launch all come back after a relaun
     const settings = await openSettings(desktop, page);
 
     await settings.getByRole("tab", { name: "General", exact: true }).click();
+    await settings.getByRole("switch", { name: "Use English course abbreviations" }).uncheck();
     await showFullDueDate(settings).check();
     await expect(showFullDueDate(settings)).toBeChecked();
 
@@ -75,6 +76,7 @@ test("several device settings changed in one launch all come back after a relaun
     const settings = await openSettings(desktop, page);
     await settings.getByRole("tab", { name: "General", exact: true }).click();
     await expect(showFullDueDate(settings)).toBeChecked();
+    await expect(settings.getByRole("switch", { name: "Use English course abbreviations" })).not.toBeChecked();
     await settings.getByRole("tab", { name: "Appearance" }).click();
     await expect(purpleAccent(settings)).toHaveAttribute("aria-pressed", "true");
     await expect(settings.getByRole("combobox", { name: "Color theme" })).toHaveValue("dark");

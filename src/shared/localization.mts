@@ -229,6 +229,8 @@ export const translationKeys = [
   "settings_delete_account",
   "settings_feedback_bug_report",
   "settings_home_full_due_date",
+  "settings_section_abbreviation",
+  "settings_use_english_course_abbreviation",
   "settings_language",
   "settings_language_follow_system",
   "settings_learn_more_backend",

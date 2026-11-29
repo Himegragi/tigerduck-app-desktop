@@ -32,15 +32,31 @@ async function expectOffline(page: Page) {
   await page.keyboard.press("Escape");
 }
 
+test("General switches English course abbreviations on the open timetable", async ({ page, desktop, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable(".NET Programming", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Special Topics 2040", node: "T1", room: "IB-102" },
+  ] });
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  const settings = await openSettings(desktop, page, "general");
+  const toggle = settings.getByRole("switch", { name: "Use English course abbreviations" });
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(table.getByText(".NET Programming", { exact: true }).first()).toBeVisible();
+  await toggle.check();
+  await expect(table.getByText(".NET Prog", { exact: true }).first()).toBeVisible();
+  await expect(table.getByText("Special Topics 2040", { exact: true })).toBeVisible();
+});
+
 test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
 
-  const course = page.getByRole("button", { name: /^Software Engineering/ }).first();
+  const course = page.getByRole("button", { name: /^Software Eng/ }).first();
   const color = await course.evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
   await course.click();
-  const panel = page.getByRole("dialog", { name: "Software Engineering" });
-  const heading = panel.getByRole("heading", { name: "Software Engineering" });
+  const panel = page.getByRole("dialog", { name: "Software Eng" });
+  const heading = panel.getByRole("heading", { name: "Software Eng" });
   await expect(heading).toBeVisible();
   const stripe = panel.getByRole("separator");
   await expect(stripe).toBeVisible();
@@ -65,7 +81,7 @@ test("the selected semester's school roster appears in the weekly timetable", as
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("columnheader")).toHaveText(["Time", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   const morning = table.getByRole("row").filter({ hasText: "08:10" });
-  await expect(morning.getByRole("cell").first()).toContainText("Software Engineering");
+  await expect(morning.getByRole("cell").first()).toContainText("Software Eng");
   await expect(morning.getByRole("cell").first()).toContainText("IB-301");
   const nextPeriod = table.getByRole("row").filter({ hasText: "09:10" });
   await expect(nextPeriod.getByRole("cell").nth(4)).toContainText("TR-202");
@@ -81,7 +97,7 @@ test("overlapping courses stay side by side and can each be selected", async ({ 
 
   const table = page.getByRole("table", { name: "Class table" });
   const boxes = [];
-  for (const name of ["Software Engineering", "Security", "Networks"]) {
+  for (const name of ["Software Eng", "Security", "Networks"]) {
     const button = table.getByRole("button", { name: new RegExp(name) }).first();
     await button.click();
     await expect(page.getByRole("dialog")).toContainText(name);
@@ -145,7 +161,7 @@ test("refreshing the timetable after course selection expires signs in again and
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+    await expect(table.getByText("Software Eng").first()).toBeVisible();
 
     schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -167,7 +183,7 @@ test("an expired timetable prompts for the school password again when the keysto
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    const cachedCourse = table.getByText("Software Engineering").first();
+    const cachedCourse = table.getByText("Software Eng").first();
     await expect(cachedCourse).toBeVisible();
 
     schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
@@ -202,7 +218,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
   const table = page.getByRole("table", { name: "Class table" });
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  await expect(table.getByText("Software Eng").first()).toBeVisible();
   const status = page.getByRole("button", { name: "Sync status" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   const offline = page.getByText(offlineMessage, { exact: true });
@@ -221,7 +237,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   try {
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
-    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+    await expect(table.getByText("Software Eng").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
     await expect(status).toHaveAccessibleDescription("Syncing…");
   } finally {
@@ -230,7 +246,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await expect(status).toHaveAccessibleDescription("Failed");
   await status.click();
   await expect(offline).toBeVisible();
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  await expect(table.getByText("Software Eng").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
@@ -272,7 +288,7 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
   const getCourse = (page: Page) => page.getByRole("table", { name: "Class table" })
-    .getByText("Software Engineering").first();
+    .getByText("Software Eng").first();
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -296,7 +312,7 @@ test("signing out clears the timetable", async ({ desktop, page, schoolHandler }
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
   await signIn(page);
-  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await expect(page.getByText("Software Eng").first()).toBeVisible();
 
   await signOutInSettings(desktop, page);
   schoolHandler.respond = (request, response) => {
@@ -328,7 +344,7 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   const table = page.getByRole("table", { name: "Class table" });
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("Cancelled");
-  await expect(monday).toContainText("Software Engineering");
+  await expect(monday).toContainText("Software Eng");
   await expect(monday).not.toContainText("IB-301");
   await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(5))
     .toContainText("TR-202");
@@ -403,7 +419,7 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await expect(monday.getByText("Wrong exam")).toHaveCount(0);
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor).toBeHidden();
-  await openCourseEditor(monday.getByRole("button", { name: /Software Engineering/ }));
+  await openCourseEditor(monday.getByRole("button", { name: /Software Eng/ }));
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByLabel("Custom color").fill("#da5514");
@@ -515,7 +531,7 @@ test("a course display name applies to every meeting and can be restored to its 
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
-  await openCourseEditor(table.getByRole("button", { name: /^Software Engineering/ }).first());
+  await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByLabel("Course name").fill("Software Lab");
@@ -527,7 +543,7 @@ test("a course display name applies to every meeting and can be restored to its 
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByRole("button", { name: "Revert to default" }).click();
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+  await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
 });
 
 test("a course color applies to every meeting and restoring it keeps the display name", async ({
@@ -537,7 +553,7 @@ test("a course color applies to every meeting and restoring it keeps the display
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
-  const course = table.getByRole("button", { name: /^Software Engineering/ });
+  const course = table.getByRole("button", { name: /^Software Eng/ });
   const defaultColor = await course.first().evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
   await openCourseEditor(course.first());
   const editor = page.getByRole("dialog", { name: "Rename" });
@@ -577,7 +593,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    await openCourseEditor(table.getByRole("button", { name: /^Software Engineering/ }).first());
+    await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
     const editor = page.getByRole("dialog", { name: "Rename" });
     await editor.getByLabel("Course name").fill("Software Lab");
     await editor.getByLabel("Custom color").fill("#da5514");
@@ -604,7 +620,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
       .rejects.toMatchObject({ code: "ENOENT" });
     schoolHandler.respond = live;
     await signIn(page);
-    const course = table.getByRole("button", { name: /^Software Engineering/ }).first();
+    const course = table.getByRole("button", { name: /^Software Eng/ }).first();
     await expect(course).toBeEnabled();
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
     await openCourseEditor(course);
