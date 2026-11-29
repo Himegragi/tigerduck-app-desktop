@@ -240,6 +240,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
       )}
       {selection?.mode === "detail" && selectedCourse && (
         <CourseDetailPanel
+          key={courseOverrideKey(selection.semester, selectedCourse.courseNo) + language}
+          semester={selection.semester} courseNo={selectedCourse.courseNo}
           name={displayName(selectedCourse.schoolName, selectedOverride)}
           color={selectedOverride?.color?.value ?? colors[selectedCourse.courseNo]}
           onClose={() => setSelection(undefined)}
