@@ -366,6 +366,13 @@ export class CourseSync {
               field.set(course, { value: null, editedAt: receivedAt, synced: true });
             }
           }
+          // Once the server owns both locale fields, use the same selection as a fresh
+          // device. Keep the backing locale while an edit is pending or both are clear.
+          if (course.nameLocale && categories.includes("sync_course_names") &&
+              Object.values(course.names).every((name) => name.synced) &&
+              (course.names.en?.value || course.names.zh?.value)) {
+            delete course.nameLocale;
+          }
         }
       });
       checkSyncAccount(account);

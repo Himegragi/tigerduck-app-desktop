@@ -19,3 +19,24 @@ Use a separate `LocalCache` for account-independent data. The public bulletin
 feed uses `userData/feature-cache/bulletins/` and stays available after sign-out.
 Bulletin reading history uses its existing separate store and is cleared on
 sign-out.
+
+## Course display names
+
+Desktop reads the first release's English and Chinese fields in place. For an
+old course with two aliases, it displays the nonempty alias with the newer
+`editedAt` in every interface language. English wins a millisecond tie. A
+cleared locale leaves the other alias eligible. With both clear, the timetable
+uses the school name. Reading an old profile alone queues no edit.
+
+Renaming updates the displayed alias's TigerSync locale. A course with no
+alias uses the language of its first edit. An existing desktop `nameLocale`
+keeps an edit attached to its original locale across language changes.
+Restore queues an empty string for the selected locale and each other known
+live alias. Both clears follow the normal retry and conflict rules.
+
+TigerSync transports each locale separately. Desktop reads server edit clocks
+at millisecond precision and uses snapshot receipt time for missing clocks.
+After reconciling a snapshot with live names and no pending name edits,
+desktop selects the alias by the same rule as a fresh device. Uploads and
+downloads require TigerSync and Custom course names to be on. All courses
+can be off during a name sync.
