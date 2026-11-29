@@ -35,9 +35,10 @@ export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
   {
-    systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
+    launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
     build = testEndpoints ? "test" : "production",
   }: {
+    launchArgs?: string[];
     systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
     testKeystore?: "available" | "unavailable";
@@ -83,7 +84,7 @@ export async function withDesktop(
     ].filter(Boolean).join("\n")),
   ]);
   const desktop = await _electron.launch({
-    args: [launcher, `--user-data-dir=${profile}`],
+    args: [launcher, `--user-data-dir=${profile}`, ...launchArgs],
     chromiumSandbox: true,
     env: testEndpoints ? {
       ...env,

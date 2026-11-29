@@ -10,6 +10,9 @@ publish:
   url: https://github.com/Himegragi/tigerduck-desktopapp-releases/releases/latest/download/
   channel: latest
   useMultipleRangeRequest: false
+protocols:
+  - name: TigerDuck timetable share
+    schemes: [tigerduck]
 linux:
   target:
     - target: AppImage

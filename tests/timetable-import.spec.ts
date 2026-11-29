@@ -1,4 +1,6 @@
-import { withDesktop } from "./fixtures/electron";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -136,4 +138,29 @@ test("confirmed classmate timetable uses school details and survives restart", a
     await expect(reopened.getByText("Compiler Design")).toBeVisible();
   }, testInfo, desktopOptions);
   expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
+});
+
+test("system share link opens the import preview on a signed-in cold launch", async ({
+  desktop, desktopOptions,
+}, testInfo) => {
+  await desktop.close();
+  const link = "tigerduck://share/classtable/1KNTO5SJB234O09283J89PYINHMLGU86XQH3K2WVREW0CHIZS78?from=mail#code";
+  await withDesktop(async app => {
+    const page = await app.firstWindow();
+    const preview = page.getByRole("dialog", { name: "Add class table" });
+    await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015999");
+    await expect(preview).toContainText("115-1");
+  }, testInfo, { ...desktopOptions, launchArgs: [link] });
+});
+
+test("a second process opens the share preview in the existing main window", async ({ desktop, page }, testInfo) => {
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  const executable = await desktop.evaluate(() => process.execPath);
+  await promisify(execFile)(executable, [
+    testInfo.outputPath("launcher"), `--user-data-dir=${desktopProfilePath(testInfo)}`,
+    "tigerduck://share/classtable/17BPXMX1JS2NCFYLE9U09283GA1GT3S010",
+  ], { timeout: 10000, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+  const preview = page.getByRole("dialog", { name: "Add class table" });
+  await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015996");
+  expect(desktop.windows()).toHaveLength(1);
 });

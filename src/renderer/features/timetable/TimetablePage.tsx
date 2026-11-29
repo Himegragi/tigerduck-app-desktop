@@ -13,12 +13,14 @@ import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
-export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
-  if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} onLogin={onLogin} />;
+type LinkProps = { shareLink?: { id: string; code: string } };
+
+export function TimetablePage({ studentId, onLogin, shareLink }: SchoolPageProps & LinkProps) {
+  if (studentId) return <SignedInTimetable key={studentId} shareLink={shareLink} studentId={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
+function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
@@ -111,7 +113,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
           </div>
         )}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
-        <TimetableImageImport studentId={studentId} onImport={entry => {
+        <TimetableImageImport key={shareLink?.id} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
           setPeople(current => [...current, entry]);
           setPersonId(entry.id);
           setTermIndex(0);

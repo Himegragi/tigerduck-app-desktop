@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image=${1:?Usage: bash tests/linux-appimage.sh path/to/TigerDuck.AppImage}
+image=$(realpath "${1:?Usage: bash tests/linux-appimage.sh path/to/TigerDuck.AppImage}")
 test -x "$image"
 
 scratch=$(mktemp -d)
 trap 'rm -r -- "$scratch"' EXIT
+
+# Inspect the launcher a desktop integrator installs for this AppImage.
+(
+  cd "$scratch"
+  "$image" --appimage-extract '*.desktop' >/dev/null
+  desktop=$(find squashfs-root -maxdepth 1 -name '*.desktop')
+  grep -Eq '^MimeType=(.*;)?x-scheme-handler/tigerduck(;|$)' "$desktop"
+  grep -Eq '^Exec=.* %[uU]( |$)' "$desktop"
+)
 
 # Disable service activation so the installed keyring starts only in the second session.
 cat > "$scratch/session.conf" <<'EOF'

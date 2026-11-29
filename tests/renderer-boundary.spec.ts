@@ -35,6 +35,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "getCachedTimetable",
       "getCourseOverrides",
       "getDeviceSettings",
+      "getImportedTimetables",
       "getLicenses",
       "getLocalization",
       "getReadBulletinIds",
@@ -44,6 +45,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "getTigerSyncPreferences",
       "getTlsPinPrompt",
       "getUpdateRequired",
+      "importTimetable",
       "listBulletins",
       "onAssignmentMarksSynced",
       "onCoursesSynced",
@@ -51,6 +53,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "onLocalizationChanged",
       "onSchoolAccountChanged",
       "onSyncStatusChanged",
+      "onTimetableLinkAvailable",
       "onTlsPinPromptChanged",
       "onUpdateRequired",
       "openAboutLink",
@@ -80,6 +83,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "setTigerSyncPreferences",
       "signInToSchool",
       "signOut",
+      "takeTimetableLink",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });
