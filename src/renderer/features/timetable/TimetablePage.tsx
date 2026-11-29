@@ -2,6 +2,7 @@ import { useCourseDisplayName } from "./course-display-name";
 import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
+import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
@@ -23,14 +24,22 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const displayName = useCourseDisplayName(language);
-  const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [people, setPeople] = useState<ImportedTimetable[]>([]);
   const [personId, setPersonId] = useState("");
   const [termIndex, setTermIndex] = useState(0);
   const person = people.find(entry => entry.id === personId);
   const imported = person?.terms[termIndex];
+  const [current, setSnapshot] = useState<CachedTimetable>();
+  const [picked, setPicked] = useState<string>();
+  const [history, setHistory] = useState<TimetableRefresh>();
+  const [menu, setMenu] = useState<ContextMenuPosition>();
+  const [options, setOptions] = useState<string[]>([]);
+  const isHistorical = !!picked && picked !== current?.data.semester;
+  const snapshot = isHistorical
+    ? history?.status === "updated" && history.snapshot.data.semester === picked ? history.snapshot : undefined
+    : current;
+  const [currentProblem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const displayed = imported ?? snapshot?.data;
-  const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
   const changes = useCourseChanges();
@@ -90,6 +99,24 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
     setRefresh({ timetable });
   }, []));
 
+  useEffect(() => {
+    if (!menu) return;
+    let active = true;
+    void window.tigerDuck.timetableSemesters().then((terms) => {
+      if (active) setOptions(terms);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!picked || !isHistorical) return;
+    let active = true;
+    void window.tigerDuck.historicalTimetable(picked).catch((): TimetableRefresh => ({ status: "unavailable" }))
+      .then((result) => { if (active) setHistory(result); });
+    return () => { active = false; };
+  }, [picked, isHistorical, refresh, language]);
+
+  const problem = isHistorical ? history?.status : currentProblem;
   const semester = displayed?.semester;
   const selectedCourse = semester === selection?.semester
     ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
@@ -107,9 +134,24 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
         {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
           value={termIndex} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
           {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
-        </select> : displayed && (
+        </select> : person ? (
+          <span>{messages.class_table_semester_picker_label} {imported?.semester}</span>
+        ) : current && (
           <div className="timetable-metadata">
-            <span>{messages.class_table_semester_picker_label} {displayed.semester}</span>
+            <button type="button" aria-haspopup="menu" aria-expanded={!!menu} onClick={(event) => {
+              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+              setMenu({ x: left, y: bottom });
+            }}>{messages.class_table_semester_picker_label} {picked ?? current.data.semester}</button>
+            {menu && <ContextMenu label={messages.class_table_semester_picker_label} position={menu}
+              entries={[...new Set([...options, current.data.semester])].map((term) => ({
+                label: term,
+                onSelect: () => {
+                  if (term === (picked ?? current.data.semester)) return;
+                  setSelection(undefined);
+                  setHistory(undefined);
+                  setPicked(term === current.data.semester ? undefined : term);
+                },
+              }))} onClose={() => setMenu(undefined)} />}
           </div>
         )}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
@@ -146,6 +188,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
           changes={!person && changes?.term === displayed.semester ? changes.changes : undefined}
           courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
+          colorOnly={isHistorical}
           onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
           onEdit={!person && overrides ? ((courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "edit" })) : undefined}
         />
@@ -164,6 +207,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
       {selection?.mode === "edit" && selectedCourse && (
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
+          colorOnly={isHistorical}
           course={selectedCourse}
           name={selectedOverride?.names[language]?.value ?? null}
           color={selectedOverride?.color?.value ?? null}

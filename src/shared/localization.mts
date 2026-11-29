@@ -117,6 +117,7 @@ export const translationKeys = [
   "course_change_assessment",
   "course_change_online",
   "course_color_picker_custom_label",
+  "course_color_picker_title",
   "course_detail_changes",
   "course_detail_due_prefix",
   "course_detail_incomplete_assignments",

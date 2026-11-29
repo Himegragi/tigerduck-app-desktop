@@ -3,7 +3,7 @@ import type { SchoolLoginResult } from "../../shared/desktop-api";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 
 interface Credentials {
   studentId: string;
@@ -41,8 +41,8 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
   return fields;
 }
 
-async function signInToCourseSelection(http: SchoolHttp, credentials: Credentials) {
-  let page = await http.visit(new URL(courseSelectionOrigin));
+async function signInToService(http: SchoolHttp, credentials: Credentials, service = new URL(courseSelectionOrigin)) {
+  let page = await http.visit(service);
   let posted = false;
   for (let step = 0; step < 6; step += 1) {
     const { forms, hasLoginError } = readSchoolPage(page.html);
@@ -64,10 +64,11 @@ async function signInToCourseSelection(http: SchoolHttp, credentials: Credential
     const bridge = forms.find(isServiceBridge);
     if (bridge?.action) {
       const action = new URL(bridge.action, page.url);
-      if (![ssoOrigin, courseSelectionOrigin].includes(action.origin)) throw new SchoolRequestError();
+      if (![ssoOrigin, service.origin].includes(action.origin)) throw new SchoolRequestError();
       page = await http.visit(action, { fields: bridge.fields });
       continue;
     }
+    if (service.origin === scoreRoot.origin && page.url.origin === service.origin) return;
     if (posted && await http.hasSsoSession()) return;
     break;
   }
@@ -158,6 +159,23 @@ export class SchoolLogin {
     return this.session;
   }
 
+  async transcript(session: SchoolSession) {
+    const connection = session.connection ?? await this.renewSession(session);
+    if (!connection || session !== this.session) throw new SchoolSessionExpired();
+    const http = connection.courseSelection;
+    const isTranscriptPage = (page: Awaited<ReturnType<SchoolHttp["visit"]>>) =>
+      page.url.href === scoreDisplay.href && !readSchoolPage(page.html).forms.some(hasCredentialFields);
+    let page = await http.visit(scoreDisplay);
+    if (!isTranscriptPage(page)) {
+      const saved = await this.credentials.read();
+      if (session !== this.session || saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
+      await signInToService(http, saved, scoreRoot);
+      page = await http.visit(scoreDisplay);
+    }
+    if (!isTranscriptPage(page) || session !== this.session) throw new SchoolSessionExpired();
+    return page.html;
+  }
+
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
@@ -216,7 +234,7 @@ export class SchoolLogin {
 
   private async authenticate(credentials: Credentials): Promise<SchoolConnection> {
     const courseSelection = new SchoolHttp(this.testOrigin);
-    await signInToCourseSelection(courseSelection, credentials);
+    await signInToService(courseSelection, credentials);
     const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), credentials);
     return { courseSelection, moodleToken };
   }

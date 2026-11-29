@@ -91,6 +91,8 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.coursesSynced, notify);
   },
+  timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
+  historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
   importTimetable: (code, nickname) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname),

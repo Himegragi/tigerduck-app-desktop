@@ -70,6 +70,8 @@ export const IPC_CHANNELS = {
   getSyncStatus: "sync-status:get",
   syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
+  timetableSemesters: "timetable:semesters",
+  historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
   getImportedTimetables: "timetable:imported",
   importTimetable: "timetable:import",
@@ -160,6 +162,8 @@ export interface DesktopApi {
    * the Mac app, it answers yes or no, never which data.
    */
   deletesUnsyncedData(): Promise<boolean>;
+  timetableSemesters(): Promise<string[]>;
+  historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
   importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;

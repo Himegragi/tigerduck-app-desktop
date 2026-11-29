@@ -44,6 +44,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "getTigerSyncPreferences",
       "getTlsPinPrompt",
       "getUpdateRequired",
+      "historicalTimetable",
       "listBulletins",
       "onAssignmentMarksSynced",
       "onCoursesSynced",
@@ -80,6 +81,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "setTigerSyncPreferences",
       "signInToSchool",
       "signOut",
+      "timetableSemesters",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });
