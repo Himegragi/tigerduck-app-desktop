@@ -87,7 +87,7 @@ export class SignOutCheck {
 
   /**
    * Mac: `EndpointChangeSignOut.notes`. What the sign-out that comes with moving to another backend
-   * would do to the signed-in student's data. The desktop app has no imported class tables.
+   * would do to the signed-in student's TigerSync data.
    */
   async endpointChangeNotes(): Promise<BackendEndpointChangeNote[]> {
     const data = await this.read();
