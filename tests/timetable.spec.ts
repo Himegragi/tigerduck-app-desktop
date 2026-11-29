@@ -1106,3 +1106,77 @@ test("a catalog course keeps its palette fill through an offline relaunch", asyn
     await expect(calculus).toHaveCSS("background-color", fill);
   }, testInfo, desktopOptions);
 });
+for (const enabled of [true, false]) {
+  test(`manually added courses ${enabled ? "round trip through TigerSync" : "stay local with All courses off"}`, async ({
+    page, desktop, schoolHandler, backendHandler, desktopOptions,
+  }, testInfo) => {
+    schoolHandler.respond = fakeTimetable("School course");
+    const number = "AC1013711";
+    const key = `client:${semester}:${number}`;
+    const uploads: Record<string, unknown>[] = [];
+    let serverCourses: unknown[] = [];
+    let revisions = 0;
+    let allCourses = true;
+    backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const reply = (value: unknown) =>
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+      if (path === `/v4/course-catalog/${semester}`) return reply({ courses: [
+        { Semester: semester, CourseNo: number, CourseName: "Calculus", Node: "T3", ClassRoomNo: "IB-202",
+          CourseTeacher: "John Wang", CreditPoint: "3" },
+      ] });
+      if (path === "/v4/sync/full") return reply({ current_revision: 1, courses: serverCourses,
+        course_overrides: [], assignments: [], assignment_overrides: [] });
+      if (path === "/v4/sync/revision") {
+        revisions++;
+        return reply({ revision: 1 });
+      }
+      if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (path.endsWith("/preferences")) {
+          allCourses = body.sync_courses;
+          return reply({});
+        }
+        uploads.push(body);
+        if (body.adds?.[0]?.course_key === key) serverCourses = body.courses.map((row: object) =>
+          ({ ...row, source: "user_added", enrollment_status: "enrolled" }));
+        return reply({ accepted_keys: [key], adds: [{ course_key: key, applied: true }] });
+      }
+      response.writeHead(404).end();
+    });
+    await signIn(page);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => allCourses).toBe(false);
+      await settings.close();
+    }
+    await page.getByRole("button", { name: "Add course", exact: true }).click();
+    await page.getByRole("searchbox").fill("Calculus");
+    const course = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Calculus/ });
+    await course.click();
+    await expect(course).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+    if (!enabled) {
+      const before = revisions;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => revisions).toBeGreaterThan(before);
+      expect(JSON.stringify(uploads)).not.toContain(number);
+      return;
+    }
+    await expect.poll(() => uploads).toContainEqual({
+      courses: [expect.objectContaining({ semester, course_no: number, course_name: "Calculus",
+        schedule_json: { "2": ["3"] }, classroom_map: { "2-3": "IB-202" }, instructors: ["John Wang"], credits: 3 })],
+      adds: [{ course_key: key, age_ms: expect.any(Number) }],
+    });
+    await desktop.close();
+    await withDesktop(async other => {
+      const next = await other.firstWindow();
+      await signIn(next);
+      await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+    }, testInfo, { ...desktopOptions, profileName: "second-device" });
+  });
+}

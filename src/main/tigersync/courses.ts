@@ -9,6 +9,7 @@ import type { LocalCache } from "../local-cache";
 import type { SchoolSession } from "../school/school-login";
 import { courseNumberPattern, isRecord, isSemester } from "../timetable/course-selection";
 import { isCourseColor, isCourseDisplayName, type LocalCourseOverrides } from "../timetable/course-overrides";
+import type { ManualCourses } from "../timetable/manual-courses";
 import type { SchoolTimetable } from "../timetable/timetable";
 import { isOwnedTimetable } from "../timetable/timetable-cache";
 import { checkSyncAccount, editAge, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
@@ -40,20 +41,19 @@ export function isCourseProgress(value: unknown): value is CourseProgress {
       isRecord(term.dropped) && Object.values(term.dropped).every((stamp) => typeof stamp === "number"));
 }
 
+function courseUpload(semester: string, { courseNo, schoolName, meetings }: TimetableCourse) {
+  const schedule_json: Record<string, string[]> = {};
+  const classroom_map: Record<string, string> = {};
+  for (const { weekday, period, room } of meetings) {
+    const day = weekdays.indexOf(weekday) + 1;
+    (schedule_json[day] ??= []).push(period);
+    if (room) classroom_map[`${day}-${period}`] = room;
+  }
+  return { semester, course_no: courseNo, course_name: schoolName, schedule_json, classroom_map };
+}
+
 function rosterUpload({ data: { semester, courses } }: CachedTimetable) {
-  return {
-    roster_terms: [semester],
-    courses: courses.map(({ courseNo, schoolName, meetings }) => {
-      const schedule_json: Record<string, string[]> = {};
-      const classroom_map: Record<string, string> = {};
-      for (const { weekday, period, room } of meetings) {
-        const day = weekdays.indexOf(weekday) + 1;
-        (schedule_json[day] ??= []).push(period);
-        if (room) classroom_map[`${day}-${period}`] = room;
-      }
-      return { semester, course_no: courseNo, course_name: schoolName, schedule_json, classroom_map };
-    }),
-  };
+  return { roster_terms: [semester], courses: courses.map(course => courseUpload(semester, course)) };
 }
 
 function rosterMembership(timetable: CachedTimetable) {
@@ -205,6 +205,7 @@ export class CourseSync {
     private readonly client: TigerSyncClient,
     private readonly timetable: SchoolTimetable,
     private readonly overrides: LocalCourseOverrides,
+    private readonly manual: ManualCourses,
     private readonly progress: LocalCache<CourseProgress>,
   ) {}
 
@@ -401,6 +402,20 @@ export class CourseSync {
         await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => upload });
         checkSyncAccount(account);
         this.upload = { session, digest };
+      }
+    }
+    if (roster) {
+      for (const { semester, course, addedAt } of await this.manual.pending(session)) {
+        const key = courseOverrideKey(semester, course.courseNo);
+        const row = { ...courseUpload(semester, course), instructors: course.instructor ? [course.instructor] : [],
+          credits: course.enrollment?.credits || undefined };
+        const reply = await this.client.request(account, "/sync/courses/upload", {
+          method: "POST", body: () => ({ courses: [row], adds: [{ course_key: key, age_ms: editAge(addedAt) }] }),
+        });
+        checkSyncAccount(account);
+        const answer = Array.isArray(reply.adds) && reply.adds.find(add => isRecord(add) && add.course_key === key);
+        if (typeof answer?.applied !== "boolean") throw new Error("Invalid TigerSync course add response");
+        await this.manual.finishAdd(session, semester, course.courseNo, addedAt, account.isCurrent, answer.applied);
       }
     }
     await this.sendEdits(session, account, preferences, changed);
