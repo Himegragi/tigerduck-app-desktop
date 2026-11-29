@@ -579,7 +579,7 @@ test("returning to the window shows a class cancelled in the meantime", async ({
 });
 
 test("the timetable resolves overlapping room, time, assessment, online and note changes for the next Taipei occurrence", async ({
-  page, schoolHandler, backendHandler,
+  page, desktop, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
@@ -658,6 +658,14 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await expect(periodTwo.nth(4)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
   await expect(periodTwo.nth(5)).toContainText("TR-202");
   await expect(periodTwo.nth(5)).not.toContainText("Cancelled");
+
+  const settings = await openSettings(desktop, page, "general");
+  const showRooms = settings.getByRole("switch", { name: "Show classrooms", exact: true });
+  await showRooms.uncheck();
+  await expect(movedRoom).toHaveCount(0);
+  await expect(monday.getByText("Software Lab", { exact: true })).toHaveCSS("text-decoration-style", "dashed");
+  await showRooms.check();
+  await expect(movedRoom).toHaveCSS("color", "rgb(124, 45, 18)");
 });
 
 test("saved course changes remain available offline and disappear when the current feed replaces them", async ({
