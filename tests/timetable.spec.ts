@@ -100,6 +100,24 @@ for (const [allYear, duration, requireOption, courseType] of [
   });
 }
 
+test("course detail meeting cards describe the selected block or show missing values", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Practicum", node: "", room: "" },
+  ] });
+  await signIn(page);
+  for (const [tile, room, time] of [
+    [/^Geometry.*IB-301$/,  "IB-301", "08:10–10:00"],
+    [/^Geometry.*TR-202$/,  "TR-202", "09:10–10:00"],
+    ["Practicum", "—", "—"],
+  ] as const) {
+    await page.getByRole("button", { name: tile, exact: true }).first().click();
+    const panel = page.getByRole("dialog");
+    await expect(panel.getByRole("group", { name: "Location", exact: true })).toContainText(room);
+    await expect(panel.getByRole("group", { name: "Time", exact: true })).toContainText(time);
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("course detail rows copy their displayed values and confirm each copy", async ({ page, desktop, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Geometry");
   await desktop.evaluate(({ clipboard }) => {
@@ -591,6 +609,16 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await expect(monday.getByText("Bring a calculator")).toBeVisible();
   await expect(monday.getByText("Midterm exam")).toBeVisible();
   await expect(monday.getByText("Wrong exam")).toHaveCount(0);
+  await monday.getByRole("button").click();
+  const detail = page.getByRole("dialog", { name: "Software Eng" });
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const value of ["IB-502", "08:30–09:45"]) {
+    await expect(detail.getByText(value, { exact: true })).toHaveCSS("color", "rgb(124, 45, 18)");
+  }
+  await expect(detail.getByText(/Bring a calculator/)).toBeVisible();
+  await expect(detail.getByText(/Midterm exam/)).toBeVisible();
+  await expect(detail.getByText("Online", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor).toBeHidden();
   await openCourseEditor(monday.getByRole("button", { name: /Software Eng/ }));

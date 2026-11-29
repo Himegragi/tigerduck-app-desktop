@@ -369,3 +369,8 @@
 .catalog-dialog footer { text-align: end; }
 .catalog-result { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: start; padding: 8px; }
 .catalog-result small { display: block; color: var(--muted); }
+.course-meeting-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block: 16px; }
+.course-meeting-cards > div { background: var(--sidebar); border-radius: 10px; padding: 12px; }
+.course-meeting-cards small { color: var(--muted); }
+.course-meeting-cards strong { display: block; text-align: center; font-size: 1.3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.course-meeting-changed { color: light-dark(#7c2d12, #fdba74); }
