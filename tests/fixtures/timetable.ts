@@ -106,7 +106,7 @@ export function fakeTimetable(
   };
 }
 
-export async function openCourseEditor(course: Locator) {
+export async function openCourseEditor(course: Locator, action: "Rename" | "Edit color" = "Rename") {
   await course.click({ button: "right" });
-  await course.page().getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await course.page().getByRole("menuitem", { name: action, exact: true }).click();
 }

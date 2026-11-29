@@ -70,8 +70,11 @@ test("today's classes use the student's course display name and colour", async (
   await openCourseEditor(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Eng/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
   await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
 
