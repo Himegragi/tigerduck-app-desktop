@@ -6,16 +6,17 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { TimetableShare } from "./TimetableShare";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
 export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
-  if (studentId) return <SignedInTimetable key={studentId} onLogin={onLogin} />;
+  if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+function SignedInTimetable({ studentId, onLogin }: Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
@@ -84,6 +85,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
           <div className="timetable-metadata">
             <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
           </div>
+          <TimetableShare studentId={studentId} timetable={snapshot.data} />
         </div>
       )}
       {problem === "unavailable" && (
