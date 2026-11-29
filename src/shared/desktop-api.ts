@@ -84,6 +84,7 @@ export const IPC_CHANNELS = {
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
   getCourseOverrides: "timetable:course-overrides",
+  reassignCourseColors: "timetable:reassign-course-colors",
   saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
   setAssignmentPersonalMark: "assignments:set-personal-mark",
@@ -181,6 +182,7 @@ export interface DesktopApi {
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;
   getCourseOverrides(): Promise<CourseOverrides>;
+  reassignCourseColors(): Promise<void>;
   saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;

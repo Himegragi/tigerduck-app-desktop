@@ -24,14 +24,16 @@ export function relevantCourses(enrolled: unknown, term: string, roster: string[
     const name = words.slice(index >= 0 && index < words.length - 1 ? index + 1 : 0).join(" ");
     return { id, term: semesterCode(prefix), courseNo, name, startAt: typeof startdate === "number" ? startdate : 0 };
   });
+  const moodleCourseIds: Record<string, number> = {};
   const byNumber = new Map<string, MoodleCourse[]>();
   for (const course of courses) {
+    if (course.courseNo) moodleCourseIds[course.term + course.courseNo] = course.id;
     if (!course.courseNo || (course.term !== term && !rosterNumbers.has(course.courseNo))) continue;
     const siblings = byNumber.get(course.courseNo) ?? [];
     siblings.push(course);
     byNumber.set(course.courseNo, siblings);
   }
-  return new Map([...byNumber.values()].flatMap((siblings) => {
+  const relevant = new Map([...byNumber.values()].flatMap((siblings) => {
     const current = siblings.filter((course) => course.term === term);
     const selected = current.length ? current :
       siblings.sort((a, b) => b.startAt - a.startAt || b.id - a.id).slice(0, 1);
@@ -43,4 +45,5 @@ export function relevantCourses(enrolled: unknown, term: string, roster: string[
       return [course.id, { courseNo: displayNo, courseName: course.name }] as const;
     });
   }));
+  return { relevant, moodleCourseIds };
 }
