@@ -118,6 +118,22 @@ for (const { name, node, weekendHeaders } of [
   });
 }
 
+for (const { name, node, periods } of [
+  { name: "daytime classes", node: "F3", periods: ["1", "2", "3", "4", "6", "7", "8", "9", "10"] },
+  { name: "lunch and evening classes", node: "F5, TC", periods: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "C"] },
+]) {
+  test(`the timetable shows default and occupied periods for ${name}`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: node, extraCourses: [
+      { courseNo: "CS3456789", courseName: "Internship", node: "", room: "" },
+    ] });
+    await signIn(page);
+
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("rowheader").locator("span")).toHaveText(periods);
+    await expect(page.getByRole("listitem").getByRole("button", { name: "Internship" })).toBeVisible();
+  });
+}
+
 test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },
