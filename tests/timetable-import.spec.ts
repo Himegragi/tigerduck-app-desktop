@@ -77,7 +77,7 @@ for (const [image, message] of [
 test("confirmed classmate timetable uses school details and survives restart", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
-  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
   const backendTraffic: string[] = [];
   const backend = backendHandler.respond;
   backendHandler.respond = (request, response) => {
@@ -126,7 +126,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   });
   await share.getByRole("button", { name: "Done" }).click();
   await page.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: ownId });
-  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
   await desktop.close();
   schoolHandler.respond = school;
   await withDesktop(async app => {
