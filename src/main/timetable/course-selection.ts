@@ -56,6 +56,12 @@ export class CourseQuery {
   }
 
   async lookup(semester: string, courseNo: string, language: "zh" | "en"): Promise<TimetableCourse> {
+    const course = await this.findCourse(semester, courseNo, language);
+    if (!course) throw new Error("Missing QueryCourse row for selected course");
+    return course;
+  }
+
+  async findCourse(semester: string, courseNo: string, language: "zh" | "en") {
     const rows = await this.request("/QueryCourse/api//courses", {
       Semester: semester,
       CourseNo: courseNo,
@@ -93,7 +99,7 @@ export class CourseQuery {
         if (room || !meetings.has(key)) meetings.set(key, { weekday, period, room });
       }
     }
-    if (!schoolName) throw new Error("Missing QueryCourse row for selected course");
+    if (!schoolName) return undefined;
     return { courseNo, schoolName, meetings: [...meetings.values()] };
   }
 

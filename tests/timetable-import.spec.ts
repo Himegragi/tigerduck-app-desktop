@@ -1,3 +1,4 @@
+import { withDesktop } from "./fixtures/electron";
 import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -69,3 +70,50 @@ for (const [image, message] of [
     await expect(alert.getByRole("textbox")).toHaveValue("B00015999");
   });
 }
+
+test("confirmed classmate timetable uses school details and survives restart", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  const backendTraffic: string[] = [];
+  const backend = backendHandler.respond;
+  backendHandler.respond = (request, response) => {
+    backendTraffic.push(request.url ?? "");
+    request.on("data", chunk => backendTraffic.push(chunk.toString()));
+    return backend(request, response);
+  };
+  const school = schoolHandler.respond;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url !== "/QueryCourse/api//courses") return school(req, res);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
+    if (Semester !== "1151" || req.headers.cookie || req.headers.authorization) {
+      return res.writeHead(400).end();
+    }
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
+      Semester, CourseNo, CourseName: CourseNo === "CS2001301" ? "Compiler Design" : CourseNo,
+      Node: "W3", ClassRoomNo: "IB-405",
+    }]));
+  };
+  await selectImage(page, "ONE_TERM");
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "Import", exact: true });
+  await dialog.getByRole("textbox").fill("  ");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("textbox").fill("Alex");
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ })).toBeVisible();
+  await page.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: "FIXTURE-STUDENT" });
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await desktop.close();
+  schoolHandler.respond = school;
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await reopened.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: "Alex" });
+    await expect(reopened.getByText("Compiler Design")).toBeVisible();
+  }, testInfo, desktopOptions);
+  expect(backendTraffic.join("")).not.toMatch(/CS2001301|Compiler Design|Alex|B00015999/);
+});
