@@ -6,14 +6,23 @@ import type { TigerSyncClient } from "../tigersync/client";
 import { courseFromRows, courseNumberPattern, isRecord, isSemester } from "./course-selection";
 import { isCourse } from "./timetable-cache";
 
+interface ManualCourse extends TimetableCourse {
+  instructor?: string;
+  credits?: number;
+  // null for a settled or local-only edit. Older caches use the snapshot timestamp.
+  addedAt?: string | null;
+}
+
 interface SavedCourses {
   owner: string;
-  terms: Record<string, TimetableCourse[]>;
+  terms: Record<string, ManualCourse[]>;
 }
 
 export function isSavedCourses(value: unknown): value is SavedCourses {
   return isRecord(value) && typeof value.owner === "string" && isRecord(value.terms) &&
-    Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(isCourse));
+    Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(row =>
+      isCourse(row) && (!("addedAt" in row) || row.addedAt === null ||
+        (typeof row.addedAt === "string" && Number.isFinite(Date.parse(row.addedAt))))));
 }
 
 function parseCatalog(document: Record<string, unknown>, semester: string) {
@@ -82,7 +91,7 @@ export class ManualCourses {
     return [...courses.values()];
   }
 
-  async setAdded(session: SchoolSession, semester: string, number: string, added: boolean) {
+  async setAdded(session: SchoolSession, semester: string, number: string, added: boolean, sync: boolean) {
     const catalog = this.catalogs.get(session);
     const course = catalog?.courses.get(number);
     if (!course || catalog?.semester !== semester) throw new Error("Unknown catalog course");
@@ -97,7 +106,28 @@ export class ManualCourses {
       }
       if (courses.some(row => row.courseNo === number)) return;
       const { courseNo, schoolName, meetings } = course;
-      courses.push({ courseNo, schoolName, meetings });
+      courses.push({ courseNo, schoolName, meetings, instructor: course.instructor,
+        credits: Number(course.credits) > 0 ? Number(course.credits) : undefined,
+        addedAt: sync ? new Date().toISOString() : null });
+      return saved;
+    });
+  }
+
+  async pending(session: SchoolSession) {
+    const saved = await this.cache.read();
+    if (saved?.data.owner !== accountCacheKey(session.studentId) || session !== this.session()) return [];
+    return Object.entries(saved.data.terms).flatMap(([semester, courses]) => courses.flatMap(course =>
+      course.addedAt === null ? [] : [{ semester, course, addedAt: course.addedAt ?? saved.lastUpdatedAt }]));
+  }
+
+  async finishAdd(session: SchoolSession, semester: string, number: string, addedAt: string,
+    isCurrent: () => boolean, applied: boolean) {
+    await this.cache.update(saved => {
+      if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
+      const course = saved.terms[semester]?.find(row => row.courseNo === number);
+      if (!course || (course.addedAt !== undefined && course.addedAt !== addedAt)) return;
+      if (applied) course.addedAt = null;
+      else saved.terms[semester] = saved.terms[semester].filter(row => row !== course);
       return saved;
     });
   }
