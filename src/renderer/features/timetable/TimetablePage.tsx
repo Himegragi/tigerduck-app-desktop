@@ -5,6 +5,7 @@ import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequi
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
+import { CourseDetailPanel } from "./CourseDetailPanel";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
@@ -25,7 +26,7 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
-  const [selection, setSelection] = useState<{ semester: string; courseNo: string }>();
+  const [selection, setSelection] = useState<{ semester: string; courseNo: string; mode: "detail" | "edit" }>();
 
   useEffect(() => {
     let active = true;
@@ -111,10 +112,18 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
           changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
           courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
           language={language}
-          onSelect={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo }))}
+          onSelect={(courseNo) => setSelection({ semester: snapshot.data.semester, courseNo, mode: "detail" })}
+          onEdit={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo, mode: "edit" }))}
         />
       )}
-      {selection && selectedCourse && (
+      {selection?.mode === "detail" && selectedCourse && (
+        <CourseDetailPanel
+          name={selectedOverride?.names[language]?.value ?? selectedCourse.schoolName}
+          color={selectedOverride?.color?.value ?? undefined}
+          onClose={() => setSelection(undefined)}
+        />
+      )}
+      {selection?.mode === "edit" && selectedCourse && (
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
           course={selectedCourse}

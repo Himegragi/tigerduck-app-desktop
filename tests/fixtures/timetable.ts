@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { fakeSchoolLogin } from "./school-login";
 
@@ -89,4 +90,9 @@ export function fakeTimetable(
     }
     return login(request, response);
   };
+}
+
+export async function openCourseEditor(course: Locator) {
+  await course.click({ button: "right" });
+  await course.page().getByRole("menuitem", { name: "Rename", exact: true }).click();
 }
