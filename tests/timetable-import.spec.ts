@@ -112,7 +112,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
     }
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
       Semester, CourseNo, CourseName: Semester === "1151" && CourseNo === "CS5140701" ? "Compiler Design" : `${Semester} ${CourseNo}`,
-      Node: "W3", ClassRoomNo: "IB-405",
+      Node: "W3", ClassRoomNo: "IB-405", CreditPoint: 3,
     }]));
   };
   await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
@@ -126,11 +126,14 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   const importedTile = page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ });
   await expect(importedTile).toBeVisible();
+  const header = page.getByRole("main").locator("header");
+  await expect(header).toContainText("115-1 · 2 courses · 6 credits");
   await importedTile.click({ button: "right" });
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
   await page.getByRole("combobox").filter({ has: page.getByRole("option", { name: "114H" }) }).selectOption({ label: "114H" });
   await expect(page.getByText("114H CS5001701")).toBeVisible();
+  await expect(header).toContainText("114-H · 1 courses · 3 credits");
   await expect(page.getByText("Compiler Design")).toHaveCount(0);
   await desktop.evaluate(({ clipboard }) => {
     let copied = "";

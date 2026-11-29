@@ -193,6 +193,7 @@ export const translationKeys = [
   "desktop_assignment_filter_label",
   "desktop_assignment_mark_complete",
   "desktop_bulletins_empty",
+  "desktop_class_table_subtitle_value",
   "desktop_bulletins_no_body",
   "desktop_bulletins_no_matches",
   "desktop_bulletins_select_one",
