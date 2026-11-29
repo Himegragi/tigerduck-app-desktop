@@ -15,7 +15,8 @@ import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
 import { TimetableImageImport } from "./TimetableImageImport";
-import { TimetableGrid } from "./TimetableGrid";
+import { CourseMeetingCards } from "./CourseMeetingCards";
+import { TimetableGrid, type SelectedMeeting } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
@@ -49,10 +50,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
   const changes = useCourseChanges();
+  const displayedChanges = !person && changes && changes.term === displayed?.semester ? changes.changes : undefined;
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
-  const [selection, setSelection] = useState<{ semester: string; courseNo: string; mode: "detail" | "rename" | "color" }>();
+  const [selection, setSelection] = useState<{ semester: string; courseNo: string; meeting?: SelectedMeeting; mode: "detail" | "rename" | "color" }>();
 
   useEffect(() => {
     let active = true;
@@ -194,7 +196,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
         <TimetableGrid
           courses={displayed.courses}
           colors={colors}
-          changes={!person && changes?.term === displayed.semester ? changes.changes : undefined}
+          changes={displayedChanges}
           courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
           colorOnly={isHistorical}
@@ -207,7 +209,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
               setOverridesFailed(true);
             }
           } : undefined}
-          onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
+          onSelect={(courseNo, meeting) => setSelection({ semester: displayed.semester, courseNo, meeting, mode: "detail" })}
           onEdit={!person && overrides ? ((courseNo, mode) => setSelection({ semester: displayed.semester, courseNo, mode })) : undefined}
         />
       )}
@@ -217,6 +219,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           color={selectedOverride?.color?.value ?? colors[selectedCourse.courseNo]}
           onClose={() => setSelection(undefined)}
         >
+          <CourseMeetingCards course={selectedCourse} meeting={selection.meeting} changes={displayedChanges} />
           <CourseCopyRows course={selectedCourse} />
           {selectedCourse.enrollment && <CourseEnrollmentRows enrollment={selectedCourse.enrollment} />}
           {!person && overrides && !selectedOverride?.ignoreAssignments && (
