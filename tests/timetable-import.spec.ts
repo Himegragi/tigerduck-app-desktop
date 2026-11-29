@@ -79,12 +79,15 @@ for (const [image, message] of [
   ["damaged", "The share code is damaged or has been changed."],
   ["newer", "This share code needs a newer version of the app."],
   ["unrelated", "No class table share code was found in the image."],
+  ["no-qr", "No class table share code was found in the image."],
+  ["truncated-png", "No class table share code was found in the image."],
 ]) {
   test(`reports the ${image} image and allows another selection`, async ({ page }) => {
     await selectImage(page, image);
     const alert = page.getByRole("dialog");
     await expect(alert).toContainText(message);
     await page.keyboard.press("Escape");
+    await expect(alert).toBeHidden();
     await selectImage(page, "ONE_TERM");
     await expect(alert.getByRole("textbox")).toHaveValue("B00015999");
   });
