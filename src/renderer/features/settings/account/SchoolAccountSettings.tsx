@@ -2,6 +2,7 @@ import { BadgeCheck, LogOut, UserKey } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmAlert } from "../../../components/ConfirmAlert";
 import { useMessages } from "../../../localization";
+import { signOutMessage } from "../../../school-account";
 import type { SettingsSectionProps } from "../settings-tabs";
 import "./account-settings.css";
 
@@ -13,19 +14,17 @@ export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionPro
   const messages = useMessages();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
   const headingId = useId();
 
-  // Like MacAccountSettingsView, the sign-out asks first only when it would delete data not synced
-  // with TigerSync. The desktop app has no imported class tables, so that is the alert's only line.
   async function requestSignOut() {
     setSigningOut(true);
     setSignOutFailed(false);
     // A check that fails asks first rather than risk deleting the data without warning.
-    const deletesUnsyncedData = await window.tigerDuck.deletesUnsyncedData().catch(() => true);
-    if (deletesUnsyncedData) {
+    const message = await signOutMessage(messages);
+    if (message) {
       setSigningOut(false);
-      setConfirming(true);
+      setConfirmation(message);
     } else {
       await signOut();
     }
@@ -33,7 +32,7 @@ export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionPro
 
   // Every window, this one included, leaves the signed-in state when the sign-out broadcast arrives.
   async function signOut() {
-    setConfirming(false);
+    setConfirmation("");
     setSigningOut(true);
     setSignOutFailed(false);
     try {
@@ -59,7 +58,7 @@ export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionPro
               </span>
             </div>
             <div className="settings-row">
-              <button className="account-button destructive" type="button" onClick={requestSignOut} disabled={signingOut || confirming}>
+              <button className="account-button destructive" type="button" onClick={requestSignOut} disabled={signingOut || !!confirmation}>
                 <LogOut size={16} aria-hidden="true" />
                 {messages.action_sign_out}
               </button>
@@ -80,9 +79,9 @@ export function SchoolAccountSettings({ studentId, onLogin }: SettingsSectionPro
         )}
       </div>
       {signOutFailed && <p className="school-login-error" role="alert">{messages.desktop_sign_out_failed}</p>}
-      {confirming && studentId && (
-        <ConfirmAlert title={messages.action_sign_out} message={messages.settings_sign_out_unsynced_data}
-          confirmLabel={messages.action_sign_out} onConfirm={() => void signOut()} onCancel={() => setConfirming(false)} />
+      {confirmation && studentId && (
+        <ConfirmAlert title={messages.action_sign_out} message={confirmation}
+          confirmLabel={messages.action_sign_out} onConfirm={() => void signOut()} onCancel={() => setConfirmation("")} />
       )}
     </section>
   );

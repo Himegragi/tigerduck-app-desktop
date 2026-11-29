@@ -1,9 +1,12 @@
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import type { RequestListener } from "node:http";
 import type { Page } from "@playwright/test";
+import { stat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
@@ -136,4 +139,77 @@ test("confirmed classmate timetable uses school details and survives restart", a
     await expect(reopened.getByText("Compiler Design")).toBeVisible();
   }, testInfo, desktopOptions);
   expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
+});
+
+async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }) {
+  const school = schoolHandler.respond;
+  schoolHandler.respond = (req, res) => req.url === "/QueryCourse/api//courses"
+    ? res.writeHead(200, { "content-type": "application/json" }).end("[]") : school(req, res);
+  try {
+    await selectImage(page, "ONE_TERM");
+    const preview = page.getByRole("dialog", { name: "Add class table" });
+    await preview.getByRole("textbox").fill("Alex");
+    await preview.getByRole("button", { name: "Import", exact: true }).click();
+    const people = page.getByRole("combobox", { name: "Switch class table" });
+    await people.selectOption({ label: ownId });
+    return people;
+  } finally {
+    schoolHandler.respond = school;
+  }
+}
+
+test("sign out warns about imported class tables, keeps them on Cancel and clears them on confirmation", async ({
+  page, desktop, schoolHandler,
+}) => {
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  const people = await importClassmate(page, schoolHandler);
+  const button = await signOutButton(desktop, page);
+  const dialog = button.page().getByRole("alertdialog", { name: "Sign out" });
+  await button.click();
+  await expect(dialog).toHaveAccessibleDescription("Imported class tables will be deleted too.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await people.selectOption({ label: "Alex" });
+  await button.click();
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  await expect(await signInToSchool(page, { studentId: ownId })).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await expect(people).toHaveCount(0);
+});
+
+test.describe("switching accounts with imported class tables", () => {
+  test.use({
+    desktop: async ({ desktopOptions }, use, testInfo) => {
+      await withDesktop(use, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+    },
+  });
+
+  test("Cancel keeps the import and Change clears it for the next student", async ({ page, schoolHandler }, testInfo) => {
+    await expect(page.getByText("Software Engineering").first()).toBeVisible();
+    const people = await importClassmate(page, schoolHandler);
+    const nextId = "B00015991";
+    schoolHandler.respond = fakeTimetable("Software Engineering", {
+      selectionCookie: "selection=renewed", studentIds: [ownId, nextId],
+    });
+
+    async function requestChange() {
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await page.getByRole("button", { name: "Sign in again" }).click();
+      await signInToSchool(page, { studentId: nextId });
+      return page.getByRole("alertdialog", { name: "Change account" });
+    }
+
+    const dialog = await requestChange();
+    await expect(dialog).toHaveAccessibleDescription("Imported class tables will be deleted too.");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await people.selectOption({ label: "Alex" });
+    await people.selectOption({ label: ownId });
+
+    await (await requestChange()).getByRole("button", { name: "Change", exact: true }).click();
+    await expect(page.getByText("Software Engineering").first()).toBeVisible();
+    await expect(people).toHaveCount(0);
+    await expect(stat(desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json")))
+      .rejects.toMatchObject({ code: "ENOENT" });
+  });
 });
