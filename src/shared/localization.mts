@@ -100,6 +100,8 @@ export const translationKeys = [
   "course_change_online",
   "course_color_picker_custom_label",
   "course_detail_changes",
+  "course_detail_due_prefix",
+  "course_detail_incomplete_assignments",
   "course_detail_time_label",
   "course_moodle_refresh_failed",
   "desktop_about_copyright",

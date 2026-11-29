@@ -6,6 +6,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { CourseAssignments } from "./CourseAssignments";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
@@ -121,7 +122,11 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
           name={selectedOverride?.names[language]?.value ?? selectedCourse.schoolName}
           color={selectedOverride?.color?.value ?? undefined}
           onClose={() => setSelection(undefined)}
-        />
+        >
+          {overrides && !selectedOverride?.ignoreAssignments && (
+            <CourseAssignments semester={selection.semester} courseNo={selectedCourse.courseNo} />
+          )}
+        </CourseDetailPanel>
       )}
       {selection?.mode === "edit" && selectedCourse && (
         <CourseOverrideDialog
