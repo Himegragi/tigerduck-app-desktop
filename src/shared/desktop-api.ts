@@ -1,39 +1,73 @@
+import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
+import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
+import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
+import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
+import type { SyncStatus } from "./sync-status";
 import type { CachedTimetable, TimetableRefresh } from "./timetable";
-import type { TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { TlsPinPrompt } from "./tls-pins";
+import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
   getLocalization: "app:get-localization",
   setAppLanguage: "app:set-language",
+  localizationChanged: "app:localization-changed",
+  openSettingsWindow: "app:open-settings-window",
+  openLicensesWindow: "app:open-licenses-window",
+  getLicenses: "app:get-licenses",
+  openLicenseWebsite: "app:open-license-website",
+  getDeviceSettings: "app:get-device-settings",
+  setDeviceSetting: "app:set-device-setting",
+  deviceSettingsChanged: "app:device-settings-changed",
+  getUpdateRequired: "app:get-update-required",
+  updateRequired: "app:update-required",
+  getBackendEndpoint: "app:get-backend-endpoint",
+  saveBackendEndpoint: "app:save-backend-endpoint",
+  resetBackendEndpoint: "app:reset-backend-endpoint",
+  confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
+  openTigerDuckWebsite: "app:open-website",
+  openAboutLink: "app:open-about-link",
+  setScreenCaptureProtected: "app:set-screen-capture-protected",
+  getTlsPinPrompt: "tls-pins:get-prompt",
+  tlsPinPromptChanged: "tls-pins:prompt-changed",
+  answerTlsPinPrompt: "tls-pins:answer-prompt",
+  openServerStatus: "app:open-server-status",
   getCachedBulletinList: "bulletins:cached-list",
   listBulletins: "bulletins:list",
   getBulletinTaxonomy: "bulletins:taxonomy",
   getCachedBulletin: "bulletins:cached-detail",
   getBulletin: "bulletins:detail",
   openBulletinSource: "bulletins:open-source",
+  openBulletinLink: "bulletins:open-link",
   getReadBulletinIds: "bulletins:get-read-ids",
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  schoolAccountChanged: "school:account-changed",
   getCachedAssignments: "assignments:cached-list",
   getAssignmentSemester: "assignments:get-semester",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
   openAssignmentInMoodle: "assignments:open-in-moodle",
-  openAssignmentAttachment: "assignments:open-attachment",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
+  deletesUnsyncedData: "account:deletes-unsynced-data",
   getTigerSyncPreferences: "tigersync:get-preferences",
   setTigerSyncPreferences: "tigersync:set-preferences",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
+  getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
+  resolveAssignmentMarkConflict: "tigersync:resolve-assignment-mark-conflict",
+  requestTigerSync: "tigersync:request",
+  getSyncStatus: "sync-status:get",
+  syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
   refreshTimetable: "timetable:refresh",
   getCachedTimetable: "timetable:cached",
@@ -56,30 +90,72 @@ export type SchoolLoginResult =
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
   setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
+  /** Assignment marks another device changed over a different mark here (Home asks). */
+  getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
+  resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
+  requestTigerSync(): Promise<void>;
+  /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
+  getSyncStatus(): Promise<SyncStatus>;
+  onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void;
   onCoursesSynced(listener: () => void): () => void;
   getAppVersion(): Promise<string>;
   getLocalization(): Promise<Localization>;
   setAppLanguage(language: string): Promise<Localization>;
+  onLocalizationChanged(listener: (localization: Localization) => void): () => void;
+  openSettingsWindow(): Promise<void>;
+  openLicensesWindow(): Promise<void>;
+  getLicenses(): Promise<LicenseCatalog>;
+  /** Opens the website of the listed package `identity`. */
+  openLicenseWebsite(identity: string): Promise<void>;
+  getDeviceSettings(): Promise<DeviceSettings>;
+  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
+  onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
+  getUpdateRequired(): Promise<boolean>;
+  onUpdateRequired(listener: () => void): () => void;
+  getBackendEndpoint(): Promise<BackendEndpointState>;
+  /** Checks the endpoint; another backend is not stored until the student confirms the change. */
+  saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
+  /** Goes back to the default endpoint; from another backend, only once the student confirms. */
+  resetBackendEndpoint(): Promise<BackendEndpointSaveResult>;
+  /** Signs out if needed, then applies the change the last save or reset asked about. */
+  confirmBackendEndpointChange(): Promise<BackendEndpointSaveResult>;
+  openTigerDuckWebsite(): Promise<void>;
+  openAboutLink(link: AboutLink): Promise<void>;
+  setScreenCaptureProtected(isProtected: boolean): Promise<void>;
+  getTlsPinPrompt(): Promise<TlsPinPrompt | null>;
+  onTlsPinPromptChanged(listener: (prompt: TlsPinPrompt | null) => void): () => void;
+  /** Resolves whether the app should refresh as when the student returns to it. */
+  answerTlsPinPrompt(id: number, proceed: boolean): Promise<boolean>;
+  openServerStatus(): Promise<void>;
   getCachedBulletinList(): Promise<CachedBulletinPage | undefined>;
   listBulletins(cursor: number | null): Promise<BulletinListResult>;
   getBulletinTaxonomy(): Promise<BulletinTaxonomy>;
   getCachedBulletin(id: number): Promise<BulletinDetail | undefined>;
   getBulletin(id: number): Promise<BulletinDetail>;
   openBulletinSource(id: number): Promise<void>;
+  openBulletinLink(url: string): Promise<void>;
   getReadBulletinIds(): Promise<number[]>;
   setBulletinsRead(ids: number[], isRead: boolean): Promise<number[]>;
-  signInToSchool(studentId: string, password: string): Promise<SchoolLoginResult>;
+  /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
+  signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
+  onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
   openAssignmentInMoodle(id: number): Promise<void>;
-  openAssignmentAttachment(id: number, attachmentId: string): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
+  /**
+   * Whether signing out now would delete data not synced with TigerSync. Mac: `SignOutCheck`. Like
+   * the Mac app, it answers yes or no, never which data.
+   */
+  deletesUnsyncedData(): Promise<boolean>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;

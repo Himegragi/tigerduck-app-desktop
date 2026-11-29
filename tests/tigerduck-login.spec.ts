@@ -1,15 +1,8 @@
-import type { Page } from "@playwright/test";
 import { readFile, readdir } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession as loginResponse } from "./fixtures/school-login";
-
-async function signIn(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-}
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession as loginResponse } from "./fixtures/school-login";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -29,7 +22,7 @@ test("school sign-in exchanges Moodle tokens for a TigerDuck session", async ({ 
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(loginResponse));
   };
 
-  await signIn(page);
+  await signInToSchool(page);
   await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   expect(requests).toEqual([{
     student_id: fakeStudentId,
@@ -53,7 +46,7 @@ for (const [status, error, message] of [
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error }));
     };
 
-    await signIn(page);
+    await signInToSchool(page);
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
     await expect(page.getByRole("alert").filter({ hasText: message })).toHaveText(message);
   });
@@ -85,7 +78,7 @@ test("TigerDuck automatically refreshes an expired access token and uses the rot
     response.writeHead(404).end();
   };
 
-  await signIn(page);
+  await signInToSchool(page);
   await expect.poll(() => refreshes).toEqual([
     { refresh_token: "fixture-refresh-token" },
     { refresh_token: "fixture-rotated-1" },
@@ -122,7 +115,7 @@ test("a lost refresh response is retried once and TigerSync recovers through a f
   const options = { systemLanguages, testEndpoints: { backend: backendOrigin, school: schoolOrigin } };
 
   await withDesktop(async (desktop) => {
-    await signIn(await desktop.firstWindow());
+    await signInToSchool(await desktop.firstWindow());
     await expect.poll(() => refreshes.length).toBe(1);
     const storedSession = await readFile(desktopProfilePath(testInfo, "tigerduck-session.json"), "utf8");
     expect(storedSession).not.toContain(loginResponse.access_token);
@@ -171,7 +164,7 @@ test("TigerDuck can refresh in memory when OS credential storage is unavailable"
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await signIn(page);
+    await signInToSchool(page);
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
     await expect.poll(() => refreshes).toBe(1);
   }, testInfo, options);

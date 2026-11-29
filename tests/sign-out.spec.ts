@@ -1,9 +1,11 @@
 import type { ServerResponse } from "node:http";
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { LocalCache } from "../src/main/local-cache";
-import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { signInFromSettings, signOutButton, signOutInSettings } from "./fixtures/settings";
+import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 const accessToken = "fixture-logout-access-token";
 
@@ -18,15 +20,11 @@ function replyWithSession(response: ServerResponse) {
   }));
 }
 
-async function signInFromSettings(page: Page) {
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+/** Signs in from the settings window and returns the main window's sign-in screen. */
+async function signInWithSettings(desktop: ElectronApplication, page: Page) {
+  await signInFromSettings(desktop, page);
   await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
-  return login;
+  return loginScreen(page);
 }
 
 test("signing out in Settings returns to an empty sign-in form and survives a restart", async ({
@@ -41,9 +39,9 @@ test("signing out in Settings returns to an empty sign-in form and survives a re
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    const login = await signInFromSettings(page);
+    const login = await signInWithSettings(desktop, page);
 
-    const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+    const signOut = await signOutButton(desktop, page);
     await expect(signOut).toBeVisible();
     await signOut.click();
     await expect(login).toBeVisible();
@@ -60,7 +58,7 @@ test("signing out in Settings returns to an empty sign-in form and survives a re
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(page.getByText(fakeStudentId, { exact: false })).toHaveCount(0);
   }, testInfo, options);
 });
@@ -103,13 +101,12 @@ test("signing out removes a feature's saved personal data and preserves offline 
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
     await expect(bulletin(page)).toBeVisible();
-    const login = await signInFromSettings(page);
+    const login = await signInWithSettings(desktop, page);
     await page.getByRole("button", { name: "Announcements", exact: true }).click();
     await page.getByRole("button", { name: "Mark as read", exact: true }).click();
     await expect(bulletin(page)).toHaveAccessibleDescription("");
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
     backendHandler.respond = (request) => request.socket.destroy();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutInSettings(desktop, page);
     await expect(login).toBeVisible();
   }, testInfo, options);
 
@@ -147,10 +144,10 @@ test("signing out revokes the current TigerDuck session", async ({
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    const login = await signInFromSettings(page);
+    const login = await signInWithSettings(desktop, page);
     expect(active).toBe(true);
     if (process.platform === "win32") expect(await savedSession.read()).toBeDefined();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutInSettings(desktop, page);
     await expect(login).toBeVisible();
     expect(active).toBe(false);
     expect(await savedSession.read()).toBeUndefined();

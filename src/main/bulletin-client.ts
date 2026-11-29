@@ -1,6 +1,5 @@
 import type { BulletinDetail, BulletinPage, BulletinSummary, BulletinTaxonomy, BulletinTaxonomyOption } from "../shared/bulletins";
-
-const productionOrigin = "https://api.tigerduck.app";
+import type { BackendHttp } from "./backend-http";
 
 export interface FetchedBulletinDetail extends Omit<BulletinDetail, "hasSource"> {
   sourceUrl: string;
@@ -49,7 +48,7 @@ function parseTaxonomyOptions(value: unknown): BulletinTaxonomyOption[] {
 }
 
 export class BulletinClient {
-  constructor(private readonly origin = productionOrigin) {}
+  constructor(private readonly backend: BackendHttp) {}
 
   async list(cursor: number | null): Promise<BulletinPage> {
     const query = new URLSearchParams({ limit: "30" });
@@ -85,7 +84,7 @@ export class BulletinClient {
   }
 
   private async get(path: string): Promise<unknown> {
-    const response = await fetch(new URL(path, this.origin), {
+    const response = await this.backend.fetch(path, {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });

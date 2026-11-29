@@ -79,7 +79,7 @@
   block-size: 0.5em;
   margin-inline-end: 0.5em;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-fill);
   vertical-align: 0.15em;
 }
 
@@ -117,7 +117,6 @@
   flex: 1;
   min-height: 0;
   contain: size;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -130,17 +129,18 @@
   border-block-end: 1px solid var(--border);
 }
 
-.bulletin-toolbar .sync-controls {
+.bulletin-toolbar .sync-toolbar {
   margin-inline-start: auto;
+}
+
+.bulletin-offline {
+  margin: 0;
+  color: light-dark(#8d2833, #ffadb4);
 }
 
 .bulletin-list,
 .bulletin-detail {
   overflow: auto;
-}
-
-.bulletin-list {
-  border-inline-end: 1px solid var(--border);
 }
 
 .bulletin-detail {
@@ -154,11 +154,6 @@
 
 .bulletin-detail h2 {
   margin: 0 0 8px;
-}
-
-.bulletin-body {
-  white-space: pre-wrap;
-  line-height: 1.65;
 }
 
 .bulletin-action {

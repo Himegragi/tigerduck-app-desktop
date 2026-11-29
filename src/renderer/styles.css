@@ -6,8 +6,10 @@
   --text: light-dark(#1b2536, #edf2f8);
   --muted: light-dark(#566378, #aebbcf);
   --border: light-dark(#dde2e9, #384354);
-  --accent: light-dark(#174b91, #bad6ff);
-  --selected: light-dark(#dfeafa, #344867);
+  /* Mac's default accent, #007AFF, until this computer's accent is read (see accent.ts). */
+  --accent: light-dark(#007aff, #057dff);
+  --accent-fill: var(--accent);
+  --selected: light-dark(#dbecff, #163253);
   --hover: light-dark(#e9edf3, #2e3846);
   background: var(--surface);
   color: var(--text);
@@ -25,6 +27,10 @@ body {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   min-height: 100vh;
+}
+
+.app-shell[hidden] {
+  display: none;
 }
 
 .sidebar {
@@ -64,10 +70,6 @@ body {
   cursor: pointer;
 }
 
-.sidebar button:last-child {
-  margin-block-start: auto;
-}
-
 .sidebar button:hover {
   background: var(--hover);
 }
@@ -90,6 +92,12 @@ body {
   gap: 16px;
   padding: 22px 28px;
   border-block-end: 1px solid var(--border);
+}
+
+.page-header-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .page-header h1 {
@@ -122,25 +130,4 @@ main {
 
 .empty-state p {
   margin: 0;
-}
-
-.settings-list {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 24px 28px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.settings-list dd {
-  margin: 0;
-  color: var(--muted);
-}
-
-.settings-list select {
-  max-inline-size: 100%;
-  font: inherit;
 }

@@ -1,0 +1,89 @@
+.settings-window {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+}
+
+.settings-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px;
+  background: var(--sidebar);
+  border-block-end: 1px solid var(--border);
+}
+
+.settings-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-inline-size: 64px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.settings-tabs button:hover {
+  background: var(--hover);
+}
+
+.settings-tabs button[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.settings-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.settings-panel {
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.settings-section + .settings-section {
+  margin-block-start: 20px;
+}
+
+.settings-section h2 {
+  margin: 0 0 6px 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.settings-row select {
+  max-inline-size: 60%;
+  font: inherit;
+}
+
+.settings-window[hidden] {
+  display: none;
+}
+
+.settings-row-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.settings-section .school-login-error {
+  margin-inline-start: 4px;
+}

@@ -155,11 +155,13 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
       };
     });
     const messages = await page.evaluate(async () => (await globalThis.tigerDuck.getLocalization()).messages);
-    await page.getByRole("dialog").getByRole("button", {
-      name: messages.onboarding_skip_for_now, exact: true,
-    }).click();
+    // Only the sign-in screen offers this button, however that screen is presented.
+    await page.getByRole("button", { name: messages.onboarding_skip_for_now, exact: true }).click();
+    const opened = desktop.waitForEvent("window");
     await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
-    await expect(page.getByText(version, { exact: true })).toBeVisible();
+    const settings = await opened;
+    await settings.getByRole("tab", { name: messages.settings_section_about, exact: true }).click();
+    await expect(settings.getByText(version, { exact: true })).toBeVisible();
     // Quitting with a pending update starts the installer first; slow ARM64 runners exceed 30 s.
     const closed = desktop.waitForEvent("close", { timeout: 120_000 });
     await page.close();

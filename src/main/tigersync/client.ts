@@ -1,3 +1,4 @@
+import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
 import { isRecord } from "../timetable/course-selection";
 
@@ -5,6 +6,21 @@ export class TigerSyncError extends Error {
   constructor(readonly status: number, readonly code: unknown) {
     super("TigerSync request failed");
   }
+}
+
+/** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */
+export class TigerSyncNotSignedIn extends Error {
+  constructor() {
+    super("TigerDuck authorization unavailable");
+  }
+}
+
+/** Diagnostic text for a failed TigerSync request, in the spirit of Mac's `PushAPIError` descriptions. */
+export function describeSyncError(error: unknown) {
+  if (error instanceof TigerSyncError) {
+    return `TigerSync server returned HTTP ${error.status}${typeof error.code === "string" ? `: ${error.code}` : ""}`;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 export interface SyncAccount {
@@ -31,7 +47,7 @@ export function isRevision(value: unknown): value is number {
 export class TigerSyncClient {
   constructor(
     private readonly backend: BackendSession,
-    private readonly origin = "https://api.tigerduck.app",
+    private readonly http: BackendHttp,
   ) {}
 
   async request(
@@ -42,9 +58,9 @@ export class TigerSyncClient {
     let authorization = await this.backend.getAuthorization();
     for (let attempt = 0; attempt < 2; attempt++) {
       checkSyncAccount(account);
-      if (authorization?.studentId !== account.studentId) throw new Error("TigerDuck authorization unavailable");
+      if (authorization?.studentId !== account.studentId) throw new TigerSyncNotSignedIn();
       const endpoint = typeof path === "function" ? path(authorization.clientDeviceId) : path;
-      const response = await fetch(new URL("/v4" + endpoint, this.origin), {
+      const response = await this.http.fetch("/v4" + endpoint, {
         method: options?.method,
         headers: {
           authorization: `Bearer ${authorization.accessToken}`,
@@ -53,7 +69,7 @@ export class TigerSyncClient {
         body: options?.body && JSON.stringify(options.body()),
         redirect: "error",
         signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
-      });
+      }, authorization.backend);
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
       const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);

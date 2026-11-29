@@ -6,11 +6,16 @@ import {
   type BulletinSummary,
   type BulletinTaxonomy,
 } from "../../../shared/bulletins";
-import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
+import type { SchoolPageProps } from "../../components/LoginRequired";
+import { RefreshButton } from "../../components/RefreshButton";
+import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { useMessages } from "../../localization";
+import { useSyncStatus } from "../../sync-status";
 import { BulletinDetailPane } from "./BulletinDetailPane";
 import { BulletinFilters, type BulletinFilterSelection } from "./BulletinFilters";
 import { BulletinListRow } from "./BulletinListRow";
+import { BulletinPaneDivider, useBulletinPaneWidth } from "./BulletinPaneDivider";
+import { BulletinSearchField, useBulletinSearch } from "./BulletinSearchField";
 import { useBulletinReadState } from "./use-bulletin-read-state";
 import "./announcements.css";
 
@@ -22,8 +27,9 @@ type ListFailure = Extract<BulletinListResult, { ok: false }>;
 const maxPrefetchFailures = 3;
 const visibleTailRetryDelay = 10_000;
 
-export function AnnouncementsPage() {
+export function AnnouncementsPage({ studentId }: SchoolPageProps) {
   const messages = useMessages();
+  const syncStatus = useSyncStatus();
   const [page, setPage] = useState<BulletinPage>();
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>();
   const [cacheLoaded, setCacheLoaded] = useState(false);
@@ -39,12 +45,14 @@ export function AnnouncementsPage() {
   const list = useRef<HTMLElement>(null);
   const rows = useRef<HTMLUListElement>(null);
   const { readIds, setRead, reload } = useBulletinReadState();
+  const search = useBulletinSearch();
+  const paneWidth = useBulletinPaneWidth();
 
   const hasFilters = filters.orgs.length > 0 || filters.tags.length > 0;
   const items = useMemo(() => (page?.items ?? []).filter(({ canonicalOrg, contentTags }) => (
     (filters.orgs.length === 0 || (canonicalOrg !== null && filters.orgs.includes(canonicalOrg))) &&
     (filters.tags.length === 0 || contentTags.some((tag) => filters.tags.includes(tag)))
-  )), [page, filters]);
+  )).filter(search.matches), [page, filters, search.matches]);
   const unreadItems = useMemo(() => items.filter(({ id }) => !readIds?.has(id)), [items, readIds]);
   const visibleItems = unreadOnly ? unreadItems : items;
 
@@ -139,17 +147,17 @@ export function AnnouncementsPage() {
   }
 
   return (
-    <div className="bulletins">
+    <div className="bulletins" style={paneWidth.style}>
       <div className="bulletin-toolbar">
-        {failure === "offline" && <NoNetworkNotice />}
-        <SyncControls
-          lastUpdatedAt={lastUpdatedAt}
-          isRefreshing={refreshing}
-          failed={failure !== undefined}
-          onRefresh={refresh}
-        />
+        {failure === "offline" && <p className="bulletin-offline" role="alert">{messages.error_network_unavailable}</p>}
+        {/* Like the Mac app's Announcements: its own dot for the TigerDuck server and its own refresh. */}
+        <div className="sync-toolbar">
+          {studentId && <SyncStatusDot status={syncStatus} services={["tigerSync"]} lastSyncedAt={lastUpdatedAt} />}
+          <RefreshButton disabled={refreshing} onRefresh={refresh} />
+        </div>
       </div>
       <section ref={list} className="bulletin-list" aria-label={messages.feature_announcements}>
+        <BulletinSearchField value={search.query} onChange={search.setQuery} />
         <BulletinFilters taxonomy={taxonomy} selection={filters} onChange={setFilters} onRetry={() => {
           setTaxonomy(undefined);
           setTaxonomyAttempt((previous) => previous + 1);
@@ -178,9 +186,11 @@ export function AnnouncementsPage() {
             <progress aria-label={messages.feature_announcements} />
           </div>
         )}
-        {!hasFilters && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
-        {hasFilters && page?.nextCursor === null && items.length === 0 && (
-          <p role="status">{messages.bulletin_no_match_message}</p>
+        {!hasFilters && !search.active && page?.items.length === 0 && <p>{messages.desktop_bulletins_empty}</p>}
+        {(hasFilters || search.active) && page?.nextCursor === null && items.length === 0 && (
+          <p role="status">
+            {search.active ? messages.desktop_bulletins_no_matches : messages.bulletin_no_match_message}
+          </p>
         )}
         {unreadOnly && page?.nextCursor === null && items.length > 0 && visibleItems.length === 0 && (
           <p>{messages.bulletin_no_unread_title}</p>
@@ -216,6 +226,7 @@ export function AnnouncementsPage() {
           </div>
         )}
       </section>
+      <BulletinPaneDivider listWidth={paneWidth.listWidth} onChange={paneWidth.setListWidth} />
       <section className="bulletin-detail" aria-label={selected?.title ?? messages.desktop_bulletins_select_one}>
         {selected
           ? <BulletinDetailPane key={selected.id} selected={selected} publisherLabels={publisherLabels} />

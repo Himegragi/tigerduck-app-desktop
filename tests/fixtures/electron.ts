@@ -34,10 +34,17 @@ export function desktopProfilePath(testInfo: TestInfo, ...segments: string[]) {
 export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
-  { systemLanguages = null, testEndpoints, testKeystore, build = testEndpoints ? "test" : "production" }: {
+  {
+    systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
+    build = testEndpoints ? "test" : "production",
+  }: {
     systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
     testKeystore?: "available" | "unavailable";
+    /** PEM certificate authority a test build trusts for HTTPS fake servers. */
+    testCertificateAuthority?: string;
+    /** Base64 Ed25519 public key a test build accepts as a signer of the TLS pin document. */
+    testPinKey?: string;
     build?: "production" | "test";
   } = {},
 ) {
@@ -53,6 +60,8 @@ export async function withDesktop(
   // Xvfb sets DISPLAY but inherits WSLg's Wayland socket, where Electron can stop emitting frames.
   if (process.platform === "linux" && env.DISPLAY) delete env.WAYLAND_DISPLAY;
   if (testKeystore) env.TIGERDUCK_TEST_KEYSTORE = testKeystore;
+  if (testCertificateAuthority) env.TIGERDUCK_TEST_TLS_AUTHORITY = testCertificateAuthority;
+  if (testPinKey) env.TIGERDUCK_TEST_TLS_PIN_KEY = testPinKey;
   const project = resolve(__dirname, "../..", build === "test" ? "dist-test" : ".");
   const launcher = testInfo.outputPath("launcher");
   await mkdir(launcher, { recursive: true });
@@ -92,8 +101,6 @@ export async function withDesktop(
   }
 }
 
-export async function skipStartupLogin(page: Page, label = "暫時跳過") {
-  await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
-}
+export { skipStartupLogin } from "./sign-in";
 
 export { expect } from "@playwright/test";

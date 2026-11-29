@@ -1,25 +1,17 @@
-import { CalendarDays, ClipboardList, Megaphone, Settings, Table2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronLeft } from "lucide-react";
+import { useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
+import { defaultSidebarFeatures } from "../shared/device-settings";
 import type { TranslationKey } from "../shared/localization.mjs";
-import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
-import { AssignmentsPage, type AssignmentFilter } from "./features/assignments/AssignmentsPage";
-import { CalendarPage } from "./features/calendar/CalendarPage";
-import { SchoolLoginDialog } from "./features/school-login/SchoolLoginDialog";
-import { SettingsPage } from "./features/settings/SettingsPage";
-import { TimetablePage } from "./features/timetable/TimetablePage";
+import { GlobalSyncToolbar } from "./components/GlobalSyncToolbar";
+import { MorePage } from "./features/more/MorePage";
+import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
+import { useDeviceSettings } from "./device-settings";
+import { featureById, pinnedFeatureIds, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
-
-const announcementsPage = { id: "announcements", label: "feature_announcements", Icon: Megaphone, Page: AnnouncementsPage } as const;
-const assignmentsPage = { id: "assignments", label: "home_section_upcoming_assignments", Icon: ClipboardList, Page: AssignmentsPage } as const;
-
-const pages = [
-  { id: "timetable", label: "feature_class_table", Icon: Table2, Page: TimetablePage },
-  assignmentsPage,
-  { id: "calendar", label: "feature_calendar", Icon: CalendarDays, Page: CalendarPage },
-  announcementsPage,
-  { id: "settings", label: "feature_settings", Icon: Settings, Page: SettingsPage },
-] as const;
+import { useSchoolAccount } from "./school-account";
+import { Sidebar, type SidebarSelection } from "./Sidebar";
+import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
 
 const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "backend-unavailable": "error_sign_in_failed",
@@ -27,37 +19,82 @@ const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
   "moodle-verification-failed": "error_moodle_invalid_token",
 };
 
+/** Shows a feature where the sidebar has it, or inside More when it is not pinned, as the Mac app routes. */
+function selectionShowing(id: FeatureId, pinned: readonly FeatureId[]): SidebarSelection {
+  return pinned.includes(id) ? { kind: "feature", id } : { kind: "more", opened: id };
+}
+
+function firstSelection(pinned: readonly FeatureId[]): SidebarSelection {
+  return pinned[0] ? { kind: "feature", id: pinned[0] } : { kind: "more" };
+}
+
+/**
+ * Mac's seedSelectionIfNeeded, run at launch (starting from More) and whenever the sidebar changes: a
+ * page that is no longer pinned gives way to the first pinned one, else More, and More gives way to the
+ * first pinned feature only while the sidebar is the default one. So a customised sidebar opens on More.
+ */
+function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly string[]): SidebarSelection {
+  const pinned = pinnedFeatureIds(sidebarFeatures);
+  if (selection.kind === "feature" && !pinned.includes(selection.id)) return firstSelection(pinned);
+  const isDefault = JSON.stringify(sidebarFeatures) === JSON.stringify(defaultSidebarFeatures);
+  if (selection.kind === "more" && isDefault) return firstSelection(pinned);
+  return selection;
+}
+
 export function App() {
   const messages = useMessages();
-  const [page, setPage] = useState<(typeof pages)[number]>(pages[0]);
-  const [initialAssignmentId, setInitialAssignmentId] = useState<number>();
-  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>("incomplete");
+  const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
+  const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
+  const [chosenSelection, setSelection] = useState<SidebarSelection>();
+  const [seededFor, setSeededFor] = useState<string>();
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [signedOutBehindLogin, setSignedOutBehindLogin] = useState(false);
   const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
-  const { Page } = page;
-  useEffect(() => {
-    void window.tigerDuck.getSchoolStudentId().then(setStudentId, () => setStudentId(null));
-  }, []);
+  useWindowReturn(syncTigerSyncOnReturn);
 
-  function signIn(result: SchoolLoginSuccess) {
-    setStudentId(result.studentId);
-    setSchoolLogin(result);
-    setSchoolLoginRevision((revision) => revision + 1);
+  // Signing in or out in either window updates this one.
+  useSchoolAccount((update) => {
+    setStudentId(update.studentId);
+    if (update.kind === "signed-in") {
+      setSignedOutBehindLogin(false);
+      setSchoolLogin(update.login);
+      setSchoolLoginRevision((revision) => revision + 1);
+      setLoginOpen(false);
+    } else if (update.kind === "signed-out") {
+      setSchoolLogin(undefined);
+      setDidSkipLogin(false);
+      // An open sign-in screen stays, so a sign-in as another student, which signs the earlier one
+      // out first, can still show why the new password was refused. Otherwise, like a launch, the
+      // next sign-in starts from More and is seeded again.
+      if (loginOpen) setSignedOutBehindLogin(true);
+      else setSelection(undefined);
+    }
+  });
+
+  function closeLogin() {
     setLoginOpen(false);
+    if (signedOutBehindLogin) setSelection(undefined);
+    setSignedOutBehindLogin(false);
   }
 
-  if (studentId === undefined) return null;
+  if (studentId === undefined || !sidebarFeatures) return null;
+  const sidebarKey = JSON.stringify(sidebarFeatures);
+  if (!chosenSelection || sidebarKey !== seededFor) {
+    setSeededFor(sidebarKey);
+    setSelection(seededSelection(chosenSelection ?? { kind: "more" }, sidebarFeatures));
+    return null;
+  }
+  const selection = chosenSelection;
 
-  if (studentId === null && !didSkipLogin) {
+  if (studentId === null && !didSkipLogin && !loginOpen) {
     return (
-      <SchoolLoginDialog
-        onSignedIn={signIn}
+      <SchoolLoginScreen
         onSkip={() => {
-          setPage(announcementsPage);
+          setSelection(selectionShowing("announcements", pinned));
           setDidSkipLogin(true);
         }}
       />
@@ -67,71 +104,72 @@ export function App() {
   const pageProps = {
     studentId,
     onLogin: () => setLoginOpen(true),
-    onSignedOut: () => {
-      setStudentId(null);
-      setSchoolLogin(undefined);
-      setPage(pages[0]);
-      setInitialAssignmentId(undefined);
-      setLoginOpen(false);
-      setDidSkipLogin(false);
-    },
-    initialAssignmentId,
-    assignmentFilter,
-    onAssignmentFilterChange: setAssignmentFilter,
-    onOpenAssignment: (id: number) => {
-      setInitialAssignmentId(id);
-      setPage(assignmentsPage);
-    },
   };
+  const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;
+  const title: TranslationKey = shownFeature ? featureById(shownFeature).label : "feature_more";
+  // More's own list has no toolbar on the Mac app; the pages it opens do.
+  const syncServices = shownFeature ? featureById(shownFeature).syncServices : null;
+  // A key per place keeps a feature opened inside More separate from the same feature pinned in the sidebar.
+  const pageKey = `${selection.kind}-${shownFeature ?? ""}-${schoolLoginRevision}`;
 
+  function page() {
+    if (shownFeature) {
+      const { Page } = featureById(shownFeature);
+      return <Page key={pageKey} {...pageProps} />;
+    }
+    return <MorePage key={pageKey} onOpen={(opened) => setSelection({ kind: "more", opened })} />;
+  }
+
+  // The page stays mounted behind the sign-in screen so Back returns to it unchanged.
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="app-name">{messages.app_name}</div>
-        <nav aria-label={messages.app_name}>
-          {pages.map((item) => {
-            const { id, label, Icon } = item;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-current={page.id === id ? "page" : undefined}
-                onClick={() => {
-                  setInitialAssignmentId(undefined);
-                  setPage(item);
-                }}
-              >
-                <Icon size={19} aria-hidden="true" />
-                {messages[label]}
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-      <main aria-labelledby="page-title">
-        <header className="page-header">
-          <h1 id="page-title">{messages[page.label]}</h1>
-          {studentId && (
-            <span className="school-login-status" role="status">
-              {messages.desktop_settings_signed_in_ntust}
-            </span>
+    <>
+      <div className="app-shell" hidden={loginOpen}>
+        <Sidebar
+          pinned={pinned}
+          selection={selection}
+          onSelect={setSelection}
+          onOpenSettings={() => void window.tigerDuck.openSettingsWindow().catch(() => {})}
+        />
+        <main aria-labelledby="page-title">
+          <header className="page-header">
+            <div className="page-title">
+              {selection.kind === "more" && selection.opened && (
+                <button
+                  type="button"
+                  className="page-back"
+                  aria-label={messages.action_back}
+                  title={messages.action_back}
+                  onClick={() => setSelection({ kind: "more" })}
+                >
+                  <ChevronLeft size={20} aria-hidden="true" />
+                </button>
+              )}
+              <h1 id="page-title">{messages[title]}</h1>
+            </div>
+            <div className="page-header-end">
+              {studentId && (
+                <span className="school-login-status" role="status">
+                  {messages.desktop_settings_signed_in_ntust}
+                </span>
+              )}
+              {syncServices && <GlobalSyncToolbar services={syncServices} signedIn={!!studentId} />}
+            </div>
+          </header>
+          {schoolLogin?.passwordSaved === false && (
+            <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
           )}
-        </header>
-        {schoolLogin?.passwordSaved === false && (
-          <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
-        )}
-        {studentId && backendError && (
-          <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
-        )}
-        <Page key={schoolLoginRevision} {...pageProps} />
-      </main>
+          {studentId && backendError && (
+            <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
+          )}
+          {page()}
+        </main>
+      </div>
       {loginOpen && (
-        <SchoolLoginDialog
+        <SchoolLoginScreen
           initialStudentId={studentId ?? undefined}
-          onClose={() => setLoginOpen(false)}
-          onSignedIn={signIn}
+          onBack={closeLogin}
         />
       )}
-    </div>
+    </>
   );
 }

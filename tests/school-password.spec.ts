@@ -3,15 +3,11 @@ import { readFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-
-const loginDialog = (page: Page) => page.getByRole("dialog", { name: "Sign in to school system" });
+import { signOutInSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 async function signIn(page: Page) {
-  const login = loginDialog(page);
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(login).toHaveCount(0);
+  await expect(await signInToSchool(page)).toHaveCount(0);
 }
 
 test("Windows encrypts the school password, uses it after restart, and deletes it on sign-out", async ({
@@ -34,18 +30,17 @@ test("Windows encrypts the school password, uses it after restart, and deletes i
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
-    await expect(loginDialog(page)).toHaveCount(0);
+    await expect(await loginScreen(page)).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(loginDialog(page)).toBeVisible();
+    await signOutInSettings(desktop, page);
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
   }, testInfo, options);
 
   await withDesktop(async (desktop) => {
-    await expect(loginDialog(await desktop.firstWindow())).toBeVisible();
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
   }, testInfo, options);
 });
 
@@ -76,16 +71,15 @@ test("a test launch can enable and disable the credential store", async ({
 
   // The simulated keystore has its own ciphertext, separate from OS-encrypted credentials.
   await withDesktop(async (desktop) => {
-    await expect(loginDialog(await desktop.firstWindow())).toBeVisible();
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
   }, testInfo, options);
 
   await withDesktop(async (desktop) => {
-    await expect(loginDialog(await desktop.firstWindow())).toBeVisible();
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
   }, testInfo, { ...options, testKeystore: "unavailable" });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
   }, testInfo, { ...options, testKeystore: "available" });
 });

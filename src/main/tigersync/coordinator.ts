@@ -1,10 +1,14 @@
-import { net, type WebContents } from "electron";
+import { net } from "electron";
 import { IPC_CHANNELS } from "../../shared/desktop-api";
 import { syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
+import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
+import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
-import { checkSyncAccount, type SyncAccount, type TigerSyncClient } from "./client";
+import {
+  checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
+} from "./client";
 import type { CourseSync } from "./courses";
 import type { TigerSyncSettings } from "./settings";
 import type { SyncPass } from "./sync-pass";
@@ -13,21 +17,23 @@ export class TigerSyncCoordinator {
   private pending?: AbortController;
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
+  private stopped = false;
 
   constructor(
-    private readonly contents: WebContents,
+    private readonly windows: DesktopWindows,
     private readonly school: SchoolLogin,
     private readonly backend: BackendSession,
     private readonly client: TigerSyncClient,
     private readonly settings: TigerSyncSettings,
     private readonly courses: CourseSync,
     private readonly marks: AssignmentMarkSync,
+    private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
   ) {
     const timer = setInterval(() => void this.request(), 60_000);
     timer.unref();
-    contents.on("focus", () => void this.request());
-    contents.once("destroyed", () => {
+    windows.onAllClosed(() => {
+      this.stopped = true;
       clearInterval(timer);
       this.clear();
     });
@@ -51,11 +57,11 @@ export class TigerSyncCoordinator {
   }
 
   notifyAssignmentMarks() {
-    if (!this.contents.isDestroyed()) this.contents.send(IPC_CHANNELS.assignmentMarksSynced);
+    this.windows.broadcast(IPC_CHANNELS.assignmentMarksSynced);
   }
 
   async request() {
-    if (this.isPaused() || this.contents.isDestroyed()) return;
+    if (this.isPaused() || this.stopped) return;
     if (this.pending) {
       this.requested = true;
       return;
@@ -71,10 +77,30 @@ export class TigerSyncCoordinator {
       isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
     };
     try {
+      // Like Mac's noteSyncResult, every pass reports whether all of it went through; a pass cut short
+      // by a sign-out, a sign-in or a settings change says nothing about the server.
+      await this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
+        if (!failures || !account.isCurrent()) return null;
+        if (!failures.length) return { ok: true };
+        return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
+      });
+    } finally {
+      this.pending = undefined;
+      if (this.requested) {
+        this.requested = false;
+        void this.request();
+      }
+    }
+  }
+
+  /** Runs one pass and returns what failed in it, or `undefined` when the pass did not reach TigerSync. */
+  private async pass(session: SchoolSession, account: SyncAccount): Promise<unknown[] | undefined> {
+    const failures: unknown[] = [];
+    try {
       const { value: preferences, reenabled } = await this.settings.read(session.studentId, account.isCurrent);
       checkSyncAccount(account);
       const connection = session.connection;
-      if (!connection) return;
+      if (!connection) return undefined;
       await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
       checkSyncAccount(account);
       const value = JSON.stringify(preferences);
@@ -85,8 +111,13 @@ export class TigerSyncCoordinator {
           });
           checkSyncAccount(account);
           this.reported = { session, preferences: value };
-        } catch {
+          this.status.registered();
+        } catch (error) {
           // Retry device preferences on a later pass.
+          checkSyncAccount(account);
+          failures.push(error);
+          const foundNoSession = error instanceof TigerSyncNotSignedIn;
+          this.status.registrationFailed(foundNoSession ? undefined : `register: ${describeSyncError(error)}`, foundNoSession);
         }
       }
       checkSyncAccount(account);
@@ -94,20 +125,15 @@ export class TigerSyncCoordinator {
         session, account, reenabled,
         finishChecks: (checked) => this.settings.finishChecks(session.studentId, checked, account.isCurrent),
       };
-      await Promise.allSettled([
-        this.courses.sync(pass, preferences, () => {
-          if (!this.contents.isDestroyed()) this.contents.send(IPC_CHANNELS.coursesSynced);
-        }),
+      const outcomes = await Promise.allSettled([
+        this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
       ]);
-    } catch {
+      for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
+    } catch (error) {
       // Local school data and pending edits stay usable while TigerSync is unavailable.
-    } finally {
-      this.pending = undefined;
-      if (this.requested) {
-        this.requested = false;
-        void this.request();
-      }
+      failures.push(error);
     }
+    return failures;
   }
 }

@@ -1,40 +1,53 @@
-import { app, BrowserWindow, Menu } from "electron";
-import { join } from "node:path";
+import { app, Menu } from "electron";
 import { checkForAppUpdate } from "./app-updates";
+import { BackendEndpoint } from "./backend-endpoint";
+import { followColorTheme } from "./color-theme";
+import { DeviceSettingsStore, registerDeviceSettingsIpc } from "./device-settings";
+import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
+import { registerLicensesIpc } from "./licenses";
+import { finishCacheWrites } from "./local-cache";
 import { AppLocalization } from "./localization";
-import { createRendererSession, rendererUrl } from "./renderer-session";
+import { readTestNetworkEndpoints, trustTestCertificateAuthority } from "./network-endpoints";
+
+declare const TIGERDUCK_TEST_BUILD: boolean;
+
+trustTestCertificateAuthority();
 
 app.on("window-all-closed", () => app.quit());
 
+// Saves run in the background, so quitting first waits for the ones already started.
+let cacheWritesFinished = false;
+app.on("before-quit", (event) => {
+  if (cacheWritesFinished) return;
+  event.preventDefault();
+  void finishCacheWrites().finally(() => {
+    cacheWritesFinished = true;
+    app.quit();
+  });
+});
+
 async function openWindow() {
   await app.whenReady();
-  const localization = await AppLocalization.load();
+  const [localization, deviceSettings, backendEndpoint] = await Promise.all([
+    AppLocalization.load(),
+    DeviceSettingsStore.load(),
+    BackendEndpoint.load(app.getPath("userData"), readTestNetworkEndpoints().backend),
+  ]);
+  followColorTheme(deviceSettings);
   Menu.setApplicationMenu(null);
 
-  const window = new BrowserWindow({
-    show: false,
-    title: localization.getCurrent().messages.app_name,
-    width: 1050,
-    height: 700,
-    minWidth: 700,
-    minHeight: 480,
-    webPreferences: {
-      preload: join(__dirname, "../preload/index.cjs"),
-      session: createRendererSession(),
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webviewTag: false,
-    },
-  });
+  const windows = new DesktopWindows(() => localization.getCurrent().messages.app_name);
+  registerDesktopIpc(windows, localization, backendEndpoint, deviceSettings);
+  registerDeviceSettingsIpc(windows, deviceSettings);
+  registerLicensesIpc(windows);
+  if (TIGERDUCK_TEST_BUILD) {
+    Reflect.set(globalThis, "TIGERDUCK_TEST_OPEN_WINDOW", () => windows.open("main"));
+  }
 
-  window.webContents.on("will-frame-navigate", (event) => event.preventDefault());
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  registerDesktopIpc(window.webContents, localization);
-
-  await window.loadURL(rendererUrl);
-  window.show();
+  const main = await windows.open("main");
+  // Closing the main window ends the app, closing any settings window with it.
+  main.once("closed", () => app.quit());
   void checkForAppUpdate();
 }
 

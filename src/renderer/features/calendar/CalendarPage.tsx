@@ -5,9 +5,11 @@ import {
   taipeiDate, taipeiTimeZone, type CalendarEvent, type CalendarRefreshError, type CalendarSnapshot,
 } from "../../../shared/calendar";
 import type { Messages } from "../../../shared/localization.mjs";
+import { courseLanguage } from "../../../shared/course-overrides";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
+import { useGlobalRefresh, type GlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import "./calendar.css";
 
 const weekdays = [
@@ -21,6 +23,9 @@ const sourceNames = {
   semester: "calendar_source_semester",
   moodle: "calendar_source_moodle",
 } as const;
+
+// Mac's day-cell order (MacCalendarDayCell); desktop has no exam events.
+const markerOrder =["moodle", "school", "holiday", "semester"] as const;
 
 type DayEvent = CalendarEvent | {
   id: string;
@@ -49,7 +54,7 @@ function eventTitle(event: DayEvent, locale: string, messages: Messages) {
     case "school":
     case "moodle": return event.title;
     case "holiday":
-      return ["zh", "yue"].includes(new Intl.Locale(locale).language)
+      return courseLanguage(locale) === "zh"
         ? event.nameZh || event.nameEn : event.nameEn || event.nameZh;
     case "semester":
       return messages[event.boundary === "start" ? "calendar_semester_start" : "calendar_semester_end"]
@@ -65,11 +70,7 @@ function dayKey(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-interface CalendarPageProps extends SchoolPageProps {
-  onOpenAssignment: (id: number) => void;
-}
-
-function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studentId">) {
+function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const { locale, messages } = useLocalization();
   const today = taipeiDate(new Date());
   const [selected, setSelected] = useState(today);
@@ -80,26 +81,34 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
   const [assignmentError, setAssignmentError] = useState<AssignmentError>();
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const refreshMoodle = useCallback((refreshing = refreshAssignments()) => {
+    setAssignmentError(undefined);
+    return refreshing.then((result) => {
+      const next = result.snapshot;
+      if (next) {
+        setAssignments((previous) => "error" in result && result.error === "unreachable"
+          ? previous ?? next : next);
+      }
+      if ("error" in result) setAssignmentError(result.error);
+    }, () => setAssignmentError("unavailable"));
+  }, []);
+  // Refreshes the calendar and Moodle deadlines, or shows the ones a global refresh started.
+  const refresh = useCallback(async (started?: GlobalRefresh) => {
     setLoading(true);
     setError(undefined);
-    setAssignmentError(undefined);
     await Promise.all([
-      window.tigerDuck.refreshCalendar().then((result) => {
+      (started?.calendar ?? window.tigerDuck.refreshCalendar()).then((result) => {
         if (result.ok) setSnapshot(result.snapshot);
         else setError(result.error);
       }, () => setError("unavailable")),
-      window.tigerDuck.refreshAssignments().then((result) => {
-        const next = result.snapshot;
-        if (next) {
-          setAssignments((previous) => "error" in result && result.error === "unreachable"
-            ? previous ?? next : next);
-        }
-        if ("error" in result) setAssignmentError(result.error);
-      }, () => setAssignmentError("unavailable")),
+      refreshMoodle(started?.assignments),
     ]);
     setLoading(false);
-  }, []);
+  }, [refreshMoodle]);
+  useGlobalRefresh(useCallback((started) => void refresh(started), [refresh]));
+  useWindowReturn(useCallback(() => {
+    if (assignmentsDueOnReturn()) void refreshMoodle();
+  }, [refreshMoodle]));
   useEffect(() => {
     let mounted = true;
     void Promise.all([
@@ -113,6 +122,19 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
     });
     return () => { mounted = false; };
   }, [refresh]);
+  useEffect(() => {
+    const changeMonth = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.defaultPrevented) return;
+      const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const target = event.target;
+      if (offset === undefined || (target instanceof HTMLElement
+        && (target.isContentEditable || target.matches("input, textarea, select")))) return;
+      event.preventDefault();
+      setMonth((current) => monthDate(current, offset));
+    };
+    window.addEventListener("keydown", changeMonth);
+    return () => window.removeEventListener("keydown", changeMonth);
+  }, []);
 
   const monthFormat = new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "long", calendar: "gregory", timeZone: "UTC",
@@ -127,24 +149,15 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
   const eventsOn = (date: string) => events.filter(({ start, end }) => start <= date && date <= end);
   const dayEvents = eventsOn(selected);
   const monthTitle = monthFormat.format(month);
-  const offline = error === "offline" || assignmentError === "unreachable";
   const failed = error !== undefined || assignmentError !== undefined;
-  const lastUpdatedAt = [snapshot?.lastUpdatedAt, assignments?.lastUpdatedAt].filter(Boolean).sort()[0] ?? undefined;
 
   return (
     <div className="calendar-page">
       <div className="calendar-toolbar">
-        {offline && <NoNetworkNotice />}
-        <button type="button" onClick={() => {
+        <button type="button" title={messages.desktop_action_jump_to_today} onClick={() => {
           setSelected(today);
           setMonth(monthDate(new Date(today)));
         }}>{messages.calendar_today}</button>
-        <SyncControls
-          lastUpdatedAt={lastUpdatedAt}
-          isRefreshing={loading}
-          failed={failed}
-          onRefresh={() => void refresh()}
-        />
       </div>
       {error === "unavailable" && (
         <p className="calendar-error" role="alert">
@@ -181,7 +194,8 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
             const date = monthDate(month, 0, index + 1);
             const key = dayKey(date);
             const dayItems = eventsOn(key);
-            const sourceMarkers = new Set(dayItems.map((event) => event.source));
+            const sourceMarkers = markerOrder
+              .filter((source) => dayItems.some((event) => event.source === source)).slice(0, 3);
             const label = messages.a11y_calendar_day.replace(/%1\$[@s]|%2\$(?:ll)?d/g, (placeholder) =>
               placeholder.startsWith("%1") ? dayFormat.format(date) : numbers.format(dayItems.length));
             return (
@@ -190,7 +204,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
                 onClick={() => setSelected(key)}>
                 {numbers.format(index + 1)}
                 <span className="calendar-day-markers" aria-hidden="true">
-                  {[...sourceMarkers].map((source) => <span className="calendar-marker" key={source} data-source={source} />)}
+                  {sourceMarkers.map((source) => <span className="calendar-marker" key={source} data-source={source} />)}
                 </span>
               </button>
             );
@@ -217,7 +231,8 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
               return (
                 <li key={event.id}>
                   {event.source === "moodle" ? (
-                    <button type="button" className="calendar-event" onClick={() => onOpenAssignment(event.assignmentId)}>
+                    <button type="button" className="calendar-event"
+                      onClick={() => void window.tigerDuck.openAssignmentInMoodle(event.assignmentId).catch(() => {})}>
                       {content}
                     </button>
                   ) : <div className="calendar-event">{content}</div>}
@@ -231,7 +246,7 @@ function Calendar({ onLogin, onOpenAssignment }: Omit<CalendarPageProps, "studen
   );
 }
 
-export function CalendarPage({ studentId, onLogin, onOpenAssignment }: CalendarPageProps) {
-  if (studentId) return <Calendar key={studentId} onLogin={onLogin} onOpenAssignment={onOpenAssignment} />;
+export function CalendarPage({ studentId, onLogin }: SchoolPageProps) {
+  if (studentId) return <Calendar key={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
 }

@@ -2,7 +2,7 @@ import { app } from "electron";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { developmentLocale, systemLanguage, type Localization, type Messages } from "../shared/localization.mjs";
+import { systemFallbackLocale, systemLanguage, type Localization, type Messages } from "../shared/localization.mjs";
 
 function localeCandidates(preferred: string): string[] {
   let locale: Intl.Locale;
@@ -33,7 +33,7 @@ function resolveSystemLocale(catalogs: Map<string, Messages>): string {
       if (catalogs.has(locale)) return locale;
     }
   }
-  return developmentLocale;
+  return systemFallbackLocale;
 }
 
 export class AppLocalization {

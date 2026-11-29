@@ -4,17 +4,26 @@ import { version } from "../package.json";
 import { expect, skipStartupLogin, test } from "./fixtures/electron";
 import { test as networkTest } from "./fixtures/network";
 
-networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
+networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) => {
   const messages = await page.evaluate(async () => (await window.tigerDuck.getLocalization()).messages);
   await skipStartupLogin(page, messages.onboarding_skip_for_now);
-  const settings = messages.feature_settings;
-  await page.getByRole("button", { name: settings, exact: true }).click();
-  await expect(page.getByText(version, { exact: true })).toBeVisible();
+  const opened = desktop.waitForEvent("window");
+  await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
+  const settings = await opened;
+  await settings.getByRole("tab", { name: messages.settings_section_about, exact: true }).click();
+  // The About tab shows the version once, in the Mac app's "Version x" line.
+  const versionLine = messages.desktop_about_version_value.replace("%1$s", () => version);
+  await expect(settings.getByText(versionLine, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
+      "answerTlsPinPrompt",
+      "confirmBackendEndpointChange",
+      "deletesUnsyncedData",
       "getAppVersion",
+      "getAssignmentMarkConflict",
       "getAssignmentPersonalMarks",
       "getAssignmentSemester",
+      "getBackendEndpoint",
       "getBulletin",
       "getBulletinTaxonomy",
       "getCachedAssignments",
@@ -24,26 +33,49 @@ networkTest("設定透過桌面介面顯示版本", async ({ page }) => {
       "getCachedCourseChanges",
       "getCachedTimetable",
       "getCourseOverrides",
+      "getDeviceSettings",
+      "getLicenses",
       "getLocalization",
       "getReadBulletinIds",
       "getSchoolStudentId",
+      "getSyncStatus",
       "getTigerSyncConflict",
       "getTigerSyncPreferences",
+      "getTlsPinPrompt",
+      "getUpdateRequired",
       "listBulletins",
       "onAssignmentMarksSynced",
       "onCoursesSynced",
-      "openAssignmentAttachment",
+      "onDeviceSettingsChanged",
+      "onLocalizationChanged",
+      "onSchoolAccountChanged",
+      "onSyncStatusChanged",
+      "onTlsPinPromptChanged",
+      "onUpdateRequired",
+      "openAboutLink",
       "openAssignmentInMoodle",
+      "openBulletinLink",
       "openBulletinSource",
+      "openLicenseWebsite",
+      "openLicensesWindow",
+      "openServerStatus",
+      "openSettingsWindow",
+      "openTigerDuckWebsite",
       "refreshAssignments",
       "refreshCalendar",
       "refreshCourseChanges",
       "refreshTimetable",
+      "requestTigerSync",
+      "resetBackendEndpoint",
+      "resolveAssignmentMarkConflict",
       "resolveTigerSyncConflict",
+      "saveBackendEndpoint",
       "saveCourseOverride",
       "setAppLanguage",
       "setAssignmentPersonalMark",
       "setBulletinsRead",
+      "setDeviceSetting",
+      "setScreenCaptureProtected",
       "setTigerSyncPreferences",
       "signInToSchool",
       "signOut",

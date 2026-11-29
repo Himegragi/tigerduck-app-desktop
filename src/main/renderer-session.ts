@@ -1,17 +1,23 @@
 import { protocol, session } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { desktopPages as pages, type DesktopPage } from "../shared/desktop-pages";
 
 const scheme = "tigerduck";
 const origin = `${scheme}://desktop`;
-export const rendererUrl = `${origin}/index.html`;
+
+export type { DesktopPage };
+
+export function desktopPageUrl(page: DesktopPage) {
+  return `${origin}/${pages[page]}`;
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme, privileges: { standard: true, secure: true } },
 ]);
 
-const assets = new Map([
-  [rendererUrl, { file: "index.html", contentType: "text/html; charset=utf-8" }],
+const assets = new Map<string, { file: string; contentType: string }>([
+  ...Object.values(pages).map((page) => [`${origin}/${page}`, { file: "index.html", contentType: "text/html; charset=utf-8" }] as const),
   [`${origin}/index.js`, { file: "index.js", contentType: "text/javascript; charset=utf-8" }],
   [`${origin}/index.css`, { file: "index.css", contentType: "text/css; charset=utf-8" }],
 ]);

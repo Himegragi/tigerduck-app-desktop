@@ -1,85 +1,35 @@
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
-import type { RequestListener } from "node:http";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
-const courseNo = "CS1234567";
-const semester = "1232";
 const offlineMessage = "Unable to connect. Please check your network connection.";
 
 test.beforeEach(({ backendHandler }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 });
 
-function fakeTimetable(
-  courseName: string,
-  options: { term?: string; closed?: boolean; overlap?: boolean; selectionCookie?: string } = {},
-): RequestListener {
-  const term = options.term ?? semester;
-  const overlappingCourse = "CS2345678";
-  const selectionCookie = options.selectionCookie ?? "selection=yes";
-  const login = fakeSchoolLogin();
-  return async (request, response) => {
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (path === "/course-callback") {
-      response.setHeader("Set-Cookie", `${selectionCookie}; Path=/; Secure; HttpOnly`);
-    }
-    if (path === "/ChooseList/D01/D01") {
-      if (request.headers.cookie !== selectionCookie) {
-        return response.writeHead(302, {
-          location: "https://ssoam2.ntust.edu.tw/account/login?service=courses",
-        }).end();
-      }
-      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
-        <table><tr><th>Course number</th></tr>
-        <tr><td>${courseNo}</td><td>Selected</td></tr>
-        ${options.overlap ? `<tr><td>${overlappingCourse}</td><td>Selected</td></tr>` : ""}
-        </table>
-      `);
-    }
-    if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
-        { Semester: "1241", LoginEnable: false },
-        { Semester: "unrecognized", LoginEnable: true },
-        { Semester: term, LoginEnable: !options.closed },
-        { Semester: "1222", LoginEnable: !options.closed },
-      ]));
-    }
-    if (path === "/QueryCourse/api//courses" && request.method === "POST") {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
-      if (options.overlap && body.CourseNo === overlappingCourse) {
-        return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
-          { Semester: term, CourseNo: overlappingCourse, CourseName: "Networks", Node: "M2", ClassRoomNo: "TR-101" },
-        ]));
-      }
-      if (request.headers["content-type"] !== "application/json" ||
-          body.Semester !== term || body.CourseNo !== courseNo || body.Language !== "en" ||
-          body.OnleyNTUST !== 0) {
-        return response.writeHead(400).end();
-      }
-      const rows = [
-        { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
-        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
-        { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
-      ];
-      return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
-    }
-    return login(request, response);
-  };
+async function signIn(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openClassTable(page);
 }
 
-async function signIn(page: Page) {
-  const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-  await dialog.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await dialog.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+async function openClassTable(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+}
+
+/** Like the Mac app, "no network" shows in the status dot's details. */
+async function expectOffline(page: Page) {
+  await page.getByRole("button", { name: "Sync status" }).click();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
 }
 
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
@@ -111,7 +61,7 @@ test("refreshing the timetable after course selection expires signs in again and
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(await loginScreen(page)).toHaveCount(0);
   }, testInfo, {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
@@ -137,13 +87,13 @@ test("an expired timetable prompts for the school password again when the keysto
     await expect(cachedCourse).toBeVisible();
     await prompt.getByRole("button", { name: "Sign in again", exact: true }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Sign in to school system" });
-    await expect(dialog.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
-    const password = dialog.getByLabel("Password", { exact: true });
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    const password = login.getByLabel("Password", { exact: true });
     await expect(password).toBeFocused();
     await expect(password).toHaveValue("");
     await password.fill(fakePassword);
-    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    await login.getByRole("button", { name: "Sign in", exact: true }).click();
 
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(prompt).toHaveCount(0);
@@ -165,9 +115,8 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await expect(table.getByText("Software Engineering").first()).toBeVisible();
   const status = page.getByRole("button", { name: "Sync status" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const oldAge = page.getByText("2 min ago", { exact: true });
-  await expect(status).toHaveAccessibleDescription("OK");
-  await page.clock.setFixedTime(Date.now() + 150_000);
+  const offline = page.getByText(offlineMessage, { exact: true });
+  await expect(refresh).toBeEnabled();
 
   let failRosterRequest: (() => void) | undefined;
   const live = schoolHandler.respond;
@@ -178,31 +127,28 @@ test("the saved timetable stays visible during an offline refresh and can be ref
     }
     return live(request, response);
   };
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Announcements", exact: true }).click();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   try {
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
     await expect(table.getByText("Software Engineering").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
-    await status.click();
-    await expect(oldAge).toBeVisible();
+    await expect(status).toHaveAccessibleDescription("Syncing…");
   } finally {
     failRosterRequest?.();
   }
-  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
   await expect(status).toHaveAccessibleDescription("Failed");
-  await expect(oldAge).toBeVisible();
+  await status.click();
+  await expect(offline).toBeVisible();
+  await expect(table.getByText("Software Engineering").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
-  await page.clock.setFixedTime(new Date());
   await refresh.click();
   await expect(table.getByText("Distributed Systems").first()).toBeVisible();
-  await expect(status).toHaveAccessibleDescription("OK");
   await status.click();
-  await expect(page.getByText("Just now", { exact: true })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("Last updated", { exact: true })).toBeVisible();
+  await expect(offline).toHaveCount(0);
 });
 
 test("without an open or remembered selection term, the latest started academic term supplies the roster term", async ({
@@ -250,31 +196,27 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+    await openClassTable(page);
+    await expectOffline(page);
     await expect(getCourse(page)).toBeVisible();
   }, testInfo, options);
 });
 
-test("signing out clears the timetable and its last successful update", async ({ page, schoolHandler }) => {
+test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
   await signIn(page);
-  const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await expect(page.getByText("Software Engineering").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOutInSettings(desktop, page);
   schoolHandler.respond = (request, response) => {
     if (request.url === "/ChooseList/D01/D01") return request.destroy();
     return live(request, response);
   };
 
   await signIn(page);
-  await expect(page.getByRole("alert")).toHaveText(offlineMessage);
+  await expectOffline(page);
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
-  await status.click();
-  await expect(page.getByText("Never updated", { exact: true })).toBeVisible();
 });
 
 test("the upcoming cancelled class stays on the timetable without its room", async ({
@@ -300,6 +242,31 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   await expect(monday).not.toContainText("IB-301");
   await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
     .toContainText("TR-202");
+});
+
+test("returning to the window shows a class cancelled in the meantime", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  let changes: unknown[] = [];
+  const requests: { at: number }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    requests.push({ at: Date.now() });
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, changes }));
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await signIn(page);
+  const monday = page.getByRole("table", { name: "Class table" })
+    .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
+  await expect(monday).toContainText("IB-301");
+  // A refresh shares a course-change request still in flight, so let the sign-in request finish first.
+  await quiet(requests);
+
+  changes = [{ id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] }];
+  await switchAwayAndBack(page);
+  await expect(monday).toContainText("Cancelled");
+  await expect(monday).not.toContainText("IB-301");
 });
 
 test("the timetable resolves overlapping room, time, assessment, online and note changes for the next Taipei occurrence", async ({
@@ -529,14 +496,17 @@ test("course customizations survive an offline relaunch and are cleared on sign-
   schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+    await openClassTable(page);
+    await expectOffline(page);
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
 
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    // The edits never reached TigerSync, so Sign out asks before deleting them.
+    const settings = await signOutInSettings(desktop, page);
+    await settings.getByRole("alertdialog", { name: "Sign out", exact: true })
+      .getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(await loginScreen(page)).toBeVisible();
     await expect(stat(desktopProfilePath(testInfo, "school-credentials.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
     schoolHandler.respond = live;
@@ -641,7 +611,7 @@ test("TigerSync uploads school meetings and reconciles independent course edits"
 });
 
 test("TigerSync stops both directions while off and checks conflicts after a stale revision", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   const courseKey = "client:1232:CS1234567";
@@ -678,17 +648,16 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /^Shared Name/ }).first()).toBeVisible();
   await expect.poll(() => syncRequests).toContain("POST /v4/sync/courses/upload");
-  const settings = page.getByRole("button", { name: "Settings", exact: true });
-  await settings.click();
-  const master = page.getByRole("switch", { name: "Sync course information" });
+  const settings = await openSettings(desktop, page, "tigersync");
+  const master = settings.getByRole("switch", { name: "Sync course information" });
   await expect(master).toBeChecked();
-  const allCourses = page.getByRole("switch", { name: "All courses" });
-  const names = page.getByRole("switch", { name: "Custom course names" });
-  const colors = page.getByRole("switch", { name: "Course colours" });
+  const allCourses = settings.getByRole("switch", { name: "All courses" });
+  const names = settings.getByRole("switch", { name: "Custom course names" });
+  const colors = settings.getByRole("switch", { name: "Course colours" });
   await expect(allCourses).toBeChecked();
   await expect(names).toBeChecked();
   await expect(colors).toBeChecked();
-  await expect(page.getByRole("switch", { name: "Assignments", exact: true })).toBeChecked();
+  await expect(settings.getByRole("switch", { name: "Assignments", exact: true })).toBeChecked();
   await master.click();
   await expect.poll(() => preferences.at(-1)).toMatchObject({ cloud_sync_enabled: false });
   const before = syncRequests.length;
@@ -704,23 +673,26 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await expect(table.getByRole("button", { name: /^Local While Off/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-  await settings.click();
+  await openSettings(desktop, page, "tigersync");
   await expect(master).not.toBeChecked();
   expect(syncRequests).toHaveLength(before);
 
   await master.click();
   await expect.poll(() => syncRequests).toContain("GET /v4/sync?since_revision=1&limit=100");
   await expect.poll(() => syncRequests.slice(before)).toContain("GET /v4/sync/full");
-  await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Sync was re-enabled and your local data differs from the server: Custom names: different on server",
+  );
   expect(syncRequests.some((path) => path.startsWith("PATCH /v4/sync"))).toBe(false);
-  await page.getByRole("button", { name: "Use Server", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
 });
 
 test("Use Local resets the term and reuploads school courses without creating hides", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   let remoteOnly = false;
@@ -759,14 +731,19 @@ test("Use Local resets the term and reuploads school courses without creating hi
   });
   await signIn(page);
   await expect.poll(() => uploads.length).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const master = page.getByRole("switch", { name: "Sync course information" });
+  const settings = await openSettings(desktop, page, "tigersync");
+  const master = settings.getByRole("switch", { name: "Sync course information" });
   await master.click();
   await expect(master).not.toBeChecked();
   remoteOnly = true;
   const uploadsBefore = uploads.length;
   await master.click();
-  await page.getByRole("button", { name: "Use Local", exact: true }).click();
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Sync was re-enabled and your local data differs from the server: Courses: 1 server-only",
+  );
+  await conflict.getByRole("button", { name: "Use Local", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await expect.poll(() => uploads.length).toBeGreaterThan(uploadsBefore);
   expect(mutations).toEqual(["/v4/sync/courses?semester=1232&age_ms=0"]);
   expect(uploads.at(-1)).toMatchObject({

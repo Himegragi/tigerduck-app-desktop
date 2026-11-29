@@ -1,9 +1,13 @@
 import type { RequestListener, ServerResponse } from "node:http";
-import type { Page } from "@playwright/test";
-import { skipStartupLogin, withDesktop } from "./fixtures/electron";
+import type { ElectronApplication, Page } from "@playwright/test";
+import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -17,7 +21,6 @@ const assignmentSchool = fakeAssignmentSchool({
   enrollmentTerm: "1152",
   rosterCourse: "CS100001",
   graphDueAt: Date.parse("2027-02-04T18:00:00Z") / 1000,
-  graphIntro: "<p>Show each step of the traversal.</p>",
 });
 
 const schoolCalendar: RequestListener = (request, response) => {
@@ -43,6 +46,13 @@ const schoolCalendar: RequestListener = (request, response) => {
       "DTEND:20270205T020000Z", "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n"));
+    return;
+  }
+  // The class table, which the calendar's status dot also covers.
+  if (request.url === "/QueryCourse/api//courses") {
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+      { CourseNo: "CS100001", Semester: "1152", CourseName: "Algorithms", Node: "M1", ClassRoomNo: "TR-501" },
+    ]));
     return;
   }
   void assignmentSchool(request, response);
@@ -71,15 +81,34 @@ function holidayFeed(name = holiday): RequestListener {
   };
 }
 
+/** Replaces the system browser so the test sees which pages the app hands to it. */
+async function recordOpenedUrls(desktop: ElectronApplication) {
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedUrls", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+}
+
+function openedUrls(desktop: ElectronApplication) {
+  return desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls") as string[]);
+}
+
 async function openCalendar(page: Page) {
   await page.clock.setFixedTime(new Date("2027-01-15T02:00:00Z"));
   await skipStartupLogin(page, "Skip for now");
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  const login = page.getByRole("dialog");
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInToSchool(page);
+}
+
+const offlineMessage = "Unable to connect. Please check your network connection.";
+
+/** Like the Mac app, "no network" shows in the status dot's details. */
+async function expectOffline(page: Page) {
+  await page.getByRole("button", { name: "Sync status" }).click();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
 }
 
 test("the calendar shows school events and holidays on their Taipei dates", async ({
@@ -114,11 +143,12 @@ test("the calendar shows school events and holidays on their Taipei dates", asyn
   await expect(page.getByRole("button", { name: /January 15, 2027/, pressed: true })).toBeVisible();
 });
 
-test("a Moodle deadline marks its Taipei date and opens the matching assignment", async ({
-  page, schoolHandler, backendHandler,
+test("a Moodle deadline marks its Taipei date and opens its Moodle assignment page in the browser", async ({
+  desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
+  await recordOpenedUrls(desktop);
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
@@ -134,40 +164,70 @@ test("a Moodle deadline marks its Taipei date and opens the matching assignment"
   await expect(deadline).toContainText("Moodle");
   await deadline.click();
 
-  await expect(page.getByRole("heading", { name: "Assignments", exact: true })).toBeVisible();
-  const row = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  await expect(row).toBeFocused();
-  await expect(row.getByRole("article", { name: "Graph traversal" }))
-    .toContainText("Show each step of the traversal.");
-  await expect(row.getByRole("button", { name: "Mark complete", exact: true })).toBeVisible();
+  await expect.poll(() => openedUrls(desktop)).toEqual([`${schoolOrigin}/mod/assign/view.php?id=1011`]);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calendar");
+  await expect(deadline).toBeVisible();
 });
 
-test("a cached deadline stays openable when Moodle is offline", async ({
+test("a day with four kinds of events shows only the first three dots in the Mac order", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeEmptyTigerSync({}, (request, response) => {
+    if (request.url !== "/v4/calendar/semesters") return academicCalendar(request, response);
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      revision: 1,
+      semesters: [{ code: "1152", start: "2027-02-05", end: "2027-07-31" }],
+      holidays: [{ id: 1, name_zh: "校園假日", name_en: holiday, start: "2027-02-04", end: "2027-02-05" }],
+    }));
+  });
+  await openCalendar(page);
+
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  const busyDay = page.getByRole("button", { name: /February 5, 2027/ });
+  await busyDay.click();
+  const events = page.getByRole("region", { name: /February 5, 2027/ }).getByRole("listitem");
+  await expect(events).toHaveCount(4);
+  for (const kind of ["Moodle", "School", "Holiday", "Semester"]) {
+    await expect(events.filter({ hasText: kind })).toHaveCount(1);
+  }
+
+  const dots = busyDay.locator(".calendar-marker");
+  await expect(dots).toHaveCount(3);
+  for (const [index, kind] of ["Moodle", "School", "Holiday"].entries()) {
+    const colour = await events.filter({ hasText: kind }).locator(".calendar-marker")
+      .evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    await expect(dots.nth(index)).toHaveCSS("background-color", colour);
+  }
+});
+
+test("a cached deadline still opens its Moodle assignment page when Moodle is offline", async ({
+  desktop, page, schoolHandler, backendHandler, schoolOrigin,
+}) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
+  await recordOpenedUrls(desktop);
   await openCalendar(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
 
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Announcements", exact: true }).click();
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await page.getByRole("button", { name: "Calendar", exact: true }).click();
 
-  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expectOffline(page);
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 5, 2027/ }).click();
   await expect(page.getByText(timedEvent)).toBeVisible();
   await page.getByRole("button", { name: /Graph traversal/ }).click();
-  await expect(page.getByRole("article", { name: "Graph traversal" }))
-    .toContainText("Show each step of the traversal.");
+  await expect.poll(() => openedUrls(desktop)).toEqual([`${schoolOrigin}/mod/assign/view.php?id=1011`]);
 });
 
 test("the calendar restores saved public events and keeps them offline", async ({
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   const options = {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
@@ -180,19 +240,21 @@ test("the calendar restores saved public events and keeps them offline", async (
     await page.getByRole("button", { name: "Next month" }).click();
     await page.getByRole("button", { name: /February 4, 2027/ }).click();
     await expect(page.getByText(schoolEvent)).toBeVisible();
-    const status = page.getByRole("button", { name: "Sync status" });
-    await expect(status).toHaveAccessibleDescription("OK");
-    await page.clock.setFixedTime(new Date());
-    await status.click();
-    await expect(page.getByText("Just now", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
   }, testInfo, options);
 
   const pending = new Set<ServerResponse>();
   let offline = false;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  const unreachable: RequestListener = (request, response) => {
     if (offline) request.socket.destroy();
     else pending.add(response);
-  });
+  };
+  backendHandler.respond = withFakeTigerDuckLogin(unreachable);
+  // Course selection is out of reach too, so the class table fails along with TigerSync.
+  schoolHandler.respond = (request, response) => {
+    if (/^\/(ChooseList|QueryCourse)\//.test(request.url ?? "")) unreachable(request, response);
+    else schoolCalendar(request, response);
+  };
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
@@ -200,34 +262,32 @@ test("the calendar restores saved public events and keeps them offline", async (
       await page.getByRole("button", { name: "Calendar", exact: true }).click();
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("button", { name: /February 4, 2027/ }).click();
-      await page.clock.setFixedTime(Date.now() + 150_000);
       const status = page.getByRole("button", { name: "Sync status" });
       const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-      const notice = page.getByRole("alert");
-      const oldAge = page.getByText("2 min ago", { exact: true });
+      const notice = page.getByText(offlineMessage, { exact: true });
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await expect(page.getByText(holiday)).toBeVisible();
       await expect(refresh).toBeDisabled();
-      await status.click();
-      await expect(oldAge).toBeVisible();
+      await expect(status).toHaveAccessibleDescription("Syncing…");
 
       offline = true;
       for (const response of pending) response.destroy();
-      await expect(notice).toHaveText("Unable to connect. Please check your network connection.");
       await expect(refresh).toBeEnabled();
       await expect(status).toHaveAccessibleDescription("Failed");
+      await status.click();
+      await expect(notice).toBeVisible();
       await expect(page.getByText(schoolEvent)).toBeVisible();
-      await expect(oldAge).toBeVisible();
       await page.keyboard.press("Escape");
 
-      backendHandler.respond = holidayFeed("Rescheduled campus holiday");
-      await page.clock.setFixedTime(new Date());
+      // Refresh updates everything, so once every server answers again the dot is back to OK.
+      backendHandler.respond = fakeEmptyTigerSync({}, holidayFeed("Rescheduled campus holiday"));
+      schoolHandler.respond = schoolCalendar;
       await refresh.click();
-      await expect(notice).toHaveCount(0);
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
+      await expect(refresh).toBeEnabled();
       await expect(status).toHaveAccessibleDescription("OK");
       await status.click();
-      await expect(page.getByText("Just now", { exact: true })).toBeVisible();
+      await expect(notice).toHaveCount(0);
     }, testInfo, options);
   } finally {
     for (const response of pending) response.destroy();
@@ -235,10 +295,10 @@ test("the calendar restores saved public events and keeps them offline", async (
 });
 
 test("signing out preserves the public calendar and clears Moodle deadlines", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = schoolCalendar;
-  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await openCalendar(page);
   const status = page.getByRole("button", { name: "Sync status" });
   await expect(status).toHaveAccessibleDescription("OK");
@@ -261,9 +321,8 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   const pendingRefresh = page.evaluate(() => window.tigerDuck.refreshCalendar());
   try {
     await requested.promise;
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Sign in to school system" })).toBeVisible();
+    await signOutInSettings(desktop, page);
+    await expect(await loginScreen(page)).toBeVisible();
   } finally {
     release.resolve();
     // Wait for the old session's response before testing the new session's offline state.
@@ -273,14 +332,90 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   backendHandler.respond = withFakeTigerDuckLogin((request) => request.destroy());
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
   await openCalendar(page);
-  await expect(page.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expectOffline(page);
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toBeVisible();
   await expect(page.getByText(holiday)).toBeVisible();
   await dueDay.click();
   await expect(deadline).toHaveCount(0);
-  await status.click();
-  await expect(page.getByText("Never updated", { exact: true })).toHaveCount(0);
+});
+
+test("Moodle expiry asks for the school password again when the keystore is unavailable", async ({
+  backendHandler, backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = schoolCalendar;
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openCalendar(page);
+    await page.getByRole("button", { name: "Next month" }).click();
+    const deadline = page.getByRole("button", { name: /Graph traversal/ });
+    await page.getByRole("button", { name: /February 5, 2027/ }).click();
+    await expect(deadline).toBeVisible();
+
+    const moodle = fakeAssignmentSchool({
+      selectionTerm: "1152", enrollmentTerm: "1152", rosterCourse: "CS100001",
+      graphDueAt: Date.parse("2027-02-05T18:00:00Z") / 1000,
+      webserviceToken: "fixture-replacement-token",
+    });
+    // Moodle now only accepts the token a fresh school sign-in hands out.
+    schoolHandler.respond = (request, response) => request.url === calendarPage || request.url === calendarFile
+      ? schoolCalendar(request, response) : moodle(request, response);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+    const signInAgain = prompt.getByRole("button", { name: "Sign in again", exact: true });
+    await signInAgain.click();
+
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("Student ID", { exact: true })).toHaveValue(fakeStudentId);
+    await login.getByLabel("Password", { exact: true }).fill(fakePassword);
+    await login.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(login).toHaveCount(0);
+    await page.getByRole("button", { name: "Next month" }).click();
+    await page.getByRole("button", { name: /February 6, 2027/ }).click();
+    await expect(deadline).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "unavailable",
+  });
+});
+
+test("returning to the calendar refreshes Moodle deadlines at most once a minute", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodleRequests: { at: number }[] = [];
+  let moodle = assignmentSchool;
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return schoolCalendar(request, response);
+    moodleRequests.push({ at: Date.now() });
+    return moodle(request, response);
+  };
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  await openCalendar(page);
+  await page.getByRole("button", { name: "Next month" }).click();
+  const deadline = page.getByRole("button", { name: /Graph traversal/ });
+  await page.getByRole("button", { name: /February 5, 2027/ }).click();
+  await expect(deadline).toBeVisible();
+  await quiet(moodleRequests);
+  const fetched = moodleRequests.length;
+
+  moodle = fakeAssignmentSchool({
+    selectionTerm: "1152", enrollmentTerm: "1152", rosterCourse: "CS100001",
+    graphDueAt: Date.parse("2027-02-05T18:00:00Z") / 1000,
+  });
+  await page.clock.setFixedTime(new Date("2027-01-15T02:00:30Z"));
+  await switchAwayAndBack(page);
+  await quiet(moodleRequests);
+  expect(moodleRequests).toHaveLength(fetched);
+
+  await page.clock.setFixedTime(new Date("2027-01-15T02:01:00Z"));
+  await switchAwayAndBack(page);
+  await expect(deadline).toHaveCount(0);
+  await page.getByRole("button", { name: /February 6, 2027/ }).click();
+  await expect(deadline).toBeVisible();
 });

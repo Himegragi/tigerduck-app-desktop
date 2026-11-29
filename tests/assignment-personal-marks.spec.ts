@@ -4,28 +4,28 @@ import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
 import { IPC_CHANNELS } from "../src/shared/desktop-api";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import {
+  assignmentFilter, assignmentRow, assignmentTitles, chooseAssignmentMenuEntry, expectAssignmentMenu, revisitHome,
+  upcomingAssignments,
+} from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openSettings, signOutButton } from "./fixtures/settings";
+import { signInToSchool } from "./fixtures/sign-in";
+
+// The personal-mark store and its TigerSync exchange, driven from Home's assignment list.
 
 test.use({ systemLanguages: ["en-US"] });
 
-const markAction = (row: ReturnType<Page["getByRole"]>, mark: "" | "archived" | "locally_completed") =>
-  row.getByRole("button", {
-    name: { "": "Mark complete", archived: "Undo ignore", locally_completed: "Undo mark as complete" }[mark],
-    exact: true,
-  });
+const unmarked = ["Open in Moodle", "Mark complete", "Ignore"];
+const completed = ["Open in Moodle", "Undo mark as complete"];
+const ignored = ["Open in Moodle", "Undo ignore"];
+const openOnly = ["Open in Moodle"];
 
-const assignmentFilter = (page: Page, name: "All" | "Ignored" | "Incomplete") =>
-  page.getByRole("group", { name: "Assignment filter" }).getByRole("button", { name, exact: true });
-
-async function signInAndOpenAssignments(page: Page, showAll = true) {
-  const login = page.getByRole("dialog", { name: "Sign in to school system" });
-  await login.getByLabel("Student ID", { exact: true }).fill(fakeStudentId);
-  await login.getByLabel("Password", { exact: true }).fill(fakePassword);
-  await login.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
-  if (showAll) await assignmentFilter(page, "All").click();
+async function signInAndShowAll(page: Page) {
+  await signInToSchool(page);
+  await assignmentFilter(page, "All").click();
 }
 
 test("TigerSync exchanges personal marks and leaves formal Moodle status intact", async ({
@@ -73,16 +73,14 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
     if (rejectEdit) return reply(200, { local_status: "archived", applied: false, local_status_hlc: 200 });
     return reply(200, { local_status: body.local_status, applied: true, local_status_hlc: 100 });
   });
-  await signInAndOpenAssignments(page);
+  await signInAndShowAll(page);
 
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  await expect(markAction(graph, "")).toHaveAccessibleDescription("Graph traversal");
-  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-  await expect(report.getByText("Submitted", { exact: true })).toBeVisible();
-  await expect(report.getByRole("button", { name: /^(Mark complete|Ignore|Undo)/ })).toHaveCount(0);
+  // The phone's mark on submitted work changes nothing: submitted work takes no personal marks.
+  await expect(assignmentRow(page, "Group network report").getByText("Submitted", { exact: true })).toBeVisible();
+  await expectAssignmentMenu(page, "Group network report", openOnly);
+  await expectAssignmentMenu(page, "Graph traversal", unmarked);
 
-  await expect(graph.getByRole("button", { name: "Ignore", exact: true })).toHaveAccessibleDescription("Graph traversal");
-  await markAction(graph, "").click();
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
   await expect.poll(() => sent).toEqual({ local_status: "locally_completed", age_ms: expect.any(Number) });
   expect(uploaded).toEqual([expect.objectContaining({
     moodle_assignment_id: 11,
@@ -90,33 +88,39 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
     moodle_url: "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=1011",
     is_submitted: false,
   })]);
-  await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
-  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
-  await expect(markAction(graph, "locally_completed")).toHaveAccessibleDescription("Graph traversal");
+  await expect(assignmentRow(page, "Graph traversal").getByText("Mark as complete", { exact: true })).toBeVisible();
+  await expect(assignmentRow(page, "Group network report").getByText("Submitted", { exact: true })).toBeVisible();
+  await assignmentFilter(page, "Incomplete").click();
+  await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
+  await assignmentFilter(page, "All").click();
 
-  await markAction(graph, "locally_completed").click();
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Undo mark as complete");
   await expect.poll(() => sent).toEqual({ local_status: "none", age_ms: expect.any(Number) });
-  await expect(markAction(graph, "")).toBeVisible();
+  await expectAssignmentMenu(page, "Graph traversal", unmarked);
 
+  // The server keeps a newer mark from another device instead of this edit.
   rejectEdit = true;
-  await markAction(graph, "").click();
-  await expect(markAction(graph, "archived")).toBeVisible();
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
+  await expectAssignmentMenu(page, "Graph traversal", ignored);
 
   phoneMark = "locally_completed";
   phoneAssignmentId = 11;
   revision++;
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Use Server", exact: true }).click();
-  await page.getByRole("button", { name: "Assignments", exact: true }).click();
+  // The Mac app asks about marks changed on another device on Home.
+  await revisitHome(page);
+  const conflict = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  await expect(conflict).toHaveAccessibleDescription(
+    "Some items differ between this device and the server: • Assignment: Graph traversal Local: Ignored → Server: Completed",
+  );
+  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await expect(conflict).toBeHidden();
   await assignmentFilter(page, "All").click();
-  await expect(markAction(graph, "locally_completed")).toBeVisible();
+  await expectAssignmentMenu(page, "Graph traversal", completed);
 });
 
 for (const keepLocal of [false, true]) {
   test(`assignment sync stays off until re-enabled and applies ${keepLocal ? "Use Local" : "Use Server"}`, async ({
-    page, backendHandler, schoolHandler,
+    desktop, page, backendHandler, schoolHandler,
   }) => {
     schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
     let revision = 1;
@@ -152,73 +156,50 @@ for (const keepLocal of [false, true]) {
       return reply(200, { local_status: body.local_status, applied: true, local_status_hlc: revision });
     });
 
-    await signInAndOpenAssignments(page);
-    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-    await expect(markAction(graph, "archived")).toBeVisible();
-    const settings = page.getByRole("button", { name: "Settings", exact: true });
-    const assignments = page.getByRole("button", { name: "Assignments", exact: true });
-    await settings.click();
-    const syncAssignments = page.getByRole("switch", { name: "Assignments", exact: true });
+    await signInAndShowAll(page);
+    await expectAssignmentMenu(page, "Graph traversal", ignored);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const syncAssignments = settings.getByRole("switch", { name: "Assignments", exact: true });
     await syncAssignments.click();
     await expect.poll(() => reported).toMatchObject({ cloud_sync_enabled: true, sync_assignments: false });
 
     phoneMarks.set(31, "archived");
     revision++;
-    await assignments.click();
+    await revisitHome(page);
     await assignmentFilter(page, "All").click();
-    await markAction(graph, "archived").click();
-    await markAction(graph, "").click();
-    await expect(markAction(graph, "locally_completed")).toBeVisible();
-    await expect(markAction(report, "")).toBeVisible();
-    await settings.click();
+    await chooseAssignmentMenuEntry(page, "Graph traversal", "Undo ignore");
+    await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
+    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Group network report", unmarked);
+    await openSettings(desktop, page, "tigersync");
     await expect(syncAssignments).not.toBeChecked();
     expect(patches).toEqual([]);
 
     await syncAssignments.click();
-    await expect(page.getByText("Assignment status: different on server", { exact: true })).toBeVisible();
+    const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    await expect(conflict).toHaveAccessibleDescription(
+      "Sync was re-enabled and your local data differs from the server: Assignment status: different on server",
+    );
     expect(patches).toEqual([]);
-    await page.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Sync Conflict" })).toBeHidden();
+    await conflict.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
+    await expect(conflict).toBeHidden();
 
     if (keepLocal) {
       await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
     }
-    await assignments.click();
+    await revisitHome(page);
     await assignmentFilter(page, "All").click();
-    await expect(markAction(graph, keepLocal ? "locally_completed" : "archived")).toBeVisible();
-    await expect(markAction(report, keepLocal ? "" : "archived")).toBeVisible();
+    await expectAssignmentMenu(page, "Graph traversal", keepLocal ? completed : ignored);
+    await expectAssignmentMenu(page, "Group network report", keepLocal ? unmarked : ignored);
     if (!keepLocal) expect(patches).toEqual([]);
   });
 }
 
-test("students set and clear a personal completion mark alongside formal Moodle status", async ({
-  page, backendHandler, schoolHandler,
-}) => {
-  backendHandler.respond = fakeTeachingTerm;
-  schoolHandler.respond = fakeAssignmentSchool();
-  await signInAndOpenAssignments(page);
-
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const incomplete = page.getByText("Incomplete assignments (1)", { exact: true });
-  await expect(markAction(graph, "")).toBeVisible();
-  await markAction(graph, "").click();
-  await expect(markAction(graph, "locally_completed")).toBeVisible();
-  await expect(graph.getByText("Submission", { exact: true })).toBeVisible();
-  await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
-  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
-
-  await markAction(graph, "locally_completed").click();
-  await expect(markAction(graph, "")).toBeVisible();
-  await expect(graph.getByText("Not submitted yet", { exact: true })).toBeVisible();
-  await expect(incomplete).toBeVisible();
-});
-
-test("a synced course ignore hides personal mark actions until the course is unignored", async ({
+test("a synced course ignore removes personal marks from the menu until the course is unignored", async ({
   page, backendHandler, schoolHandler,
 }, testInfo) => {
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
-  let ignored = true;
+  let ignoredCourse = true;
   let revision = 1;
   // The pre-upgrade cache knows the revision but has never pulled course ignores.
   const syncPath = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync");
@@ -240,81 +221,31 @@ test("a synced course ignore hides personal mark actions until the course is uni
     if (path === "/v4/sync/full") return reply({
       current_revision: revision,
       courses: [],
-      course_overrides: [{ course_key: "client:1142:CS100001", ignore_assignments: ignored }],
+      course_overrides: [{ course_key: "client:1142:CS100001", ignore_assignments: ignoredCourse }],
       assignments: [],
       assignment_overrides: [],
     });
     return fakeTeachingTerm(request, response);
   });
 
-  await signInAndOpenAssignments(page, false);
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  await expect(markAction(report, "")).toBeVisible();
-  await expect(graph).toBeHidden();
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
+  await expectAssignmentMenu(page, "Group network report", unmarked);
   await assignmentFilter(page, "Ignored").click();
-  await expect(graph.getByText("Ignored", { exact: true })).toBeVisible();
-  await expect(markAction(graph, "")).toBeHidden();
+  await expect(assignmentRow(page, "Graph traversal").getByText("Ignored", { exact: true })).toBeVisible();
+  await expectAssignmentMenu(page, "Graph traversal", openOnly);
   await expect(page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(11, "locally_completed")))
     .rejects.toThrow("Course assignments are ignored");
 
-  ignored = false;
+  ignoredCourse = false;
   revision++;
-  await refresh.click();
+  await revisitHome(page);
   await assignmentFilter(page, "Incomplete").click();
-  await expect(markAction(graph, "")).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+  await expectAssignmentMenu(page, "Graph traversal", unmarked);
 });
 
-test("a failed first course override read leaves ignore-dependent results unconfirmed until Retry", async ({
-  desktop, page, backendHandler, schoolHandler,
-}, testInfo) => {
-  backendHandler.respond = fakeTeachingTerm;
-  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
-  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
-  const file = join(directory, "course-overrides.json");
-  await mkdir(directory, { recursive: true });
-  await writeFile(file, JSON.stringify({
-    data: { owner: accountCacheKey(fakeStudentId), courses: {
-      "client:1142:CS100001": { names: {}, ignoreAssignments: true },
-    } },
-    lastUpdatedAt: new Date().toISOString(),
-  }));
-  await desktop.evaluate((_electron, file) => {
-    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
-    const read = fs.readFile;
-    fs.readFile = ((path: Parameters<typeof read>[0], ...args: unknown[]) => path === file
-      ? Promise.reject(Object.assign(new Error("File is busy"), { code: "EBUSY" }))
-      : Reflect.apply(read, fs, [path, ...args])) as typeof read;
-    Reflect.set(fs, "restoreCourseOverrideRead", () => { fs.readFile = read; });
-  }, file);
-
-  await signInAndOpenAssignments(page, false);
-  await expect(assignmentFilter(page, "Incomplete")).toBeVisible();
-  const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
-  await expect(retry).toBeVisible();
-  const graph = page.getByRole("button", { name: "Graph traversal", exact: true });
-  await expect.soft(graph).toBeHidden({ timeout: 1000 });
-  await expect.soft(page.getByText(/^Incomplete assignments \(/)).toBeHidden({ timeout: 1000 });
-  await assignmentFilter(page, "Ignored").click();
-  await expect.soft(page.getByText("No ignored assignments")).toBeHidden({ timeout: 1000 });
-  await assignmentFilter(page, "All").click();
-  await expect(graph).toBeVisible();
-  const graphRow = page.getByRole("listitem").filter({ has: graph });
-  await expect.soft(graphRow.getByText("Not submitted yet", { exact: true })).toBeHidden({ timeout: 1000 });
-
-  await desktop.evaluate(() => {
-    const fs = process.getBuiltinModule("node:fs/promises")!;
-    Reflect.get(fs, "restoreCourseOverrideRead")();
-  });
-  await retry.click();
-  await expect(graphRow.getByText("Ignored", { exact: true })).toBeVisible();
-  await assignmentFilter(page, "Ignored").click();
-  await expect(graph).toBeVisible();
-  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
-});
-
-test("course override reloads hide actions and preserve ignored assignments on failure", async ({
+test("a failed course override reload keeps ignored assignments ignored until Retry", async ({
   desktop, page, backendHandler, schoolHandler,
 }, testInfo) => {
   backendHandler.respond = fakeTeachingTerm;
@@ -331,24 +262,16 @@ test("course override reloads hide actions and preserve ignored assignments on f
   await mkdir(directory, { recursive: true });
   await saveOverrides(false);
 
-  await signInAndOpenAssignments(page, false);
-  const incomplete = page.getByText("Incomplete assignments (1)", { exact: true });
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-  await expect(incomplete).toBeVisible();
-  await expect(graph).toBeHidden();
-  await expect(markAction(report, "")).toBeVisible();
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
 
   await saveOverrides(true);
-  await desktop.evaluate(({ app, BrowserWindow }, { file, channel }) => {
+  await desktop.evaluate(({ BrowserWindow }, { file, channel }) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
     const read = fs.readFile;
-    const gate = Promise.withResolvers<void>();
-    Reflect.set(app, "releaseCourseOverrides", gate.resolve);
     fs.readFile = (async (path: Parameters<typeof read>[0], ...args: unknown[]) => {
       if (path === file) {
         fs.readFile = read;
-        await gate.promise;
         throw Object.assign(new Error("File is busy"), { code: "EBUSY" });
       }
       return Reflect.apply(read, fs, [path, ...args]);
@@ -356,28 +279,20 @@ test("course override reloads hide actions and preserve ignored assignments on f
     BrowserWindow.getAllWindows()[0].webContents.send(channel);
   }, { file, channel: IPC_CHANNELS.coursesSynced });
 
-  try {
-    await expect.soft(markAction(report, "")).toBeHidden();
-    await expect(incomplete).toBeVisible();
-  } finally {
-    await desktop.evaluate(({ app }) => Reflect.get(app, "releaseCourseOverrides")());
-  }
-  await expect.soft(incomplete).toBeVisible();
-  await expect.soft(graph).toBeHidden();
-  await expect.soft(markAction(report, "")).toBeHidden();
-  const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+  const retry = upcomingAssignments(page).getByRole("alert").getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
+  // Graph traversal's course stays ignored: the failed read does not count as "no ignores".
+  await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
+
   await retry.click();
   await expect(retry).toBeHidden();
-  await expect(page.getByText("Incomplete assignments (0)", { exact: true })).toBeVisible();
-  await expect(graph).toBeHidden();
-  await expect(report).toBeHidden();
+  await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
   await assignmentFilter(page, "Ignored").click();
-  await expect(report.getByText("Ignored", { exact: true })).toBeVisible();
-  await expect(markAction(report, "")).toBeHidden();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+  await expectAssignmentMenu(page, "Group network report", openOnly);
 });
 
-test("a legacy assignment cache applies course ignores and waits for overrides before showing mark actions", async ({
+test("a legacy assignment cache applies course ignores only after the overrides and teaching term load", async ({
   desktop, page, backendHandler, schoolHandler,
 }, testInfo) => {
   const school = fakeAssignmentSchool();
@@ -398,6 +313,7 @@ test("a legacy assignment cache applies course ignores and waits for overrides b
   const overrides = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
   const overrideFile = join(overrides, "course-overrides.json");
   const lastUpdatedAt = new Date().toISOString();
+  // Saved by the first version, before assignment caches recorded their teaching term.
   const cachedAssignment = {
     id: 11, cmid: 1011, title: "Cached assignment", courseNo: "CS100001", courseName: "Algorithms",
     dueAt: null, cutoffAt: null, submission: { status: "unsubmitted", submittedAt: null, extensionDueAt: null },
@@ -427,34 +343,26 @@ test("a legacy assignment cache applies course ignores and waits for overrides b
     }) as typeof read;
   }, overrideFile);
 
-  await signInAndOpenAssignments(page, false);
-  const cached = page.getByRole("listitem").filter({ hasText: "Cached assignment" });
-  const other = page.getByRole("listitem").filter({ hasText: "Other assignment" });
+  await signInAndShowAll(page);
   try {
-    await expect(cached).toBeVisible();
-    await expect(other).toBeVisible();
+    // Until both load, Home claims nothing about which assignments are ignored.
     await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText(/^Incomplete assignments \(/)).toBeHidden();
-    await expect(markAction(cached, "")).toBeHidden();
-    await expect(markAction(other, "")).toBeHidden();
+    await expect.soft(assignmentTitles(page)).toHaveCount(0, { timeout: 1000 });
+    await expect.soft(upcomingAssignments(page).getByText("No assignments", { exact: true }))
+      .toBeHidden({ timeout: 1000 });
   } finally {
     await desktop.evaluate(({ app }) => Reflect.get(app, "releaseCourseOverrides")());
     releaseTerm.resolve();
   }
 
-  await expect(markAction(other, "")).toBeVisible();
-  await expect(cached).toBeHidden();
-  await expect(page.getByText("Incomplete assignments (1)", { exact: true })).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Cached assignment", "Other assignment"]);
+  await assignmentFilter(page, "Incomplete").click();
+  await expect(assignmentTitles(page)).toHaveText(["Other assignment"]);
+  await expectAssignmentMenu(page, "Other assignment", unmarked);
   await assignmentFilter(page, "Ignored").click();
-  await expect(other).toBeHidden();
-  await expect(cached.getByText("Ignored", { exact: true })).toBeVisible();
-  await expect(markAction(cached, "")).toBeHidden();
-  await expect(markAction(cached, "archived")).toBeHidden();
-  await cached.getByRole("button", { name: "Cached assignment" }).click();
-  await expect(cached.getByRole("article")).toContainText("Not submitted yet");
-  await assignmentFilter(page, "All").click();
-  await expect(cached).toBeVisible();
-  await expect(other).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Cached assignment"]);
+  await expect(assignmentRow(page, "Cached assignment").getByText("Ignored", { exact: true })).toBeVisible();
+  await expectAssignmentMenu(page, "Cached assignment", openOnly);
 });
 
 test("unsent marks survive relaunch and sync for their own assignments", async ({
@@ -493,49 +401,44 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await signInAndOpenAssignments(page);
-    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-    await markAction(graph, "").click();
-    await report.getByRole("button", { name: "Ignore", exact: true }).click();
-    await expect(markAction(graph, "locally_completed")).toBeVisible();
-    await expect(markAction(report, "archived")).toBeVisible();
-    await expect(report.getByText("Not submitted yet", { exact: true })).toBeVisible();
+    await signInAndShowAll(page);
+    await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
+    await chooseAssignmentMenuEntry(page, "Group network report", "Ignore");
+    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Group network report", ignored);
   }, testInfo, options);
 
   syncAvailable = true;
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.getByRole("button", { name: "Assignments", exact: true }).click();
     await assignmentFilter(page, "All").click();
-    const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-    const report = page.getByRole("listitem").filter({ hasText: "Group network report" });
-    await expect(markAction(graph, "locally_completed")).toBeVisible();
-    await expect(markAction(report, "archived")).toBeVisible();
-    await expect(report.getByText("Not submitted yet", { exact: true })).toBeVisible();
+    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Group network report", ignored);
     await expect.poll(() => uploadedMarks).toEqual({ 11: "locally_completed", 31: "archived" });
   }, testInfo, options);
 });
 
 test("signing out clears personal marks even while edits are being saved", async ({
-  page, backendHandler, schoolHandler,
+  desktop, page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
-  await signInAndOpenAssignments(page);
+  await signInAndShowAll(page);
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
+  await expectAssignmentMenu(page, "Graph traversal", completed);
 
-  const graph = page.getByRole("listitem").filter({ hasText: "Graph traversal" });
-  await markAction(graph, "").click();
-  await expect(markAction(graph, "locally_completed")).toBeVisible();
-
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out", exact: true }).evaluate(async (button) => {
+  // The mark never reached TigerSync, so Sign out asks first; the sign-out starts when it is confirmed.
+  const signOut = await signOutButton(desktop, page);
+  await signOut.click();
+  const confirm = signOut.page().getByRole("alertdialog", { name: "Sign out", exact: true })
+    .getByRole("button", { name: "Sign out", exact: true });
+  await confirm.evaluate(async (button) => {
     // Queue edits for Graph traversal and start sign-out in the same renderer turn.
     const writes = Array.from({ length: 12 }, () => window.tigerDuck.setAssignmentPersonalMark(11, "archived"));
     (button as HTMLButtonElement).click();
     await Promise.allSettled(writes);
   });
-  await signInAndOpenAssignments(page);
+  await signInAndShowAll(page);
 
-  await expect(markAction(graph, "")).toBeVisible();
+  await expectAssignmentMenu(page, "Graph traversal", unmarked);
 });

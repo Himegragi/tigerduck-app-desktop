@@ -56,8 +56,6 @@ test("離線重開後仍可篩選快取公告並全部已讀", async ({}, testIn
     await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
     await expect(list.getByRole("button", { name: /選課日程/ })).toBeVisible();
-    await page.getByRole("button", { name: "同步狀態" }).click();
-    await expect(page.getByText("剛剛", { exact: true })).toBeVisible();
     await page.getByText("類別", { exact: true }).click();
     await page.getByRole("checkbox", { name: "獎助學金" }).check();
     const grantRow = list.getByRole("button", { name: /生活助學金申請/ });

@@ -1,14 +1,14 @@
-import { skipStartupLogin } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
-test("五個頁面可透過側邊欄切換", async ({ page }) => {
+test("側邊欄的頁面可以互相切換", async ({ page }) => {
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await expect(page.getByRole("heading", { name: "公告" })).toBeVisible();
 
-  for (const name of ["作業", "行事曆", "公告", "設定", "課表"]) {
+  for (const name of ["首頁", "行事曆", "公告", "課表"]) {
     const item = sidebar.getByRole("button", { name });
     await item.click();
     await expect(item).toHaveAttribute("aria-current", "page");
@@ -16,14 +16,13 @@ test("五個頁面可透過側邊欄切換", async ({ page }) => {
   }
 });
 
-test("匿名裝置在課表、作業與行事曆看到登入說明", async ({ page }) => {
+test("匿名裝置在課表與行事曆看到登入說明", async ({ page }) => {
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   const explanation = page.getByRole("heading", { name: "尚未登入" });
-  const login = page.getByRole("dialog", { name: "登入校務系統" });
+  const login = await loginScreen(page);
   const features = [
     ["課表", "尚未登入，無法查看課表"],
-    ["作業", "請登入以查看作業。"],
     ["行事曆", "請先登入以使用這項功能"],
   ];
 
@@ -66,7 +65,7 @@ test("外觀隨系統淺色與深色變更", async ({ desktop, page }) => {
 });
 
 test("關閉最後一個視窗即結束程序", async ({ desktop, page }) => {
-  await expect(page.getByRole("dialog", { name: "登入校務系統" })).toBeVisible();
+  await expect(await loginScreen(page)).toBeVisible();
   const child = desktop.process();
   const closed = desktop.waitForEvent("close");
   await page.close();

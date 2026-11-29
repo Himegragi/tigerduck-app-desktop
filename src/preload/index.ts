@@ -1,32 +1,90 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IPC_CHANNELS, type DesktopApi } from "../shared/desktop-api";
+import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
+import type { DeviceSettings } from "../shared/device-settings";
+import type { Localization } from "../shared/localization.mjs";
+import type { SyncStatus } from "../shared/sync-status";
+import type { TlsPinPrompt } from "../shared/tls-pins";
 
 const api: DesktopApi = {
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
   getLocalization: () => ipcRenderer.invoke(IPC_CHANNELS.getLocalization),
   setAppLanguage: (language) => ipcRenderer.invoke(IPC_CHANNELS.setAppLanguage, language),
+  onLocalizationChanged: (listener) => {
+    const notify = (_event: unknown, localization: Localization) => listener(localization);
+    ipcRenderer.on(IPC_CHANNELS.localizationChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.localizationChanged, notify);
+  },
+  openSettingsWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openSettingsWindow),
+  openLicensesWindow: () => ipcRenderer.invoke(IPC_CHANNELS.openLicensesWindow),
+  getLicenses: () => ipcRenderer.invoke(IPC_CHANNELS.getLicenses),
+  openLicenseWebsite: (identity) => ipcRenderer.invoke(IPC_CHANNELS.openLicenseWebsite, identity),
+  getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
+  setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
+  onDeviceSettingsChanged: (listener) => {
+    const notify = (_event: unknown, settings: DeviceSettings) => listener(settings);
+    ipcRenderer.on(IPC_CHANNELS.deviceSettingsChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.deviceSettingsChanged, notify);
+  },
+  getUpdateRequired: () => ipcRenderer.invoke(IPC_CHANNELS.getUpdateRequired),
+  onUpdateRequired: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.updateRequired, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.updateRequired, notify);
+  },
+  getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
+  saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
+  resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
+  confirmBackendEndpointChange: () => ipcRenderer.invoke(IPC_CHANNELS.confirmBackendEndpointChange),
+  openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
+  openAboutLink: (link) => ipcRenderer.invoke(IPC_CHANNELS.openAboutLink, link),
+  setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),
+  getTlsPinPrompt: () => ipcRenderer.invoke(IPC_CHANNELS.getTlsPinPrompt),
+  onTlsPinPromptChanged: (listener) => {
+    const notify = (_event: unknown, prompt: TlsPinPrompt | null) => listener(prompt);
+    ipcRenderer.on(IPC_CHANNELS.tlsPinPromptChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.tlsPinPromptChanged, notify);
+  },
+  answerTlsPinPrompt: (id, proceed) => ipcRenderer.invoke(IPC_CHANNELS.answerTlsPinPrompt, id, proceed),
+  openServerStatus: () => ipcRenderer.invoke(IPC_CHANNELS.openServerStatus),
   getCachedBulletinList: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletinList),
   listBulletins: (cursor) => ipcRenderer.invoke(IPC_CHANNELS.listBulletins, cursor),
   getBulletinTaxonomy: () => ipcRenderer.invoke(IPC_CHANNELS.getBulletinTaxonomy),
   getCachedBulletin: (id) => ipcRenderer.invoke(IPC_CHANNELS.getCachedBulletin, id),
   getBulletin: (id) => ipcRenderer.invoke(IPC_CHANNELS.getBulletin, id),
   openBulletinSource: (id) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinSource, id),
+  openBulletinLink: (url) => ipcRenderer.invoke(IPC_CHANNELS.openBulletinLink, url),
   getReadBulletinIds: () => ipcRenderer.invoke(IPC_CHANNELS.getReadBulletinIds),
   setBulletinsRead: (ids, isRead) => ipcRenderer.invoke(IPC_CHANNELS.setBulletinsRead, ids, isRead),
-  signInToSchool: (studentId, password) => ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password),
+  signInToSchool: (studentId, password, tigerSyncEnabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password, tigerSyncEnabled),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  onSchoolAccountChanged: (listener) => {
+    const notify = (_event: unknown, login: SchoolLoginSuccess | null) => listener(login);
+    ipcRenderer.on(IPC_CHANNELS.schoolAccountChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.schoolAccountChanged, notify);
+  },
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
   refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
-  openAssignmentAttachment: (id, attachmentId) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentAttachment, id, attachmentId),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
+  deletesUnsyncedData: () => ipcRenderer.invoke(IPC_CHANNELS.deletesUnsyncedData),
   getTigerSyncPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncPreferences),
   setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
+  getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
+  resolveAssignmentMarkConflict: (keepLocal) =>
+    ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
+  requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
+  getSyncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getSyncStatus),
+  onSyncStatusChanged: (listener) => {
+    const notify = (_event: unknown, status: SyncStatus) => listener(status);
+    ipcRenderer.on(IPC_CHANNELS.syncStatusChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.syncStatusChanged, notify);
+  },
   onCoursesSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);

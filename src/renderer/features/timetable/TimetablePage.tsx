@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { NoNetworkNotice, SyncControls } from "../../components/SyncControls";
+import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { TimetableGrid } from "./TimetableGrid";
@@ -19,9 +19,9 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const language = courseLanguage(locale);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
-  const [refreshing, setRefreshing] = useState(true);
-  const [requestNumber, setRequestNumber] = useState(0);
-  const changes = useCourseChanges(requestNumber);
+  // Empty for the first load, then a global refresh's class table.
+  const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
+  const changes = useCourseChanges();
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
@@ -55,22 +55,20 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       const cached = await window.tigerDuck.getCachedTimetable().catch(() => undefined);
       if (!active) return;
       if (cached) setSnapshot(cached);
-      const result = await window.tigerDuck.refreshTimetable()
+      const result = await (refresh.timetable ?? window.tigerDuck.refreshTimetable())
         .catch((): TimetableRefresh => ({ status: "unavailable" }));
       if (!active) return;
       if (result.status === "updated") setSnapshot(result.snapshot);
       else setProblem(result.status);
-      setRefreshing(false);
     }
     void loadTimetable();
     return () => { active = false; };
-  }, [requestNumber]);
+  }, [refresh]);
 
-  function refresh() {
-    setRefreshing(true);
+  useGlobalRefresh(useCallback(({ timetable }) => {
     setProblem(undefined);
-    setRequestNumber((current) => current + 1);
-  }
+    setRefresh({ timetable });
+  }, []));
 
   const semester = snapshot?.data.semester;
   const selectedCourse = semester === selection?.semester
@@ -80,20 +78,13 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
 
   return (
     <div className="timetable">
-      <div className="timetable-toolbar">
-        {snapshot && (
+      {snapshot && (
+        <div className="timetable-toolbar">
           <div className="timetable-metadata">
             <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
           </div>
-        )}
-        {problem === "offline" && <NoNetworkNotice />}
-        <SyncControls
-          lastUpdatedAt={snapshot?.lastUpdatedAt}
-          isRefreshing={refreshing}
-          failed={problem !== undefined}
-          onRefresh={refresh}
-        />
-      </div>
+        </div>
+      )}
       {problem === "unavailable" && (
         <p className="timetable-message" role="alert">
           {messages.course_moodle_refresh_failed}

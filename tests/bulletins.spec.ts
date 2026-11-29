@@ -45,7 +45,7 @@ test("匿名裝置可瀏覽公告標題、發布單位與日期", async ({ page,
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toBeVisible({ timeout: 3000 });
   await expect(row).toContainText("學務處");
-  await expect(row).toContainText("2026/11/26");
+  await expect(row).toContainText("11月26日");
 });
 
 test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHandler }) => {
@@ -155,7 +155,7 @@ test("公告列表載入失敗時可手動重試，下一頁失敗時會在背�
   await expect(list.getByRole("alert")).toHaveCount(0);
 });
 
-test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可用", async ({ page, backendHandler }) => {
+test("背景分頁連續失敗三次後停止，重新整理仍然可用", async ({ page, backendHandler }) => {
   await page.clock.install();
   const failures: string[] = [];
   page.on("console", (message) => {
@@ -182,12 +182,10 @@ test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可�
 
   await skipStartupLogin(page);
   const refresh = page.getByRole("button", { name: "重新整理", exact: true });
-  const status = page.getByRole("button", { name: "同步狀態" });
   const list = page.getByRole("region", { name: "公告", exact: true });
   try {
     await firstAttempt.promise;
     await expect(refresh).toBeEnabled({ timeout: 500 });
-    await expect(status).toHaveAccessibleDescription("正常");
   } finally {
     releaseFirstAttempt.resolve();
   }
@@ -198,8 +196,8 @@ test("背景分頁連續失敗三次後停止，刷新與同步狀態仍然可�
   // Advance beyond a fourth retry interval without delaying the suite.
   await page.clock.runFor(3000);
   await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
-  await expect(list.getByRole("alert")).toHaveCount(0);
-  await expect(status).toHaveAccessibleDescription("正常");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(refresh).toBeEnabled();
   // IPC and the HTTP server use real time, even with the renderer clock advanced.
   await setTimeout(750);
   expect(attempts).toHaveLength(3);
@@ -360,7 +358,7 @@ test.describe("English bulletins", () => {
     await expect(page.getByRole("region", { name: "Select a bulletin" })).toBeVisible();
     const row = page.getByRole("button", { name: /生活助學金申請/ });
     await expect(row).toContainText("學務處");
-    await expect(row.locator("time")).toHaveText("11/26/2026");
+    await expect(row.locator("time")).toHaveText("Nov 26");
     await row.click();
     const detail = page.getByRole("region", { name: "生活助學金申請" });
     await expect(detail.getByRole("button", { name: "View original" })).toBeVisible();
