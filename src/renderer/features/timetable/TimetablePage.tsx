@@ -15,6 +15,7 @@ import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
 import { TimetableImageImport } from "./TimetableImageImport";
+import { PersonActions } from "./PersonActions";
 import { TimetableGrid } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
@@ -168,7 +169,13 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           setPersonId(entry.id);
           setTermIndex(0);
           setSelection(undefined);
-        }} />
+        }}>
+          {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
+            openPicker={openPicker} busy={busy} onRename={async draft => {
+              const nickname = await window.tigerDuck.renameImportedTimetable(person.id, draft);
+              setPeople(current => current.map(entry => entry.id === person.id ? { ...entry, nickname } : entry));
+            }} />}
+        </TimetableImageImport>
       </div>
       {!person && problem === "unavailable" && (
         <p className="timetable-message" role="alert">

@@ -171,6 +171,44 @@ async function importClassmate(page: Page, schoolHandler: { respond: RequestList
   }
 }
 
+test("More Actions opens the image picker for another class table", async ({ page, schoolHandler }) => {
+  const people = await importClassmate(page, schoolHandler);
+  await people.selectOption({ label: "Alex" });
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("menuitem", { name: "Add class table" }).click(),
+  ]);
+  const png = readFileSync(resolve(images, "tat.png.base64"), "ascii");
+  await chooser.setFiles({ name: "tat.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await expect(page.getByRole("dialog").getByRole("textbox", { name: "Nickname" })).toHaveValue("BOB");
+});
+
+test("renaming a classmate updates the person picker and persists after restart", async ({
+  page, desktop, desktopOptions, schoolHandler,
+}, testInfo) => {
+  const people = await importClassmate(page, schoolHandler);
+  await people.selectOption({ label: "Alex" });
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const dialog = page.getByRole("dialog", { name: "Rename" });
+  const nickname = dialog.getByRole("textbox", { name: "Nickname" });
+  await expect(nickname).toHaveValue("Alex");
+  await nickname.fill("  ");
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  await nickname.fill("  Sam  ");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(people.locator("option:checked")).toHaveText("Sam");
+  await desktop.close();
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    const picker = reopened.getByRole("combobox", { name: "Switch class table" });
+    await picker.selectOption({ label: "Sam" });
+    await expect(picker.getByRole("option", { name: "Alex" })).toHaveCount(0);
+  }, testInfo, desktopOptions);
+});
+
 test("sign out warns about imported class tables, keeps them on Cancel and clears them on confirmation", async ({
   page, desktop, schoolHandler,
 }) => {

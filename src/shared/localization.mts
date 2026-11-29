@@ -61,6 +61,7 @@ export const translationKeys = [
   "class_table_import_own_code_message",
   "class_table_import_shared_at",
   "class_table_nickname",
+  "class_table_more_actions",
   "cloud_sync_assignments",
   "cloud_sync_class_table",
   "cloud_sync_course_colours",

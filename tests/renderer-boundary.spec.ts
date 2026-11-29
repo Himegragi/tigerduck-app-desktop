@@ -71,6 +71,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "refreshCalendar",
       "refreshCourseChanges",
       "refreshTimetable",
+      "renameImportedTimetable",
       "requestTigerSync",
       "resetBackendEndpoint",
       "resolveAssignmentMarkConflict",
