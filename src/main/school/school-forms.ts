@@ -10,7 +10,7 @@ interface SchoolForm {
   fields: URLSearchParams;
 }
 
-function* elements(root: Node) {
+export function* elements(root: Node) {
   const pending = [root];
   while (pending.length) {
     const node = pending.pop()!;

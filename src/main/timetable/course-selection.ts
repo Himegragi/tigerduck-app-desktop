@@ -8,7 +8,7 @@ export const courseNumberPattern = /^(?:3[A-Z]{2}|[A-Z]{2}|3[A-Z])[A-Z0-9]{6,7}$
 
 type Node = DefaultTreeAdapterTypes.Node;
 
-function textContent(node: Node): string {
+export function textContent(node: Node): string {
   if ("value" in node) return node.value;
   return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
 }
@@ -46,13 +46,14 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export class CourseQuery {
   constructor(private readonly testOrigin?: string) {}
 
-  async openSemester() {
+  async semesters() {
     const entries = await this.request("/QueryCourse/api/semestersinfo");
-    for (const entry of entries) {
-      if (isRecord(entry) && entry.LoginEnable === true && isSemester(entry.Semester)) {
-        return entry.Semester;
-      }
-    }
+    return entries.flatMap((entry) => isRecord(entry) && isSemester(entry.Semester)
+      ? [{ semester: entry.Semester, open: entry.LoginEnable === true }] : []);
+  }
+
+  async openSemester() {
+    return (await this.semesters()).find((entry) => entry.open)?.semester;
   }
 
   async lookup(semester: string, courseNo: string, language: "zh" | "en"): Promise<TimetableCourse> {

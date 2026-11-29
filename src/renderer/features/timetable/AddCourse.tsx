@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, ListFilter } from "lucide-react";
 import type { CatalogCourse, CachedTimetable, Timetable } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
+
+import { formatMessage } from "../../components/SyncConflictAlert";
+import { admits, CatalogFilters, defaultFilters, slots } from "./CatalogFilters";
 
 interface Props {
   timetable: Timetable;
@@ -34,6 +37,9 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
   const [catalog, setCatalog] = useState<CatalogCourse[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [addedHere, setAddedHere] = useState<string[]>([]);
+  const [filters, setFilters] = useState(defaultFilters);
+  const [showFilters, setShowFilters] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -47,29 +53,50 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
 
   async function add(number: string) {
     setSaving(true);
-    try { onAdd(await window.tigerDuck.addCatalogCourse(timetable.semester, number)); }
+    try {
+      const add = !addedHere.includes(number);
+      onAdd(await window.tigerDuck.setCatalogCourseAdded(timetable.semester, number, add));
+      setAddedHere(current => add ? [...current, number] : current.filter(item => item !== number));
+    }
     catch { setFailed(true); }
     finally { setSaving(false); }
   }
-  const found = matches(catalog ?? [], query);
+  const occupied = timetable.courses.map(course => ({ course, slots: new Set(slots(course)) }));
+  const found = matches((catalog ?? []).filter(course => admits(course, filters)), query).flatMap(course => {
+    const added = timetable.courses.some(row => row.courseNo === course.courseNo);
+    const meetings = slots(course);
+    const conflicts = added ? [] : occupied.filter(entry => meetings.some(slot => entry.slots.has(slot)))
+      .map(entry => entry.course.schoolName);
+    return filters.hideConflicts && conflicts.length ? [] : [{ course, added, conflicts }];
+  });
   return <dialog ref={dialog} className="catalog-dialog" aria-labelledby="catalog-title" onClose={close}>
     <header><h2 id="catalog-title">{messages.add_course_title}</h2>
       <input type="search" aria-label={messages.add_course_placeholder} placeholder={messages.add_course_placeholder}
         value={query} onChange={event => setQuery(event.target.value)} />
+      <button aria-label={messages.course_search_filters} aria-expanded={showFilters}
+        onClick={() => setShowFilters(value => !value)}><ListFilter size={18} /></button>
+      {showFilters && <CatalogFilters catalog={catalog ?? []} filters={filters} change={setFilters}
+        busy={new Set(timetable.courses.flatMap(slots))} />}
     </header>
     <section>
       {failed ? <p role="alert">{messages.error_courses_unavailable} <button onClick={() => setAttempt(n => n + 1)}>
         {messages.action_retry}</button></p> : !catalog ? <p role="status">{messages.add_course_searching}</p> :
         !found.length ? <p>{query.trim() ? messages.add_course_not_found : messages.add_course_placeholder}</p> :
-        found.map(course => {
-          const added = timetable.courses.some(row => row.courseNo === course.courseNo);
-          return <button key={course.courseNo} className="catalog-result" disabled={added || saving}
+        found.map(({ course, added, conflicts }) => {
+          return <button key={course.courseNo} className="catalog-result" aria-pressed={added} disabled={(added && !addedHere.includes(course.courseNo)) || saving}
             onClick={() => void add(course.courseNo)}>
-            <span><strong>{course.schoolName}</strong><small>{course.courseNo} · {course.instructor}</small></span>
+            <span><strong>{course.schoolName}{course.alternateName && course.alternateName !== course.schoolName
+              ? ` (${course.alternateName})` : ""}</strong>
+              <small>{formatMessage(messages.add_course_result_meta, course.courseNo, course.instructor, course.credits)}</small>
+              <small>{[...new Set(course.meetings.map(meeting => meeting.room))].filter(Boolean).join(", ")}</small>
+              <small>{slots(course).join(", ")}</small>
+              {!!conflicts.length && <small>{formatMessage(messages.course_search_conflicts_with,
+                new Intl.ListFormat(locale).format(conflicts))}</small>}
+            </span>
             {added ? <Check aria-label={messages.add_course_added} size={18} /> : <Plus size={18} />}
           </button>;
         })}
     </section>
-    <footer><button onClick={close}>{messages.action_done}</button></footer>
+    <footer><button onClick={close}>{messages.action_close}</button></footer>
   </dialog>;
 }

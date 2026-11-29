@@ -32,6 +32,12 @@ export interface TimetableCourse {
 
 export interface CatalogCourse extends TimetableCourse {
   instructor: string;
+  credits: string;
+  department: string;
+  dimension: string;
+  intensive: boolean;
+  alliance: boolean;
+  englishTaught: boolean;
   alternateName?: string;
   alternateInstructor?: string;
 }

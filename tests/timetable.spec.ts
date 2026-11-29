@@ -1,3 +1,4 @@
+import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
 import { stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -72,6 +73,51 @@ test("clicking a course shows its detail header over the timetable until dismiss
   await page.mouse.click(1, 1);
   await expect(panel).toBeHidden();
   await expect(course).toBeFocused();
+});
+
+test("switching to a historical semester shows its courses and restricts editing", async ({ page, desktop, schoolHandler }) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId] });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+
+  const current = page.getByRole("button", { name: "Software Eng IB-301", exact: true }).first();
+  await expect(current).toBeVisible();
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await expect(page.getByRole("menuitem", { name: "1222", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "1212", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  const historical = page.getByRole("button", { name: /Algorithms/ });
+  await expect(historical).toContainText("IB-201");
+  await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
+  await expect(current).toHaveCount(0);
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  await page.getByRole("button", { name: "Share class table" }).click();
+  const share = page.getByRole("dialog", { name: "Share class table" });
+  await share.getByRole("button", { name: "Copy link" }).click();
+  await expect(share.getByRole("status")).toHaveText("Link copied");
+  expect(decodeTimetableShare(await desktop.evaluate(({ clipboard }) => clipboard.readText()))).toMatchObject({
+    studentId, terms: [{ semester: "1222", courseNos: ["CS7654321"] }],
+  });
+  await share.getByRole("button", { name: "Done" }).click();
+  await historical.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Edit color" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit color" });
+  await expect(editor.getByRole("textbox", { name: "Course name" })).toHaveCount(0);
+  await editor.locator('input[type="color"]').fill("#ba4321");
+  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(historical).toHaveCSS("border-inline-start-color", "rgb(186, 67, 33)");
+  await page.getByRole("button", { name: "Semester 1222" }).click();
+  await page.getByRole("menuitem", { name: "1232", exact: true }).click();
+  await expect(current).toBeVisible();
+  await expect(historical).toHaveCount(0);
+  await openCourseEditor(current);
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
@@ -928,7 +974,11 @@ test("a catalog course joins the school timetable and survives reloading", async
   const dialog = page.getByRole("dialog", { name: "Add course" });
   await dialog.getByRole("searchbox").fill("wang");
   await dialog.getByRole("button", { name: /Calculus/ }).click();
-  await expect(dialog.getByRole("button", { name: /Calculus/ })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "false");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");

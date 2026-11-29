@@ -275,8 +275,12 @@
 .catalog-dialog[open] { display: flex; flex-direction: column; }
 .catalog-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .catalog-dialog header, .catalog-dialog footer, .catalog-dialog section { padding: 12px 16px; }
+.catalog-dialog header { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.catalog-dialog h2 { grid-column: 1 / -1; }
+.catalog-filters { position: absolute; top: 100%; inset-inline-end: 8px; width: min(380px, 90%); max-height: 45vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); padding: 10px; }
+.catalog-filters label { display: block; margin: 6px; }
 .catalog-dialog h2 { font-size: 1.15rem; margin: 0 0 8px; }
-.catalog-dialog input { width: 100%; padding: 7px 10px; color: inherit; background: var(--hover); }
+.catalog-dialog input[type=search] { width: 100%; padding: 7px 10px; color: inherit; background: var(--hover); }
 .catalog-dialog section { flex: 1; overflow: auto; border-block: 1px solid var(--border); }
 .catalog-dialog footer { text-align: end; }
 .catalog-result { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: start; padding: 8px; }

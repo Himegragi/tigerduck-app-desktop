@@ -27,9 +27,23 @@ function parseCatalog(document: Record<string, unknown>, semester: string) {
     group.push(row);
   }
   const courses = new Map<string, CatalogCourse>();
+  const departments = new Map<string, string>();
+  if (Array.isArray(document.colleges)) for (const college of document.colleges) {
+    if (!isRecord(college) || !Array.isArray(college.departments)) continue;
+    for (const dept of college.departments) {
+      if (isRecord(dept) && typeof dept.no === "string" && typeof dept.name === "string") {
+        departments.set(dept.no, dept.name);
+      }
+    }
+  }
   for (const [number, rows] of groups) {
     const course = courseFromRows(rows, semester, number);
-    if (course) courses.set(number, { ...course, instructor: [...new Set(rows.map(row => row.CourseTeacher)
+    const row = rows[0];
+    const code = [...departments.keys()].find(code => number.startsWith(code));
+    if (course) courses.set(number, { ...course, credits: String(row.CreditPoint ?? 0),
+      department: code ? departments.get(code)! : "", dimension: typeof row.Dimension === "string" ? row.Dimension : "",
+      intensive: row.IsIntensive === true, alliance: row.IsAlliance === true, englishTaught: row.IsEnglishTaught === true,
+      instructor: [...new Set(rows.map(row => row.CourseTeacher)
       .filter((teacher): teacher is string => typeof teacher === "string" && !!teacher))].join(", ") });
   }
   return courses;
@@ -62,7 +76,7 @@ export class ManualCourses {
     return [...courses.values()];
   }
 
-  async add(session: SchoolSession, semester: string, number: string) {
+  async add(session: SchoolSession, semester: string, number: string, added: boolean) {
     const catalog = this.catalog;
     const course = catalog?.courses.get(number);
     if (!course || catalog?.session !== session || catalog.semester !== semester) throw new Error("Unknown catalog course");
@@ -71,6 +85,10 @@ export class ManualCourses {
       if (session !== this.session()) throw new Error("School session changed");
       const saved = previous?.owner === owner ? previous : { owner, terms: {} };
       const courses = saved.terms[semester] ??= [];
+      if (!added) {
+        saved.terms[semester] = courses.filter(row => row.courseNo !== number);
+        return saved;
+      }
       if (courses.some(row => row.courseNo === number)) return;
       courses.push(course);
       return saved;

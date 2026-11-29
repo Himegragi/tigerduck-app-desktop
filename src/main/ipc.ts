@@ -578,6 +578,14 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid sync status request");
     return readSyncStatus();
   });
+  windows.handle(IPC_CHANNELS.timetableSemesters, (args) => {
+    if (args.length !== 0) throw new Error("Invalid semester catalog request");
+    return timetable.semesters();
+  });
+  windows.handle(IPC_CHANNELS.historicalTimetable, (args) => {
+    if (args.length !== 1 || !isSemester(args[0])) throw new Error("Invalid historical semester");
+    return timetable.historical(args[0], courseLanguage(localization.getCurrent().locale));
+  });
   windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (!school.getSession()) return refreshTimetable();
@@ -625,11 +633,11 @@ export function registerDesktopIpc(
         school.getSession() !== session) throw new Error("Invalid catalog term");
     return manualCourses.searchCatalog(session, semester, courseLanguage(localization.getCurrent().locale));
   });
-  windows.handle(IPC_CHANNELS.addCatalogCourse, async ([semester, number]) => {
+  windows.handle(IPC_CHANNELS.setCatalogCourseAdded, async ([semester, number, added]) => {
     const session = school.getSession();
     if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||
-        (await timetable.readCached())?.data.semester !== semester) throw new Error("Invalid catalog addition");
-    await manualCourses.add(session, semester, number);
+        typeof added !== "boolean" || (await timetable.readCached())?.data.semester !== semester) throw new Error("Invalid catalog addition");
+    await manualCourses.add(session, semester, number, added);
     const snapshot = await readOwnTimetable(session);
     if (!snapshot || snapshot.data.semester !== semester) throw new Error("Timetable changed");
     return snapshot;
@@ -653,7 +661,11 @@ export function registerDesktopIpc(
       throw new Error("Invalid course override request");
     }
     const saved = await courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit,
-      () => readOwnTimetable(session));
+      async () => {
+        const current = await readOwnTimetable(session);
+        if (current?.data.semester === semester) return current;
+        return edit.name === undefined ? timetable.historicalSnapshot(session, semester) : undefined;
+      });
     if (school.getSession() !== session) throw new Error("School session changed");
     void tigerSync.request();
     return saved;
