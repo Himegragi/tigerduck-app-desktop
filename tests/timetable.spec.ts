@@ -973,6 +973,11 @@ test("a catalog course joins the school timetable and survives reloading", async
   await page.getByRole("button", { name: "Add course", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add course" });
   await dialog.getByRole("searchbox").fill("wang");
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await dialog.getByRole("checkbox", { name: "EMI courses" }).check();
+  await expect(dialog.getByText("No matching courses found")).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+  await dialog.getByRole("button", { name: "Filters" }).click();
   await dialog.getByRole("button", { name: /Calculus/ }).click();
   await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: /Calculus/ }).click();

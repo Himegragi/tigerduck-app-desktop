@@ -36,12 +36,18 @@ function parseCatalog(document: Record<string, unknown>, semester: string) {
       }
     }
   }
+  const dimensions = new Map<string, string>();
+  if (Array.isArray(document.dimensions)) for (const entry of document.dimensions) {
+    if (isRecord(entry) && typeof entry.no === "string" && typeof entry.name === "string") {
+      dimensions.set(entry.no, entry.name);
+    }
+  }
   for (const [number, rows] of groups) {
     const course = courseFromRows(rows, semester, number);
     const row = rows[0];
     const code = [...departments.keys()].find(code => number.startsWith(code));
     if (course) courses.set(number, { ...course, credits: String(row.CreditPoint ?? 0),
-      department: code ? departments.get(code)! : "", dimension: typeof row.Dimension === "string" ? row.Dimension : "",
+      department: code ? departments.get(code)! : "", dimension: typeof row.Dimension === "string" ? dimensions.get(row.Dimension) ?? row.Dimension : "",
       intensive: row.IsIntensive === true, alliance: row.IsAlliance === true, englishTaught: row.IsEnglishTaught === true,
       instructor: [...new Set(rows.map(row => row.CourseTeacher)
       .filter((teacher): teacher is string => typeof teacher === "string" && !!teacher))].join(", ") });
@@ -50,7 +56,7 @@ function parseCatalog(document: Record<string, unknown>, semester: string) {
 }
 
 export class ManualCourses {
-  private catalog?: { session: SchoolSession; semester: string; courses: Map<string, CatalogCourse> };
+  private catalogs = new WeakMap<SchoolSession, { semester: string; courses: Map<string, CatalogCourse> }>();
 
   constructor(private readonly cache: LocalCache<SavedCourses>, private readonly client: TigerSyncClient,
     private readonly session: () => SchoolSession | undefined) {}
@@ -72,14 +78,14 @@ export class ManualCourses {
         course.alternateInstructor = other.instructor;
       } else courses.set(number, other);
     }
-    this.catalog = { session, semester, courses };
+    this.catalogs.set(session, { semester, courses });
     return [...courses.values()];
   }
 
-  async add(session: SchoolSession, semester: string, number: string, added: boolean) {
-    const catalog = this.catalog;
+  async setAdded(session: SchoolSession, semester: string, number: string, added: boolean) {
+    const catalog = this.catalogs.get(session);
     const course = catalog?.courses.get(number);
-    if (!course || catalog?.session !== session || catalog.semester !== semester) throw new Error("Unknown catalog course");
+    if (!course || catalog?.semester !== semester) throw new Error("Unknown catalog course");
     const owner = accountCacheKey(session.studentId);
     await this.cache.update(previous => {
       if (session !== this.session()) throw new Error("School session changed");
@@ -90,7 +96,8 @@ export class ManualCourses {
         return saved;
       }
       if (courses.some(row => row.courseNo === number)) return;
-      courses.push(course);
+      const { courseNo, schoolName, meetings } = course;
+      courses.push({ courseNo, schoolName, meetings });
       return saved;
     });
   }

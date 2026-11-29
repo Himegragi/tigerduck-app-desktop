@@ -637,7 +637,7 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||
         typeof added !== "boolean" || (await timetable.readCached())?.data.semester !== semester) throw new Error("Invalid catalog addition");
-    await manualCourses.add(session, semester, number, added);
+    await manualCourses.setAdded(session, semester, number, added);
     const snapshot = await readOwnTimetable(session);
     if (!snapshot || snapshot.data.semester !== semester) throw new Error("Timetable changed");
     return snapshot;
