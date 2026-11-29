@@ -82,6 +82,29 @@ for (const [allYear, duration, requireOption, courseType] of [
   });
 }
 
+test("course detail rows copy their displayed values and confirm each copy", async ({ page, desktop, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry");
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: /^Geometry/ }).first().click();
+  const panel = page.getByRole("dialog", { name: "Geometry" });
+  for (const [label, value, hint, confirmation] of [
+    ["Instructor", "王明 / Ada Lin", "Copy instructor", "Instructor copied"],
+    ["Code", "CS1234567", "Copy code", "Code copied"],
+  ]) {
+    const row = panel.getByRole("button", { name: `${label} ${value}`, exact: true });
+    await expect(row).toHaveAttribute("title", hint);
+    await row.click();
+    await expect(panel.getByRole("status")).toHaveText(confirmation);
+    expect(await desktop.evaluate(({ clipboard }) => clipboard.readText())).toBe(value);
+  }
+  await expect(panel.getByRole("status")).toBeEmpty();
+});
+
 test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);

@@ -28,6 +28,33 @@
   background: var(--accent);
 }
 
+.course-copy-rows { display: grid; gap: 12px; margin-block-start: 16px; }
+.course-copy-rows > :is(button, div) {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+.course-copy-rows > button { cursor: pointer; }
+.course-copy-rows > :is(button, div) > :first-child { color: var(--muted); }
+.course-copy-rows > :is(button, div) > :last-child { text-align: end; overflow-wrap: anywhere; }
+.course-copy-rows [role="status"]:empty { position: absolute; }
+.course-copy-rows [role="status"]:not(:empty) {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--text);
+  color: var(--surface);
+  pointer-events: none;
+}
+
 .course-enrollment {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
