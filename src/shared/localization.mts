@@ -202,6 +202,8 @@ export const translationKeys = [
   "desktop_bulletins_no_matches",
   "desktop_bulletins_select_one",
   "desktop_class_table_empty_title",
+  "desktop_class_table_empty_hint",
+  "desktop_class_table_loading_value",
   "desktop_home_section_upcoming_assignments",
   "desktop_school_password_not_saved",
   "desktop_settings_section_interface",

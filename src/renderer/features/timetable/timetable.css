@@ -1,3 +1,19 @@
+.timetable-placeholder {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 360px;
+  margin: 0 auto;
+  padding: 40px 0;
+  text-align: center;
+}
+
+.timetable-spinner { animation: timetable-spin 1s linear infinite; }
+@keyframes timetable-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .timetable-spinner { animation: none; }
+}
+
 .course-detail-panel {
   box-sizing: border-box;
   width: min(560px, calc(100vw - 32px));

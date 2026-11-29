@@ -1,5 +1,6 @@
 import { useCourseDisplayName } from "./course-display-name";
 import { createPortal } from "react-dom";
+import { LoaderCircle } from "lucide-react";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -54,6 +55,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     ? history?.status === "updated" && history.snapshot.data.semester === picked ? history.snapshot : undefined
     : current;
   const [currentProblem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
+  const [currentLoading, setCurrentLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const displayed = imported ?? snapshot?.data;
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
@@ -105,12 +108,14 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
       if (!active) return;
       if (result.status === "updated") setSnapshot(result.snapshot);
       else setProblem(result.status);
+      setCurrentLoading(false);
     }
     void loadTimetable();
     return () => { active = false; };
   }, [refresh]);
 
   useGlobalRefresh(useCallback(({ timetable }) => {
+    setCurrentLoading(true);
     setProblem(undefined);
     setRefresh({ timetable });
   }, []));
@@ -127,13 +132,24 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   useEffect(() => {
     if (!picked || !isHistorical) return;
     let active = true;
+    setHistoryLoading(true);
     void window.tigerDuck.historicalTimetable(picked).catch((): TimetableRefresh => ({ status: "unavailable" }))
-      .then((result) => { if (active) setHistory(result); });
+      .then((result) => {
+        if (active) {
+          setHistory(result);
+          setHistoryLoading(false);
+        }
+      });
     return () => { active = false; };
   }, [picked, isHistorical, refresh, language]);
 
+  const loading = !person && (isHistorical ? !history || historyLoading : currentLoading);
   const problem = isHistorical ? history?.status : currentProblem;
+  const showLoading = loading && !displayed?.courses.length;
+  const showGrid = displayed && !showLoading &&
+    (displayed.courses.length > 0 || person || !problem || problem === "updated");
   const semester = displayed?.semester;
+  const loadingSemester = picked ?? semester;
   const selectedCourse = semester === selection?.semester
     ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
@@ -216,12 +232,12 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             }} />}
         </TimetableImageImport>
       </div>
-      {!person && problem === "unavailable" && (
+      {!person && !loading && problem === "unavailable" && (
         <p className="timetable-message" role="alert">
           {messages.course_moodle_refresh_failed}
         </p>
       )}
-      {!person && problem === "session-expired" && (
+      {!person && !loading && problem === "session-expired" && (
         <p className="timetable-message" role="alert">
           {messages.error_session_expired}{" "}
           <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
@@ -236,7 +252,14 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
           }}>{messages.action_retry}</button>
         </div>
       )}
-      {displayed && (
+      {showLoading && (
+        <div className="timetable-placeholder" role="status">
+          <LoaderCircle className="timetable-spinner" aria-hidden="true" />
+          {formatMessage(messages.desktop_class_table_loading_value,
+            loadingSemester?.replace(/^(.{3})(.)$/, "$1-$2") ?? messages.feature_class_table)}
+        </div>
+      )}
+      {showGrid && (
         <TimetableGrid
           courses={displayed.courses}
           colors={colors}
