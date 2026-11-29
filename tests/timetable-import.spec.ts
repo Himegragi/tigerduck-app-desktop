@@ -10,7 +10,13 @@ import { signInToSchool } from "./fixtures/sign-in";
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
-test.use({ systemLanguages: ["en-US"] });
+test.use({
+  systemLanguages: ["en-US"],
+  // Restart tests need the signed-in profile even on a Linux desktop without a password vault.
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
 
 const ownId = "B00015990";
 
