@@ -10,7 +10,7 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, instructor, colorOnly, color, room, showRooms, change, onSelect, onEdit, ignored, onIgnore }: {
+export function TimetableMeeting({ name, instructor, colorOnly, color, room, showRooms, outlined, change, onSelect, onEdit, ignored, onIgnore }: {
   ignored?: boolean;
   onIgnore?: () => void;
   name: string;
@@ -19,6 +19,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, sho
   colorOnly?: boolean;
   room?: string;
   showRooms: boolean;
+  outlined: boolean;
   change?: MeetingChange;
   onSelect: () => void;
   onEdit?: (mode: "rename" | "color" | "delete") => void;
@@ -41,7 +42,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, sho
     <div className="timetable-slot">
       <button type="button"
         className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}
-        onClick={onSelect} style={{ borderColor: color, backgroundColor: color + "66" }}
+        onClick={onSelect} style={{ borderColor: color, borderWidth: outlined ? 2 : undefined, backgroundColor: color + "66" }}
         onContextMenu={(event) => {
           if (!onEdit) return;
           event.preventDefault();

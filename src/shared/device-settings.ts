@@ -42,6 +42,7 @@ export interface DeviceSettings {
   /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
   showAbsoluteAssignmentTime: boolean;
   showClassroomInClassTable: boolean;
+  outlineRequiredCourses: boolean;
   alwaysShowAllPeriods: boolean;
   /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
   accent: Accent;
@@ -75,6 +76,7 @@ export const defaultDeviceSettings: DeviceSettings = {
   classroomMandarinDisplay: "original",
   showAbsoluteAssignmentTime: false,
   showClassroomInClassTable: true,
+  outlineRequiredCourses: false,
   alwaysShowAllPeriods: false,
   accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
   accentGradientOnWidgets: false,
@@ -97,6 +99,7 @@ export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unkno
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
   showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
   showClassroomInClassTable: (value): value is boolean => typeof value === "boolean",
+  outlineRequiredCourses: (value): value is boolean => typeof value === "boolean",
   alwaysShowAllPeriods: (value): value is boolean => typeof value === "boolean",
   accent: isAccent,
   useEnglishCourseAbbreviation: (value): value is boolean => typeof value === "boolean",

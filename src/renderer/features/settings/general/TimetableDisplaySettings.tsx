@@ -3,7 +3,7 @@ import { defaultDeviceSettings } from "../../../../shared/device-settings";
 import { useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
-type DisplaySetting = "showClassroomInClassTable" | "alwaysShowAllPeriods";
+type DisplaySetting = "showClassroomInClassTable" | "outlineRequiredCourses" | "alwaysShowAllPeriods";
 
 function DisplaySwitch({ setting, label }: { setting: DisplaySetting; label: string }) {
   const messages = useMessages();
@@ -48,6 +48,7 @@ export function TimetableDisplaySettings() {
     <section className="settings-section" aria-labelledby={headingId}>
       <h2 id={headingId}>{messages.feature_class_table}</h2>
       <DisplaySwitch setting="showClassroomInClassTable" label={messages.settings_class_table_show_classroom} />
+      <DisplaySwitch setting="outlineRequiredCourses" label={messages.settings_class_table_outline_required} />
       <DisplaySwitch setting="alwaysShowAllPeriods" label={messages.settings_class_table_all_periods} />
     </section>
   );

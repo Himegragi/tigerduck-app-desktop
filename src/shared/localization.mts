@@ -320,6 +320,7 @@ export const translationKeys = [
   "settings_feedback_bug_report",
   "settings_home_full_due_date",
   "settings_class_table_show_classroom",
+  "settings_class_table_outline_required",
   "settings_class_table_all_periods",
   "settings_section_abbreviation",
   "settings_use_english_course_abbreviation",

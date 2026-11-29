@@ -376,10 +376,12 @@ for (const { name, node, periods } of [
   });
 }
 
-test("Show classrooms and Show all periods update independently and survive restart", async ({
+test("Timetable borders, classrooms and periods update independently and survive restart", async ({
   backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
 }, testInfo) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: "TC" });
+  schoolHandler.respond = fakeTimetable("Geometry", { secondRoomNode: "TC", requireOption: "r", extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T2", room: "IB-101", requireOption: "E" },
+  ] });
   const options = {
     systemLanguages,
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
@@ -390,6 +392,18 @@ test("Show classrooms and Show all periods update independently and survive rest
     .getByRole("switch", { name: "Show all periods" });
   const rooms = (page: Page) => page.getByRole("table", { name: "Class table" }).getByText("IB-301", { exact: true });
   const showRooms = (settings: Page) => settings.getByRole("switch", { name: "Show classrooms", exact: true });
+  const outline = (settings: Page) => settings.getByRole("switch", { name: "Outline required courses" });
+  let normalWidth: number;
+  async function expectBorders(page: Page, outlined: boolean) {
+    const table = page.getByRole("table", { name: "Class table" });
+    const width = (name: RegExp) => table.getByRole("button", { name }).first()
+      .evaluate(tile => parseFloat(getComputedStyle(tile).borderTopWidth));
+    normalWidth ??= await width(/^Logic/);
+    expect(await width(/^Logic/)).toBe(normalWidth);
+    const required = expect.poll(() => width(/^Geometry/));
+    if (outlined) await required.toBeGreaterThan(normalWidth);
+    else await required.toBe(normalWidth);
+  }
   const all = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D"];
   const compact = ["1", "2", "3", "4", "6", "7", "8", "9", "10", "C"];
 
@@ -399,6 +413,10 @@ test("Show classrooms and Show all periods update independently and survive rest
     await expect(labels(page)).toHaveText(compact);
     const settings = await openSettings(desktop, page, "general");
     await expect(rooms(page).first()).toBeVisible();
+    await expectBorders(page, false);
+    await expect(outline(settings)).not.toBeChecked();
+    await outline(settings).check();
+    await expectBorders(page, true);
     await expect(showRooms(settings)).toBeChecked();
     await showRooms(settings).uncheck();
     await expect(rooms(page)).toHaveCount(0);
@@ -412,6 +430,10 @@ test("Show classrooms and Show all periods update independently and survive rest
     await openClassTable(page);
     await expect(labels(page)).toHaveText(all);
     const settings = await openSettings(desktop, page, "general");
+    await expectBorders(page, true);
+    await expect(outline(settings)).toBeChecked();
+    await outline(settings).uncheck();
+    await expectBorders(page, false);
     await expect(toggle(settings)).toBeChecked();
     await expect(showRooms(settings)).not.toBeChecked();
     await expect(rooms(page)).toHaveCount(0);
