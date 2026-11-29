@@ -8,6 +8,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { CourseEnrollmentRows } from "./CourseEnrollmentRows";
 import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
@@ -203,6 +204,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           color={selectedOverride?.color?.value ?? undefined}
           onClose={() => setSelection(undefined)}
         >
+          {selectedCourse.enrollment && <CourseEnrollmentRows enrollment={selectedCourse.enrollment} />}
           {!person && overrides && !selectedOverride?.ignoreAssignments && (
             <CourseAssignments semester={selection.semester} courseNo={selectedCourse.courseNo} />
           )}

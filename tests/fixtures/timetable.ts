@@ -28,6 +28,8 @@ export function fakeTimetable(
     selectionCookie?: string;
     extraCourses?: ExtraCourse[];
     secondRoomNode?: string;
+    allYear?: string;
+    requireOption?: string;
     /** The course language the app must request, which follows its display language. */
     language?: "en" | "zh";
     /** The student IDs the school accepts, as in `fakeSchoolLogin`. */
@@ -97,8 +99,10 @@ export function fakeTimetable(
         ? [{ Semester: term, CourseNo: extra.courseNo, CourseName: extra.courseName, Node: extra.node, ClassRoomNo: extra.room }]
         : [
           { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
-          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
-          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: options.secondRoomNode ?? "X2, U2", ClassRoomNo: "TR-202" },
+          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301",
+            CreditPoint: "2.50", ChooseStudent: 17, Restrict1: "20", Restrict2: "32" },
+          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: options.secondRoomNode ?? "X2, U2", ClassRoomNo: "TR-202",
+            Dimension: "Humanities", AllYear: options.allYear ?? "F", RequireOption: options.requireOption ?? "R" },
         ];
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
     }

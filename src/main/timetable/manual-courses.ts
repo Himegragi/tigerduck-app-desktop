@@ -96,8 +96,8 @@ export class ManualCourses {
         return saved;
       }
       if (courses.some(row => row.courseNo === number)) return;
-      const { courseNo, schoolName, meetings } = course;
-      courses.push({ courseNo, schoolName, meetings });
+      const { courseNo, schoolName, meetings, enrollment } = course;
+      courses.push({ courseNo, schoolName, meetings, enrollment });
       return saved;
     });
   }

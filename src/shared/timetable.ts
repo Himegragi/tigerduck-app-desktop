@@ -28,6 +28,16 @@ export interface TimetableCourse {
   courseNo: string;
   schoolName: string;
   meetings: ClassMeeting[];
+  enrollment?: CourseEnrollment;
+}
+
+export interface CourseEnrollment {
+  dimension: string;
+  allYear: string;
+  requireOption: string;
+  credits: number;
+  enrolledCount: number;
+  maxCount: number;
 }
 
 export interface CatalogCourse extends TimetableCourse {
