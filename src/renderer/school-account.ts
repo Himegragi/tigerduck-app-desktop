@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { SchoolLoginSuccess } from "../shared/desktop-api";
+import type { Messages } from "../shared/localization.mjs";
+
+/** Mac's ImportedClassTableStore.requestSignOut lists each kind of data that will be lost. */
+export async function signOutMessage(messages: Messages): Promise<string> {
+  const [unsynced, imports] = await Promise.all([
+    window.tigerDuck.deletesUnsyncedData().catch(() => true),
+    window.tigerDuck.getImportedTimetables().then(people => people.length > 0).catch(() => true),
+  ]);
+  return [
+    unsynced && messages.settings_sign_out_unsynced_data,
+    imports && messages.settings_sign_out_imported_tables,
+  ].filter(Boolean).join("\n");
+}
 
 export type SchoolAccountUpdate =
   | { kind: "current"; studentId: string | null }
