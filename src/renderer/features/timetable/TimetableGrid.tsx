@@ -83,6 +83,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
         name={displayName(course.schoolName, override)}
         instructor={course.instructor}
         color={override?.color?.value ?? colors[course.courseNo]}
+        outlined={Boolean(settings?.outlineRequiredCourses && course.enrollment?.requireOption.toUpperCase() === "R")}
         showRooms={settings?.showClassroomInClassTable ?? true}
         room={room}
         change={change}
