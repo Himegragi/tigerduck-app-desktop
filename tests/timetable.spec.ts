@@ -99,6 +99,25 @@ test("overlapping courses stay side by side and can each be selected", async ({ 
   }
 });
 
+for (const { name, node, weekendHeaders } of [
+  { name: "weekday classes only", node: "F3", weekendHeaders: [] },
+  { name: "Saturday classes only on the weekend", node: "X3", weekendHeaders: ["Sat"] },
+  { name: "Sunday classes only on the weekend", node: "U3", weekendHeaders: ["Sun"] },
+]) {
+  test(`the timetable shows the scheduled columns for ${name}`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: node });
+    await signIn(page);
+
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("columnheader")).toHaveText([
+      "Time", "Mon", "Tue", "Wed", "Thu", "Fri", ...weekendHeaders,
+    ]);
+    const cells = table.getByRole("row").filter({ hasText: "10:20" }).getByRole("cell");
+    await expect(cells).toHaveCount(5 + weekendHeaders.length);
+    await expect(cells.last()).toContainText("TR-202");
+  });
+}
+
 test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },

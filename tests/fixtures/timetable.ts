@@ -26,6 +26,7 @@ export function fakeTimetable(
     overlap?: boolean;
     selectionCookie?: string;
     extraCourses?: ExtraCourse[];
+    secondRoomNode?: string;
     /** The course language the app must request, which follows its display language. */
     language?: "en" | "zh";
     /** The student IDs the school accepts, as in `fakeSchoolLogin`. */
@@ -85,7 +86,7 @@ export function fakeTimetable(
         : [
           { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
           { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301" },
-          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "X2, U2", ClassRoomNo: "TR-202" },
+          { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: options.secondRoomNode ?? "X2, U2", ClassRoomNo: "TR-202" },
         ];
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(rows));
     }

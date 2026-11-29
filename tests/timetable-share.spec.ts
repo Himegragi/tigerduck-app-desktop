@@ -8,7 +8,7 @@ test.use({ systemLanguages: ["en-US"] });
 
 // Unmodified Mac/Android ADR 0023 vectors. The desktop roster supplies one semester.
 const vectors = readFileSync(join(__dirname, "fixtures/ClassTableShareCodeVectors.txt"), "utf8");
-for (const match of vectors.matchAll(/^(\w+)\r?\nstudent (\w+), shared ([-\d]+) ([\d:]+) Asia\/Taipei\r?\n  (\w+): ([^\r\n]+)\r?\n(HTTPS:\/\/[^\s]+)/gm)) {
+for (const match of vectors.matchAll(/^(\w+)\r?\nstudent (\w+), shared ([-\d]+) ([\d:]+) Asia\/Taipei\r?\n {2}(\w+): ([^\r\n]+)\r?\n(HTTPS:\/\/[^\s]+)/gm)) {
   const [, name, studentId, day, time, term, codes, link] = match;
   test(`copies the Mac share link for ${name}`, async ({ desktop, page, schoolHandler }) => {
     const [courseNo, ...others] = codes.split(" ");

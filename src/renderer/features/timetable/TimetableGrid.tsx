@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
-import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
+import { periods, weekdays, type TimetableCourse, type Weekday } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
 import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
 import { weekdayLanes } from "./timetable-lanes";
 import { TimetableMeeting } from "./TimetableMeeting";
 
-const dayLabels = [
-  "weekday_mon_short", "weekday_tue_short", "weekday_wed_short", "weekday_thu_short",
-  "weekday_fri_short", "weekday_sat_short", "weekday_sun_short",
-] as const;
+const dayLabels = {
+  M: "weekday_mon_short", T: "weekday_tue_short", W: "weekday_wed_short", R: "weekday_thu_short",
+  F: "weekday_fri_short", S: "weekday_sat_short", U: "weekday_sun_short",
+} as const;
 
 interface TimetableGridProps {
   courses: TimetableCourse[];
@@ -33,9 +33,11 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     return () => window.clearInterval(timer);
   }, [hasChanges]);
   const counts = new Map<string, number>();
+  const occupiedDays = new Set<Weekday>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
     for (const { weekday, period } of course.meetings) {
+      occupiedDays.add(weekday);
       occupiedPeriods.add(period);
       const key = `${weekday}-${period}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -53,7 +55,8 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
 
-  const layout = weekdays.map((day) => weekdayLanes(courses, day, visiblePeriods));
+  const visibleDays = weekdays.filter((day) => (day !== "S" && day !== "U") || occupiedDays.has(day));
+  const layout = visibleDays.map((day) => weekdayLanes(courses, day, visiblePeriods));
   const maxLanes = Math.max(1, ...layout.flatMap((day) => day.widths));
 
   function courseTile(course: TimetableCourse, room?: string, change?: MeetingChange) {
@@ -85,8 +88,8 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
             <thead>
               <tr>
                 <th scope="col">{messages.course_detail_time_label}</th>
-                {dayLabels.map((key, index) => <th key={key} scope="colgroup"
-                  colSpan={layout[index].boundaries.length - 1}>{messages[key]}</th>)}
+                {visibleDays.map((day, index) => <th key={day} scope="colgroup"
+                  colSpan={layout[index].boundaries.length - 1}>{messages[dayLabels[day]]}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -100,7 +103,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
                     </th>
                     {layout.map(({ rows, widths, boundaries }, dayIndex) => {
                       const width = widths[row];
-                      const day = weekdays[dayIndex];
+                      const day = visibleDays[dayIndex];
                       return Array.from({ length: width }, (_, lane) => {
                         const block = rows[row][lane];
                         if (block && block.start !== row) return null;
