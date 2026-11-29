@@ -1,6 +1,6 @@
 import { useCourseDisplayName } from "./course-display-name";
 import { useCallback, useEffect, useState } from "react";
-import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
+import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
@@ -48,7 +48,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
-  const [selection, setSelection] = useState<{ semester: string; courseNo: string; mode: "detail" | "edit" }>();
+  const [selection, setSelection] = useState<{ semester: string; courseNo: string; mode: "detail" | "rename" | "color" }>();
 
   useEffect(() => {
     let active = true;
@@ -192,7 +192,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           language={language}
           colorOnly={isHistorical}
           onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
-          onEdit={!person && overrides ? ((courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "edit" })) : undefined}
+          onEdit={!person && overrides ? ((courseNo, mode) => setSelection({ semester: displayed.semester, courseNo, mode })) : undefined}
         />
       )}
       {selection?.mode === "detail" && selectedCourse && (
@@ -206,12 +206,12 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           )}
         </CourseDetailPanel>
       )}
-      {selection?.mode === "edit" && selectedCourse && (
+      {selection && selection.mode !== "detail" && !person && selectedCourse && (
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
-          colorOnly={isHistorical}
+          colorOnly={selection.mode === "color"}
           course={selectedCourse}
-          name={selectedOverride?.names[language]?.value ?? null}
+          name={customCourseName(selectedOverride, language)}
           color={selectedOverride?.color?.value ?? null}
           onClose={() => setSelection(undefined)}
           onSave={async (edit) => {

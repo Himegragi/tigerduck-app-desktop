@@ -16,7 +16,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
   room?: string;
   change?: MeetingChange;
   onSelect: () => void;
-  onEdit?: () => void;
+  onEdit?: (mode: "rename" | "color") => void;
 }) {
   const { locale, messages } = useLocalization();
   const [menu, setMenu] = useState<ContextMenuPosition>();
@@ -52,7 +52,10 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
       </button>
       {menu && onEdit && (
         <ContextMenu position={menu} label={name} onClose={() => setMenu(undefined)}
-          entries={[{ label: colorOnly ? messages.course_color_picker_title : messages.class_table_rename_title, onSelect: onEdit }]} />
+          entries={[
+            ...(!colorOnly ? [{ label: messages.class_table_rename_title, onSelect: () => onEdit("rename") }] : []),
+            { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
+          ]} />
       )}
       {notes.length > 0 && (
         <details className="timetable-change-notes">

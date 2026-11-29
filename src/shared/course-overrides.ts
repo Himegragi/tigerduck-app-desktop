@@ -13,9 +13,15 @@ export interface CourseOverrideField {
 }
 
 export interface CourseOverride {
+  // New edits use one name across languages, backed by its existing TigerSync locale.
+  nameLocale?: CourseLanguage;
   names: Partial<Record<CourseLanguage, CourseOverrideField>>;
   color?: CourseOverrideField;
   ignoreAssignments?: boolean;
+}
+
+export function customCourseName(course: CourseOverride | undefined, language: CourseLanguage) {
+  return course?.names[course.nameLocale ?? language]?.value ?? null;
 }
 
 export interface CourseOverrideEdit {

@@ -60,7 +60,7 @@ async function signInAgain(
       await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
       const editor = page.getByRole("dialog", { name: "Rename" });
       await editor.getByLabel("Course name").fill("Software Lab");
-      await editor.getByRole("button", { name: "Save", exact: true }).click();
+      await editor.getByRole("button", { name: "Confirm", exact: true }).click();
       await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
     } else {
       await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
