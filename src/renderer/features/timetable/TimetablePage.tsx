@@ -1,3 +1,4 @@
+import { useCourseDisplayName } from "./course-display-name";
 import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
@@ -21,6 +22,7 @@ export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
 function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
+  const displayName = useCourseDisplayName(language);
   const [snapshot, setSnapshot] = useState<CachedTimetable>();
   const [people, setPeople] = useState<ImportedTimetable[]>([]);
   const [personId, setPersonId] = useState("");
@@ -150,7 +152,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
       )}
       {selection?.mode === "detail" && selectedCourse && (
         <CourseDetailPanel
-          name={selectedOverride?.names[language]?.value ?? selectedCourse.schoolName}
+          name={displayName(selectedCourse.schoolName, selectedOverride)}
           color={selectedOverride?.color?.value ?? undefined}
           onClose={() => setSelection(undefined)}
         >

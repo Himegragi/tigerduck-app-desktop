@@ -15,6 +15,8 @@ async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean
     cp("app-translation/source", resolve(project, "app-translation/source"), { recursive: true }),
     cp("app-translation/config", resolve(project, "app-translation/config"), { recursive: true }),
     copyFile("app-translation/LICENSE", resolve(project, "app-translation/LICENSE")),
+    cp("name-abbr/LICENSE", resolve(project, "name-abbr/LICENSE")),
+    cp("name-abbr/class-name-abbr.json", resolve(project, "name-abbr/class-name-abbr.json")),
     cp("src", resolve(project, "src"), { recursive: true }),
     copyFile("node_modules/electron/package.json", resolve(electron, "package.json")),
     copyFile("node_modules/electron/LICENSE", resolve(electron, "LICENSE")),
