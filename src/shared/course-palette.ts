@@ -7,11 +7,11 @@ export const coursePalette = [
   "#8e44ad", "#16a085", "#f1c40f", "#2980b9",
 ];
 
-function unusedColor(courseNo: string, used: Set<string>) {
+function unusedColor(courseNo: string, used: Set<string>, palette: readonly string[]) {
   let hash = 0;
   for (const char of courseNo) hash = (hash * 31 + char.charCodeAt(0)) & 0x7fffffff;
-  for (let i = 0; i < coursePalette.length; i++) {
-    const color = coursePalette[(hash + i) % coursePalette.length];
+  for (let i = 0; i < palette.length; i++) {
+    const color = palette[(hash + i) % palette.length];
     if (!used.has(color)) return color;
   }
   // Mac extends an exhausted palette with a deterministic unused RGB value.
@@ -24,12 +24,12 @@ function unusedColor(courseNo: string, used: Set<string>) {
   }
 }
 
-export function assignCourseColors(courses: TimetableCourse[], saved: Record<string, string> = {}, reserved: string[] = []) {
+export function assignCourseColors(courses: TimetableCourse[], saved: Record<string, string> = {}, reserved: string[] = [], palette = coursePalette) {
   const colors = { ...saved };
   const used = new Set([...Object.values(colors), ...reserved]);
   for (const courseNo of courses.map(course => course.courseNo).sort()) {
     if (colors[courseNo]) continue;
-    colors[courseNo] = unusedColor(courseNo, used);
+    colors[courseNo] = unusedColor(courseNo, used, palette);
     used.add(colors[courseNo]);
   }
   return colors;

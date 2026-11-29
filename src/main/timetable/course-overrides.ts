@@ -45,6 +45,7 @@ export function isOwnedCourseOverrides(value: unknown): value is OwnedCourseOver
     const [namespace, semester, courseNo] = key.split(":");
     return namespace === "client" && isSemester(semester) && courseNumberPattern.test(courseNo ?? "") &&
       key === courseOverrideKey(semester, courseNo) && isRecord(course) && isRecord(course.names) &&
+      (course.reassignedColor === undefined || (typeof course.reassignedColor === "string" && isCourseColor(course.reassignedColor))) &&
       (course.color === undefined || isField(course.color, isCourseColor)) &&
       (course.ignoreAssignments === undefined || typeof course.ignoreAssignments === "boolean") &&
       Object.entries(course.names).every(([locale, field]) =>

@@ -15,6 +15,7 @@ export interface CourseOverrideField {
 export interface CourseOverride {
   names: Partial<Record<CourseLanguage, CourseOverrideField>>;
   color?: CourseOverrideField;
+  reassignedColor?: string;
   ignoreAssignments?: boolean;
 }
 
