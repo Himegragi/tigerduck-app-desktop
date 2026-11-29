@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
-import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
+import { periods, weekdays, type TimetableCourse, type Weekday } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
 import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
 import { TimetableMeeting } from "./TimetableMeeting";
 
-const dayLabels = [
-  "weekday_mon_short", "weekday_tue_short", "weekday_wed_short", "weekday_thu_short",
-  "weekday_fri_short", "weekday_sat_short", "weekday_sun_short",
-] as const;
+const dayLabels = {
+  M: "weekday_mon_short", T: "weekday_tue_short", W: "weekday_wed_short", R: "weekday_thu_short",
+  F: "weekday_fri_short", S: "weekday_sat_short", U: "weekday_sun_short",
+} as const;
 
 interface TimetableGridProps {
   courses: TimetableCourse[];
@@ -31,9 +31,11 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     return () => window.clearInterval(timer);
   }, [hasChanges]);
   const slots = new Map<string, { course: TimetableCourse; room: string }[]>();
+  const occupiedDays = new Set<Weekday>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
     for (const { weekday, period, room } of course.meetings) {
+      occupiedDays.add(weekday);
       occupiedPeriods.add(period);
       const key = `${weekday}-${period}`;
       const entries = slots.get(key) ?? [];
@@ -45,9 +47,10 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
 
   const changesByMeeting = meetingChanges(courses, changes, today,
     (day, period) => (slots.get(`${day}-${period}`)?.length ?? 0) > 1);
+  const visibleDays = weekdays.filter((day) => (day !== "S" && day !== "U") || occupiedDays.has(day));
   const knownPeriods = Object.keys(periods);
   const spans = new Map<string, number>();
-  for (const day of weekdays) {
+  for (const day of visibleDays) {
     let start = "";
     let previous: TimetableCourse | undefined;
     for (const period of knownPeriods) {
@@ -92,7 +95,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
             <thead>
               <tr>
                 <th scope="col">{messages.course_detail_time_label}</th>
-                {dayLabels.map((key) => <th key={key} scope="col">{messages[key]}</th>)}
+                {visibleDays.map((day) => <th key={day} scope="col">{messages[dayLabels[day]]}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -104,7 +107,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
                       <span>{period}</span>
                       {times && <small><time>{times[0]}</time><time>{times[1]}</time></small>}
                     </th>
-                    {weekdays.map((day) => {
+                    {visibleDays.map((day) => {
                       const key = `${day}-${period}`;
                       const span = spans.get(key);
                       return span === 0 ? null : <td key={day} rowSpan={span}>
