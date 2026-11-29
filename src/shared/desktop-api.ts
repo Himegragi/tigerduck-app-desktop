@@ -78,6 +78,8 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  hasMoodleCourse: "timetable:has-moodle-course",
+  openMoodleCourse: "timetable:open-moodle-course",
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
   getImportedTimetables: "timetable:imported",
@@ -180,6 +182,8 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
+  openMoodleCourse(semester: string, courseNo: string): Promise<void>;
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;

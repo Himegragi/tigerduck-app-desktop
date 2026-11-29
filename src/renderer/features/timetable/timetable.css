@@ -29,6 +29,7 @@
 }
 
 .course-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.course-detail-heading h2 { flex: 1; }
 .course-detail-heading button { color: var(--accent); background: transparent; border: 0; cursor: pointer; }
 
 .course-syllabus { display: grid; gap: 16px; margin-top: 16px; }
