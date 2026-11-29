@@ -242,3 +242,22 @@
 .timetable-import dl { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
 .timetable-import dd { margin: 0; text-align: end; }
 .timetable-import footer { display: flex; justify-content: flex-end; gap: 8px; }
+
+.timetable-share-button, .timetable-share-dialog footer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.timetable-share-dialog {
+  width: min(420px, calc(100vw - 48px));
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.timetable-share-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.timetable-share-dialog h2 { margin: 0; font-size: 1.15rem; }
+.timetable-share-dialog p { overflow-wrap: anywhere; }
+.timetable-share-dialog footer { justify-content: flex-end; }

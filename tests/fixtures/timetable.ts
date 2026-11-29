@@ -21,6 +21,7 @@ export function fakeTimetable(
   courseName: string,
   options: {
     term?: string;
+    courseNo?: string;
     closed?: boolean;
     overlap?: boolean;
     selectionCookie?: string;
@@ -32,7 +33,7 @@ export function fakeTimetable(
     studentIds?: readonly string[];
   } = {},
 ): RequestListener {
-  const courseNo = timetableCourseNo;
+  const courseNo = options.courseNo ?? timetableCourseNo;
   const term = options.term ?? timetableSemester;
   const overlappingCourse = "CS2345678";
   const selectionCookie = options.selectionCookie ?? "selection=yes";

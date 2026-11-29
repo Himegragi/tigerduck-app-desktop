@@ -1,4 +1,4 @@
-import { app, net, shell } from "electron";
+import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
@@ -257,6 +257,14 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.openTigerDuckWebsite, (args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
+  });
+  windows.handle(IPC_CHANNELS.copyTimetableShareLink, (args) => {
+    const [link] = args;
+    if (args.length !== 1 || typeof link !== "string" ||
+        !/^https:\/\/share\.tigerduck\.app\/CLASSTABLE\/1[0-9A-Z]{1,4096}$/.test(link)) {
+      throw new Error("Invalid timetable share link");
+    }
+    return clipboard.writeText(link);
   });
   windows.handle(IPC_CHANNELS.openAboutLink, (args) => {
     if (args.length !== 1 || !isAboutLink(args[0])) throw new Error("Invalid about link request");
