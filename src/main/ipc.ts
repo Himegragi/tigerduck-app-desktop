@@ -661,6 +661,11 @@ export function registerDesktopIpc(
         typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
     return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale));
   });
+  windows.handle(IPC_CHANNELS.deleteImportedTimetable, (args) => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
+    return imports.delete(id);
+  });
   windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
     const [id, nickname] = args;
     if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string" || !nickname.trim())

@@ -36,6 +36,18 @@ export class ImportedTimetables {
       ? saved.data.people : [];
   }
 
+  async delete(id: string) {
+    const session = this.school.getSession();
+    if (!session) throw new Error("Sign in to delete a classmate");
+    const owner = accountCacheKey(session.studentId);
+    await this.cache.update(previous => {
+      if (this.school.getSession() !== session || previous?.owner !== owner)
+        throw new Error("School session changed");
+      return { owner, people: previous.people.filter(person => person.id !== id) };
+    });
+    if (this.school.getSession() !== session) throw new Error("School session changed");
+  }
+
   async rename(id: string, nickname: string) {
     const session = this.school.getSession();
     if (!session) throw new Error("Sign in to rename a classmate");
