@@ -1,5 +1,5 @@
 import { isWeekday, type ClassMeeting, type Timetable, type TimetableCourse } from "../../shared/timetable";
-import { courseNumberPattern, isSemester } from "./course-selection";
+import { courseNumberPattern, isRecord, isSemester } from "./course-selection";
 
 export interface OwnedTimetable {
   owner: string;
@@ -17,7 +17,14 @@ export function isCourse(value: unknown): value is TimetableCourse {
   return typeof value === "object" && value !== null &&
     "courseNo" in value && typeof value.courseNo === "string" && courseNumberPattern.test(value.courseNo) &&
     "schoolName" in value && typeof value.schoolName === "string" && Boolean(value.schoolName.trim()) &&
+    (!("enrollment" in value) || isEnrollment(value.enrollment)) &&
     "meetings" in value && Array.isArray(value.meetings) && value.meetings.every(isMeeting);
+}
+
+function isEnrollment(value: unknown) {
+  return isRecord(value) && typeof value.dimension === "string" &&
+    typeof value.allYear === "string" && typeof value.requireOption === "string" &&
+    Number.isFinite(value.credits) && Number.isFinite(value.enrolledCount) && Number.isFinite(value.maxCount);
 }
 
 function isTimetable(value: unknown): value is Timetable {

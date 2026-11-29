@@ -28,6 +28,15 @@
   background: var(--accent);
 }
 
+.course-enrollment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+
+.course-enrollment dt { color: var(--muted); }
+.course-enrollment dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+
 .timetable {
   padding: 18px 24px 24px;
   min-width: 0;

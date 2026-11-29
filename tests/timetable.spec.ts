@@ -65,6 +65,21 @@ test("whole course tiles keep their palette fills when a colliding course joins 
   await expect(tiles.first()).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
 });
 
+for (const [allYear, duration, requireOption, courseType] of [
+  ["F", "Full year", "R", "Required"], ["h", "One semester", "e", "Elective"],
+]) {
+  test(`course details show the school's credits and enrollment for a ${courseType.toLowerCase()} course`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { allYear, requireOption });
+    await signIn(page);
+    await page.getByRole("button", { name: /^Software Eng/ }).first().click();
+    const panel = page.getByRole("dialog", { name: "Software Eng" });
+    for (const text of ["Dimension", "Humanities", "Duration", duration, "Course type", courseType,
+      "Credits", "2.5", "Enrollment", "17 / 32"]) {
+      await expect(panel.getByText(text, { exact: true })).toBeVisible();
+    }
+  });
+}
+
 test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);

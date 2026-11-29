@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import { isWeekday, type ClassMeeting, type TimetableCourse } from "../../shared/timetable";
+import { isWeekday, type ClassMeeting, type CourseEnrollment, type TimetableCourse } from "../../shared/timetable";
 import { schoolFetch } from "../school/school-fetch";
 import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
@@ -105,6 +105,7 @@ export function isSemester(value: unknown): value is string {
 export function courseFromRows(rows: unknown[], semester: string, courseNo: string) {
   const meetings = new Map<string, ClassMeeting>();
   let schoolName: string | undefined;
+  let enrollment: CourseEnrollment | undefined;
   for (const row of rows) {
     if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
     if (typeof row.CourseName !== "string" || !row.CourseName.trim() ||
@@ -113,6 +114,15 @@ export function courseFromRows(rows: unknown[], semester: string, courseNo: stri
       throw new Error("Invalid QueryCourse row");
     }
     schoolName ??= row.CourseName.trim();
+    enrollment ??= {
+      dimension: "", allYear: "", requireOption: "",
+      credits: schoolNumber(row.CreditPoint),
+      enrolledCount: schoolNumber(row.ChooseStudent),
+      maxCount: schoolNumber(row.Restrict2),
+    };
+    enrollment.dimension ||= schoolText(row.Dimension);
+    enrollment.allYear ||= schoolText(row.AllYear);
+    enrollment.requireOption ||= schoolText(row.RequireOption);
     const room = row.ClassRoomNo?.trim() ?? "";
     for (const node of (row.Node ?? "").split(",")) {
       const [code, ...periodCharacters] = node.trim();
@@ -124,5 +134,14 @@ export function courseFromRows(rows: unknown[], semester: string, courseNo: stri
     }
   }
   if (!schoolName) return undefined;
-  return { courseNo, schoolName, meetings: [...meetings.values()] };
+  return { courseNo, schoolName, meetings: [...meetings.values()], enrollment };
+}
+
+function schoolText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function schoolNumber(value: unknown) {
+  const number = typeof value === "number" ? value : Number(schoolText(value));
+  return Number.isFinite(number) ? number : 0;
 }
