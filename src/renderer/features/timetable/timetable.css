@@ -216,8 +216,12 @@
 }
 
 .timetable-meeting-assessment {
-  text-decoration: underline dashed;
+  text-decoration: underline dashed light-dark(#a8473f, #efaaa2) 2px;
   text-underline-offset: 3px;
+}
+
+.timetable-meeting [data-changed-room] {
+  color: light-dark(#7c2d12, #fdba74);
 }
 
 .timetable-change svg,
