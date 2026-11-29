@@ -69,7 +69,11 @@ test("without a network the failed server reads Failed above one red line, keepi
   page, schoolHandler,
 }) => {
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  // The dot reads OK once any server succeeds, so TigerSync alone can turn it OK before Moodle's first
+  // refresh. Wait for Moodle's own success: only then is there a last update to keep.
+  await openDetails(page);
+  await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: OK", "Last updated: Just now"]);
+  await page.keyboard.press("Escape");
 
   schoolHandler.respond = (request) => request.socket.destroy();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
