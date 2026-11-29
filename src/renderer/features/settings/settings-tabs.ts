@@ -5,8 +5,10 @@ import { AboutSettings } from "./about/AboutSettings";
 import { SchoolAccountSettings } from "./account/SchoolAccountSettings";
 import { AccentColorSettings } from "./appearance/AccentColorSettings";
 import { ColorThemeSettings } from "./appearance/ColorThemeSettings";
+import { CourseAbbreviationSettings } from "./general/CourseAbbreviationSettings";
 import { HomeDisplaySettings } from "./general/HomeDisplaySettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
+import { TimetableDisplaySettings } from "./general/TimetableDisplaySettings";
 import { ApiEndpointSettings } from "./other/ApiEndpointSettings";
 import { SidebarSettings } from "./sidebar/SidebarSettings";
 import { TigerSyncSettings } from "./tigersync/TigerSyncSettings";
@@ -30,7 +32,7 @@ export interface SettingsTab {
 // The Mac app's settings tabs, in its order (MacSettingsScene.swift). A tab ticket adds
 // its section component file and lists it in that tab's `sections`.
 export const settingsTabs: readonly SettingsTab[] = [
-  { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings, HomeDisplaySettings] },
+  { id: "general", label: "desktop_settings_tab_general", Icon: Settings, sections: [InterfaceSettings, HomeDisplaySettings, TimetableDisplaySettings, CourseAbbreviationSettings] },
   { id: "appearance", label: "desktop_settings_tab_appearance", Icon: Palette, sections: [ColorThemeSettings, AccentColorSettings] },
   { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [SidebarSettings] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [SchoolAccountSettings] },

@@ -55,7 +55,7 @@ test("the Next class card counts down to the next class, then to the end of the 
 
   const card = nextClassCard(page);
   await expect(card.getByText("08:10–10:00", { exact: true })).toBeVisible();
-  await expect(card.getByText("Software Engineering", { exact: true })).toBeVisible();
+  await expect(card.getByText("Software Eng", { exact: true })).toBeVisible();
   await expect(card.getByText("IB-301", { exact: true })).toBeVisible();
   await expect(card.getByText("Starts in 1h 10m", { exact: true })).toBeVisible();
   await expect(card.getByText("IN CLASS", { exact: true })).toHaveCount(0);
@@ -92,7 +92,7 @@ test("the Next class card looks up to seven days ahead and skips holidays", asyn
   // On the Monday holiday, Monday 2026-03-16 is seven days ahead.
   await reopenHomeAt(page, "2026-03-09T07:00:00+08:00");
   await expect(card.getByText("08:10–10:00", { exact: true })).toBeVisible();
-  await expect(card.getByText("Software Engineering", { exact: true })).toBeVisible();
+  await expect(card.getByText("Software Eng", { exact: true })).toBeVisible();
   await expect(card.getByText("Starts in 169h 10m", { exact: true })).toBeVisible();
   await expect(card.getByText("No more classes today", { exact: true })).toHaveCount(0);
 
@@ -110,7 +110,7 @@ test("the Next class card lists every class that starts at the same time and fol
   await signIn(page);
 
   const card = nextClassCard(page);
-  await expect(card.getByRole("listitem")).toHaveText(["Software Engineering", "Statistics"]);
+  await expect(card.getByRole("listitem")).toHaveText(["Software Eng", "Stats"]);
   await expect(card.getByText("Starts in 1h 10m", { exact: true })).toBeVisible();
   await expect(card.getByText("08:10–10:00", { exact: true })).toBeVisible();
   await expect(card.getByText("Linear Algebra", { exact: true })).toHaveCount(0);
@@ -118,7 +118,7 @@ test("the Next class card lists every class that starts at the same time and fol
 
   // Statistics ends at 11:10, after Software Engineering: the countdown runs to the later end.
   await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
-  await expect(card.getByRole("listitem")).toHaveText(["Software Engineering", "Statistics"]);
+  await expect(card.getByRole("listitem")).toHaveText(["Software Eng", "Stats"]);
   await expect(card.getByText("IN CLASS", { exact: true })).toBeVisible();
   await expect(card.getByText("Ends in 2h 40m", { exact: true })).toBeVisible();
 
@@ -126,7 +126,7 @@ test("the Next class card lists every class that starts at the same time and fol
   await reopenHomeAt(page, `${monday}T10:30:00+08:00`);
   await expect(card.getByText("10:20–11:10", { exact: true })).toBeVisible();
   await expect(card.getByText("Linear Algebra", { exact: true })).toBeVisible();
-  await expect(card.getByText("Statistics", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Stats", { exact: true })).toHaveCount(0);
   await expect(card.getByText("Ends in 40m", { exact: true })).toBeVisible();
 });
 
@@ -154,7 +154,7 @@ test("the Next class card marks a changed room and shows the same room as the To
   await expect(changedRoom).toBeVisible();
   await expect(changedRoom).toHaveCSS("font-weight", "600");
   await expect(card.getByText("IB-301", { exact: true })).toHaveCount(0);
-  await expect(todayRows.first()).toHaveText(/^08:10\s*Software Engineering\s*IB-502$/);
+  await expect(todayRows.first()).toHaveText(/^08:10\s*Software Eng\s*IB-502$/);
 
   await reopenHomeAt(page, `${monday}T10:05:00+08:00`);
   await expect(card.getByText("Linear Algebra", { exact: true })).toBeVisible();

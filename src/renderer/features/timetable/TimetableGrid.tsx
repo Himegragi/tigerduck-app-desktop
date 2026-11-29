@@ -1,8 +1,10 @@
+import { useCourseDisplayName } from "./course-display-name";
 import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
 import { periods, weekdays, type TimetableCourse, type Weekday } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
+import { useDeviceSettings } from "../../device-settings";
 import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
 import { weekdayLanes } from "./timetable-lanes";
 import { TimetableMeeting } from "./TimetableMeeting";
@@ -24,7 +26,9 @@ interface TimetableGridProps {
 }
 
 export function TimetableGrid({ courses, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
+  const displayName = useCourseDisplayName(language);
   const messages = useMessages();
+  const showAllPeriods = useDeviceSettings()?.alwaysShowAllPeriods;
   const [today, setToday] = useState(todayInTaipei);
   const hasChanges = changes.length > 0;
   useEffect(() => {
@@ -51,7 +55,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     (day, period) => (counts.get(`${day}-${period}`) ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
   const visiblePeriods = [
-    ...knownPeriods.filter((period) => defaultPeriods.has(period) || occupiedPeriods.has(period)),
+    ...knownPeriods.filter((period) => showAllPeriods || defaultPeriods.has(period) || occupiedPeriods.has(period)),
     ...[...occupiedPeriods].filter((period) => !Object.hasOwn(periods, period)),
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
@@ -65,7 +69,7 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     return (
       <TimetableMeeting
         key={course.courseNo}
-        name={override?.names[language]?.value ?? course.schoolName}
+        name={displayName(course.schoolName, override)}
         color={override?.color?.value ?? undefined}
         room={room}
         change={change}

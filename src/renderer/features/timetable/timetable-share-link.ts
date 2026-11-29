@@ -115,8 +115,7 @@ function checksummedLink(data: string) {
     const group = payload.slice(i, i + 31);
     link += parseInt(group, 2).toString(36).toUpperCase().padStart(Math.floor(group.length / 5), "0");
   }
-  // The QR payload uses uppercase. Mac normalizes the scheme and host for the clipboard.
-  return new URL(link).href;
+  return link;
 }
 
 export function timetableShareLink(studentId: string, term: string, courseNumbers: string[], sharedAt: Date) {
