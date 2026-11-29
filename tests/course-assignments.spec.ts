@@ -6,8 +6,8 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("a course lists only its unfinished assignments in due order", async ({
-  page, schoolHandler, backendHandler,
+test("a course lists its unfinished assignments in due order and opens the selected one in Moodle", async ({
+  desktop, page, schoolOrigin, schoolHandler, backendHandler,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.clock.setFixedTime(new Date("2026-04-01T12:00:00+08:00"));
@@ -49,6 +49,13 @@ test("a course lists only its unfinished assignments in due order", async ({
   const futureDeadline = section.getByRole("button", { name: /^Routing plan/ }).getByText(/^Due:/);
   await expect(futureDeadline).not.toHaveCSS("color", overdueColor);
   await expect(section.getByRole("button").last()).toContainText("Due: —");
+
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async (url) => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await section.getByRole("button", { name: /^Routing plan/ }).click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe(`${schoolOrigin}/mod/assign/view.php?id=1036`);
 
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Physics/ }).first().click();
