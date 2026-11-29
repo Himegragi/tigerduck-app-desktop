@@ -12,6 +12,8 @@ const dayLabels = {
   F: "weekday_fri_short", S: "weekday_sat_short", U: "weekday_sun_short",
 } as const;
 
+const defaultPeriods = new Set(["1", "2", "3", "4", "6", "7", "8", "9", "10"]);
+
 interface TimetableGridProps {
   courses: TimetableCourse[];
   changes?: CourseChange[];
@@ -48,9 +50,8 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
   const changesByMeeting = meetingChanges(courses, changes, today,
     (day, period) => (counts.get(`${day}-${period}`) ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
-  const lastKnownPeriod = knownPeriods.findLastIndex((period) => occupiedPeriods.has(period));
   const visiblePeriods = [
-    ...knownPeriods.slice(0, lastKnownPeriod + 1),
+    ...knownPeriods.filter((period) => defaultPeriods.has(period) || occupiedPeriods.has(period)),
     ...[...occupiedPeriods].filter((period) => !Object.hasOwn(periods, period)),
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
