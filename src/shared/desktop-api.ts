@@ -87,6 +87,7 @@ export const IPC_CHANNELS = {
   timetableLinkAvailable: "timetable:link-available",
   importTimetable: "timetable:import",
   renameImportedTimetable: "timetable:rename-imported",
+  deleteImportedTimetable: "timetable:delete-imported",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
@@ -191,6 +192,7 @@ export interface DesktopApi {
   onTimetableLinkAvailable(listener: () => void): () => void;
   importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;
   renameImportedTimetable(id: string, nickname: string): Promise<string>;
+  deleteImportedTimetable(id: string): Promise<void>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;
