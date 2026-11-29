@@ -241,7 +241,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
         />
       )}
       {selection?.mode === "detail" && selectedCourse && (
-        <CourseDetailPanel
+        <CourseDetailPanel showsMoodle={!person}
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo) + language}
           semester={selection.semester} courseNo={selectedCourse.courseNo}
           name={displayName(selectedCourse.schoolName, selectedOverride)}

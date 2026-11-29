@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FileText } from "lucide-react";
+import { ExternalLink, FileText } from "lucide-react";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
+import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 
-export function CourseDetailPanel({ semester, courseNo, name, color, onClose, children }: {
+export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, children }: {
+  showsMoodle: boolean;
   semester: string;
   courseNo: string;
   children?: ReactNode;
@@ -13,6 +15,23 @@ export function CourseDetailPanel({ semester, courseNo, name, color, onClose, ch
   onClose: () => void;
 }) {
   const { messages } = useLocalization();
+  const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  useEffect(() => {
+    if (!showsMoodle) return;
+    let active = true;
+    async function load() {
+      const check = () => window.tigerDuck.hasMoodleCourse(semester, courseNo);
+      const cached = await check();
+      if (!active) return;
+      setHasMoodleCourse(cached);
+      await refreshAssignments();
+      if (!active) return;
+      const available = await check();
+      if (active) setHasMoodleCourse(available);
+    }
+    void load().catch(() => {});
+    return () => { active = false; };
+  }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
   const [showSyllabus, setShowSyllabus] = useState(false);
   const entry = useRef<HTMLButtonElement>(null);
@@ -49,6 +68,11 @@ export function CourseDetailPanel({ semester, courseNo, name, color, onClose, ch
           {syllabus && <button type="button" ref={entry} onClick={() => setShowSyllabus(true)}
             aria-label={messages.course_detail_syllabus} title={messages.course_detail_syllabus}>
             <FileText aria-hidden="true" />
+          </button>}
+          {showsMoodle && hasMoodleCourse && <button type="button"
+            aria-label={messages.a11y_course_detail_open_moodle} title={messages.a11y_course_detail_open_moodle}
+            onClick={() => void window.tigerDuck.openMoodleCourse(semester, courseNo).catch(() => {})}>
+            <ExternalLink aria-hidden="true" />
           </button>}
         </header>
         <hr style={{ backgroundColor: color }} />
