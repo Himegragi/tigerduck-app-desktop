@@ -75,6 +75,21 @@
   cursor: pointer;
 }
 
+.timetable-grid td[rowspan] {
+  height: 1px; /* Allow the tile's percentage height to fill the spanned table rows. */
+}
+
+.timetable-grid td[rowspan] > .timetable-slot {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.timetable-grid td[rowspan] .timetable-meeting {
+  flex: 1;
+  align-content: start;
+}
+
 .timetable-meeting:enabled:hover {
   background: var(--hover);
 }

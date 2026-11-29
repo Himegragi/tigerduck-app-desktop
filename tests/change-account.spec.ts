@@ -61,9 +61,9 @@ async function signInAgain(
       const editor = page.getByRole("dialog", { name: "Rename" });
       await editor.getByLabel("Course name").fill("Software Lab");
       await editor.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+      await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
     } else {
-      await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+      await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
     }
 
     school = fakeTimetable("Software Engineering", {
@@ -113,7 +113,7 @@ test("signing in again as another student asks first when unsynced edits would b
 
     await login.getByRole("button", { name: "Back", exact: true }).click();
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+    await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
     expect((await stat(desktopProfilePath(testInfo, ...courseOverridesFile))).isFile()).toBe(true);
   });
 });
@@ -128,7 +128,7 @@ test("Change signs in as the other student and deletes the edits TigerSync did n
 
     await expect(login).toHaveCount(0);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
     await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(0);
     await expect(stat(desktopProfilePath(testInfo, ...courseOverridesFile))).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -143,7 +143,7 @@ test("signing in again as the same student does not ask, however the student ID 
     await expect(login).toHaveCount(0);
     await expect(changeAccountAlert(page)).toHaveCount(0);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+    await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
   });
 });
 
@@ -156,7 +156,7 @@ test("signing in again as another student does not ask when nothing would be los
     await expect(login).toHaveCount(0);
     await expect(changeAccountAlert(page)).toHaveCount(0);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+    await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
   });
 });
 

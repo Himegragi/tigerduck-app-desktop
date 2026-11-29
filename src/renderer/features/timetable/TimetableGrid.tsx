@@ -46,6 +46,23 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
   const changesByMeeting = meetingChanges(courses, changes, today,
     (day, period) => (slots.get(`${day}-${period}`)?.length ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
+  const spans = new Map<string, number>();
+  for (const day of weekdays) {
+    let start = "";
+    let previous: TimetableCourse | undefined;
+    for (const period of knownPeriods) {
+      const key = `${day}-${period}`;
+      const entries = slots.get(key);
+      const course = entries?.length === 1 ? entries[0].course : undefined;
+      if (course && course === previous) {
+        spans.set(start, (spans.get(start) ?? 1) + 1);
+        spans.set(key, 0);
+      } else {
+        start = key;
+      }
+      previous = course;
+    }
+  }
   const lastKnownPeriod = knownPeriods.findLastIndex((period) => occupiedPeriods.has(period));
   const visiblePeriods = [
     ...knownPeriods.slice(0, lastKnownPeriod + 1),
@@ -87,13 +104,15 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
                       <span>{period}</span>
                       {times && <small><time>{times[0]}</time><time>{times[1]}</time></small>}
                     </th>
-                    {weekdays.map((day) => (
-                      <td key={day}>
-                        {slots.get(`${day}-${period}`)?.map(({ course, room }) => courseTile(
+                    {weekdays.map((day) => {
+                      const key = `${day}-${period}`;
+                      const span = spans.get(key);
+                      return span === 0 ? null : <td key={day} rowSpan={span}>
+                        {slots.get(key)?.map(({ course, room }) => courseTile(
                           course, room, changesByMeeting.get(meetingKey(course.courseNo, day, period)),
                         ))}
-                      </td>
-                    ))}
+                      </td>;
+                    })}
                   </tr>
                 );
               })}
