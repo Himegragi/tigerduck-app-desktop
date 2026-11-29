@@ -1078,8 +1078,8 @@ test("Appearance reassigns every course color only after confirmation and keeps 
     await signIn(page);
     const tiles = names.map(name => page.getByRole("button", { name: new RegExp("^" + name) }).first());
     for (const tile of tiles) {
-      await openCourseEditor(tile);
-      const editor = page.getByRole("dialog", { name: "Rename" });
+      await openCourseEditor(tile, "Edit color");
+      const editor = page.getByRole("dialog", { name: "Edit color" });
       await editor.getByLabel("Custom color").fill("#da5514");
       await editor.getByRole("button", { name: "Save", exact: true }).click();
       await expect(tile).toHaveCSS("border-inline-start-color", custom);
