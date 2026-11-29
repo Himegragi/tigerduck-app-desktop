@@ -334,6 +334,42 @@
   font: inherit;
 }
 
+.course-color-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 16px;
+}
+
+.course-color-header > span {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+.course-palette {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  justify-items: center;
+  gap: 14px;
+  margin-block: 8px 16px;
+}
+
+.course-palette button {
+  width: min(42px, 100%);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  text-shadow: 0 1px 2px #555;
+}
+
+.course-palette button[aria-pressed="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 .course-override-actions {
   justify-content: flex-end;
   margin-block-start: 16px;

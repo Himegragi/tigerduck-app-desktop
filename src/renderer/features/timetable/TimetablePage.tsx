@@ -154,7 +154,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
   const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
-  const colors = (!person && snapshot?.courseColors) || assignCourseColors(displayed?.courses ?? []);
+  const colors = assignCourseColors(displayed?.courses ?? [], person ? undefined : snapshot?.courseColors);
 
   function personEntry(id: string, label: string) {
     return { label, checked: id === personId, onSelect: () => {
@@ -303,6 +303,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
       {selection && selection.mode !== "detail" && !person && selectedCourse && (
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
+          assignedColor={colors[selectedCourse.courseNo]}
           colorOnly={selection.mode === "color"}
           course={selectedCourse}
           name={customCourseName(selectedOverride, language)}
@@ -312,7 +313,6 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             const { semester, courseNo } = selection;
             const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, edit);
             setOverrides((current) => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
-            setSelection(undefined);
           }}
         />
       )}

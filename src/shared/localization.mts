@@ -150,6 +150,8 @@ export const translationKeys = [
   "course_card_cancelled",
   "course_change_assessment",
   "course_change_online",
+  "a11y_course_color_swatch",
+  "course_color_picker_custom_badge",
   "course_color_picker_custom_label",
   "course_color_picker_title",
   "course_detail_changes",
