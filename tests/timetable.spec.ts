@@ -250,18 +250,23 @@ test("clicking a course shows its detail header over the timetable until dismiss
 
 test("switching to a historical semester shows its courses and restricts editing", async ({ page, desktop, schoolHandler }) => {
   const studentId = "B12201001";
-  schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId] });
+  schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId], extraCourses: [
+    { courseNo: "CS3456789", courseName: "Practicum", node: "", room: "", credits: 1 },
+  ] });
   await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
   await openClassTable(page);
 
   const current = page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true }).first();
   await expect(current).toBeVisible();
+  const header = page.getByRole("main").locator("header");
+  await expect(header.getByText("123-2 · 2 courses · 3.5 credits", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Semester 1232" }).click();
   await expect(page.getByRole("menuitem", { name: "1222", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "1212", exact: true })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "1222", exact: true }).click();
   const historical = page.getByRole("button", { name: /Algorithms/ });
   await expect(historical).toContainText("IB-201");
+  await expect(header.getByText("122-2 · 1 courses · 0 credits", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   await expect(current).toHaveCount(0);
   await desktop.evaluate(({ clipboard }) => {

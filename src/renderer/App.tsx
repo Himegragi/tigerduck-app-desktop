@@ -42,6 +42,7 @@ function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly 
 }
 
 export function App() {
+  const [subtitleHost, setSubtitleHost] = useState<HTMLDivElement | null>(null);
   const messages = useMessages();
   const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
   const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
@@ -116,6 +117,7 @@ export function App() {
   }
 
   const pageProps = {
+    subtitleHost,
     shareLink: selection.shareLink,
     studentId,
     onLogin: () => setLoginOpen(true),
@@ -159,7 +161,10 @@ export function App() {
                   <ChevronLeft size={20} aria-hidden="true" />
                 </button>
               )}
-              <h1 id="page-title">{messages[title]}</h1>
+              <div>
+                <h1 id="page-title">{messages[title]}</h1>
+                {shownFeature === "classTable" && <div ref={setSubtitleHost} />}
+              </div>
             </div>
             <div className="page-header-end">
               {studentId && (
