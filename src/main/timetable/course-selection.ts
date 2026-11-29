@@ -124,6 +124,7 @@ export function isSemester(value: unknown): value is string {
 export function courseFromRows(rows: unknown[], semester: string, courseNo: string) {
   const meetings = new Map<string, ClassMeeting>();
   let schoolName: string | undefined;
+  let instructor: string | undefined;
   let enrollment: CourseEnrollment | undefined;
   for (const row of rows) {
     if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
@@ -133,6 +134,7 @@ export function courseFromRows(rows: unknown[], semester: string, courseNo: stri
       throw new Error("Invalid QueryCourse row");
     }
     schoolName ??= row.CourseName.trim();
+    instructor ??= schoolText(row.CourseTeacher);
     enrollment ??= {
       dimension: "", allYear: "", requireOption: "",
       credits: schoolNumber(row.CreditPoint),
@@ -153,7 +155,7 @@ export function courseFromRows(rows: unknown[], semester: string, courseNo: stri
     }
   }
   if (!schoolName) return undefined;
-  return { courseNo, schoolName, meetings: [...meetings.values()], enrollment };
+  return { courseNo, schoolName, instructor, meetings: [...meetings.values()], enrollment };
 }
 
 function schoolText(value: unknown) {

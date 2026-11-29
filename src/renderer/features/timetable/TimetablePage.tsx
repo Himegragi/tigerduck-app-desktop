@@ -10,6 +10,7 @@ import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
 import { CourseEnrollmentRows } from "./CourseEnrollmentRows";
+import { CourseCopyRows } from "./CourseCopyRows";
 import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
@@ -197,6 +198,15 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
           colorOnly={isHistorical}
+          onIgnore={!person && !isHistorical && overrides ? async (courseNo, ignoreAssignments) => {
+            try {
+              const semester = displayed.semester;
+              const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, { ignoreAssignments });
+              setOverrides(current => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
+            } catch {
+              setOverridesFailed(true);
+            }
+          } : undefined}
           onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
           onEdit={!person && overrides ? ((courseNo, mode) => setSelection({ semester: displayed.semester, courseNo, mode })) : undefined}
         />
@@ -209,6 +219,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           color={selectedOverride?.color?.value ?? colors[selectedCourse.courseNo]}
           onClose={() => setSelection(undefined)}
         >
+          <CourseCopyRows course={selectedCourse} />
           {selectedCourse.enrollment && <CourseEnrollmentRows enrollment={selectedCourse.enrollment} />}
           {!person && overrides && !selectedOverride?.ignoreAssignments && (
             <CourseAssignments semester={selection.semester} courseNo={selectedCourse.courseNo} />

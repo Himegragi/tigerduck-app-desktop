@@ -20,6 +20,7 @@ interface TimetableGridProps {
   courses: TimetableCourse[];
   colors: Record<string, string>;
   colorOnly?: boolean;
+  onIgnore?: (courseNo: string, ignore: boolean) => void;
   changes?: CourseChange[];
   language: CourseLanguage;
   courseOverride: (courseNo: string) => CourseOverride | undefined;
@@ -27,7 +28,7 @@ interface TimetableGridProps {
   onEdit?: (courseNo: string, mode: "rename" | "color") => void;
 }
 
-export function TimetableGrid({ courses, colors, colorOnly, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
+export function TimetableGrid({ courses, colors, colorOnly, changes = [], language, courseOverride, onSelect, onEdit, onIgnore }: TimetableGridProps) {
   const displayName = useCourseDisplayName(language);
   const messages = useMessages();
   const showAllPeriods = useDeviceSettings()?.alwaysShowAllPeriods;
@@ -72,6 +73,8 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
       <TimetableMeeting
         key={course.courseNo}
         colorOnly={colorOnly}
+        ignored={override?.ignoreAssignments}
+        onIgnore={onIgnore && (() => onIgnore(course.courseNo, !override?.ignoreAssignments))}
         name={displayName(course.schoolName, override)}
         color={override?.color?.value ?? colors[course.courseNo]}
         room={room}

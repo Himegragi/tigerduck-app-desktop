@@ -19,6 +19,7 @@ export interface CourseOverride {
   color?: CourseOverrideField;
   reassignedColor?: string;
   ignoreAssignments?: boolean;
+  ignoreAssignmentsPendingAt?: string;
 }
 
 // Legacy fields are independently editable on TigerSync. Prefer the latest live alias,
@@ -36,6 +37,7 @@ export function customCourseName(course: CourseOverride | undefined, language: C
 }
 
 export interface CourseOverrideEdit {
+  ignoreAssignments?: boolean;
   name?: string | null;
   color?: string | null;
 }
