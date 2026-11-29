@@ -42,6 +42,7 @@ import { CourseChangesFeed } from "./timetable/course-changes";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isOwnedTimetable } from "./timetable/timetable-cache";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
@@ -96,6 +97,8 @@ export function registerDesktopIpc(
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const syncClient = new TigerSyncClient(backend, backendHttp);
+  const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
+    syncClient, () => school.getSession());
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
@@ -597,7 +600,7 @@ export function registerDesktopIpc(
     const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
-    const cached = session && result.status === "updated" ? await courseSync.readTimetable(session, () => school.getSession() === session) : undefined;
+    const cached = session && result.status === "updated" ? await readOwnTimetable(session) : undefined;
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     void tigerSync.request();
     return cached ? { status: "updated", snapshot: cached } as const : result;
@@ -620,11 +623,30 @@ export function registerDesktopIpc(
         typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
     return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale));
   });
+  async function readOwnTimetable(session: SchoolSession) {
+    const snapshot = await courseSync.readTimetable(session, () => school.getSession() === session);
+    return manualCourses.include(session, snapshot);
+  }
+  windows.handle(IPC_CHANNELS.getCourseCatalog, async ([semester]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || (await timetable.readCached())?.data.semester !== semester ||
+        school.getSession() !== session) throw new Error("Invalid catalog term");
+    return manualCourses.searchCatalog(session, semester, courseLanguage(localization.getCurrent().locale));
+  });
+  windows.handle(IPC_CHANNELS.setCatalogCourseAdded, async ([semester, number, added]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||
+        typeof added !== "boolean" || (await timetable.readCached())?.data.semester !== semester) throw new Error("Invalid catalog addition");
+    await manualCourses.setAdded(session, semester, number, added);
+    const snapshot = await readOwnTimetable(session);
+    if (!snapshot || snapshot.data.semester !== semester) throw new Error("Timetable changed");
+    return snapshot;
+  });
   windows.handle(IPC_CHANNELS.getCachedTimetable, async (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     const session = school.getSession();
     if (!session) return undefined;
-    const result = await courseSync.readTimetable(session, () => school.getSession() === session);
+    const result = await readOwnTimetable(session);
     return school.getSession() === session ? result : undefined;
   });
   windows.handle(IPC_CHANNELS.getCourseOverrides, (args) => {
@@ -640,7 +662,7 @@ export function registerDesktopIpc(
     }
     const saved = await courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit,
       async () => {
-        const current = await courseSync.readTimetable(session, () => school.getSession() === session);
+        const current = await readOwnTimetable(session);
         if (current?.data.semester === semester) return current;
         return edit.name === undefined ? timetable.historicalSnapshot(session, semester) : undefined;
       });

@@ -80,28 +80,7 @@ export class CourseQuery {
       OnlyIntensive: 0,
       Language: language,
     });
-    const meetings = new Map<string, ClassMeeting>();
-    let schoolName: string | undefined;
-    for (const row of rows) {
-      if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
-      if (typeof row.CourseName !== "string" || !row.CourseName.trim() ||
-          (row.Node != null && typeof row.Node !== "string") ||
-          (row.ClassRoomNo != null && typeof row.ClassRoomNo !== "string")) {
-        throw new Error("Invalid QueryCourse row");
-      }
-      schoolName ??= row.CourseName.trim();
-      const room = row.ClassRoomNo?.trim() ?? "";
-      for (const node of (row.Node ?? "").split(",")) {
-        const [code, ...periodCharacters] = node.trim();
-        const weekday = code === "X" ? "S" : code;
-        if (!isWeekday(weekday) || !periodCharacters.length) continue;
-        const period = periodCharacters.join("");
-        const key = `${weekday}-${period}`;
-        if (room || !meetings.has(key)) meetings.set(key, { weekday, period, room });
-      }
-    }
-    if (!schoolName) return undefined;
-    return { courseNo, schoolName, meetings: [...meetings.values()] };
+    return courseFromRows(rows, semester, courseNo);
   }
 
   private async request(path: string, body?: Record<string, string | number>): Promise<unknown[]> {
@@ -121,4 +100,29 @@ export class CourseQuery {
 
 export function isSemester(value: unknown): value is string {
   return typeof value === "string" && /^\d{1,3} *[12Hh]$/.test(value);
+}
+
+export function courseFromRows(rows: unknown[], semester: string, courseNo: string) {
+  const meetings = new Map<string, ClassMeeting>();
+  let schoolName: string | undefined;
+  for (const row of rows) {
+    if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
+    if (typeof row.CourseName !== "string" || !row.CourseName.trim() ||
+        (row.Node != null && typeof row.Node !== "string") ||
+        (row.ClassRoomNo != null && typeof row.ClassRoomNo !== "string")) {
+      throw new Error("Invalid QueryCourse row");
+    }
+    schoolName ??= row.CourseName.trim();
+    const room = row.ClassRoomNo?.trim() ?? "";
+    for (const node of (row.Node ?? "").split(",")) {
+      const [code, ...periodCharacters] = node.trim();
+      const weekday = code === "X" ? "S" : code;
+      if (!isWeekday(weekday) || !periodCharacters.length) continue;
+      const period = periodCharacters.join("");
+      const key = `${weekday}-${period}`;
+      if (room || !meetings.has(key)) meetings.set(key, { weekday, period, room });
+    }
+  }
+  if (!schoolName) return undefined;
+  return { courseNo, schoolName, meetings: [...meetings.values()] };
 }

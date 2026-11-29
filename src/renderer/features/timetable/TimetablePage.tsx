@@ -8,6 +8,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
 import { TimetableImageImport } from "./TimetableImageImport";
@@ -156,6 +157,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
               }))} onClose={() => setMenu(undefined)} />}
           </div>
         )}
+        {!person && !isHistorical && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} onAdd={setSnapshot} />}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
         <TimetableImageImport key={shareLink?.id} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
           setPeople(current => [...current, entry]);

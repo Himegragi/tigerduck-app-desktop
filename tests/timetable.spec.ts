@@ -89,6 +89,7 @@ test("switching to a historical semester shows its courses and restricts editing
   await page.getByRole("menuitem", { name: "1222", exact: true }).click();
   const historical = page.getByRole("button", { name: /Algorithms/ });
   await expect(historical).toContainText("IB-201");
+  await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   await expect(current).toHaveCount(0);
   await desktop.evaluate(({ clipboard }) => {
     let copied = "";
@@ -978,4 +979,39 @@ test("Use Local resets the term and reuploads school courses without creating hi
   expect(uploads.at(-1)).toMatchObject({
     roster_terms: ["1232"], courses: [{ course_no: "CS1234567" }],
   });
+});
+
+test("a catalog course joins the school timetable and survives reloading", async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("School course");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url === `/v4/course-catalog/${semester}?language=en` && request.headers.authorization) {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        courses: [{ Semester: semester, CourseNo: "EC1013701", CourseName: "Calculus",
+          CourseTeacher: "John Wang", CreditPoint: "3", Node: "T3", ClassRoomNo: "IB-202" }],
+        colleges: [], dimensions: [],
+      }));
+    } else response.writeHead(404).end();
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add course" });
+  await dialog.getByRole("searchbox").fill("wang");
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await dialog.getByRole("checkbox", { name: "EMI courses" }).check();
+  await expect(dialog.getByText("No matching courses found")).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "false");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+  await page.reload();
+  await openClassTable(page);
+  await expect(table.getByRole("button", { name: /School course/ }).first()).toBeVisible();
+  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
 });
