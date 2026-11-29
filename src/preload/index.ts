@@ -108,6 +108,7 @@ const api: DesktopApi = {
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
   getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
   importTimetable: (code, nickname) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname),
+  renameImportedTimetable: (id, nickname) => ipcRenderer.invoke(IPC_CHANNELS.renameImportedTimetable, id, nickname),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
   refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),

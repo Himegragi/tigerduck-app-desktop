@@ -36,6 +36,19 @@ export class ImportedTimetables {
       ? saved.data.people : [];
   }
 
+  async rename(id: string, nickname: string) {
+    const session = this.school.getSession();
+    if (!session) throw new Error("Sign in to rename a classmate");
+    const owner = accountCacheKey(session.studentId);
+    await this.cache.update(previous => {
+      if (this.school.getSession() !== session || previous?.owner !== owner ||
+          !previous.people.some(person => person.id === id)) throw new Error("Unknown imported classmate");
+      return { owner, people: previous.people.map(person => person.id === id ? { ...person, nickname } : person) };
+    });
+    if (this.school.getSession() !== session) throw new Error("School session changed");
+    return nickname;
+  }
+
   async save(code: string, nickname: string, language: "en" | "zh") {
     const session = this.school.getSession();
     const shared = decodeTimetableShare(code);
