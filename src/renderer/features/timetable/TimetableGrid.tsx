@@ -16,6 +16,11 @@ const dayLabels = {
 
 const defaultPeriods = new Set(["1", "2", "3", "4", "6", "7", "8", "9", "10"]);
 
+export interface SelectedMeeting {
+  day: Weekday;
+  periods: string[];
+}
+
 interface TimetableGridProps {
   courses: TimetableCourse[];
   colors: Record<string, string>;
@@ -24,7 +29,7 @@ interface TimetableGridProps {
   changes?: CourseChange[];
   language: CourseLanguage;
   courseOverride: (courseNo: string) => CourseOverride | undefined;
-  onSelect: (courseNo: string) => void;
+  onSelect: (courseNo: string, meeting?: SelectedMeeting) => void;
   onEdit?: (courseNo: string, mode: "rename" | "color" | "delete") => void;
 }
 
@@ -67,7 +72,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
   const layout = visibleDays.map((day) => weekdayLanes(courses, day, visiblePeriods));
   const maxLanes = Math.max(1, ...layout.flatMap((day) => day.widths));
 
-  function courseTile(course: TimetableCourse, room?: string, change?: MeetingChange) {
+  function courseTile(course: TimetableCourse, room?: string, change?: MeetingChange, meeting?: SelectedMeeting) {
     const override = courseOverride(course.courseNo);
     return (
       <TimetableMeeting
@@ -80,7 +85,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
         color={override?.color?.value ?? colors[course.courseNo]}
         room={room}
         change={change}
-        onSelect={() => onSelect(course.courseNo)}
+        onSelect={() => onSelect(course.courseNo, meeting)}
         onEdit={onEdit && ((mode) => onEdit(course.courseNo, mode))}
       />
     );
@@ -122,7 +127,8 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
                         const colSpan = boundaries.indexOf((lane + 1) / width) - boundaries.indexOf(lane / width);
                         return <td key={`${day}-${lane}`} colSpan={colSpan} rowSpan={block && block.end - row}>
                           {block && courseTile(block.course, block.room,
-                            changesByMeeting.get(meetingKey(block.course.courseNo, day, period)))}
+                            changesByMeeting.get(meetingKey(block.course.courseNo, day, period)),
+                            { day, periods: visiblePeriods.slice(block.start, block.end) })}
                         </td>;
                       });
                     })}

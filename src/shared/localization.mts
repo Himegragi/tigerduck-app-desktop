@@ -181,6 +181,7 @@ export const translationKeys = [
   "course_detail_syllabus_notes",
   "course_detail_syllabus_objectives",
   "course_detail_syllabus_website",
+  "course_detail_location_label",
   "course_detail_time_label",
   "course_moodle_refresh_failed",
   "desktop_about_copyright",
