@@ -290,7 +290,7 @@ for (const { name, node, periods } of [
   });
 }
 
-test("Show all periods updates the timetable and survives restart", async ({
+test("Show classrooms and Show all periods update independently and survive restart", async ({
   backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
 }, testInfo) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: "TC" });
@@ -302,6 +302,8 @@ test("Show all periods updates the timetable and survives restart", async ({
   const labels = (page: Page) => page.getByRole("table", { name: "Class table" }).getByRole("rowheader").locator("span");
   const toggle = (settings: Page) => settings.getByRole("region", { name: "Class table", exact: true })
     .getByRole("switch", { name: "Show all periods" });
+  const rooms = (page: Page) => page.getByRole("table", { name: "Class table" }).getByText("IB-301", { exact: true });
+  const showRooms = (settings: Page) => settings.getByRole("switch", { name: "Show classrooms", exact: true });
   const all = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D"];
   const compact = ["1", "2", "3", "4", "6", "7", "8", "9", "10", "C"];
 
@@ -310,6 +312,10 @@ test("Show all periods updates the timetable and survives restart", async ({
     await signIn(page);
     await expect(labels(page)).toHaveText(compact);
     const settings = await openSettings(desktop, page, "general");
+    await expect(rooms(page).first()).toBeVisible();
+    await expect(showRooms(settings)).toBeChecked();
+    await showRooms(settings).uncheck();
+    await expect(rooms(page)).toHaveCount(0);
     await expect(toggle(settings)).not.toBeChecked();
     await toggle(settings).check();
     await expect(labels(page)).toHaveText(all);
@@ -321,6 +327,11 @@ test("Show all periods updates the timetable and survives restart", async ({
     await expect(labels(page)).toHaveText(all);
     const settings = await openSettings(desktop, page, "general");
     await expect(toggle(settings)).toBeChecked();
+    await expect(showRooms(settings)).not.toBeChecked();
+    await expect(rooms(page)).toHaveCount(0);
+    await showRooms(settings).check();
+    await expect(rooms(page).first()).toBeVisible();
+    await expect(labels(page)).toHaveText(all);
     await toggle(settings).uncheck();
     await expect(labels(page)).toHaveText(compact);
   }, testInfo, options);
