@@ -28,6 +28,23 @@
   background: var(--accent);
 }
 
+.course-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.course-detail-heading button { color: var(--accent); background: transparent; border: 0; cursor: pointer; }
+
+.course-syllabus { display: grid; gap: 16px; margin-top: 16px; }
+.course-syllabus section, .course-syllabus > a {
+  padding: 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+}
+.course-syllabus h3, .course-syllabus p { margin: 0; }
+.course-syllabus p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
+.course-syllabus summary { cursor: pointer; font-weight: 600; }
+.course-syllabus details + details { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.syllabus-bar { display: flex; gap: 2px; border-radius: 6px; overflow: hidden; }
+.syllabus-bar:not(:empty) { height: 12px; margin-top: 10px; }
+.syllabus-share { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.syllabus-share i { width: 9px; height: 9px; border-radius: 50%; }
+.syllabus-share strong { margin-left: auto; }
+
 .course-enrollment {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

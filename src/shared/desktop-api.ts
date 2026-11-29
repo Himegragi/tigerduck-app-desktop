@@ -1,3 +1,4 @@
+import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
@@ -75,6 +76,8 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  getCourseSyllabus: "timetable:syllabus",
+  openCourseWebsite: "timetable:open-website",
   getImportedTimetables: "timetable:imported",
   takeTimetableLink: "timetable:take-link",
   timetableLinkAvailable: "timetable:link-available",
@@ -172,6 +175,8 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
+  openCourseWebsite(url: string): Promise<void>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
   takeTimetableLink(): Promise<string | undefined>;
   onTimetableLinkAvailable(listener: () => void): () => void;

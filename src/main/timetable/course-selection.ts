@@ -1,5 +1,6 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { isWeekday, type ClassMeeting, type CourseEnrollment, type TimetableCourse } from "../../shared/timetable";
+import { syllabusWebsite, type CourseSyllabus } from "../../shared/course-syllabus";
 import { schoolFetch } from "../school/school-fetch";
 import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
@@ -45,6 +46,24 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export class CourseQuery {
   constructor(private readonly testOrigin?: string) {}
+
+  async syllabus(semester: string, courseNo: string, language: "zh" | "en"): Promise<CourseSyllabus | undefined> {
+    const params = new URLSearchParams({ semester, course_no: courseNo, language });
+    const [row] = await this.request(`/querycourse/api/coursedetials?${params}`);
+    if (!isRecord(row)) return undefined;
+    const text = (key: string) => typeof row[key] === "number" ? String(row[key]) : schoolText(row[key]);
+    const methods = [1, 2, 3, 4].map(index => {
+      const percent = Number(text(`Instruction_${index}`).replace(/[%％]$/, ""));
+      return Number.isFinite(percent) && percent > 0 ? percent : 0;
+    });
+    const syllabus = {
+      grading: text("CourseGrading"), outline: text("CourseObject"), content: text("CourseContent"),
+      references: [text("CourseTextbook"), text("CourseRefbook")].filter(Boolean).join("\n\n"),
+      notes: text("CourseNote"), objectives: text("CoreAbility"),
+      website: syllabusWebsite(text("CourseURL")), other: text("Instruction_other"),
+    };
+    return Object.values(syllabus).some(Boolean) || methods.some(Boolean) ? { ...syllabus, methods } : undefined;
+  }
 
   async semesters() {
     const entries = await this.request("/QueryCourse/api/semestersinfo");

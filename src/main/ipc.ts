@@ -41,7 +41,8 @@ import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
 import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
-import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
+import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
+import { syllabusWebsite } from "../shared/course-syllabus";
 import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
@@ -632,6 +633,18 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
+  });
+  const courseQuery = new CourseQuery(endpoints.school);
+  windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
+    if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
+      throw new Error("Invalid course syllabus request");
+    }
+    return courseQuery.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+  });
+  windows.handle(IPC_CHANNELS.openCourseWebsite, ([href]) => {
+    const url = syllabusWebsite(href);
+    if (!url) throw new Error("Invalid course website");
+    return shell.openExternal(url);
   });
   windows.handle(IPC_CHANNELS.getImportedTimetables, (args) => {
     if (args.length) throw new Error("Invalid imported class tables request");
