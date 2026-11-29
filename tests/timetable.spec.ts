@@ -976,12 +976,15 @@ test("Use Local resets the term and reuploads school courses without creating hi
   });
 });
 
-test("a catalog course joins the school timetable and survives reloading", async ({ page, backendHandler, schoolHandler }) => {
+test("a catalog course keeps its palette fill through an offline relaunch", async ({
+  page, desktop, desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
   schoolHandler.respond = fakeTimetable("School course");
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (request.url === `/v4/course-catalog/${semester}?language=en` && request.headers.authorization) {
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-        courses: [{ Semester: semester, CourseNo: "EC1013701", CourseName: "Calculus",
+        // Sorts before the school course and hashes to the same palette slot.
+        courses: [{ Semester: semester, CourseNo: "AC1013711", CourseName: "Calculus",
           CourseTeacher: "John Wang", CreditPoint: "3", Node: "T3", ClassRoomNo: "IB-202" }],
         colleges: [], dimensions: [],
       }));
@@ -1005,8 +1008,18 @@ test("a catalog course joins the school timetable and survives reloading", async
   await page.keyboard.press("Escape");
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
-  await page.reload();
-  await openClassTable(page);
-  await expect(table.getByRole("button", { name: /School course/ }).first()).toBeVisible();
-  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+  const fill = "rgba(78, 205, 196, 0.4)";
+  await expect(table.getByRole("button", { name: /Calculus/ })).toHaveCSS("background-color", fill);
+  await desktop.close();
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async app => {
+    const next = await app.firstWindow();
+    await openClassTable(next);
+    const restored = next.getByRole("table", { name: "Class table" });
+    await expect(restored.getByRole("button", { name: /School course/ }).first())
+      .toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+    const calculus = restored.getByRole("button", { name: /Calculus/ });
+    await expect(calculus).toContainText("IB-202");
+    await expect(calculus).toHaveCSS("background-color", fill);
+  }, testInfo, desktopOptions);
 });
