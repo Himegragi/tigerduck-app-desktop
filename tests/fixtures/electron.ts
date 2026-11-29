@@ -35,9 +35,10 @@ export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
   {
-    launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
+    profileName = "user-data", launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
     build = testEndpoints ? "test" : "production",
   }: {
+    profileName?: string;
     launchArgs?: string[];
     systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
@@ -49,7 +50,7 @@ export async function withDesktop(
     build?: "production" | "test";
   } = {},
 ) {
-  const profile = desktopProfilePath(testInfo);
+  const profile = desktopOutputPath(testInfo, profileName);
   const temp = desktopOutputPath(testInfo, "temp");
   await Promise.all([mkdir(profile, { recursive: true }), mkdir(temp, { recursive: true })]);
   const env: Record<string, string> = {};

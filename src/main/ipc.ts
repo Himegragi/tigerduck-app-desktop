@@ -9,7 +9,7 @@ import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
-import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
+import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
@@ -102,7 +102,7 @@ export function registerDesktopIpc(
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
-  const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
+  const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
   const assignmentCaches = new Map<string, LocalCache<SavedAssignments>>();
   const assignments = new Assignments((studentId) => {
@@ -657,7 +657,10 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||
         typeof added !== "boolean" || (await timetable.readCached())?.data.semester !== semester) throw new Error("Invalid catalog addition");
-    await manualCourses.setAdded(session, semester, number, added);
+    const preferences = await syncSettings.read(session.studentId, () => school.getSession() === session);
+    const sync = syncEnabled(preferences.value, "sync_courses");
+    await manualCourses.setAdded(session, semester, number, added, sync);
+    if (sync) void tigerSync.request();
     const snapshot = await readOwnTimetable(session);
     if (!snapshot || snapshot.data.semester !== semester) throw new Error("Timetable changed");
     const colored = await withCourseColors(session, snapshot);

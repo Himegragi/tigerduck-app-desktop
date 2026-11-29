@@ -46,6 +46,7 @@ export function isOwnedCourseOverrides(value: unknown): value is OwnedCourseOver
     return namespace === "client" && isSemester(semester) && courseNumberPattern.test(courseNo ?? "") &&
       key === courseOverrideKey(semester, courseNo) && isRecord(course) && isRecord(course.names) &&
       (course.reassignedColor === undefined || (typeof course.reassignedColor === "string" && isCourseColor(course.reassignedColor))) &&
+      (course.nameLocale === undefined || course.nameLocale === "en" || course.nameLocale === "zh") &&
       (course.color === undefined || isField(course.color, isCourseColor)) &&
       (course.ignoreAssignments === undefined || typeof course.ignoreAssignments === "boolean") &&
       Object.entries(course.names).every(([locale, field]) =>
@@ -99,7 +100,10 @@ export class LocalCourseOverrides {
       const previous = courses[key];
       const editedAt = new Date().toISOString();
       saved = { ...previous, names: { ...previous?.names } };
-      if (edit.name !== undefined) saved.names[locale] = { value: edit.name, editedAt };
+      if (edit.name !== undefined) {
+        saved.nameLocale ??= locale;
+        saved.names[saved.nameLocale] = { value: edit.name, editedAt };
+      }
       if (edit.color !== undefined) saved.color = { value: edit.color?.toLowerCase() ?? null, editedAt };
       return { owner, courses: { ...courses, [key]: saved } };
     });

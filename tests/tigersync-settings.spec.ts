@@ -17,7 +17,7 @@ async function rename(page: Page, from: RegExp, to: string) {
   await openCourseEditor(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: from }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill(to);
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(editor).toBeHidden();
 }
 

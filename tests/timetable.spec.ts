@@ -66,6 +66,21 @@ test("whole course tiles keep their palette fills when a colliding course joins 
   await expect(tiles.first()).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
 });
 
+for (const [allYear, duration, requireOption, courseType] of [
+  ["F", "Full year", "R", "Required"], ["h", "One semester", "e", "Elective"],
+]) {
+  test(`course details show the school's credits and enrollment for a ${courseType.toLowerCase()} course`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { allYear, requireOption });
+    await signIn(page);
+    await page.getByRole("button", { name: /^Software Eng/ }).first().click();
+    const panel = page.getByRole("dialog", { name: "Software Eng" });
+    for (const text of ["Dimension", "Humanities", "Duration", duration, "Course type", courseType,
+      "Credits", "2.5", "Enrollment", "17 / 32"]) {
+      await expect(panel.getByText(text, { exact: true })).toBeVisible();
+    }
+  });
+}
+
 test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -537,8 +552,11 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await openCourseEditor(monday.getByRole("button", { name: /Software Eng/ }));
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(monday.getByRole("button", { name: /Software Lab.*Assessment.*IB-502/ }))
     .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   await expect(monday.getByText("Midterm exam")).toBeVisible();
@@ -640,7 +658,7 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
 });
 
 test("a course display name applies to every meeting and can be restored to its school name", async ({
-  page, schoolHandler,
+  page, desktop, schoolHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -649,15 +667,24 @@ test("a course display name applies to every meeting and can be restored to its 
   await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
+  await expect(editor.getByLabel("Course name")).toHaveValue("Software Engineering");
+  await expect(editor.getByLabel("Custom color")).toHaveCount(0);
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
 
-  await openCourseEditor(table.getByRole("button", { name: /^Software Lab/ }).first());
-  await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
-  await editor.getByRole("button", { name: "Revert to default" }).click();
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  const settings = await openSettings(desktop, page, "general");
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+  await expect(page.getByRole("table").getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
+  await page.getByRole("button", { name: /^Software Lab/ }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "重新命名" }).click();
+  const chineseEditor = page.getByRole("dialog", { name: "重新命名" });
+  await expect(chineseEditor.getByRole("textbox")).toHaveValue("Software Lab");
+  await chineseEditor.getByRole("button", { name: "回復預設" }).click();
+  await expect(page.getByRole("table").getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+  await settings.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
 });
 
@@ -673,8 +700,11 @@ test("a course color applies to every meeting and restoring it keeps the display
   await openCourseEditor(course.first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
 
   const renamed = table.getByRole("button", { name: /^Software Lab/ });
@@ -686,10 +716,10 @@ test("a course color applies to every meeting and restoring it keeps the display
   const detail = page.getByRole("dialog", { name: "Software Lab" });
   await expect(detail.getByRole("separator")).toHaveCSS("background-color", "rgb(218, 85, 20)");
   await page.keyboard.press("Escape");
-  await openCourseEditor(renamed.first());
-  await editor.getByRole("button", { name: "Reset" }).click();
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor).toBeHidden();
+  await openCourseEditor(renamed.first(), "Edit color");
+  await colorEditor.getByRole("button", { name: "Reset" }).click();
+  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(colorEditor).toBeHidden();
   await expect(renamed.first()).toHaveCSS("border-inline-start-color", defaultColor);
 });
 
@@ -711,8 +741,11 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
     const editor = page.getByRole("dialog", { name: "Rename" });
     await editor.getByLabel("Course name").fill("Software Lab");
-    await editor.getByLabel("Custom color").fill("#da5514");
-    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+    await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+    const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+    await colorEditor.getByLabel("Custom color").fill("#da5514");
+    await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }, testInfo, options);
@@ -742,8 +775,10 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
     await openCourseEditor(course);
     const editor = page.getByRole("dialog", { name: "Rename" });
-    await expect(editor.getByRole("button", { name: "Reset" })).toBeDisabled();
-    await expect(editor.getByRole("button", { name: "Revert to default" })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Revert to default" })).toHaveCount(0);
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await openCourseEditor(course, "Edit color");
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Reset" })).toBeDisabled();
   }, testInfo, options);
 });
 
@@ -818,8 +853,11 @@ test("TigerSync uploads school meetings and reconciles independent course edits"
   await openCourseEditor(table.getByRole("button", { name: /^Phone Name/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Desktop Name");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Desktop Name/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => payloads).toContainEqual({ custom_name: "Desktop Name", locale: "en", age_ms: expect.any(Number) });
   await expect.poll(() => payloads).toContainEqual({ color_hex: "#da5514", age_ms: expect.any(Number) });
   await expect(table.getByRole("button", { name: /^Desktop Name/ }).first())
@@ -895,7 +933,7 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await openCourseEditor(table.getByRole("button", { name: /^Shared Name/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Local While Off");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(table.getByRole("button", { name: /^Local While Off/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
@@ -1100,3 +1138,78 @@ test("reassigning a known Moodle course restores its Moodle color offline", asyn
       .toHaveCSS("border-inline-start-color", "rgb(94, 150, 207)");
   }, testInfo, options);
 });
+
+for (const enabled of [true, false]) {
+  test(`manually added courses ${enabled ? "round trip through TigerSync" : "stay local with All courses off"}`, async ({
+    page, desktop, schoolHandler, backendHandler, desktopOptions,
+  }, testInfo) => {
+    schoolHandler.respond = fakeTimetable("School course");
+    const number = "AC1013711";
+    const key = `client:${semester}:${number}`;
+    const uploads: Record<string, unknown>[] = [];
+    let serverCourses: unknown[] = [];
+    let revisions = 0;
+    let allCourses = true;
+    backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const reply = (value: unknown) =>
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+      if (path === `/v4/course-catalog/${semester}`) return reply({ courses: [
+        { Semester: semester, CourseNo: number, CourseName: "Calculus", Node: "T3", ClassRoomNo: "IB-202",
+          CourseTeacher: "John Wang", CreditPoint: "3" },
+      ] });
+      if (path === "/v4/sync/full") return reply({ current_revision: 1, courses: serverCourses,
+        course_overrides: [], assignments: [], assignment_overrides: [] });
+      if (path === "/v4/sync/revision") {
+        revisions++;
+        return reply({ revision: 1 });
+      }
+      if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (path.endsWith("/preferences")) {
+          allCourses = body.sync_courses;
+          return reply({});
+        }
+        uploads.push(body);
+        if (body.adds?.[0]?.course_key === key) serverCourses = body.courses.map((row: object) =>
+          ({ ...row, source: "user_added", enrollment_status: "enrolled" }));
+        return reply({ accepted_keys: [key], adds: [{ course_key: key, applied: true }] });
+      }
+      response.writeHead(404).end();
+    });
+    await signIn(page);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => allCourses).toBe(false);
+      await settings.close();
+    }
+    await page.getByRole("button", { name: "Add course", exact: true }).click();
+    await page.getByRole("searchbox").fill("Calculus");
+    const course = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Calculus/ });
+    await course.click();
+    await expect(course).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+    if (!enabled) {
+      const before = revisions;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => revisions).toBeGreaterThan(before);
+      expect(JSON.stringify(uploads)).not.toContain(number);
+      return;
+    }
+    await expect.poll(() => uploads).toContainEqual({
+      courses: [expect.objectContaining({ semester, course_no: number, course_name: "Calculus",
+        schedule_json: { "2": ["3"] }, classroom_map: { "2-3": "IB-202" }, instructors: ["John Wang"], credits: 3 })],
+      adds: [{ course_key: key, age_ms: expect.any(Number) }],
+    });
+    await desktop.close();
+    await withDesktop(async other => {
+      const next = await other.firstWindow();
+      await signIn(next);
+      await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+    }, testInfo, { ...desktopOptions, profileName: "second-device" });
+  });
+}
