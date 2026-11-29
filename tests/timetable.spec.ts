@@ -68,9 +68,28 @@ test("the selected semester's school roster appears in the weekly timetable", as
   await expect(morning.getByRole("cell").first()).toContainText("Software Engineering");
   await expect(morning.getByRole("cell").first()).toContainText("IB-301");
   const nextPeriod = table.getByRole("row").filter({ hasText: "09:10" });
+  await expect(nextPeriod.getByRole("cell").nth(4)).toContainText("TR-202");
   await expect(nextPeriod.getByRole("cell").nth(5)).toContainText("TR-202");
-  await expect(nextPeriod.getByRole("cell").nth(6)).toContainText("TR-202");
   await expect(table.getByText("Other semester")).toHaveCount(0);
+});
+
+test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },
+  ] });
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const tiles = table.getByRole("button", { name: /Graphics/ });
+  await expect(tiles).toHaveCount(2);
+  const secondPeriod = await table.getByRole("rowheader").filter({ hasText: "09:10" }).boundingBox();
+  const thirdPeriod = await table.getByRole("rowheader").filter({ hasText: "10:20" }).boundingBox();
+  const firstTile = await tiles.first().boundingBox();
+  const lastTile = await tiles.last().boundingBox();
+  expect(firstTile!.y).toBeLessThan(secondPeriod!.y);
+  expect(firstTile!.y + firstTile!.height).toBeGreaterThan(secondPeriod!.y + secondPeriod!.height / 2);
+  expect(firstTile!.y + firstTile!.height).toBeLessThanOrEqual(thirdPeriod!.y);
+  expect(lastTile!.y).toBeGreaterThanOrEqual(thirdPeriod!.y + thirdPeriod!.height);
 });
 
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
@@ -266,7 +285,7 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   await expect(monday).toContainText("Cancelled");
   await expect(monday).toContainText("Software Engineering");
   await expect(monday).not.toContainText("IB-301");
-  await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
+  await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(5))
     .toContainText("TR-202");
 });
 
@@ -349,10 +368,10 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   await expect(monday.getByText("Midterm exam")).toBeVisible();
 
   const periodTwo = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell");
-  await expect(periodTwo.nth(5)).toContainText("Online");
-  await expect(periodTwo.nth(5)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
-  await expect(periodTwo.nth(6)).toContainText("TR-202");
-  await expect(periodTwo.nth(6)).not.toContainText("Cancelled");
+  await expect(periodTwo.nth(4)).toContainText("Online");
+  await expect(periodTwo.nth(4)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
+  await expect(periodTwo.nth(5)).toContainText("TR-202");
+  await expect(periodTwo.nth(5)).not.toContainText("Cancelled");
 });
 
 test("saved course changes remain available offline and disappear when the current feed replaces them", async ({
@@ -458,13 +477,13 @@ test("a course display name applies to every meeting and can be restored to its 
   await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByRole("button", { name: "Save", exact: true }).click();
   await expect(editor).toBeHidden();
-  await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+  await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
 
   await openCourseEditor(table.getByRole("button", { name: /^Software Lab/ }).first());
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByRole("button", { name: "Revert to default" }).click();
   await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+  await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
 });
 
 test("a course color applies to every meeting and restoring it keeps the display name", async ({
@@ -484,7 +503,7 @@ test("a course color applies to every meeting and restoring it keeps the display
   await expect(editor).toBeHidden();
 
   const renamed = table.getByRole("button", { name: /^Software Lab/ });
-  await expect(renamed).toHaveCount(4);
+  await expect(renamed).toHaveCount(3);
   for (const tile of await renamed.all()) {
     await expect(tile).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }
