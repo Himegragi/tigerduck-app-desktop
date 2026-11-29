@@ -6,6 +6,7 @@ import { DeviceSettingsStore, registerDeviceSettingsIpc } from "./device-setting
 import { DesktopWindows } from "./desktop-windows";
 import { registerDesktopIpc } from "./ipc";
 import { registerLicensesIpc } from "./licenses";
+import { finishCacheWrites } from "./local-cache";
 import { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, trustTestCertificateAuthority } from "./network-endpoints";
 
@@ -14,6 +15,17 @@ declare const TIGERDUCK_TEST_BUILD: boolean;
 trustTestCertificateAuthority();
 
 app.on("window-all-closed", () => app.quit());
+
+// Saves run in the background, so quitting first waits for the ones already started.
+let cacheWritesFinished = false;
+app.on("before-quit", (event) => {
+  if (cacheWritesFinished) return;
+  event.preventDefault();
+  void finishCacheWrites().finally(() => {
+    cacheWritesFinished = true;
+    app.quit();
+  });
+});
 
 async function openWindow() {
   await app.whenReady();

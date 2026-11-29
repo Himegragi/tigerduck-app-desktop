@@ -7,6 +7,17 @@ interface CacheSnapshot<T> {
   lastUpdatedAt: string;
 }
 
+// Every queued cache operation that has not finished, across all caches.
+const unfinished = new Set<Promise<void>>();
+
+/**
+ * Waits for every cache write, update and clear already queued, so quitting right after a change
+ * (a switch flipped, then the app closed) does not lose it.
+ */
+export async function finishCacheWrites(): Promise<void> {
+  while (unfinished.size) await Promise.all(unfinished);
+}
+
 /** A disposable JSON snapshot. Share one instance per file for ordered updates and clears. */
 export class LocalCache<T> {
   private pending = Promise.resolve();
@@ -64,7 +75,10 @@ export class LocalCache<T> {
 
   private enqueue(operation: () => Promise<void>): Promise<void> {
     const result = this.pending.then(operation);
-    this.pending = result.catch(() => {});
+    const finished = result.catch(() => {});
+    this.pending = finished;
+    unfinished.add(finished);
+    void finished.then(() => unfinished.delete(finished));
     return result;
   }
 }
