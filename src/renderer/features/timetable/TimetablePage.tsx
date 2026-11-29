@@ -1,6 +1,6 @@
 import { useCourseDisplayName } from "./course-display-name";
 import { assignCourseColors } from "../../../shared/course-palette";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
@@ -21,6 +21,8 @@ import "./timetable.css";
 
 type LinkProps = { shareLink?: { id: string; code: string } };
 
+const directPersonLimit = 3;
+
 export function TimetablePage({ studentId, onLogin, shareLink }: SchoolPageProps & LinkProps) {
   if (studentId) return <SignedInTimetable key={studentId} shareLink={shareLink} studentId={studentId} onLogin={onLogin} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
@@ -32,6 +34,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
   const displayName = useCourseDisplayName(language);
   const [people, setPeople] = useState<ImportedTimetable[]>([]);
   const [personId, setPersonId] = useState("");
+  const [personMenu, setPersonMenu] = useState<ContextMenuPosition>();
+  const imagePicker = useRef<HTMLInputElement>(null);
   const [termIndex, setTermIndex] = useState(0);
   const person = people.find(entry => entry.id === personId);
   const imported = person?.terms[termIndex];
@@ -130,14 +134,33 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
   const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
   const colors = (!person && snapshot?.courseColors) || assignCourseColors(displayed?.courses ?? []);
 
+  function personEntry(id: string, label: string) {
+    return { label, checked: id === personId, onSelect: () => {
+      setPersonId(id);
+      setTermIndex(0);
+      setSelection(undefined);
+    } };
+  }
+
   return (
     <div className="timetable">
       <div className="timetable-toolbar">
-        {people.length > 0 && <select aria-label={messages.a11y_class_table_switch} value={personId}
-          onChange={event => { setPersonId(event.target.value); setTermIndex(0); setSelection(undefined); }}>
-          <option value="">{studentId}</option>
-          {people.map(entry => <option key={entry.id} value={entry.id}>{entry.nickname}</option>)}
-        </select>}
+        {people.length > 0 && <button type="button" aria-label={messages.a11y_class_table_switch}
+          aria-description={person?.nickname ?? studentId} aria-haspopup="menu" aria-expanded={!!personMenu}
+          onClick={event => {
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setPersonMenu({ x: left, y: bottom });
+          }}>{person?.nickname ?? studentId}</button>}
+        {personMenu && <ContextMenu label={messages.a11y_class_table_switch} position={personMenu}
+          onClose={() => setPersonMenu(undefined)} entries={[
+            { label: messages.class_table_import, onSelect: () => imagePicker.current?.click() },
+            "separator", personEntry("", studentId),
+            ...people.slice(0, directPersonLimit).map(p => personEntry(p.id, p.nickname)),
+            ...(people.length > directPersonLimit ? [{
+              label: messages.class_table_list_section_other,
+              children: people.slice(directPersonLimit).map(p => personEntry(p.id, p.nickname)),
+            }] : []),
+          ]} />}
         {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
           value={termIndex} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
           {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
@@ -163,7 +186,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
         )}
         {!person && !isHistorical && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} onAdd={setSnapshot} />}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
-        <TimetableImageImport key={shareLink?.id} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
+        <TimetableImageImport key={shareLink?.id} picker={imagePicker} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
           setPeople(current => [...current, entry]);
           setPersonId(entry.id);
           setTermIndex(0);

@@ -7,6 +7,7 @@ export const translationKeys = [
   "a11y_calendar_day",
   "a11y_time_range",
   "a11y_class_table_switch",
+  "class_table_list_section_other",
   "class_table_import_lookup_failed",
   "action_back",
   "action_cancel",

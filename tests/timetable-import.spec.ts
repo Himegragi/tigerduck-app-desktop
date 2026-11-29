@@ -30,6 +30,11 @@ test.beforeEach(async ({ page, backendHandler, schoolHandler }) => {
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
 });
 
+async function choosePerson(page: Page, name: string) {
+  await page.getByRole("button", { name: "Switch class table" }).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+}
+
 const images = resolve(__dirname, "fixtures/share-codes");
 
 async function selectImage(page: Page, name: string) {
@@ -141,17 +146,66 @@ test("confirmed classmate timetable uses school details and survives restart", a
     studentId: ownId, terms: [{ semester: timetableSemester, courseNos: [timetableCourseNo] }],
   });
   await share.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: ownId });
+  await choosePerson(page, ownId);
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   await desktop.close();
   schoolHandler.respond = school;
   await withDesktop(async app => {
     const reopened = await app.firstWindow();
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-    await reopened.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: "Alex" });
+    await choosePerson(reopened, "Alex");
     await expect(reopened.getByText("Compiler Design")).toBeVisible();
   }, testInfo, desktopOptions);
   expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
+});
+
+test("person menu switches between own, direct and Other class tables", async ({ page, schoolHandler }) => {
+  const ownTile = page.getByRole("button", { name: /Software Eng.*IB-301/ }).first();
+  await expect(ownTile).toBeVisible();
+  const school = schoolHandler.respond;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url !== "/QueryCourse/api//courses") return school(req, res);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
+      Semester, CourseNo, CourseName: CourseNo, Node: "W3", ClassRoomNo: "IB-405",
+    }]));
+  };
+  const picker = page.getByRole("button", { name: "Switch class table" });
+  for (const [image, nickname] of [
+    ["ONE_TERM", "Alex"], ["SEVERAL_TERMS_WITH_SUMMER", "Beth"],
+    ["LONGEST_STUDENT_ID", "Chen"], ["EXPLICIT_TERMS", "Drew"],
+  ]) {
+    await selectImage(page, image);
+    const preview = page.getByRole("dialog", { name: "Add class table" });
+    await preview.getByRole("textbox").fill(nickname);
+    await preview.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(preview).toBeHidden();
+    if (nickname === "Chen") {
+      await picker.click();
+      await expect(page.getByRole("menuitem", { name: "Other" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+  }
+  await picker.click();
+  for (const name of [ownId, "Alex", "Beth", "Chen"]) {
+    await expect(page.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("menuitemradio", { name: "Drew" })).toHaveCount(0);
+  await page.getByRole("menuitemradio", { name: "Alex" }).click();
+  await expect(picker).toHaveText("Alex");
+  await expect(page.getByRole("button", { name: /CS2001301.*IB-405/ })).toBeVisible();
+  await picker.click();
+  await page.getByRole("menuitem", { name: "Other" }).click();
+  await page.getByRole("menuitemradio", { name: "Drew" }).click();
+  await expect(picker).toHaveText("Drew");
+  await expect(page.getByRole("button", { name: /CS1001301.*IB-405/ })).toBeVisible();
+  await expect(page.getByText("CS2001301", { exact: true })).toHaveCount(0);
+  await picker.click();
+  await page.getByRole("menuitemradio", { name: ownId }).click();
+  await expect(picker).toHaveText(ownId);
+  await expect(ownTile).toBeVisible();
 });
 
 async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }) {
@@ -163,8 +217,8 @@ async function importClassmate(page: Page, schoolHandler: { respond: RequestList
     const preview = page.getByRole("dialog", { name: "Add class table" });
     await preview.getByRole("textbox").fill("Alex");
     await preview.getByRole("button", { name: "Import", exact: true }).click();
-    const people = page.getByRole("combobox", { name: "Switch class table" });
-    await people.selectOption({ label: ownId });
+    const people = page.getByRole("button", { name: "Switch class table" });
+    await choosePerson(page, ownId);
     return people;
   } finally {
     schoolHandler.respond = school;
@@ -181,7 +235,7 @@ test("sign out warns about imported class tables, keeps them on Cancel and clear
   await button.click();
   await expect(dialog).toHaveAccessibleDescription("Imported class tables will be deleted too.");
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await people.selectOption({ label: "Alex" });
+  await choosePerson(page, "Alex");
   await button.click();
   await dialog.getByRole("button", { name: "Sign out" }).click();
   await expect(await signInToSchool(page, { studentId: ownId })).toHaveCount(0);
@@ -216,8 +270,8 @@ test.describe("switching accounts with imported class tables", () => {
     await expect(dialog).toHaveAccessibleDescription("Imported class tables will be deleted too.");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await people.selectOption({ label: "Alex" });
-    await people.selectOption({ label: ownId });
+    await choosePerson(page, "Alex");
+    await choosePerson(page, ownId);
 
     await (await requestChange()).getByRole("button", { name: "Change", exact: true }).click();
     await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();

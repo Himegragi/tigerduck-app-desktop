@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import "./context-menu.css";
 
-export type ContextMenuEntry = { label: string; onSelect: () => void } | "separator";
+type MenuAction = { label: string; onSelect: () => void; checked?: boolean };
+export type ContextMenuEntry = MenuAction | { label: string; children: MenuAction[] } | "separator";
 
 export interface ContextMenuPosition {
   x: number;
@@ -29,20 +30,27 @@ interface Props {
 /** A right-click menu: it takes focus, moves with the arrow keys and closes on Escape or anywhere outside it. */
 export function ContextMenu({ label, position, entries, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const [subIndex, setSubIndex] = useState<number>();
+  const subEntry = subIndex === undefined ? undefined : entries[subIndex];
+  const submenu = subEntry && subEntry !== "separator" && "children" in subEntry ? subEntry : undefined;
+  const activeEntries = submenu?.children ?? entries;
+  const focusIndex = useRef(0);
   const close = useRef(onClose);
   close.current = onClose;
 
   useLayoutEffect(() => {
     const element = menu.current;
     if (!element) return;
+    if (!opener.current && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     const { width, height } = element.getBoundingClientRect();
     element.style.left = `${Math.max(0, Math.min(position.x, window.innerWidth - width))}px`;
     element.style.top = `${Math.max(0, Math.min(position.y, window.innerHeight - height))}px`;
-  }, [position]);
+    element.querySelectorAll<HTMLButtonElement>("button")[focusIndex.current]?.focus();
+    focusIndex.current = 0;
+  }, [position, subIndex]);
 
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
     const dismiss = (event: Event) => {
       if (event.target instanceof Node && menu.current?.contains(event.target)) return;
       close.current();
@@ -58,18 +66,25 @@ export function ContextMenu({ label, position, entries, onClose }: Props) {
       window.removeEventListener("resize", dismissAlways);
       window.removeEventListener("blur", dismissAlways);
       if (menu.current?.contains(document.activeElement) || document.activeElement === document.body) {
-        if (opener?.isConnected) opener.focus();
+        if (opener.current?.isConnected) opener.current.focus();
       }
     };
   }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>("button") ?? [])];
     const current = items.indexOf(document.activeElement as HTMLElement);
     const move = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: items.length - 1 }[event.key];
     if (move !== undefined) {
       event.preventDefault();
       items[(move + items.length) % items.length]?.focus();
+    } else if (event.key === "ArrowRight" && items[current]?.hasAttribute("aria-haspopup")) {
+      event.preventDefault();
+      items[current].click();
+    } else if (submenu && (event.key === "ArrowLeft" || event.key === "Escape")) {
+      event.preventDefault();
+      focusIndex.current = entries.slice(0, subIndex).filter(entry => entry !== "separator").length;
+      setSubIndex(undefined);
     } else if (event.key === "Escape" || event.key === "Tab") {
       event.preventDefault();
       close.current();
@@ -77,17 +92,22 @@ export function ContextMenu({ label, position, entries, onClose }: Props) {
   }
 
   return createPortal(
-    <div ref={menu} className="context-menu" role="menu" aria-label={label} tabIndex={-1}
+    <div ref={menu} className="context-menu" role="menu" aria-label={submenu?.label ?? label} tabIndex={-1}
       style={{ left: position.x, top: position.y }} onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}>
-      {entries.map((entry, index) => entry === "separator"
+      {activeEntries.map((entry, index) => entry === "separator"
         ? <div key={`separator-${index}`} className="context-menu-separator" role="separator" />
         : (
-          <button key={entry.label} type="button" role="menuitem" tabIndex={-1} onClick={() => {
+          <button key={index} type="button" role={"checked" in entry ? "menuitemradio" : "menuitem"}
+            aria-checked={"checked" in entry ? entry.checked : undefined}
+            aria-haspopup={"children" in entry ? "menu" : undefined} tabIndex={-1} onClick={() => {
+            if ("children" in entry) { setSubIndex(index); return; }
             close.current();
             entry.onSelect();
           }}>
             {entry.label}
+            {"children" in entry && <span aria-hidden="true"> ›</span>}
+            {"checked" in entry && entry.checked && <span aria-hidden="true"> ✓</span>}
           </button>
         ))}
     </div>,
