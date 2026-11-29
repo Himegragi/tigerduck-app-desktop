@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "electron-updater": "6.8.12",
+    "jsqr": "1.4.0",
     "lucide-react": "^1.81.0",
     "parse5": "8.0.1",
     "react": "^19.3.1",
