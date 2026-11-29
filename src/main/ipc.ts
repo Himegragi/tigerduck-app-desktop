@@ -266,6 +266,11 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
   });
+  windows.handle(IPC_CHANNELS.copyCourseDetail, (args) => {
+    const [value] = args;
+    if (args.length !== 1 || typeof value !== "string" || !value.trim()) throw new Error("Invalid course detail");
+    return clipboard.writeText(value);
+  });
   windows.handle(IPC_CHANNELS.copyTimetableShareLink, (args) => {
     const [link] = args;
     if (args.length !== 1 || typeof link !== "string" ||

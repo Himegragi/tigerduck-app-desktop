@@ -100,7 +100,7 @@ export function fakeTimetable(
         : [
           { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
           { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301",
-            CreditPoint: "2.50", ChooseStudent: 17, Restrict1: "20", Restrict2: "32" },
+            CourseTeacher: "  王明 / Ada Lin  ", CreditPoint: "2.50", ChooseStudent: 17, Restrict1: "20", Restrict2: "32" },
           { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: options.secondRoomNode ?? "X2, U2", ClassRoomNo: "TR-202",
             Dimension: "Humanities", AllYear: options.allYear ?? "F", RequireOption: options.requireOption ?? "R" },
         ];
