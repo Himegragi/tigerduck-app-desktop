@@ -1,4 +1,6 @@
 import { useCourseDisplayName } from "./course-display-name";
+import { createPortal } from "react-dom";
+import { formatMessage } from "../../components/SyncConflictAlert";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
@@ -21,16 +23,17 @@ import { TimetableGrid, type SelectedMeeting } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
-type LinkProps = { shareLink?: { id: string; code: string } };
+type TimetablePageProps = { shareLink?: { id: string; code: string }; subtitleHost?: HTMLDivElement | null };
 
 const directPersonLimit = 3;
 
-export function TimetablePage({ studentId, onLogin, shareLink }: SchoolPageProps & LinkProps) {
-  if (studentId) return <SignedInTimetable key={studentId} shareLink={shareLink} studentId={studentId} onLogin={onLogin} />;
+export function TimetablePage({ studentId, ...props }: SchoolPageProps & TimetablePageProps) {
+  const { onLogin } = props;
+  if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} {...props} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
+function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: TimetablePageProps & Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
   const displayName = useCourseDisplayName(language);
@@ -147,6 +150,13 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
 
   return (
     <div className="timetable">
+      {displayed && subtitleHost && createPortal(
+        <p className="timetable-subtitle">{formatMessage(messages.desktop_class_table_subtitle_value,
+          displayed.semester.replace(/^(.{3})(.)$/, "$1-$2"),
+          String(displayed.courses.length),
+          displayed.courses.reduce((sum, course) => sum + (course.enrollment?.credits ?? 0), 0)
+            .toLocaleString(locale, { maximumFractionDigits: 2 }),
+        )}</p>, subtitleHost)}
       <div className="timetable-toolbar">
         {people.length > 0 && <button type="button" aria-label={messages.a11y_class_table_switch}
           aria-description={person?.nickname ?? studentId} aria-haspopup="menu" aria-expanded={!!personMenu}

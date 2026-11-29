@@ -11,6 +11,7 @@ export interface ExtraCourse {
   courseName: string;
   node: string;
   room: string;
+  credits?: number;
 }
 
 /**
@@ -96,7 +97,8 @@ export function fakeTimetable(
         return response.writeHead(400).end();
       }
       const rows = extra
-        ? [{ Semester: term, CourseNo: extra.courseNo, CourseName: extra.courseName, Node: extra.node, ClassRoomNo: extra.room }]
+        ? [{ Semester: term, CourseNo: extra.courseNo, CourseName: extra.courseName, Node: extra.node, ClassRoomNo: extra.room,
+          CreditPoint: extra.credits }]
         : [
           { Semester: "1241", CourseNo: courseNo, CourseName: "Other semester", Node: "M1", ClassRoomNo: "IB-999" },
           { Semester: term, CourseNo: courseNo, CourseName: courseName, Node: "M1, M2", ClassRoomNo: "IB-301",
