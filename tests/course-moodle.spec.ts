@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { fakeStudentId } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -14,7 +15,7 @@ test("the detail panel opens the selected semester's Moodle course when enrolled
     term: "1142", courseNo: "CS5003701",
     extraCourses: [{ courseNo: "CS300001", courseName: "History", node: "T1", room: "TR-101" }],
   });
-  const moodle = fakeAssignmentSchool({ networkCourseNo: "CS5003701" });
+  const moodle = fakeAssignmentSchool({ networkCourseNo: "CS5003701", reportSubmitted: false });
   schoolHandler.respond = (request, response) =>
     request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   backendHandler.respond = fakeTeachingTerm;
@@ -49,10 +50,32 @@ test("the detail panel opens the selected semester's Moodle course when enrolled
   await (await chooser).setFiles({ name: "classmate.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }).click();
   await page.getByRole("combobox").filter({ has: page.getByRole("option", { name: "1142" }) }).selectOption({ label: "1142" });
-  await page.getByRole("button", { name: /^CS5003701/ }).first().click();
+  const sharedCourse = page.getByRole("button", { name: /^CS5003701/ }).first();
+  await sharedCourse.click({ button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  const addCourse = page.getByRole("button", { name: "Add course", exact: true });
+  await expect(addCourse).toHaveCount(0);
+  await sharedCourse.click();
   const imported = page.getByRole("dialog", { name: "CS5003701" });
   await expect(imported).toBeVisible();
   // Enrollment lookup is asynchronous. Catch a button that appears after the panel opens.
   await expect(imported.getByRole("button", { name: "Open in Moodle" })
     .waitFor({ state: "visible", timeout: 1000 })).rejects.toThrow(/Timeout/);
+  await expect(imported.getByRole("region", { name: /incomplete assignments/i })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Switch class table" }).click();
+  await page.getByRole("menuitemradio", { name: fakeStudentId, exact: true }).click();
+  await expect(addCourse).toBeEnabled();
+  const ownCourse = page.getByRole("button", { name: /^Networks/ }).first();
+  await ownCourse.click({ button: "right" });
+  const menu = page.getByRole("menu");
+  for (const name of ["Rename", "Edit color", "Ignore assignments", "Delete"]) {
+    await expect(menu.getByRole("menuitem", { name, exact: true })).toBeEnabled();
+  }
+  await page.keyboard.press("Escape");
+  await ownCourse.click();
+  const own = page.getByRole("dialog", { name: "Networks" });
+  await expect(own.getByRole("button", { name: "Open in Moodle" })).toBeEnabled();
+  await expect(own.getByRole("button", { name: /^Group network report/ })).toBeEnabled();
 });
