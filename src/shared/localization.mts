@@ -15,6 +15,7 @@ export const translationKeys = [
   "action_continue",
   "action_done",
   "class_table_share",
+  "a11y_class_table_share_qr",
   "class_table_share_copy_link",
   "class_table_share_link_copied",
   "action_got_it",

@@ -259,5 +259,6 @@
 
 .timetable-share-dialog::backdrop { background: rgb(0 0 0 / 35%); }
 .timetable-share-dialog h2 { margin: 0; font-size: 1.15rem; }
-.timetable-share-dialog p { overflow-wrap: anywhere; }
+.timetable-share-qr { display: block; max-width: 100%; height: auto; margin: 16px auto 0; }
+.timetable-share-dialog p { overflow-wrap: anywhere; text-align: center; }
 .timetable-share-dialog footer { justify-content: flex-end; }
