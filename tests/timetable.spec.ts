@@ -86,6 +86,53 @@ test("English classroom abbreviations update the timetable and survive restart",
   }, testInfo, options);
 });
 
+test("Mandarin classroom display follows the local choice across restarts and app languages", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  const courses = [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "115研討室" },
+    { courseNo: "CS4456789", courseName: "Studio", node: "W1", room: "Gongguan International Conference Room" },
+    { courseNo: "CS5456789", courseName: "History", node: "F1", room: "新教室" },
+  ];
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: courses });
+  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const };
+  const picker = (page: Page) => page.getByRole("combobox", { name: "When classroom name is in Mandarin" });
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table");
+    await expect(table.getByText("115研討室")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(picker(settings)).toHaveValue("original");
+    await picker(settings).selectOption({ label: "Display pinyin" });
+    await expect(table.getByText("115 Yan Tao Shi")).toBeVisible();
+    await expect(table.getByText("Gongguan Intl Conf Rm")).toBeVisible();
+    await expect(table.getByText("新教室")).toBeVisible();
+    await picker(settings).selectOption({ label: "Display original" });
+    await expect(table.getByText("115研討室")).toBeVisible();
+    await picker(settings).selectOption({ label: "Display translated" });
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    const table = page.getByRole("table");
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(picker(settings)).toHaveValue("translated");
+    await settings.getByRole("switch", { name: "Use English classroom abbreviations" }).uncheck();
+    await expect(picker(settings)).toHaveCount(0);
+    schoolHandler.respond = fakeTimetable("幾何", { extraCourses: courses, language: "zh" });
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+    await settings.getByRole("switch", { name: "使用英文教室名縮寫" }).check();
+    await settings.getByRole("combobox", { name: "當教室名稱為中文時" }).selectOption({ label: "顯示拼音" });
+    await expect(table.getByText("115 Yan Tao Shi")).toBeVisible();
+  }, testInfo, options);
+});
+
 test("a long course name occupies three lines above the room", async ({ page, schoolHandler }) => {
   const name = "Advanced Methods in Computational Science and Engineering ".repeat(5).trim();
   schoolHandler.respond = fakeTimetable(name);

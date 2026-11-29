@@ -4,6 +4,9 @@
 export const colorThemes = ["system", "light", "dark"] as const;
 export type ColorTheme = (typeof colorThemes)[number];
 
+export const classroomDisplayModes = ["original", "pinyin", "translated"] as const;
+export type ClassroomDisplayMode = (typeof classroomDisplayModes)[number];
+
 export const accentStyles = ["linear", "radial", "angular", "mesh"] as const;
 export type AccentStyle = (typeof accentStyles)[number];
 
@@ -35,6 +38,7 @@ export interface DeviceSettings {
   colorTheme: ColorTheme;
   useEnglishCourseAbbreviation: boolean;
   useEnglishClassroomAbbreviation: boolean;
+  classroomMandarinDisplay: ClassroomDisplayMode;
   /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
   showAbsoluteAssignmentTime: boolean;
   showClassroomInClassTable: boolean;
@@ -68,6 +72,7 @@ export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
   useEnglishCourseAbbreviation: true,
   useEnglishClassroomAbbreviation: true,
+  classroomMandarinDisplay: "original",
   showAbsoluteAssignmentTime: false,
   showClassroomInClassTable: true,
   alwaysShowAllPeriods: false,
@@ -96,6 +101,7 @@ export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unkno
   accent: isAccent,
   useEnglishCourseAbbreviation: (value): value is boolean => typeof value === "boolean",
   useEnglishClassroomAbbreviation: (value): value is boolean => typeof value === "boolean",
+  classroomMandarinDisplay: (value): value is ClassroomDisplayMode => classroomDisplayModes.includes(value as ClassroomDisplayMode),
   accentGradientOnWidgets: (value): value is boolean => typeof value === "boolean",
   sidebarFeatures: (value): value is string[] =>
     Array.isArray(value) && value.every((id) => typeof id === "string") && new Set(value).size === value.length,
