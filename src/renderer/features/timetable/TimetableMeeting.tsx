@@ -11,7 +11,7 @@ function localizedNote(change: CourseChange | undefined, language: string) {
 
 export function TimetableMeeting({ name, colorOnly, color, room, change, onSelect, onEdit }: {
   name: string;
-  color?: string;
+  color: string;
   colorOnly?: boolean;
   room?: string;
   change?: MeetingChange;
@@ -35,7 +35,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
     <div className="timetable-slot">
       <button type="button"
         className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}
-        onClick={onSelect} style={{ borderInlineStartColor: color }}
+        onClick={onSelect} style={{ borderColor: color, backgroundColor: color + "66" }}
         onContextMenu={(event) => {
           if (!onEdit) return;
           event.preventDefault();

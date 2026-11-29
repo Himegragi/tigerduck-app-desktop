@@ -1,4 +1,5 @@
 import { useCourseDisplayName } from "./course-display-name";
+import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useState } from "react";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
@@ -122,6 +123,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
     ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
   const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
+  const colors = (!person && snapshot?.courseColors) || assignCourseColors(displayed?.courses ?? []);
 
   return (
     <div className="timetable">
@@ -185,6 +187,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
       {displayed && (
         <TimetableGrid
           courses={displayed.courses}
+          colors={colors}
           changes={!person && changes?.term === displayed.semester ? changes.changes : undefined}
           courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
@@ -196,7 +199,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
       {selection?.mode === "detail" && selectedCourse && (
         <CourseDetailPanel
           name={displayName(selectedCourse.schoolName, selectedOverride)}
-          color={selectedOverride?.color?.value ?? undefined}
+          color={selectedOverride?.color?.value ?? colors[selectedCourse.courseNo]}
           onClose={() => setSelection(undefined)}
         >
           {!person && overrides && !selectedOverride?.ignoreAssignments && (

@@ -45,6 +45,7 @@ export interface ImportedTimetable {
 export interface CachedTimetable {
   data: Timetable;
   lastUpdatedAt: string;
+  courseColors?: Record<string, string>;
 }
 
 export type TimetableRefresh =
