@@ -1,6 +1,6 @@
 import { ScanQrCode } from "lucide-react";
 import jsQR from "jsqr";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { decodeTimetableShare, ShareCodeError, type SharedTimetable } from "../../../shared/timetable-share";
 import type { ImportedTimetable } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
@@ -37,11 +37,12 @@ async function readImage(file: File) {
   throw failure;
 }
 
-export function TimetableImageImport({ studentId, onImport, shareCode, picker }: {
+export function TimetableImageImport({ studentId, onImport, shareCode, picker, children }: {
   picker: RefObject<HTMLInputElement | null>;
   studentId: string;
   shareCode?: string;
   onImport: (person: ImportedTimetable) => void;
+  children?: (openPicker: () => void, busy: boolean) => ReactNode;
 }) {
   const { messages, locale } = useLocalization();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -89,8 +90,10 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker }:
     own: messages.class_table_import_own_code_message, newer: messages.share_code_needs_update_message,
     damaged: messages.class_table_import_invalid_message, unrelated: messages.class_table_import_no_code_message,
   };
+  const openPicker = () => picker.current?.click();
   return <>
-    <button type="button" disabled={busy} onClick={() => picker.current?.click()}>
+    {children?.(openPicker, busy)}
+    <button type="button" disabled={busy} onClick={openPicker}>
       <ScanQrCode size={16} aria-hidden="true" /> {messages.class_table_import}
     </button>
     <input hidden ref={picker} type="file" accept="image/*" onChange={event => {

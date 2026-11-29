@@ -679,6 +679,12 @@ export function registerDesktopIpc(
         typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
     return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale));
   });
+  windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
+    const [id, nickname] = args;
+    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string" || !nickname.trim())
+      throw new Error("Invalid imported classmate nickname");
+    return imports.rename(id, nickname.trim());
+  });
   async function readOwnTimetable(session: SchoolSession) {
     const snapshot = await courseSync.readTimetable(session, () => school.getSession() === session);
     return manualCourses.include(session, snapshot);
