@@ -1,0 +1,71 @@
+import { assignmentTitles } from "./fixtures/home-assignments";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { openSettings } from "./fixtures/settings";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({ systemLanguages: ["en-US"] });
+
+for (const enabled of [true, false]) {
+  test(`ignoring and restoring course assignments with course sync ${enabled ? "enabled" : "disabled"}`, async ({
+    page, desktop, schoolHandler, backendHandler,
+  }) => {
+    const roster = fakeTimetable("Physics", { term: "1142", extraCourses: [
+      { courseNo: "CS200001", courseName: "Networks", node: "T1", room: "TR-101" },
+    ] });
+    const moodle = fakeAssignmentSchool({ reportSubmitted: false });
+    schoolHandler.respond = (req, res) => req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+    const patches: unknown[] = [];
+    let syncCourses = true;
+    let revisions = 0;
+    const server = fakeEmptyTigerSync({}, fakeTeachingTerm);
+    backendHandler.respond = async (req, res) => {
+      const path = decodeURIComponent(new URL(req.url!, "http://localhost").pathname);
+      if (path === "/v4/sync/revision") revisions++;
+      if (path.endsWith("/preferences") ||
+          (req.method === "PATCH" && path === "/v4/sync/courses/client:1142:CS200001/override")) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (path.endsWith("/preferences")) {
+          syncCourses = body.sync_courses;
+          return res.end("{}");
+        }
+        patches.push(body);
+        return res.end(JSON.stringify({ ignore_assignments: body.ignore_assignments, applied: ["ignore_assignments"] }));
+      }
+      return server(req, res);
+    };
+    await signInToSchool(page);
+    const nav = page.getByRole("navigation");
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => syncCourses).toBe(false);
+      await settings.close();
+    }
+    const tile = page.getByRole("button", { name: /^Networks/ }).first();
+    const badge = tile.getByRole("img", { name: "Assignments ignored" });
+    for (const ignore of [true, false]) {
+      await nav.getByRole("button", { name: "Class table" }).click();
+      await tile.click({ button: "right" });
+      const action = page.getByRole("menuitem", { name: ignore ? "Ignore assignments" : "Stop ignoring assignments" });
+      await expect(action).toBeVisible();
+      await action.click();
+      if (ignore) await expect(badge).toBeVisible();
+      else await expect(badge).toHaveCount(0);
+      await nav.getByRole("button", { name: "Home", exact: true }).click();
+      await expect(assignmentTitles(page)).toHaveText(ignore ? ["Graph traversal"] : ["Graph traversal", "Group network report"]);
+      if (enabled) await expect.poll(() => patches.at(-1)).toEqual({ ignore_assignments: ignore, age_ms: expect.any(Number) });
+      else {
+        const before = revisions;
+        await page.getByRole("button", { name: "Refresh", exact: true }).click();
+        await expect.poll(() => revisions).toBeGreaterThan(before);
+        expect(patches).toEqual([]);
+      }
+    }
+  });
+}

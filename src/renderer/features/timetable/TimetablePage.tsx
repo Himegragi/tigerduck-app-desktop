@@ -197,6 +197,15 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
           courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
           colorOnly={isHistorical}
+          onIgnore={!person && !isHistorical && overrides ? async (courseNo, ignoreAssignments) => {
+            try {
+              const semester = displayed.semester;
+              const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, { ignoreAssignments });
+              setOverrides(current => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
+            } catch {
+              setOverridesFailed(true);
+            }
+          } : undefined}
           onSelect={(courseNo) => setSelection({ semester: displayed.semester, courseNo, mode: "detail" })}
           onEdit={!person && overrides ? ((courseNo, mode) => setSelection({ semester: displayed.semester, courseNo, mode })) : undefined}
         />

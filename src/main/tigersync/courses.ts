@@ -346,7 +346,9 @@ export class CourseSync {
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
-          if (hasCourseIgnores && roster) course.ignoreAssignments = pulled[key]?.ignoreAssignments;
+          if (hasCourseIgnores && roster && !course.ignoreAssignmentsPendingAt) {
+            course.ignoreAssignments = pulled[key]?.ignoreAssignments;
+          }
           for (const field of fields) {
             if (!syncEnabled(preferences, field.category)) continue;
             const local = field.get(course);
@@ -429,6 +431,23 @@ export class CourseSync {
     await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => rosterUpload(local) });
   }
 
+  private async patchOverride(account: SyncAccount, key: string, payload: object, editedAt: string) {
+    try {
+      const reply = await this.client.request(account, `/sync/courses/${encodeURIComponent(key)}/override`, {
+        method: "PATCH", body: () => ({ ...payload, age_ms: editAge(editedAt) }),
+      });
+      checkSyncAccount(account);
+      if (!Array.isArray(reply.applied)) throw new Error("Invalid TigerSync override response");
+      return reply;
+    } catch (error) {
+      if (!(error instanceof TigerSyncError && error.status === 404 && error.code === "course_not_found")) throw error;
+      // Retry after the missing base row has been uploaded.
+      checkSyncAccount(account);
+      this.upload = undefined;
+      return undefined;
+    }
+  }
+
   private async sendEdits(
     session: SchoolSession, account: SyncAccount, preferences: TigerSyncPreferences, changed: () => void,
   ) {
@@ -436,35 +455,39 @@ export class CourseSync {
     const courses = await this.overrides.read();
     checkSyncAccount(account);
     for (const [key, course] of Object.entries(courses)) {
-      for (const field of fields) {
-        const edit = field.get(course);
-        if (!edit || edit.synced || !syncEnabled(preferences, field.category)) continue;
-        try {
-          const reply = await this.client.request(account, `/sync/courses/${encodeURIComponent(key)}/override`, {
-            method: "PATCH",
-            body: () => ({
-              ...field.payload(edit.value ?? ""),
-              age_ms: editAge(edit.editedAt),
-            }),
-          });
-          checkSyncAccount(account);
-          if (!Array.isArray(reply.applied)) throw new Error("Invalid TigerSync override response");
-          const winner = readServerField(reply, field, edit.editedAt) ??
-            { value: null, editedAt: edit.editedAt, synced: true };
+      if (course.ignoreAssignmentsPendingAt && syncEnabled(preferences, "sync_courses")) {
+        const reply = await this.patchOverride(account, key,
+          { ignore_assignments: course.ignoreAssignments }, course.ignoreAssignmentsPendingAt);
+        if (reply) {
+          const winner = reply.ignore_assignments;
+          if (typeof winner !== "boolean") throw new Error("Invalid TigerSync course ignore response");
           await this.overrides.update(session, account.isCurrent, (latest) => {
-            const current = field.get(latest[key]);
-            if (current?.editedAt === edit.editedAt && current.value === edit.value && !current.synced) {
-              field.set(latest[key], winner);
+            const current = latest[key];
+            if (current && current.ignoreAssignmentsPendingAt === course.ignoreAssignmentsPendingAt &&
+                current.ignoreAssignments === course.ignoreAssignments) {
+              current.ignoreAssignments = winner;
+              delete current.ignoreAssignmentsPendingAt;
             }
           });
           checkSyncAccount(account);
           changed();
-        } catch (error) {
-          if (!(error instanceof TigerSyncError && error.status === 404 && error.code === "course_not_found")) throw error;
-          // A historical course may not have its base row yet. Retry after a later roster upload.
-          checkSyncAccount(account);
-          this.upload = undefined;
         }
+      }
+      for (const field of fields) {
+        const edit = field.get(course);
+        if (!edit || edit.synced || !syncEnabled(preferences, field.category)) continue;
+        const reply = await this.patchOverride(account, key, field.payload(edit.value ?? ""), edit.editedAt);
+        if (!reply) continue;
+        const winner = readServerField(reply, field, edit.editedAt) ??
+          { value: null, editedAt: edit.editedAt, synced: true };
+        await this.overrides.update(session, account.isCurrent, (latest) => {
+          const current = field.get(latest[key]);
+          if (current?.editedAt === edit.editedAt && current.value === edit.value && !current.synced) {
+            field.set(latest[key], winner);
+          }
+        });
+        checkSyncAccount(account);
+        changed();
       }
     }
   }

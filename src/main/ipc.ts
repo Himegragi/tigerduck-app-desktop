@@ -709,7 +709,8 @@ export function registerDesktopIpc(
       async () => {
         const current = await readOwnTimetable(session);
         if (current?.data.semester === semester) return current;
-        return edit.name === undefined ? timetable.historicalSnapshot(session, semester) : undefined;
+        return edit.name === undefined && edit.ignoreAssignments === undefined
+          ? timetable.historicalSnapshot(session, semester) : undefined;
       });
     if (school.getSession() !== session) throw new Error("School session changed");
     void tigerSync.request();

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Clock, MessageSquare } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Clock, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import type { CourseChange } from "../../../shared/course-changes";
@@ -9,7 +9,9 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, colorOnly, color, room, change, onSelect, onEdit }: {
+export function TimetableMeeting({ name, colorOnly, color, room, change, onSelect, onEdit, ignored, onIgnore }: {
+  ignored?: boolean;
+  onIgnore?: () => void;
   name: string;
   color: string;
   colorOnly?: boolean;
@@ -49,12 +51,17 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
             {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
           </span>
         )}
+        {ignored && <span className="timetable-ignored" role="img" aria-label={messages.a11y_class_table_cell_assignments_ignored}>
+          <BookOpen size={11} aria-hidden="true" />
+        </span>}
       </button>
       {menu && onEdit && (
         <ContextMenu position={menu} label={name} onClose={() => setMenu(undefined)}
           entries={[
             ...(!colorOnly ? [{ label: messages.class_table_rename_title, onSelect: () => onEdit("rename") }] : []),
             { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
+            ...(onIgnore ? [{ label: ignored ? messages.class_table_ignore_assignments_undo : messages.class_table_ignore_assignments,
+              onSelect: onIgnore }] : []),
           ]} />
       )}
       {notes.length > 0 && (

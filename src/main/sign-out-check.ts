@@ -133,7 +133,8 @@ export class SignOutCheck {
           ...this.courseSync.conflict(session)?.categories ?? [],
           ...this.markSync.conflict(session) ? ["sync_assignments" as const] : [],
         ],
-        unsent: unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
+        unsent: unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
+          unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
           unsent("sync_course_colors", colors.some(({ synced }) => !synced)) ||
           unsent("sync_assignments", Object.keys(markState.pending).length > 0),
       }];
