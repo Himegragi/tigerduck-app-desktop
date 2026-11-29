@@ -44,6 +44,12 @@ try {
         throw "Installer did not install TigerDuck (exit $($setup.ExitCode))."
     }
 
+    $protocol = Get-Item 'HKCU:/Software/Classes/tigerduck'
+    $command = (Get-Item 'HKCU:/Software/Classes/tigerduck/shell/open/command').GetValue('')
+    if ('URL Protocol' -notin $protocol.GetValueNames() -or $command -ne ('"{0}" -- "%1"' -f $appExe)) {
+        throw "Installed protocol handler does not pass the URL to TigerDuck."
+    }
+
     $executable = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($appExe))
     try {
         $executable.BaseStream.Position = 0x3c

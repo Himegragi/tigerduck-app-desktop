@@ -6,6 +6,12 @@ import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
 
 const api: DesktopApi = {
+  takeTimetableLink: () => ipcRenderer.invoke(IPC_CHANNELS.takeTimetableLink),
+  onTimetableLinkAvailable: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.timetableLinkAvailable, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.timetableLinkAvailable, notify);
+  },
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
   getLocalization: () => ipcRenderer.invoke(IPC_CHANNELS.getLocalization),
   setAppLanguage: (language) => ipcRenderer.invoke(IPC_CHANNELS.setAppLanguage, language),

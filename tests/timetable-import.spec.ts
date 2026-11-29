@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import type { RequestListener } from "node:http";
 import type { Page } from "@playwright/test";
@@ -11,7 +13,13 @@ import { signInToSchool } from "./fixtures/sign-in";
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
-test.use({ systemLanguages: ["en-US"] });
+test.use({
+  systemLanguages: ["en-US"],
+  // Restart tests need the signed-in profile even on a Linux desktop without a password vault.
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
 
 const ownId = "B00015990";
 
@@ -212,4 +220,29 @@ test.describe("switching accounts with imported class tables", () => {
     await expect(stat(desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
   });
+});
+
+test("system share link opens the import preview on a signed-in cold launch", async ({
+  desktop, desktopOptions,
+}, testInfo) => {
+  await desktop.close();
+  const link = "tigerduck://share/classtable/1KNTO5SJB234O09283J89PYINHMLGU86XQH3K2WVREW0CHIZS78?from=mail#code";
+  await withDesktop(async app => {
+    const page = await app.firstWindow();
+    const preview = page.getByRole("dialog", { name: "Add class table" });
+    await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015999");
+    await expect(preview).toContainText("115-1");
+  }, testInfo, { ...desktopOptions, launchArgs: [link] });
+});
+
+test("a second process opens the share preview in the existing main window", async ({ desktop, page }, testInfo) => {
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  const executable = await desktop.evaluate(() => process.execPath);
+  await promisify(execFile)(executable, [
+    testInfo.outputPath("launcher"), `--user-data-dir=${desktopProfilePath(testInfo)}`,
+    "tigerduck://share/classtable/17BPXMX1JS2NCFYLE9U09283GA1GT3S010",
+  ], { timeout: 10000, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+  const preview = page.getByRole("dialog", { name: "Add class table" });
+  await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015996");
+  expect(desktop.windows()).toHaveLength(1);
 });

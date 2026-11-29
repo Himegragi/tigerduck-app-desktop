@@ -37,7 +37,11 @@ async function readImage(file: File) {
   throw failure;
 }
 
-export function TimetableImageImport({ studentId, onImport }: { studentId: string; onImport: (person: ImportedTimetable) => void }) {
+export function TimetableImageImport({ studentId, onImport, shareCode }: {
+  studentId: string;
+  shareCode?: string;
+  onImport: (person: ImportedTimetable) => void;
+}) {
   const { messages, locale } = useLocalization();
   const picker = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -50,11 +54,17 @@ export function TimetableImageImport({ studentId, onImport }: { studentId: strin
     if (problem || preview) dialog.current?.showModal();
   }, [problem, preview]);
 
-  async function select(file: File) {
+  useEffect(() => {
+    if (shareCode) void select(shareCode);
+  }, [shareCode]);
+
+  async function select(source: File | string) {
+    setPreview(undefined);
+    setProblem(undefined);
     setFailed(false);
     setBusy(true);
     try {
-      const table = await readImage(file);
+      const table = typeof source === "string" ? { ...decodeTimetableShare(source), code: source } : await readImage(source);
       if (table.studentId === studentId.toUpperCase()) setProblem("own");
       else {
         setNickname(table.studentId);
