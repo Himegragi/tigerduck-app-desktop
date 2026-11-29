@@ -95,6 +95,25 @@
   font-weight: 400;
 }
 
+.timetable-meeting:has(.timetable-ignored) {
+  position: relative;
+  padding-inline-end: 24px;
+}
+.timetable-ignored {
+  position: absolute;
+  inset-inline-end: 8px;
+  bottom: 8px;
+  display: flex;
+  opacity: 0.55;
+}
+.timetable-ignored::after {
+  content: "";
+  position: absolute;
+  inset: 50% -1px auto;
+  border-top: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+
 .timetable-meeting {
   display: grid;
   width: 100%;

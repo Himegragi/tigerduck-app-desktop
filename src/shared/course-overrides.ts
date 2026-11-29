@@ -18,6 +18,7 @@ export interface CourseOverride {
   names: Partial<Record<CourseLanguage, CourseOverrideField>>;
   color?: CourseOverrideField;
   ignoreAssignments?: boolean;
+  ignoreAssignmentsPendingAt?: string;
 }
 
 export function customCourseName(course: CourseOverride | undefined, language: CourseLanguage) {
@@ -25,6 +26,7 @@ export function customCourseName(course: CourseOverride | undefined, language: C
 }
 
 export interface CourseOverrideEdit {
+  ignoreAssignments?: boolean;
   name?: string | null;
   color?: string | null;
 }

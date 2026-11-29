@@ -136,6 +136,7 @@ test("switching to a historical semester shows its courses and restricts editing
   });
   await share.getByRole("button", { name: "Done" }).click();
   await historical.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: /ignor/i })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Edit color" }).click();
   const editor = page.getByRole("dialog", { name: "Edit color" });
