@@ -88,7 +88,7 @@ for (const [image, message] of [
 test("confirmed classmate timetable uses school details and survives restart", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
-  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   const backendTraffic: string[] = [];
   const backend = backendHandler.respond;
   backendHandler.respond = (request, response) => {
@@ -142,7 +142,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   });
   await share.getByRole("button", { name: "Done" }).click();
   await page.getByRole("combobox", { name: "Switch class table" }).selectOption({ label: ownId });
-  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   await desktop.close();
   schoolHandler.respond = school;
   await withDesktop(async app => {
@@ -174,7 +174,7 @@ async function importClassmate(page: Page, schoolHandler: { respond: RequestList
 test("sign out warns about imported class tables, keeps them on Cancel and clears them on confirmation", async ({
   page, desktop, schoolHandler,
 }) => {
-  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   const people = await importClassmate(page, schoolHandler);
   const button = await signOutButton(desktop, page);
   const dialog = button.page().getByRole("alertdialog", { name: "Sign out" });
@@ -186,7 +186,7 @@ test("sign out warns about imported class tables, keeps them on Cancel and clear
   await dialog.getByRole("button", { name: "Sign out" }).click();
   await expect(await signInToSchool(page, { studentId: ownId })).toHaveCount(0);
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   await expect(people).toHaveCount(0);
 });
 
@@ -198,7 +198,7 @@ test.describe("switching accounts with imported class tables", () => {
   });
 
   test("Cancel keeps the import and Change clears it for the next student", async ({ page, schoolHandler }, testInfo) => {
-    await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
     const people = await importClassmate(page, schoolHandler);
     const nextId = "B00015991";
     schoolHandler.respond = fakeTimetable("Software Engineering", {
@@ -220,7 +220,7 @@ test.describe("switching accounts with imported class tables", () => {
     await people.selectOption({ label: ownId });
 
     await (await requestChange()).getByRole("button", { name: "Change", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Software Eng IB-301", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
     await expect(people).toHaveCount(0);
     await expect(stat(desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json")))
       .rejects.toMatchObject({ code: "ENOENT" });

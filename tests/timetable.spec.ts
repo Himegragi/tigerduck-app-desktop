@@ -155,7 +155,7 @@ test("switching to a historical semester shows its courses and restricts editing
   await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
   await openClassTable(page);
 
-  const current = page.getByRole("button", { name: "Software Eng IB-301", exact: true }).first();
+  const current = page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true }).first();
   await expect(current).toBeVisible();
   await page.getByRole("button", { name: "Semester 1232" }).click();
   await expect(page.getByRole("menuitem", { name: "1222", exact: true })).toBeVisible();
