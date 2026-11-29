@@ -1,3 +1,33 @@
+.course-detail-panel {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  height: min(620px, calc(100vh - 32px));
+  padding: 20px;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.course-detail-panel::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.course-detail-panel h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.course-detail-panel hr {
+  height: 6px;
+  margin: 16px 0 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
 .timetable {
   padding: 18px 24px 24px;
   min-width: 0;

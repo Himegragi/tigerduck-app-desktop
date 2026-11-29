@@ -16,10 +16,11 @@ interface TimetableGridProps {
   changes?: CourseChange[];
   language: CourseLanguage;
   courseOverride: (courseNo: string) => CourseOverride | undefined;
-  onSelect?: (courseNo: string) => void;
+  onSelect: (courseNo: string) => void;
+  onEdit?: (courseNo: string) => void;
 }
 
-export function TimetableGrid({ courses, changes = [], language, courseOverride, onSelect }: TimetableGridProps) {
+export function TimetableGrid({ courses, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
   const messages = useMessages();
   const [today, setToday] = useState(todayInTaipei);
   const hasChanges = changes.length > 0;
@@ -82,7 +83,8 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
         color={override?.color?.value ?? undefined}
         room={room}
         change={change}
-        onSelect={onSelect && (() => onSelect(course.courseNo))}
+        onSelect={() => onSelect(course.courseNo)}
+        onEdit={onEdit && (() => onEdit(course.courseNo))}
       />
     );
   }

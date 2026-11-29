@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
+import { openCourseEditor, fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -14,7 +14,7 @@ async function signInToClassTable(page: Page) {
 
 async function rename(page: Page, from: RegExp, to: string) {
   await page.getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("table", { name: "Class table" }).getByRole("button", { name: from }).first().click();
+  await openCourseEditor(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: from }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill(to);
   await editor.getByRole("button", { name: "Save", exact: true }).click();

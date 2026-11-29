@@ -5,7 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable } from "./fixtures/timetable";
+import { openCourseEditor, fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -57,7 +57,7 @@ async function signInAgain(
     await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     const table = page.getByRole("table", { name: "Class table" });
     if (rename) {
-      await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
+      await openCourseEditor(table.getByRole("button", { name: /^Software Engineering/ }).first());
       const editor = page.getByRole("dialog", { name: "Rename" });
       await editor.getByLabel("Course name").fill("Software Lab");
       await editor.getByRole("button", { name: "Save", exact: true }).click();

@@ -1,4 +1,6 @@
 import { ArrowLeftRight, Clock, MessageSquare } from "lucide-react";
+import { useState } from "react";
+import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import type { CourseChange } from "../../../shared/course-changes";
 import { useLocalization } from "../../localization";
 import type { MeetingChange } from "./course-changes";
@@ -7,14 +9,16 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, color, room, change, onSelect }: {
+export function TimetableMeeting({ name, color, room, change, onSelect, onEdit }: {
   name: string;
   color?: string;
   room?: string;
   change?: MeetingChange;
-  onSelect?: () => void;
+  onSelect: () => void;
+  onEdit?: () => void;
 }) {
   const { locale, messages } = useLocalization();
+  const [menu, setMenu] = useState<ContextMenuPosition>();
   const language = new Intl.Locale(locale).language;
   const assessment = change?.assessment;
   const cancelled = change?.cancelled;
@@ -30,7 +34,12 @@ export function TimetableMeeting({ name, color, room, change, onSelect }: {
     <div className="timetable-slot">
       <button type="button"
         className={cancelled ? "timetable-meeting timetable-meeting-cancelled" : "timetable-meeting"}
-        disabled={!onSelect} onClick={onSelect} style={{ borderInlineStartColor: color }}>
+        onClick={onSelect} style={{ borderInlineStartColor: color }}
+        onContextMenu={(event) => {
+          if (!onEdit) return;
+          event.preventDefault();
+          setMenu(contextMenuPosition(event));
+        }}>
         {changedTime && <span className="timetable-change"><Clock aria-hidden="true" />{changedTime}</span>}
         <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
         {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
@@ -40,6 +49,10 @@ export function TimetableMeeting({ name, color, room, change, onSelect }: {
           </span>
         )}
       </button>
+      {menu && onEdit && (
+        <ContextMenu position={menu} label={name} onClose={() => setMenu(undefined)}
+          entries={[{ label: messages.class_table_rename_title, onSelect: onEdit }]} />
+      )}
       {notes.length > 0 && (
         <details className="timetable-change-notes">
           <summary><MessageSquare aria-hidden="true" />{messages.course_detail_changes}</summary>

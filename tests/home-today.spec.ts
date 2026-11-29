@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures/network";
 import { withSchoolCalendar } from "./fixtures/school-calendar";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
+import { openCourseEditor, fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -67,8 +67,7 @@ test("today's classes use the student's course display name and colour", async (
   await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Engineering/]);
 
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Engineering/ })
-    .first().click();
+  await openCourseEditor(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Engineering/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Software Lab");
   await editor.getByLabel("Custom color").fill("#da5514");
