@@ -7,6 +7,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { AddCourse } from "./AddCourse";
 import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
 import { TimetableImageImport } from "./TimetableImageImport";
@@ -112,6 +113,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
             <span>{messages.class_table_semester_picker_label} {displayed.semester}</span>
           </div>
         )}
+        {!person && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} onAdd={setSnapshot} />}
         {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
         <TimetableImageImport studentId={studentId} onImport={entry => {
           setPeople(current => [...current, entry]);

@@ -911,3 +911,29 @@ test("Use Local resets the term and reuploads school courses without creating hi
     roster_terms: ["1232"], courses: [{ course_no: "CS1234567" }],
   });
 });
+
+test("a catalog course joins the school timetable and survives reloading", async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("School course");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url === `/v4/course-catalog/${semester}?language=en` && request.headers.authorization) {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        courses: [{ Semester: semester, CourseNo: "EC1013701", CourseName: "Calculus",
+          CourseTeacher: "John Wang", CreditPoint: "3", Node: "T3", ClassRoomNo: "IB-202" }],
+        colleges: [], dimensions: [],
+      }));
+    } else response.writeHead(404).end();
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add course" });
+  await dialog.getByRole("searchbox").fill("wang");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+  await page.reload();
+  await openClassTable(page);
+  await expect(table.getByRole("button", { name: /School course/ }).first()).toBeVisible();
+  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+});

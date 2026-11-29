@@ -30,6 +30,12 @@ export interface TimetableCourse {
   meetings: ClassMeeting[];
 }
 
+export interface CatalogCourse extends TimetableCourse {
+  instructor: string;
+  alternateName?: string;
+  alternateInstructor?: string;
+}
+
 export interface Timetable {
   semester: string;
   courses: TimetableCourse[];

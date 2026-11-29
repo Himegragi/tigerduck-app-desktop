@@ -10,7 +10,7 @@ import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
-import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
+import type { CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
 import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
@@ -70,6 +70,8 @@ export const IPC_CHANNELS = {
   getSyncStatus: "sync-status:get",
   syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
+  getCourseCatalog: "timetable:catalog",
+  addCatalogCourse: "timetable:add-course",
   refreshTimetable: "timetable:refresh",
   getImportedTimetables: "timetable:imported",
   importTimetable: "timetable:import",
@@ -160,6 +162,8 @@ export interface DesktopApi {
    * the Mac app, it answers yes or no, never which data.
    */
   deletesUnsyncedData(): Promise<boolean>;
+  getCourseCatalog(semester: string): Promise<CatalogCourse[]>;
+  addCatalogCourse(semester: string, courseNo: string): Promise<CachedTimetable>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
   importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;
