@@ -73,6 +73,32 @@ test("the selected semester's school roster appears in the weekly timetable", as
   await expect(table.getByText("Other semester")).toHaveCount(0);
 });
 
+test("overlapping courses stay side by side and can each be selected", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { overlap: true, extraCourses: [
+    { courseNo: "CS3456789", courseName: "Security", node: "M1, M2", room: "TR-101" },
+  ] });
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const boxes = [];
+  for (const name of ["Software Engineering", "Security", "Networks"]) {
+    const button = table.getByRole("button", { name: new RegExp(name) }).first();
+    await button.click();
+    await expect(page.getByRole("dialog")).toContainText(name);
+    await page.keyboard.press("Escape");
+    boxes.push((await button.boundingBox())!);
+  }
+  const [software, security, networks] = boxes;
+  expect(software.y).toBe(security.y);
+  expect(networks.y).toBeGreaterThan(software.y);
+  expect(networks.y).toBeLessThan(software.y + software.height);
+  expect(networks.y).toBeLessThan(security.y + security.height);
+  boxes.sort((a, b) => a.x - b.x);
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
+  }
+});
+
 test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },
@@ -459,7 +485,6 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
   const overlap = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").first();
   await expect(firstPeriod).toContainText("Assessment");
   await expect(firstPeriod).toContainText("IB-301");
-  await expect(overlap).toContainText("Assessment");
   await expect(overlap).toContainText("Networks");
   await expect(table.getByText("IB-502")).toHaveCount(0);
 });

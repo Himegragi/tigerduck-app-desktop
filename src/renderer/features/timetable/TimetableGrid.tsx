@@ -4,6 +4,7 @@ import type { CourseLanguage, CourseOverride } from "../../../shared/course-over
 import { periods, weekdays, type TimetableCourse } from "../../../shared/timetable";
 import { useMessages } from "../../localization";
 import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
+import { weekdayLanes } from "./timetable-lanes";
 import { TimetableMeeting } from "./TimetableMeeting";
 
 const dayLabels = [
@@ -31,45 +32,29 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     const timer = window.setInterval(update, 60_000);
     return () => window.clearInterval(timer);
   }, [hasChanges]);
-  const slots = new Map<string, { course: TimetableCourse; room: string }[]>();
+  const counts = new Map<string, number>();
   const occupiedPeriods = new Set<string>();
   for (const course of courses) {
-    for (const { weekday, period, room } of course.meetings) {
+    for (const { weekday, period } of course.meetings) {
       occupiedPeriods.add(period);
       const key = `${weekday}-${period}`;
-      const entries = slots.get(key) ?? [];
-      entries.push({ course, room });
-      slots.set(key, entries);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
   if (!courses.length) return <p className="timetable-message">{messages.desktop_class_table_empty_title}</p>;
 
   const changesByMeeting = meetingChanges(courses, changes, today,
-    (day, period) => (slots.get(`${day}-${period}`)?.length ?? 0) > 1);
+    (day, period) => (counts.get(`${day}-${period}`) ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
-  const spans = new Map<string, number>();
-  for (const day of weekdays) {
-    let start = "";
-    let previous: TimetableCourse | undefined;
-    for (const period of knownPeriods) {
-      const key = `${day}-${period}`;
-      const entries = slots.get(key);
-      const course = entries?.length === 1 ? entries[0].course : undefined;
-      if (course && course === previous) {
-        spans.set(start, (spans.get(start) ?? 1) + 1);
-        spans.set(key, 0);
-      } else {
-        start = key;
-      }
-      previous = course;
-    }
-  }
   const lastKnownPeriod = knownPeriods.findLastIndex((period) => occupiedPeriods.has(period));
   const visiblePeriods = [
     ...knownPeriods.slice(0, lastKnownPeriod + 1),
     ...[...occupiedPeriods].filter((period) => !Object.hasOwn(periods, period)),
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
+
+  const layout = weekdays.map((day) => weekdayLanes(courses, day, visiblePeriods));
+  const maxLanes = Math.max(1, ...layout.flatMap((day) => day.widths));
 
   function courseTile(course: TimetableCourse, room?: string, change?: MeetingChange) {
     const override = courseOverride(course.courseNo);
@@ -90,15 +75,22 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
     <>
       {visiblePeriods.length > 0 && (
         <div className="timetable-scroll">
-          <table className="timetable-grid" aria-label={messages.feature_class_table}>
+          <table className="timetable-grid" aria-label={messages.feature_class_table}
+            style={maxLanes > 1 ? { minWidth: `calc(64px + ${layout.length * maxLanes * 3}rem)` } : undefined}>
+            <colgroup><col style={{ width: 64 }} /></colgroup>
+            {layout.map(({ boundaries }, day) => <colgroup key={day}>
+              {boundaries.slice(1).map((end, i) => <col key={end}
+                style={{ width: `calc((100% - 64px) * ${(end - boundaries[i]) / layout.length})` }} />)}
+            </colgroup>)}
             <thead>
               <tr>
                 <th scope="col">{messages.course_detail_time_label}</th>
-                {dayLabels.map((key) => <th key={key} scope="col">{messages[key]}</th>)}
+                {dayLabels.map((key, index) => <th key={key} scope="colgroup"
+                  colSpan={layout[index].boundaries.length - 1}>{messages[key]}</th>)}
               </tr>
             </thead>
             <tbody>
-              {visiblePeriods.map((period) => {
+              {visiblePeriods.map((period, row) => {
                 const times = Object.hasOwn(periods, period) ? periods[period as keyof typeof periods] : undefined;
                 return (
                   <tr key={period}>
@@ -106,14 +98,18 @@ export function TimetableGrid({ courses, changes = [], language, courseOverride,
                       <span>{period}</span>
                       {times && <small><time>{times[0]}</time><time>{times[1]}</time></small>}
                     </th>
-                    {weekdays.map((day) => {
-                      const key = `${day}-${period}`;
-                      const span = spans.get(key);
-                      return span === 0 ? null : <td key={day} rowSpan={span}>
-                        {slots.get(key)?.map(({ course, room }) => courseTile(
-                          course, room, changesByMeeting.get(meetingKey(course.courseNo, day, period)),
-                        ))}
-                      </td>;
+                    {layout.map(({ rows, widths, boundaries }, dayIndex) => {
+                      const width = widths[row];
+                      const day = weekdays[dayIndex];
+                      return Array.from({ length: width }, (_, lane) => {
+                        const block = rows[row][lane];
+                        if (block && block.start !== row) return null;
+                        const colSpan = boundaries.indexOf((lane + 1) / width) - boundaries.indexOf(lane / width);
+                        return <td key={`${day}-${lane}`} colSpan={colSpan} rowSpan={block && block.end - row}>
+                          {block && courseTile(block.course, block.room,
+                            changesByMeeting.get(meetingKey(block.course.courseNo, day, period)))}
+                        </td>;
+                      });
                     })}
                   </tr>
                 );
