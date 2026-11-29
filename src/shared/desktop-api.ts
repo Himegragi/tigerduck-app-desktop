@@ -71,6 +71,7 @@ export const IPC_CHANNELS = {
   syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
   getCourseCatalog: "timetable:catalog",
+  deleteCourse: "timetable:delete-course",
   setCatalogCourseAdded: "timetable:set-course-added",
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
@@ -167,6 +168,7 @@ export interface DesktopApi {
    */
   deletesUnsyncedData(): Promise<boolean>;
   getCourseCatalog(semester: string): Promise<CatalogCourse[]>;
+  deleteCourse(semester: string, courseNo: string): Promise<void>;
   setCatalogCourseAdded(semester: string, courseNo: string, added: boolean): Promise<CachedTimetable>;
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;

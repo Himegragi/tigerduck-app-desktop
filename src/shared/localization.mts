@@ -126,6 +126,7 @@ export const translationKeys = [
   "calendar_source_semester",
   "calendar_today",
   "class_table_course_name",
+  "class_table_delete",
   "class_table_rename_default_label",
   "class_table_rename_revert",
   "class_table_rename_title",

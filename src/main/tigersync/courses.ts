@@ -405,6 +405,13 @@ export class CourseSync {
       }
     }
     if (roster) {
+      for (const { semester, number, at, kind } of await this.manual.pendingDeletes(session)) {
+        const key = encodeURIComponent(courseOverrideKey(semester, number));
+        const suffix = kind ? `&kind=${kind}` : "";
+        await this.client.request(account, () => `/sync/courses/${key}?age_ms=${editAge(at)}${suffix}`, { method: "DELETE" });
+        checkSyncAccount(account);
+        await this.manual.finishDelete(session, semester, number, at);
+      }
       for (const { semester, course, addedAt } of await this.manual.pending(session)) {
         const key = courseOverrideKey(semester, course.courseNo);
         const row = { ...courseUpload(semester, course), instructors: course.instructor ? [course.instructor] : [],
@@ -422,7 +429,6 @@ export class CourseSync {
   }
 
   private async keepLocalRoster(account: SyncAccount, local: CachedTimetable) {
-    // Desktop has no local hide action. A server-only course is removed by the term reset.
     const query = new URLSearchParams({ semester: local.data.semester, age_ms: "0" });
     await this.client.request(account, `/sync/courses?${query}`, { method: "DELETE" });
     checkSyncAccount(account);

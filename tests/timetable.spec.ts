@@ -138,6 +138,7 @@ test("switching to a historical semester shows its courses and restricts editing
   });
   await share.getByRole("button", { name: "Done" }).click();
   await historical.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Edit color" }).click();
   const editor = page.getByRole("dialog", { name: "Edit color" });
@@ -1178,5 +1179,60 @@ for (const enabled of [true, false]) {
       await signIn(next);
       await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
     }, testInfo, { ...desktopOptions, profileName: "second-device" });
+  });
+}
+
+for (const enabled of [true, false]) {
+  test(`deleting a current course persists with All courses ${enabled ? "on" : "off"}`, async ({
+    page, desktop, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+      { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "IB-102" },
+    ] });
+    const deletes: string[] = [];
+    let revisions = 0;
+    let allCourses = true;
+    backendHandler.respond = withFakeTigerDuckLogin(async (req, res) => {
+      const url = new URL(req.url!, "http://localhost");
+      const reply = (value: unknown) => res.writeHead(200).end(JSON.stringify(value));
+      if (req.method === "DELETE") {
+        deletes.push(decodeURIComponent(url.pathname) + url.search);
+        return res.writeHead(204).end();
+      }
+      if (url.pathname.endsWith("/preferences")) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk);
+        allCourses = JSON.parse(Buffer.concat(chunks).toString()).sync_courses;
+      }
+      if (url.pathname.endsWith("/revision")) {
+        revisions++;
+        return reply({ revision: 1 });
+      }
+      if (url.pathname.endsWith("/full")) return reply({ current_revision: 1, courses: [], course_overrides: [],
+        assignments: [], assignment_overrides: [] });
+      return reply({});
+    });
+    await signIn(page);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => allCourses).toBe(false);
+      await settings.close();
+    }
+    const course = page.getByRole("button", { name: /^Geometry/ });
+    await course.first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click({ timeout: 5000 });
+    await expect(course).toHaveCount(0);
+    await page.reload();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
+    const before = revisions;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect.poll(() => revisions).toBeGreaterThan(before);
+    await expect(course).toHaveCount(0);
+    if (enabled) {
+      await expect.poll(() => deletes).toEqual([expect.stringMatching(
+        new RegExp(`^/v4/sync/courses/client:${semester}:${courseNo}\\?age_ms=\\d+&kind=hide$`))]);
+    } else expect(deletes).toEqual([]);
   });
 }

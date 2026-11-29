@@ -16,7 +16,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
   room?: string;
   change?: MeetingChange;
   onSelect: () => void;
-  onEdit?: (mode: "rename" | "color") => void;
+  onEdit?: (mode: "rename" | "color" | "delete") => void;
 }) {
   const { locale, messages } = useLocalization();
   const [menu, setMenu] = useState<ContextMenuPosition>();
@@ -55,6 +55,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
           entries={[
             ...(!colorOnly ? [{ label: messages.class_table_rename_title, onSelect: () => onEdit("rename") }] : []),
             { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
+            ...(!colorOnly ? [{ label: messages.class_table_delete, onSelect: () => onEdit("delete") }] : []),
           ]} />
       )}
       {notes.length > 0 && (

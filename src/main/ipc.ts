@@ -654,6 +654,29 @@ export function registerDesktopIpc(
         school.getSession() !== session) throw new Error("Invalid catalog term");
     return manualCourses.searchCatalog(session, semester, courseLanguage(localization.getCurrent().locale));
   });
+  windows.handle(IPC_CHANNELS.deleteCourse, async ([semester, number]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
+      throw new Error("Invalid course deletion");
+    }
+    const schoolTable = await timetable.readCached();
+    const current = await readOwnTimetable(session);
+    if (schoolTable?.data.semester !== semester || current?.data.semester !== semester || !current.data.courses.some(course => course.courseNo === number)) {
+      throw new Error("Course is not on the current timetable");
+    }
+    const isCurrent = () => school.getSession() === session;
+    const preferences = await syncSettings.read(session.studentId, isCurrent);
+    const sync = syncEnabled(preferences.value, "sync_courses");
+    const listedBySchool = schoolTable.data.courses.some(course => course.courseNo === number);
+    await courseOverrides.update(session, isCurrent, courses => {
+      const course = courses[courseOverrideKey(semester, number)];
+      if (course) delete course.ignoreAssignments;
+    });
+    await manualCourses.hide(session, semester, number, listedBySchool, sync);
+    if (!isCurrent()) throw new Error("School session changed");
+    windows.broadcast(IPC_CHANNELS.coursesSynced);
+    if (sync) void tigerSync.request();
+  });
   windows.handle(IPC_CHANNELS.setCatalogCourseAdded, async ([semester, number, added]) => {
     const session = school.getSession();
     if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||

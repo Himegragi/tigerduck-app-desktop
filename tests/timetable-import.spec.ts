@@ -120,6 +120,8 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await confirm.click();
   await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   await expect(page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ })).toBeVisible();
+  await page.getByRole("button", { name: /Compiler Design.*IB-405/ }).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
   await page.getByRole("combobox").filter({ has: page.getByRole("option", { name: "114H" }) }).selectOption({ label: "114H" });
   await expect(page.getByText("114H CS5001701")).toBeVisible();
   await expect(page.getByText("Compiler Design")).toHaveCount(0);
