@@ -7,7 +7,6 @@ import { courseFromRows, courseNumberPattern, isRecord, isSemester } from "./cou
 import { isCourse } from "./timetable-cache";
 
 interface ManualCourse extends TimetableCourse {
-  instructor?: string;
   // null for a settled or local-only edit. Older caches use the snapshot timestamp.
   addedAt?: string | null;
 }

@@ -73,6 +73,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
         key={course.courseNo}
         colorOnly={colorOnly}
         name={displayName(course.schoolName, override)}
+        instructor={course.instructor}
         color={override?.color?.value ?? colors[course.courseNo]}
         room={room}
         change={change}
