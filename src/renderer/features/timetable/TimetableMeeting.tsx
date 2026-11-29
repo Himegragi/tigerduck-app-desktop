@@ -19,7 +19,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
   room?: string;
   change?: MeetingChange;
   onSelect: () => void;
-  onEdit?: (mode: "rename" | "color") => void;
+  onEdit?: (mode: "rename" | "color" | "delete") => void;
 }) {
   const { locale, messages } = useLocalization();
   const [menu, setMenu] = useState<ContextMenuPosition>();
@@ -64,6 +64,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
             { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
             ...(onIgnore ? [{ label: ignored ? messages.class_table_ignore_assignments_undo : messages.class_table_ignore_assignments,
               onSelect: onIgnore }] : []),
+            ...(!colorOnly ? [{ label: messages.class_table_delete, onSelect: () => onEdit("delete") }] : []),
           ]} />
       )}
       {notes.length > 0 && (

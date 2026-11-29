@@ -25,7 +25,7 @@ interface TimetableGridProps {
   language: CourseLanguage;
   courseOverride: (courseNo: string) => CourseOverride | undefined;
   onSelect: (courseNo: string) => void;
-  onEdit?: (courseNo: string, mode: "rename" | "color") => void;
+  onEdit?: (courseNo: string, mode: "rename" | "color" | "delete") => void;
 }
 
 export function TimetableGrid({ courses, colors, colorOnly, changes = [], language, courseOverride, onSelect, onEdit, onIgnore }: TimetableGridProps) {

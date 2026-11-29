@@ -123,6 +123,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(importedTile).toBeVisible();
   await importedTile.click({ button: "right" });
   await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
   await page.getByRole("combobox").filter({ has: page.getByRole("option", { name: "114H" }) }).selectOption({ label: "114H" });
   await expect(page.getByText("114H CS5001701")).toBeVisible();
   await expect(page.getByText("Compiler Design")).toHaveCount(0);
