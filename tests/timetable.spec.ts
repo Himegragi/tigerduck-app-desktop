@@ -637,7 +637,16 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("IB-502");
   await expect(monday).toContainText("08:30–09:45");
-  await expect(monday).toContainText("Assessment");
+  const assessedName = monday.getByText("Software Eng", { exact: true });
+  const movedRoom = monday.getByText("IB-502", { exact: true });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(assessedName).toHaveCSS("text-decoration-style", "dashed");
+  await expect(assessedName).toHaveCSS("text-decoration-color", "rgb(168, 71, 63)");
+  await expect(movedRoom).toHaveCSS("color", "rgb(124, 45, 18)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(assessedName).toHaveCSS("text-decoration-color", "rgb(239, 170, 162)");
+  await expect(movedRoom).toHaveCSS("color", "rgb(253, 186, 116)");
+  await expect(monday.getByRole("button", { name: /Software Eng.*Assessment/ })).toBeVisible();
   await expect(monday).not.toContainText(/Cancelled|IB-301|IB-401|IB-999/);
   await monday.getByText("Course changes", { exact: true }).click();
   await expect(monday.getByText("Bring a calculator")).toBeVisible();

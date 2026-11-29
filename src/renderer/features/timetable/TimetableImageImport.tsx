@@ -1,6 +1,6 @@
 import { ScanQrCode } from "lucide-react";
 import jsQR from "jsqr";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { decodeTimetableShare, ShareCodeError, type SharedTimetable } from "../../../shared/timetable-share";
 import type { ImportedTimetable } from "../../../shared/timetable";
 import { useLocalization } from "../../localization";
@@ -37,13 +37,13 @@ async function readImage(file: File) {
   throw failure;
 }
 
-export function TimetableImageImport({ studentId, onImport, shareCode }: {
+export function TimetableImageImport({ studentId, onImport, shareCode, picker }: {
+  picker: RefObject<HTMLInputElement | null>;
   studentId: string;
   shareCode?: string;
   onImport: (person: ImportedTimetable) => void;
 }) {
   const { messages, locale } = useLocalization();
-  const picker = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SharedTimetable & { code: string }>();

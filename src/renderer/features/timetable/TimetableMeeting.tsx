@@ -48,10 +48,10 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
         }}>
         {changedTime && <span className="timetable-change"><Clock aria-hidden="true" />{changedTime}</span>}
         <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
+        {assessment && <span className="visually-hidden">{messages.course_change_assessment}</span>}
         {instructor && <span className="timetable-instructor">{instructor}</span>}
-        {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
         {cancelled ? <span>{messages.course_card_cancelled}</span> : displayedRoom && (
-          <span className={location ? "timetable-change" : undefined}>
+          <span className={location && "timetable-change"} data-changed-room={location?.kind === "room" || undefined}>
             {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
           </span>
         )}
