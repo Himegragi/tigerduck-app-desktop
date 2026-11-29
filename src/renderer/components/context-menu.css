@@ -2,6 +2,8 @@
   position: fixed;
   z-index: 100;
   display: grid;
+  max-height: 100vh;
+  overflow-y: auto;
   min-width: 180px;
   padding: 4px;
   border: 1px solid var(--border);
@@ -14,7 +16,7 @@
   outline: none;
 }
 
-.context-menu [role="menuitem"] {
+.context-menu button {
   padding: 5px 10px;
   border: 0;
   border-radius: 5px;
@@ -25,9 +27,9 @@
   cursor: default;
 }
 
-.context-menu [role="menuitem"]:hover,
-.context-menu [role="menuitem"]:focus-visible,
-.context-menu [role="menuitem"]:focus {
+.context-menu button:hover,
+.context-menu button:focus-visible,
+.context-menu button:focus {
   outline: none;
   background: var(--selected);
 }
