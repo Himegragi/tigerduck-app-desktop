@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
-export function CourseDetailPanel({ name, color, onClose }: {
+export function CourseDetailPanel({ name, color, onClose, children }: {
+  children?: ReactNode;
   name: string;
   color?: string;
   onClose: () => void;
@@ -15,6 +16,7 @@ export function CourseDetailPanel({ name, color, onClose }: {
       className="course-detail-panel" aria-labelledby="course-detail-title">
       <h2 id="course-detail-title">{name}</h2>
       <hr style={{ backgroundColor: color }} />
+      {children}
     </dialog>
   );
 }
