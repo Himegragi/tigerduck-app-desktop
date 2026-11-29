@@ -7,6 +7,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
+import { TimetableShare } from "./TimetableShare";
 import { CourseAssignments } from "./CourseAssignments";
 import { TimetableImageImport } from "./TimetableImageImport";
 import { TimetableGrid } from "./TimetableGrid";
@@ -127,6 +128,7 @@ function SignedInTimetable({ onLogin, studentId }: Pick<SchoolPageProps, "onLogi
               }))} onClose={() => setMenu(undefined)} />}
           </div>
         )}
+        {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
         <TimetableImageImport studentId={studentId} />
       </div>
       {problem === "unavailable" && (

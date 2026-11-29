@@ -33,6 +33,7 @@ export const IPC_CHANNELS = {
   resetBackendEndpoint: "app:reset-backend-endpoint",
   confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
   openTigerDuckWebsite: "app:open-website",
+  copyTimetableShareLink: "timetable:copy-share-link",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
   getTlsPinPrompt: "tls-pins:get-prompt",
@@ -125,6 +126,7 @@ export interface DesktopApi {
   /** Signs out if needed, then applies the change the last save or reset asked about. */
   confirmBackendEndpointChange(): Promise<BackendEndpointSaveResult>;
   openTigerDuckWebsite(): Promise<void>;
+  copyTimetableShareLink(link: string): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
   getTlsPinPrompt(): Promise<TlsPinPrompt | null>;
