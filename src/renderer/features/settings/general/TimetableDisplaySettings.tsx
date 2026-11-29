@@ -1,20 +1,22 @@
 import { useId, useState } from "react";
+import { defaultDeviceSettings } from "../../../../shared/device-settings";
 import { useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
-export function TimetableDisplaySettings() {
+type DisplaySetting = "showClassroomInClassTable" | "alwaysShowAllPeriods";
+
+function DisplaySwitch({ setting, label }: { setting: DisplaySetting; label: string }) {
   const messages = useMessages();
   const settings = useDeviceSettings();
   // The switch shows the student's choice while it saves, then the stored value again.
   const [saving, setSaving] = useState<boolean>();
   const [saveFailed, setSaveFailed] = useState(false);
-  const headingId = useId();
 
-  async function changeShowAllPeriods(show: boolean) {
+  async function changeSetting(show: boolean) {
     setSaving(show);
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", show);
+      await window.tigerDuck.setDeviceSetting(setting, show);
     } catch {
       setSaveFailed(true);
     } finally {
@@ -23,19 +25,30 @@ export function TimetableDisplaySettings() {
   }
 
   return (
-    <section className="settings-section" aria-labelledby={headingId}>
-      <h2 id={headingId}>{messages.feature_class_table}</h2>
+    <>
       <label className="settings-row">
-        {messages.settings_class_table_all_periods}
+        {label}
         <input
           type="checkbox"
           role="switch"
-          checked={saving ?? settings?.alwaysShowAllPeriods ?? false}
+          checked={saving ?? settings?.[setting] ?? defaultDeviceSettings[setting]}
           disabled={!settings || saving !== undefined}
-          onChange={(event) => void changeShowAllPeriods(event.target.checked)}
+          onChange={(event) => void changeSetting(event.target.checked)}
         />
       </label>
       {saveFailed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
+    </>
+  );
+}
+
+export function TimetableDisplaySettings() {
+  const messages = useMessages();
+  const headingId = useId();
+  return (
+    <section className="settings-section" aria-labelledby={headingId}>
+      <h2 id={headingId}>{messages.feature_class_table}</h2>
+      <DisplaySwitch setting="showClassroomInClassTable" label={messages.settings_class_table_show_classroom} />
+      <DisplaySwitch setting="alwaysShowAllPeriods" label={messages.settings_class_table_all_periods} />
     </section>
   );
 }

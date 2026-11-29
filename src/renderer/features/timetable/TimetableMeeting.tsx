@@ -9,7 +9,7 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, instructor, colorOnly, color, room, change, onSelect, onEdit, ignored, onIgnore }: {
+export function TimetableMeeting({ name, instructor, colorOnly, color, room, showRooms, change, onSelect, onEdit, ignored, onIgnore }: {
   ignored?: boolean;
   onIgnore?: () => void;
   name: string;
@@ -17,6 +17,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
   color: string;
   colorOnly?: boolean;
   room?: string;
+  showRooms: boolean;
   change?: MeetingChange;
   onSelect: () => void;
   onEdit?: (mode: "rename" | "color" | "delete") => void;
@@ -48,7 +49,7 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, cha
         <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
         {instructor && <span className="timetable-instructor">{instructor}</span>}
         {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
-        {cancelled ? <span>{messages.course_card_cancelled}</span> : displayedRoom && (
+        {cancelled ? <span>{messages.course_card_cancelled}</span> : showRooms && displayedRoom && (
           <span className={location ? "timetable-change" : undefined}>
             {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
           </span>

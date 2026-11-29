@@ -31,7 +31,7 @@ interface TimetableGridProps {
 export function TimetableGrid({ courses, colors, colorOnly, changes = [], language, courseOverride, onSelect, onEdit, onIgnore }: TimetableGridProps) {
   const displayName = useCourseDisplayName(language);
   const messages = useMessages();
-  const showAllPeriods = useDeviceSettings()?.alwaysShowAllPeriods;
+  const settings = useDeviceSettings();
   const [today, setToday] = useState(todayInTaipei);
   const hasChanges = changes.length > 0;
   useEffect(() => {
@@ -58,7 +58,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
     (day, period) => (counts.get(`${day}-${period}`) ?? 0) > 1);
   const knownPeriods = Object.keys(periods);
   const visiblePeriods = [
-    ...knownPeriods.filter((period) => showAllPeriods || defaultPeriods.has(period) || occupiedPeriods.has(period)),
+    ...knownPeriods.filter((period) => settings?.alwaysShowAllPeriods || defaultPeriods.has(period) || occupiedPeriods.has(period)),
     ...[...occupiedPeriods].filter((period) => !Object.hasOwn(periods, period)),
   ];
   const unscheduledCourses = courses.filter((course) => !course.meetings.length);
@@ -78,6 +78,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
         name={displayName(course.schoolName, override)}
         instructor={course.instructor}
         color={override?.color?.value ?? colors[course.courseNo]}
+        showRooms={settings?.showClassroomInClassTable ?? true}
         room={room}
         change={change}
         onSelect={() => onSelect(course.courseNo)}
