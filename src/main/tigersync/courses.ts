@@ -401,7 +401,7 @@ export class CourseSync {
       for (const { semester, course, addedAt } of await this.manual.pending(session)) {
         const key = courseOverrideKey(semester, course.courseNo);
         const row = { ...courseUpload(semester, course), instructors: course.instructor ? [course.instructor] : [],
-          credits: course.credits };
+          credits: course.enrollment?.credits || undefined };
         const reply = await this.client.request(account, "/sync/courses/upload", {
           method: "POST", body: () => ({ courses: [row], adds: [{ course_key: key, age_ms: editAge(addedAt) }] }),
         });

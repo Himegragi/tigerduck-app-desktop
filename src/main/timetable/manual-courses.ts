@@ -8,7 +8,6 @@ import { isCourse } from "./timetable-cache";
 
 interface ManualCourse extends TimetableCourse {
   instructor?: string;
-  credits?: number;
   // null for a settled or local-only edit. Older caches use the snapshot timestamp.
   addedAt?: string | null;
 }
@@ -105,9 +104,8 @@ export class ManualCourses {
         return saved;
       }
       if (courses.some(row => row.courseNo === number)) return;
-      const { courseNo, schoolName, meetings } = course;
-      courses.push({ courseNo, schoolName, meetings, instructor: course.instructor,
-        credits: Number(course.credits) > 0 ? Number(course.credits) : undefined,
+      const { courseNo, schoolName, meetings, enrollment } = course;
+      courses.push({ courseNo, schoolName, meetings, enrollment, instructor: course.instructor,
         addedAt: sync ? new Date().toISOString() : null });
       return saved;
     });
@@ -138,8 +136,14 @@ export class ManualCourses {
     if (session !== this.session()) return;
     const additions = saved?.owner === accountCacheKey(session.studentId) && saved.terms[snapshot.data.semester];
     if (!additions) return snapshot;
-    const known = new Set(snapshot.data.courses.map(course => course.courseNo));
-    return { ...snapshot, data: { ...snapshot.data, courses: [...snapshot.data.courses,
-      ...additions.filter(course => !known.has(course.courseNo))] } };
+    const courses = new Map(snapshot.data.courses.map(course => [course.courseNo, course]));
+    for (const addition of additions) {
+      const existing = courses.get(addition.courseNo);
+      if (!existing) courses.set(addition.courseNo, addition);
+      else if (!existing.enrollment && addition.enrollment) {
+        courses.set(addition.courseNo, { ...existing, enrollment: addition.enrollment });
+      }
+    }
+    return { ...snapshot, data: { ...snapshot.data, courses: [...courses.values()] } };
   }
 }
