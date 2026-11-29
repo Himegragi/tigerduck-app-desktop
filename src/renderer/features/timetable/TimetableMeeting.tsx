@@ -51,4 +51,29 @@ export function TimetableMeeting({ name, instructor, colorOnly, color, room, sho
         {instructor && <span className="timetable-instructor">{instructor}</span>}
         {cancelled ? <span>{messages.course_card_cancelled}</span> : showRooms && displayedRoom && (
           <span className={location && "timetable-change"} data-changed-room={location?.kind === "room" || undefined}>
-        {cancelled ? <span>{messages.course_card_cancelled}</span> : showRooms && displayedRoom && (
+            {location && <ArrowLeftRight aria-hidden="true" />}{displayedRoom}
+          </span>
+        )}
+        {ignored && <span className="timetable-ignored" role="img" aria-label={messages.a11y_class_table_cell_assignments_ignored}>
+          <BookOpen size={11} aria-hidden="true" />
+        </span>}
+      </button>
+      {menu && onEdit && (
+        <ContextMenu position={menu} label={name} onClose={() => setMenu(undefined)}
+          entries={[
+            ...(!colorOnly ? [{ label: messages.class_table_rename_title, onSelect: () => onEdit("rename") }] : []),
+            { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
+            ...(onIgnore ? [{ label: ignored ? messages.class_table_ignore_assignments_undo : messages.class_table_ignore_assignments,
+              onSelect: onIgnore }] : []),
+            ...(!colorOnly ? [{ label: messages.class_table_delete, onSelect: () => onEdit("delete") }] : []),
+          ]} />
+      )}
+      {notes.length > 0 && (
+        <details className="timetable-change-notes">
+          <summary><MessageSquare aria-hidden="true" />{messages.course_detail_changes}</summary>
+          {[...new Set(notes)].map((note) => <p key={note}>{note}</p>)}
+        </details>
+      )}
+    </div>
+  );
+}
