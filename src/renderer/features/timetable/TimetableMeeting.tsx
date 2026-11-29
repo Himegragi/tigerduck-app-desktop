@@ -9,16 +9,17 @@ function localizedNote(change: CourseChange | undefined, language: string) {
   return language === "zh" ? change?.note_zh : change?.note_en ?? change?.note_zh;
 }
 
-export function TimetableMeeting({ name, colorOnly, color, room, change, onSelect, onEdit, ignored, onIgnore }: {
+export function TimetableMeeting({ name, instructor, colorOnly, color, room, change, onSelect, onEdit, ignored, onIgnore }: {
   ignored?: boolean;
   onIgnore?: () => void;
   name: string;
+  instructor?: string;
   color: string;
   colorOnly?: boolean;
   room?: string;
   change?: MeetingChange;
   onSelect: () => void;
-  onEdit?: (mode: "rename" | "color") => void;
+  onEdit?: (mode: "rename" | "color" | "delete") => void;
 }) {
   const { locale, messages } = useLocalization();
   const [menu, setMenu] = useState<ContextMenuPosition>();
@@ -45,6 +46,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
         }}>
         {changedTime && <span className="timetable-change"><Clock aria-hidden="true" />{changedTime}</span>}
         <strong className={assessment ? "timetable-meeting-assessment" : undefined}>{name}</strong>
+        {instructor && <span className="timetable-instructor">{instructor}</span>}
         {assessment && <span className="timetable-change">{messages.course_change_assessment}</span>}
         {cancelled ? <span>{messages.course_card_cancelled}</span> : displayedRoom && (
           <span className={location ? "timetable-change" : undefined}>
@@ -62,6 +64,7 @@ export function TimetableMeeting({ name, colorOnly, color, room, change, onSelec
             { label: messages.course_color_picker_title, onSelect: () => onEdit("color") },
             ...(onIgnore ? [{ label: ignored ? messages.class_table_ignore_assignments_undo : messages.class_table_ignore_assignments,
               onSelect: onIgnore }] : []),
+            ...(!colorOnly ? [{ label: messages.class_table_delete, onSelect: () => onEdit("delete") }] : []),
           ]} />
       )}
       {notes.length > 0 && (

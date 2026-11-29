@@ -7,18 +7,28 @@ import { courseFromRows, courseNumberPattern, isRecord, isSemester } from "./cou
 import { isCourse } from "./timetable-cache";
 
 interface ManualCourse extends TimetableCourse {
-  instructor?: string;
   // null for a settled or local-only edit. Older caches use the snapshot timestamp.
   addedAt?: string | null;
+}
+
+interface CourseDeletion {
+  kind?: "hide" | "remove";
+  pendingAt?: string;
 }
 
 interface SavedCourses {
   owner: string;
   terms: Record<string, ManualCourse[]>;
+  hidden?: Record<string, Record<string, CourseDeletion>>;
 }
 
 export function isSavedCourses(value: unknown): value is SavedCourses {
   return isRecord(value) && typeof value.owner === "string" && isRecord(value.terms) &&
+    (value.hidden === undefined || (isRecord(value.hidden) &&
+      Object.entries(value.hidden).every(([term, rows]) => isSemester(term) && isRecord(rows) &&
+        Object.entries(rows).every(([number, edit]) => courseNumberPattern.test(number) && isRecord(edit) &&
+          (edit.kind === undefined || edit.kind === "hide" || edit.kind === "remove") &&
+          (edit.pendingAt === undefined || (typeof edit.pendingAt === "string" && Number.isFinite(Date.parse(edit.pendingAt)))))))) &&
     Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(row =>
       isCourse(row) && (!("addedAt" in row) || row.addedAt === null ||
         (typeof row.addedAt === "string" && Number.isFinite(Date.parse(row.addedAt))))));
@@ -103,10 +113,43 @@ export class ManualCourses {
         saved.terms[semester] = courses.filter(row => row.courseNo !== number);
         return saved;
       }
+      if (saved.hidden?.[semester]) delete saved.hidden[semester][number];
       if (courses.some(row => row.courseNo === number)) return;
       const { courseNo, schoolName, meetings, enrollment } = course;
       courses.push({ courseNo, schoolName, meetings, enrollment, instructor: course.instructor,
         addedAt: sync ? new Date().toISOString() : null });
+      return saved;
+    });
+  }
+
+  async hide(session: SchoolSession, semester: string, number: string, listedBySchool: boolean, sync: boolean) {
+    const owner = accountCacheKey(session.studentId);
+    await this.cache.update(previous => {
+      if (session !== this.session()) throw new Error("School session changed");
+      const saved: SavedCourses = previous?.owner === owner ? previous : { owner, terms: {} };
+      const hidden = (saved.hidden ??= {})[semester] ??= {};
+      if (Object.hasOwn(hidden, number)) return;
+      const manuallyAdded = saved.terms[semester]?.some(row => row.courseNo === number);
+      const kind = listedBySchool ? "hide" : manuallyAdded ? "remove" : undefined;
+      hidden[number] = { kind, pendingAt: sync ? new Date().toISOString() : undefined };
+      if (saved.terms[semester]) saved.terms[semester] = saved.terms[semester].filter(row => row.courseNo !== number);
+      return saved;
+    });
+  }
+
+  async pendingDeletes(session: SchoolSession) {
+    const saved = (await this.cache.read())?.data;
+    if (saved?.owner !== accountCacheKey(session.studentId) || session !== this.session()) return [];
+    return Object.entries(saved.hidden ?? {}).flatMap(([semester, rows]) =>
+      Object.entries(rows).flatMap(([number, { kind, pendingAt }]) => pendingAt ? [{ semester, number, kind, at: pendingAt }] : []));
+  }
+
+  async finishDelete(session: SchoolSession, semester: string, number: string, at: string) {
+    await this.cache.update(saved => {
+      if (session !== this.session() || saved?.owner !== accountCacheKey(session.studentId)) return;
+      const hidden = saved.hidden?.[semester];
+      if (hidden?.[number]?.pendingAt !== at) return;
+      delete hidden[number].pendingAt;
       return saved;
     });
   }
@@ -134,8 +177,9 @@ export class ManualCourses {
     if (!snapshot) return;
     const saved = (await this.cache.read())?.data;
     if (session !== this.session()) return;
-    const additions = saved?.owner === accountCacheKey(session.studentId) && saved.terms[snapshot.data.semester];
-    if (!additions) return snapshot;
+    if (saved?.owner !== accountCacheKey(session.studentId)) return snapshot;
+    const additions = saved.terms[snapshot.data.semester] ?? [];
+    const hidden = saved.hidden?.[snapshot.data.semester];
     const courses = new Map(snapshot.data.courses.map(course => [course.courseNo, course]));
     for (const addition of additions) {
       const existing = courses.get(addition.courseNo);
@@ -144,6 +188,7 @@ export class ManualCourses {
         courses.set(addition.courseNo, { ...existing, enrollment: addition.enrollment });
       }
     }
+    for (const number of Object.keys(hidden ?? {})) courses.delete(number);
     return { ...snapshot, data: { ...snapshot.data, courses: [...courses.values()] } };
   }
 }

@@ -210,7 +210,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink }: LinkProps & Pick<S
             }
           } : undefined}
           onSelect={(courseNo, meeting) => setSelection({ semester: displayed.semester, courseNo, meeting, mode: "detail" })}
-          onEdit={!person && overrides ? ((courseNo, mode) => setSelection({ semester: displayed.semester, courseNo, mode })) : undefined}
+          onEdit={!person && overrides ? ((courseNo, mode) => {
+            if (mode === "delete") {
+              void window.tigerDuck.deleteCourse(displayed.semester, courseNo).catch(() => setProblem("unavailable"));
+            } else setSelection({ semester: displayed.semester, courseNo, mode });
+          }) : undefined}
         />
       )}
       {selection?.mode === "detail" && selectedCourse && (

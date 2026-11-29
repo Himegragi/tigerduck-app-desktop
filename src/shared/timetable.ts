@@ -26,8 +26,8 @@ export interface ClassMeeting {
 
 export interface TimetableCourse {
   courseNo: string;
-  instructor?: string;
   schoolName: string;
+  instructor?: string;
   meetings: ClassMeeting[];
   enrollment?: CourseEnrollment;
 }
