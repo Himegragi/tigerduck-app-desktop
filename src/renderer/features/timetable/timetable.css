@@ -91,10 +91,8 @@
   width: 100%;
   gap: 2px;
   padding: 6px;
-  border: 0;
-  border-inline-start: 4px solid var(--accent);
-  border-radius: 4px;
-  background: var(--selected);
+  border: 1px solid;
+  border-radius: 8px;
   color: var(--text);
   font: inherit;
   text-align: start;
@@ -121,7 +119,7 @@
 }
 
 .timetable-meeting:enabled:hover {
-  background: var(--hover);
+  filter: brightness(0.96);
 }
 
 .timetable-meeting:focus-visible {

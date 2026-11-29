@@ -49,6 +49,22 @@ test("General switches English course abbreviations on the open timetable", asyn
   await expect(table.getByText("Special Topics 2040", { exact: true })).toBeVisible();
 });
 
+test("whole course tiles keep their palette fills when a colliding course joins the roster", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry");
+  await signIn(page);
+  const tiles = page.getByRole("button", { name: /^Geometry/ });
+  await expect(tiles).toHaveCount(3);
+  for (const tile of await tiles.all()) {
+    await expect(tile).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+  }
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS1234549", courseName: "Logic", node: "W1", room: "IB-102" },
+  ] });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Logic/ })).toHaveCSS("background-color", "rgba(78, 205, 196, 0.4)");
+  await expect(tiles.first()).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+});
+
 test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -706,6 +722,8 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await openClassTable(page);
     await expectOffline(page);
     const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
+      .toHaveCSS("background-color", "rgba(218, 85, 20, 0.4)");
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
 

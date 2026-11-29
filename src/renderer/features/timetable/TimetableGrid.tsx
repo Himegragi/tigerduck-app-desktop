@@ -18,6 +18,7 @@ const defaultPeriods = new Set(["1", "2", "3", "4", "6", "7", "8", "9", "10"]);
 
 interface TimetableGridProps {
   courses: TimetableCourse[];
+  colors: Record<string, string>;
   colorOnly?: boolean;
   changes?: CourseChange[];
   language: CourseLanguage;
@@ -26,7 +27,7 @@ interface TimetableGridProps {
   onEdit?: (courseNo: string) => void;
 }
 
-export function TimetableGrid({ courses, colorOnly, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
+export function TimetableGrid({ courses, colors, colorOnly, changes = [], language, courseOverride, onSelect, onEdit }: TimetableGridProps) {
   const displayName = useCourseDisplayName(language);
   const messages = useMessages();
   const showAllPeriods = useDeviceSettings()?.alwaysShowAllPeriods;
@@ -72,7 +73,7 @@ export function TimetableGrid({ courses, colorOnly, changes = [], language, cour
         key={course.courseNo}
         colorOnly={colorOnly}
         name={displayName(course.schoolName, override)}
-        color={override?.color?.value ?? undefined}
+        color={override?.color?.value ?? colors[course.courseNo]}
         room={room}
         change={change}
         onSelect={() => onSelect(course.courseNo)}
