@@ -59,11 +59,11 @@ test("the full Moodle assignment page survives an offline restart", async ({
     const page = await desktop.firstWindow();
     await signInToSchool(page);
     await readAssignments(page, true);
-  }, testInfo, desktopOptions);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
   schoolHandler.respond = backendHandler.respond = request => request.destroy();
   await withDesktop(async desktop => {
     await readAssignments(await desktop.firstWindow(), false);
-  }, testInfo, desktopOptions);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
 for (const action of ["sign out", "change account"] as const) {
@@ -127,12 +127,12 @@ test("Other settings measures and clears Moodle data across an offline restart",
     await clear.click();
     await expect(cache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
     await expect(clear).toBeDisabled();
-  }, testInfo, desktopOptions);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     const course = await openNetworks(page);
     const settings = await openSettings(desktop, page, "other");
     await expect(settings.getByRole("region", { name: "Moodle materials" }).getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
     await expect(course.getByRole("button", { name: /^Assignments/ })).toHaveCount(0);
-  }, testInfo, desktopOptions);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });

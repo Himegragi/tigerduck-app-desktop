@@ -1,15 +1,22 @@
+import { bulletinLinkUrl } from "../shared/bulletin-links";
+import { moodleOrigin } from "./school/school-http";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { CourseAnnouncement } from "../shared/course-announcements";
 import { moodleFile } from "./course-materials";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 
-function plainText(node: DefaultTreeAdapterTypes.Node): string {
-  if ("value" in node) return node.value;
-  if (!("childNodes" in node)) return "";
+function bodyParts(node: DefaultTreeAdapterTypes.Node): { text: string; url?: string }[] {
+  if ("value" in node) return [{ text: node.value }];
+  if (!("childNodes" in node)) return [];
   const tag = "tagName" in node ? node.tagName : "";
-  if (tag === "style" || tag === "script") return "";
-  const contents = node.childNodes.map(plainText).join("");
-  return ["p", "div", "br", "li", "tr"].includes(tag) ? contents + "\n" : contents;
+  if (tag === "style" || tag === "script") return [];
+  const contents = node.childNodes.flatMap(bodyParts);
+  if (tag === "a" && "attrs" in node) {
+    const href = node.attrs.find(attribute => attribute.name === "href")?.value;
+    const url = href && URL.canParse(href, moodleOrigin) && bulletinLinkUrl(new URL(href, moodleOrigin).href);
+    if (url) return [{ text: contents.map(part => part.text).join("") || url, url }];
+  }
+  return ["p", "div", "br", "li", "tr"].includes(tag) ? [...contents, { text: "\n" }] : contents;
 }
 
 export async function newsForum(client: AssignmentMoodleClient, courseId: number) {
@@ -34,8 +41,10 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
     if (typeof discussion !== "number" || typeof name !== "string" || typeof message !== "string") {
       throw new AssignmentRequestError();
     }
+    const parts = bodyParts(parseFragment(message));
     return {
-      id: discussion, title: plainText(parseFragment(name)).trim(), body: plainText(parseFragment(message)).trim(),
+      id: discussion, title: bodyParts(parseFragment(name)).map(part => part.text).join("").trim(),
+      body: parts.map(part => part.text).join("").trim(), parts,
       attachments: Array.isArray(attachments) ? attachments.flatMap(moodleFile) : [],
       author: typeof userfullname === "string" ? userfullname : "",
       created: typeof created === "number" ? created * 1000 : null, unread: Number(numunread) || 0,

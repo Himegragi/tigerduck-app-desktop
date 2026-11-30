@@ -35,7 +35,7 @@ function schoolData() {
     const url = new URL(req.url ?? "/", "http://localhost");
     const op = url.searchParams.get("wsfunction") ?? "";
     if (!resources.has(op)) {
-      const moodle = fakeAssignmentSchool({ webserviceToken: state.token });
+      const moodle = fakeAssignmentSchool({ webserviceToken: state.token, memberCourses: new Map([[43, []]]) });
       return op || url.pathname === "/mobile-result" ? moodle(req, res) : roster(req, res);
     }
     const chunks = [];
@@ -54,7 +54,7 @@ function schoolData() {
         return json({ usergrades: [{ userid: 42, gradeitems: [{ id: 1, itemtype: "mod", itemname: `Quiz ${n}`,
           gradeformatted: "7", graderaw: 7, grademax: 10 }] }] });
       case "core_enrol_get_enrolled_users":
-        return json([{ id: 42, fullname: `Student ${n}`, groups: [{ name: `Lab group ${n}` }], roles: [{ shortname: "student" }] }]);
+        return json([{ id: 43, fullname: `Student ${n}`, groups: [{ name: `Lab group ${n}` }], roles: [{ shortname: "student" }] }]);
       case "mod_forum_get_forums_by_courses":
         return json([{ id: 1, course: 3, type: "news", numdiscussions: 1 },
           { id: 2, course: 3, name: "Lab forum", type: "general", numdiscussions: 1 },

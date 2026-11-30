@@ -11,6 +11,8 @@ test("course forums summarize discussions and unread posts and support back navi
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   let viewed = false;
+  let finishPosts: (() => void) | undefined;
+  let delayPosts = true;
   let single = false;
   let replies = 7;
   schoolHandler.respond = async (request, response) => {
@@ -38,6 +40,7 @@ test("course forums summarize discussions and unread posts and support back navi
       ] }));
     }
     if (fields.get("discussionid") === "11") {
+      if (operation === "mod_forum_get_discussion_posts" && delayPosts) await new Promise<void>(resolve => { finishPosts = resolve; });
       if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
         { id: 17, subject: "Root post", message: "<p>Lab instructions</p>" },
         { id: 21, parentid: 17, subject: "First reply", message: "A question" },
@@ -107,6 +110,16 @@ test("course forums summarize discussions and unread posts and support back navi
   await expect(singleEntry).toBeFocused();
   await singleEntry.click();
   await search.fill("notebook");
+  await pinned.getByRole("button", { name: /Lab rules/ }).click();
+  await expect.poll(() => !!finishPosts).toBe(true);
+  await page.keyboard.press("Escape");
+  delayPosts = false;
+  finishPosts!();
+  await expect(pinned.getByRole("button")).toBeFocused();
+  replies = 9;
+  await page.keyboard.press("Control+r");
+  await expect(pinned).toContainText("Reply 9");
+  await expect(pinned).toContainText("Unread");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();
   const thread = page.getByRole("dialog", { name: "Lab rules" });
   const root = thread.getByRole("list").first().getByRole("listitem").filter({ has: page.getByText("Root post", { exact: true }) });

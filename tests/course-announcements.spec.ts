@@ -5,12 +5,15 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("read the selected course's news forum and return through both panel levels", async ({
-  page, schoolHandler, backendHandler,
+for (const check of ["links", "unread"]) test(check + " when reading the selected course's news forum and return through both panel levels", async ({
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   let location = "room 102";
+  let unread = 1;
+  let acknowledge: (() => void) | undefined;
+  let holdView = check === "unread";
   let hours = "Office hours";
   schoolHandler.respond = async (request, response) => {
     const operation = new URL(request.url!, "http://localhost").searchParams.get("wsfunction");
@@ -23,14 +26,19 @@ test("read the selected course's news forum and return through both panel levels
     if (operation === "mod_forum_get_forums_by_courses" && fields.get("courseids[0]") === "3") {
       return response.end(JSON.stringify([
         { id: 5, course: 3, type: "general", numdiscussions: 9, unreadpostscount: 0 },
-        { id: 8, course: 3, type: "news", numdiscussions: 2, unreadpostscount: 1 },
+        { id: 8, course: 3, type: "news", numdiscussions: 2, unreadpostscount: unread },
       ]));
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "8") {
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>.</p>`, numunread: 1, userfullname: "Dr. Liu" },
+        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: unread, userfullname: "Dr. Liu" },
         { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
       ] }));
+    }
+    if (operation === "mod_forum_view_forum_discussion" && fields.get("discussionid") === "14") {
+      if (holdView) await new Promise<void>(resolve => { acknowledge = resolve; });
+      unread = 0;
+      return response.end(JSON.stringify({ status: true }));
     }
     return response.writeHead(400).end();
   };
@@ -49,6 +57,23 @@ test("read the selected course's news forum and return through both panel levels
   const lab = panel.getByRole("button", { name: /Lab location/ });
   await lab.click();
   await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
+  if (check === "links") {
+    await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { Reflect.set(shell, "openedMap", url); }; });
+    await panel.getByRole("link", { name: "Map" }).click({ timeout: 3000 });
+    expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMap"))).toBe("https://moodle2.ntust.edu.tw/map");
+    await expect(panel.getByRole("link", { name: "Unsafe" })).toHaveCount(0);
+  } else {
+    await page.keyboard.press("Escape");
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(entry.getByLabel("Unread")).toHaveCount(0);
+    await expect.poll(() => !!acknowledge).toBe(true);
+    holdView = false;
+    acknowledge!();
+    await expect.poll(() => unread).toBe(0);
+    await entry.click();
+    await lab.click();
+  }
   location = "room 208";
   await page.keyboard.press("Control+r");
   await expect(panel.getByRole("article")).toContainText("Meet in room 208.");

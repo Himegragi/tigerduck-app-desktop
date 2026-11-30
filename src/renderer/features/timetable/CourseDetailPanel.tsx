@@ -42,6 +42,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const summaryDetails = useRef<HTMLDetailsElement>(null);
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
+  const announcementView = useRef<Promise<void>>(Promise.resolve());
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
     return {
@@ -49,8 +50,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       members: () => api.getCourseMembers(...args),
       grades: () => api.getCourseMoodleGrades(...args),
       forums: () => api.getCourseForums(...args),
-      news: () => api.getCourseAnnouncements(...args),
-      newsCount: () => api.getAnnouncementSummary(...args),
+      news: async () => { await announcementView.current; return api.getCourseAnnouncements(...args); },
+      newsCount: async () => { await announcementView.current; return api.getAnnouncementSummary(...args); },
       summary: () => api.getCourseMoodleSummary(...args),
       assignments: async (scheduled: boolean) => {
         if (scheduled) {
@@ -102,12 +103,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions");
   const readPosts = useCallback(() => {
     if (!discussion) return Promise.resolve({ data: [] });
-    const result = api.getDiscussionPosts(discussion.id);
-    // Returning before Moodle acknowledges the view must still reload the updated badges.
-    pendingView.current = result.then(() => {}, () => {});
-    return result;
+    return api.getDiscussionPosts(discussion.id);
   }, [api, discussion]);
   const posts = useMoodlePage(readPosts, page === "posts", page === "posts");
+  const viewedDiscussion = page === "posts" && posts.data?.length ? discussion?.id : undefined;
+  useEffect(() => {
+    if (viewedDiscussion) pendingView.current = api.markDiscussionViewed(viewedDiscussion).catch(() => {});
+  }, [api, viewedDiscussion]);
   const assignments = assignmentsPage.data ?? cached;
   const sections = materialsPage.data?.sections ?? [];
   const [folderId, setFolderId] = useState<number>();
@@ -115,6 +117,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   if (folderId !== undefined && !folder) setFolderId(undefined);
   const grades = gradesPage.data;
   const members = membersPage.data;
+  const showsMembers = members?.some(person => !person.isMe);
   const forums = forumsPage.data ?? [];
   const announcements = newsPage.data;
   const announcement = announcements?.find(item => item.id === articleId);
@@ -224,7 +227,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           {!refreshError && !announcements && <progress aria-label={messages.feature_announcements} />}
           {announcements?.map(item => <button key={item.id} type="button"
             ref={item.id === announcement?.id ? articleOrigin : undefined}
-            onClick={() => { setArticleId(item.id); setPage("article"); }}>
+            onClick={() => { setArticleId(item.id); setPage("article");
+              newsPage.updateData(rows => rows.map(row => row.id === item.id ? { ...row, unread: 0 } : row));
+              newsCountPage.updateData(count => count && { ...count, unread: Math.max(0, count.unread - item.unread) });
+              const view = api.markDiscussionViewed(item.id);
+              announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
+              void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />
             <span>{item.title}<small>{item.author}</small></span>
             {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
@@ -233,7 +241,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "article" && announcement && <article className="course-announcement">
           <p>{announcement.author}</p>
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
-          <p>{announcement.body}</p>
+          <p>{announcement.parts?.map((part, index) => part.url
+            ? <a key={index} href={part.url} onClick={event => {
+              event.preventDefault();
+              void api.openBulletinLink(event.currentTarget.href).catch(() => {});
+            }}>{part.text}</a> : part.text) ?? announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">
             {announcement.attachments.map(file => <li key={file.url}><CourseFileButton downloads={downloads} semester={semester}
               courseNo={courseNo} source="news" url={file.url} label={file.name} /></li>)}
@@ -264,7 +276,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <hr style={{ backgroundColor: color }} />
         {children}
         {showsMoodle && (expired || [...Object.values(pages), newsCountPage, summaryPage].some(value => value.error === "session-expired")) && expiredNotice}
-        {showsMoodle && (newsCount || fileCount > 0 || assignments.length > 0 || gradeCount > 0 || members || forums.length > 0 || summary) &&
+        {showsMoodle && (newsCount || fileCount > 0 || assignments.length > 0 || gradeCount > 0 || showsMembers || forums.length > 0 || summary) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
             {newsCount && <button type="button" ref={announcementsEntry} onClick={() => setPage("announcements")}>
@@ -288,7 +300,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               <span>{messages.course_detail_moodle_grades_label}</span>
               <span>{gradeCount}</span>
             </button>}
-            {members && <button type="button" ref={membersEntry} onClick={() => setPage("members")}>
+            {members && showsMembers && <button type="button" ref={membersEntry} onClick={() => setPage("members")}>
               <Users size={18} aria-hidden="true" />
               <span>{messages.course_detail_members_label}</span>
               <span>{members.length}</span>
