@@ -212,7 +212,7 @@ export interface DesktopApi {
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
-  openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  openCourseFile(semester: string, courseNo: string, url: string, source?: "materials" | "news"): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;

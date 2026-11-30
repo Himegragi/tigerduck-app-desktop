@@ -3,6 +3,7 @@ import type { CourseMaterial, CourseMaterialsPage } from "../../../shared/course
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useLocalization } from "../../localization";
 import { currentMaterialSection } from "./current-material-section";
+import { CourseFileButton } from "./CourseFileButton";
 
 export function CourseMaterials({ sections, weeklyStart, folder, semester, courseNo, openFolder }: CourseMaterialsPage & {
   semester: string; courseNo: string; folder?: CourseMaterial; openFolder: (id: number) => void;
@@ -34,10 +35,7 @@ export function CourseMaterials({ sections, weeklyStart, folder, semester, cours
   }
   function fileButton(label: string, url?: string) {
     if (!url) return label;
-    return <button type="button" onClick={() => {
-      setFailed(false);
-      void window.tigerDuck.openCourseFile(semester, courseNo, url).catch(() => setFailed(true));
-    }}>{label}</button>;
+    return <CourseFileButton semester={semester} courseNo={courseNo} source="materials" url={url} label={label} />;
   }
   function children(item: CourseMaterial, all: boolean) {
     return item.folderFiles?.flatMap((label, index) => all || matches(label)

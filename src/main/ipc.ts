@@ -674,13 +674,19 @@ export function registerDesktopIpc(
     if (school.getSession() === session) return ids[key];
   }
   windows.handle(IPC_CHANNELS.openCourseFile, async args => {
-    const [semester, courseNo, url] = args;
+    const [semester, courseNo, url, source] = args;
     const session = school.getSession();
     const id = await moodleCourseId([semester, courseNo]);
-    if (!session || !id || args.length !== 3 || typeof url !== "string" || school.getSession() !== session)
+    if (!session || !id || args.length !== 4 || typeof url !== "string" ||
+        (source !== "materials" && source !== "news") || school.getSession() !== session)
       throw new Error("Invalid material request");
-    const saved = await materials.cacheFor(session.studentId, moodleCourseKey([semester, courseNo]).toLowerCase()).read();
-    await downloads.open(session.studentId, id, url, saved?.data ?? [], async () => {
+    const key = moodleCourseKey([semester, courseNo]).toLowerCase();
+    const files = source === "news"
+      ? (await newsPage.cacheFor(session.studentId, key).read())?.data.flatMap(article => article.attachments ?? [])
+      : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
+    const file = files?.find(item => item.url === url);
+    if (!file) throw new Error("Unknown Moodle file");
+    await downloads.open(session.studentId, id, file, async () => {
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
@@ -762,10 +768,11 @@ export function registerDesktopIpc(
   moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, true);
   moodlePage(IPC_CHANNELS.getAnnouncementSummary, "news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null);
-  moodlePage(IPC_CHANNELS.getCourseAnnouncements, "news", isNews, async (client, id) => {
+  const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
   });
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();

@@ -1,5 +1,6 @@
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { CourseAnnouncement } from "../shared/course-announcements";
+import { moodleFile } from "./course-materials";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 
 function plainText(node: DefaultTreeAdapterTypes.Node): string {
@@ -26,12 +27,13 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
   }));
   if (!Array.isArray(discussions)) throw new AssignmentRequestError();
   return discussions.map(value => {
-    const { discussion, name, message, userfullname, created, numunread } = record(value);
+    const { discussion, name, message, userfullname, created, numunread, attachments } = record(value);
     if (typeof discussion !== "number" || typeof name !== "string" || typeof message !== "string") {
       throw new AssignmentRequestError();
     }
     return {
       id: discussion, title: plainText(parseFragment(name)).trim(), body: plainText(parseFragment(message)).trim(),
+      attachments: Array.isArray(attachments) ? attachments.flatMap(moodleFile) : [],
       author: typeof userfullname === "string" ? userfullname : "",
       created: typeof created === "number" ? created * 1000 : null, unread: Number(numunread) || 0,
     };

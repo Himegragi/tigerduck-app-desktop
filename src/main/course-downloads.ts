@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, open, rename, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import type { CourseMaterialSection } from "../shared/course-materials";
+import type { MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
@@ -38,10 +38,10 @@ export class CourseDownloads {
     });
   }
 
-  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
-    const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
+  async open(student: string, course: number, file: MoodleFile, token: () => Promise<string>, current: () => boolean) {
+    const url = file.url;
     const source = new URL(url);
-    if (!file || !current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
+    if (!current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
     const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
     const path = join(folder, localName(file.name));
