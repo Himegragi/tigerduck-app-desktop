@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, FileText } from "lucide-react";
+import { ExternalLink, FileText, Folder } from "lucide-react";
+import type { CourseMaterialSection } from "../../../shared/course-materials";
+import { CourseMaterials } from "./CourseMaterials";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -18,6 +20,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
 }) {
   const { messages } = useLocalization();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  const [sections, setSections] = useState<CourseMaterialSection[]>([]);
+  const fileCount = sections.reduce((count, section) =>
+    section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -33,6 +38,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
+        void window.tigerDuck.getCourseMaterials(semester, courseNo).then(result => {
+          if (active) setSections(result);
+        }).catch(() => {});
         const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if (active) setAssignments(items);
       }
@@ -41,7 +49,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return () => { active = false; };
   }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
-  const [page, setPage] = useState<"syllabus" | "assignments">();
+  const [page, setPage] = useState<"syllabus" | "assignments" | "materials">();
+  const filesEntry = useRef<HTMLButtonElement>(null);
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -54,7 +63,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return () => { active = false; };
   }, [courseNo, semester]);
   function returnToDetails() {
-    const origin = page === "assignments" ? assignmentsEntry : entry;
+    const origin = page === "materials" ? filesEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
   }
@@ -70,8 +79,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
-        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        <h2 id="course-detail-title">{page === "materials" ? messages.course_detail_files_label : page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
@@ -87,14 +96,19 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
+        {showsMoodle && hasMoodleCourse && (fileCount > 0 || assignments.length > 0) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
-            <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
+            {fileCount > 0 && <button type="button" ref={filesEntry} onClick={() => setPage("materials")}>
+              <Folder size={18} aria-hidden="true" />
+              <span>{messages.course_detail_files_label}</span>
+              <span>{fileCount}</span>
+            </button>}
+            {assignments.length > 0 && <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
               <FileText size={18} aria-hidden="true" />
               <span>{messages.course_detail_assignments_label}</span>
               <span>{assignments.length}</span>
-            </button>
+            </button>}
           </section>}
       </>}
     </dialog>
