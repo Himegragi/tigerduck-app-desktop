@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
+import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
@@ -16,6 +18,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
 }) {
   const { messages } = useLocalization();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
     let active = true;
@@ -27,13 +30,19 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       await refreshAssignments();
       if (!active) return;
       const available = await check();
-      if (active) setHasMoodleCourse(available);
+      if (!active) return;
+      setHasMoodleCourse(available);
+      if (available) {
+        const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if (active) setAssignments(items);
+      }
     }
     void load().catch(() => {});
     return () => { active = false; };
   }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
-  const [showSyllabus, setShowSyllabus] = useState(false);
+  const [page, setPage] = useState<"syllabus" | "assignments">();
+  const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -45,27 +54,28 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return () => { active = false; };
   }, [courseNo, semester]);
   function returnToDetails() {
-    setShowSyllabus(false);
-    requestAnimationFrame(() => entry.current?.focus());
+    const origin = page === "assignments" ? assignmentsEntry : entry;
+    setPage(undefined);
+    requestAnimationFrame(() => origin.current?.focus());
   }
-  useEffect(() => { if (showSyllabus) back.current?.focus(); }, [showSyllabus]);
+  useEffect(() => { if (page) back.current?.focus(); }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
 
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onCancel={event => {
-      if (showSyllabus) { event.preventDefault(); returnToDetails(); }
+      if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
-      {showSyllabus && syllabus ? <>
+      {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{messages.course_detail_syllabus}</h2>
-        <CourseSyllabusView syllabus={syllabus} />
+        <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
-          {syllabus && <button type="button" ref={entry} onClick={() => setShowSyllabus(true)}
+          {syllabus && <button type="button" ref={entry} onClick={() => setPage("syllabus")}
             aria-label={messages.course_detail_syllabus} title={messages.course_detail_syllabus}>
             <FileText aria-hidden="true" />
           </button>}
@@ -77,6 +87,15 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
+        {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
+          <section className="course-assignments" aria-labelledby="course-moodle-title">
+            <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
+            <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
+              <FileText size={18} aria-hidden="true" />
+              <span>{messages.course_detail_assignments_label}</span>
+              <span>{assignments.length}</span>
+            </button>
+          </section>}
       </>}
     </dialog>
   );

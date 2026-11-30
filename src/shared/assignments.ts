@@ -13,6 +13,8 @@ export interface Assignment {
   } | null;
 }
 
+export type CourseMoodleAssignment = Pick<Assignment, "cmid" | "title" | "dueAt" | "submission">;
+
 export interface AssignmentSnapshot {
   items: Assignment[];
   semester?: string;

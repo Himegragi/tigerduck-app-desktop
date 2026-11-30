@@ -136,6 +136,30 @@ export class Assignments {
     }
   }
 
+  async forCourse(courseId: number, session: SchoolSession) {
+    const connection = session.connection ?? await this.school.renewSession(session);
+    if (!connection || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.schoolOrigin);
+    const { courses } = record(await client.call("mod_assign_get_assignments", {
+      "courseids[0]": String(courseId), "capabilities[0]": "mod/assign:submit",
+    }));
+    if (!Array.isArray(courses)) throw new AssignmentRequestError();
+    const course = courses.map(record).find(entry => entry.id === courseId);
+    if (!course) return [];
+    if (!Array.isArray(course.assignments)) throw new AssignmentRequestError();
+    const saved = this.latest.get(session) ?? (await this.cache(session.studentId).read())?.data;
+    if (this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const listed = new Map(saved?.items.map(item => [item.id, item]));
+    return course.assignments.map(entry => {
+      const { id: assignmentId, cmid, name, duedate } = record(entry);
+      if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
+      const submission = listed.get(assignmentId)?.submission ?? null;
+      const dueAt = date(duedate);
+      const extension = submission?.extensionDueAt;
+      return { cmid, title: name, submission, dueAt: extension ? Math.max(extension, dueAt ?? 0) : dueAt };
+    });
+  }
+
   async courseIds(session: SchoolSession) {
     return this.enrollmentIds.get(session) ?? (await this.cache(session.studentId).read())?.data.moodleCourseIds ?? {};
   }
