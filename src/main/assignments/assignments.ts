@@ -113,6 +113,7 @@ function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string |
 }
 
 export class Assignments {
+  private generation = 0;
   private running?: { session: SchoolSession; refresh: Promise<AssignmentRefresh> };
   private readonly enrollmentIds = new WeakMap<SchoolSession, Record<string, number>>();
   private readonly latest = new WeakMap<SchoolSession, SavedAssignments>();
@@ -197,6 +198,7 @@ export class Assignments {
   }
 
   clear(session: SchoolSession | undefined) {
+    ++this.generation;
     if (session) {
       this.latest.delete(session);
       this.enrollmentIds.delete(session);
@@ -204,22 +206,22 @@ export class Assignments {
     if (this.running?.session === session) this.running = undefined;
   }
 
-  private async fetchWithRenewal(session: SchoolSession): Promise<AssignmentRefresh> {
+  private async fetchWithRenewal(session: SchoolSession, generation = this.generation): Promise<AssignmentRefresh> {
     try {
       const connection = session.connection ?? await this.school.renewSession(session);
       if (!connection || this.school.getSession() !== session) return { error: "session-expired" };
-      const result = await this.fetch(session, connection);
+      const result = await this.fetch(session, connection, generation);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (!("error" in result) || result.error !== "session-expired") return result;
       const renewed = await this.school.renewSession(session, connection);
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      return renewed ? this.fetch(session, renewed) : result;
+      return renewed ? this.fetch(session, renewed, generation) : result;
     } catch (error) {
       return { error: assignmentError(error) };
     }
   }
 
-  private async fetch(session: SchoolSession, connection: NonNullable<SchoolSession["connection"]>): Promise<AssignmentRefresh> {
+  private async fetch(session: SchoolSession, connection: NonNullable<SchoolSession["connection"]>, generation: number): Promise<AssignmentRefresh> {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
@@ -241,6 +243,7 @@ export class Assignments {
       const roster = timetable && semesterCode(timetable.data.semester) === term
         ? timetable.data.courses.map(({ courseNo }) => courseNo) : [];
       const { relevant: courses, moodleCourseIds } = relevantCourses(enrolled, term, roster);
+      if (this.generation !== generation) return { error: "unavailable" };
       this.enrollmentIds.set(session, moodleCourseIds);
       const items = courses.size ? assignmentRows(await client.call("mod_assign_get_assignments", {
         ...Object.fromEntries([...courses.keys()].map((courseId, index) => [`courseids[${index}]`, String(courseId)])),
@@ -278,6 +281,7 @@ export class Assignments {
         }
       }
       if (this.school.getSession() !== session) return { error: "session-expired" };
+      if (this.generation !== generation) return { error: "unavailable" };
       const data = { items, semester: term, moodleCourseIds };
       if (error) {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
@@ -289,6 +293,7 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
+      if (this.generation !== generation) return { error: "unavailable" };
       this.latest.set(session, data);
       return { snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
     } catch (error) {

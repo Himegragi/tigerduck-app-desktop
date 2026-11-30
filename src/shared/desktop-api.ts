@@ -34,6 +34,8 @@ export const IPC_CHANNELS = {
   deviceSettingsChanged: "app:device-settings-changed",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
+  getMoodleCacheSize: "moodle:cache-size",
+  clearMoodleCache: "moodle:clear-cache",
   getBackendEndpoint: "app:get-backend-endpoint",
   saveBackendEndpoint: "app:save-backend-endpoint",
   resetBackendEndpoint: "app:reset-backend-endpoint",
@@ -151,6 +153,8 @@ export interface DesktopApi {
   onDeviceSettingsChanged(listener: (settings: DeviceSettingsSnapshot) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
+  getMoodleCacheSize(): Promise<number>;
+  clearMoodleCache(): Promise<number>;
   getBackendEndpoint(): Promise<BackendEndpointState>;
   /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;

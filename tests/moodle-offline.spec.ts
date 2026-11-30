@@ -5,7 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId } from "./fixtures/school-login";
-import { signOutInSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -106,3 +106,33 @@ for (const action of ["sign out", "change account"] as const) {
     }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
   });
 }
+
+test("Other settings measures and clears Moodle data across an offline restart", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = networksSchool();
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    const course = await openNetworks(page);
+    await course.getByRole("button", { name: "Assignments 2" }).click();
+    await expect(page.getByRole("button", { name: /^Lab instructions/ })).toBeVisible();
+    schoolHandler.respond = backendHandler.respond = request => request.destroy();
+    const settings = await openSettings(desktop, page, "other");
+    const cache = settings.getByRole("region", { name: "Moodle materials" });
+    const clear = cache.getByRole("button", { name: "Clear cache" });
+    await expect(clear).toBeEnabled();
+    await expect(cache.getByRole("status")).toHaveText(/[1-9]/);
+    await clear.click();
+    await expect(cache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
+    await expect(clear).toBeDisabled();
+  }, testInfo, desktopOptions);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const course = await openNetworks(page);
+    const settings = await openSettings(desktop, page, "other");
+    await expect(settings.getByRole("region", { name: "Moodle materials" }).getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
+    await expect(course.getByRole("button", { name: /^Assignments/ })).toHaveCount(0);
+  }, testInfo, desktopOptions);
+});
