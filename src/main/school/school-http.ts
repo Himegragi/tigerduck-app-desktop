@@ -9,7 +9,8 @@ export const moodleOrigin = "https://moodle2.ntust.edu.tw";
 export const courseRosterPath = "/ChooseList/D01/D01";
 export const scoreRoot = new URL("https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/");
 export const scoreDisplay = new URL("StuScoreQuery/DisplayAll", scoreRoot);
-const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin]);
+export const portalOrigin = "https://i.ntust.edu.tw";
+const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin, portalOrigin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
   "AppleWebKit/605.1.15 (KHTML, like Gecko)";
@@ -109,15 +110,16 @@ export class SchoolHttp {
     return page;
   }
 
-  async readServicePage(url: URL, { signIn, checkSession, requireExactUrl }: {
+  async readServicePage(url: URL, { signIn, checkSession, requireExactUrl, acceptsHtml }: {
     signIn: () => Promise<void>;
     checkSession: () => void;
     requireExactUrl: boolean;
+    acceptsHtml?: (html: string) => boolean;
   }): Promise<SchoolPage> {
     const read = async () => {
       const page = await this.visit(url, undefined, { serviceOrigin: url.origin, checkSession });
       if ((requireExactUrl && page.url.href !== url.href) ||
-          findLoginForm(readSchoolPage(page.html).forms)) {
+          findLoginForm(readSchoolPage(page.html).forms) || acceptsHtml?.(page.html) === false) {
         throw new SchoolSessionExpired();
       }
       return page;

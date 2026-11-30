@@ -39,7 +39,10 @@ export async function generateLocalizations() {
       }
     }
     const messages = Object.fromEntries(translationKeys.map((key) => {
-      const shipped = appleKeys.has(key) ? apple?.[key] : shared?.[key];
+      // The desktop feature uses the school-system wording specified for Chinese.
+      const sharedKey = key === "feature_information_system" && (locale === "zh-Hant" || locale === "zh-Hans")
+        ? "settings_account_ntust_system" : key;
+      const shipped = appleKeys.has(key) ? apple?.[key] : shared?.[sharedKey];
       const value = pendingDesktopKeys.has(key)
         ? shipped ?? pending[locale]?.[key] ?? pending.en?.[key]
         : shipped;

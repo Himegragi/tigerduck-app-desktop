@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import type { SchoolLoginResult } from "../../shared/desktop-api";
+import type { InformationSystemLanguage } from "../../shared/information-system";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
+import { hasInformationSystem, informationSystemPage, parseInformationSystem } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 
@@ -165,7 +167,18 @@ export class SchoolLogin {
     return this.readServicePage(session, scoreRoot, scoreDisplay, { requireExactUrl: true });
   }
 
-  async readServicePage(session: SchoolSession, service: URL, url: URL, { requireExactUrl = false } = {}) {
+  async informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
+    const page = informationSystemPage(language);
+    const html = await this.readServicePage(session, page, page, {
+      requireExactUrl: true,
+      acceptsHtml: hasInformationSystem,
+    });
+    return parseInformationSystem(html, page);
+  }
+
+  async readServicePage(session: SchoolSession, service: URL, url: URL, {
+    requireExactUrl = false, acceptsHtml,
+  }: { requireExactUrl?: boolean; acceptsHtml?: (html: string) => boolean } = {}) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
@@ -177,6 +190,7 @@ export class SchoolLogin {
     const page = await http.readServicePage(url, {
       checkSession,
       requireExactUrl,
+      acceptsHtml,
       signIn: async () => {
         const saved = await this.credentials.read();
         checkSession();

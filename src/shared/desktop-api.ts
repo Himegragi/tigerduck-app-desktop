@@ -14,6 +14,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
+import type { InformationSystemGroup, InformationSystemLanguage } from "./information-system";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
@@ -61,6 +62,8 @@ export const IPC_CHANNELS = {
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getInformationSystem: "school:get-information-system",
+  openInformationSystemLink: "school:open-information-system-link",
   schoolAccountChanged: "school:account-changed",
   getCachedAssignments: "assignments:cached-list",
   getAssignmentSemester: "assignments:get-semester",
@@ -197,6 +200,8 @@ export interface DesktopApi {
   /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
   signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemGroup[]>;
+  openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
   onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;

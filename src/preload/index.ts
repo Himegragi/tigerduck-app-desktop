@@ -69,6 +69,8 @@ const api: DesktopApi = {
   signInToSchool: (studentId, password, tigerSyncEnabled) =>
     ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password, tigerSyncEnabled),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  getInformationSystem: (language) => ipcRenderer.invoke(IPC_CHANNELS.getInformationSystem, language),
+  openInformationSystemLink: (url) => ipcRenderer.invoke(IPC_CHANNELS.openInformationSystemLink, url),
   onSchoolAccountChanged: (listener) => {
     const notify = (_event: unknown, login: SchoolLoginSuccess | null) => listener(login);
     ipcRenderer.on(IPC_CHANNELS.schoolAccountChanged, notify);

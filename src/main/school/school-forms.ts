@@ -23,7 +23,7 @@ export function* elements(root: Node) {
   }
 }
 
-function attr(element: Element, name: string) {
+export function attr(element: Element, name: string) {
   return element.attrs.find((attribute) => attribute.name === name)?.value;
 }
 
