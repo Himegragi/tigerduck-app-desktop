@@ -262,6 +262,7 @@ export const translationKeys = [
   "course_member_department_as",
   "course_member_groups",
   "course_member_email",
+  "course_member_picture_unreadable",
   "course_member_me",
   "course_members_auditors",
   "course_members_students",

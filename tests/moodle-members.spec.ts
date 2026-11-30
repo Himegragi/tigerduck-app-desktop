@@ -121,6 +121,17 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
       await expect(panel).toContainText("Algorithms");
       await expect(panel).not.toContainText(/Networks|Unrelated seminar/);
       await expect.poll(() => panel.getByRole("img", { name: "Jo" }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
+      let openedPicture: string | undefined;
+      if (cleanup === "sign-out") {
+        await desktop.evaluate(({ shell }) => {
+          shell.openPath = async path => { Reflect.set(shell, "openedPicture", path); return ""; };
+        });
+        await panel.getByRole("button", { name: "Jo", exact: true }).click({ timeout: 3000 });
+        const viewerPath = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedPicture") as string | undefined);
+        await expect.poll(viewerPath).toMatch(/\.png$/i);
+        openedPicture = await viewerPath();
+        expect((await readFile(openedPicture!)).toString("base64")).toBe(picture);
+      }
       await page.keyboard.press("Escape");
       await expect(panel.getByRole("button", { name: /Jo/ })).toBeFocused();
       await expect(panel.getByRole("searchbox")).toHaveValue("B11215");
@@ -152,6 +163,7 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
         await expect(login).toHaveCount(0);
       }
       await expect.poll(hasPicture).toBe(false);
+      if (openedPicture) await expect(readFile(openedPicture)).rejects.toMatchObject({ code: "ENOENT" });
     }, testInfo, { ...desktopOptions, testKeystore: cleanup === "clear" ? "available" : "unavailable" });
     if (cleanup === "clear") await withDesktop(async desktop => {
       const page = await desktop.firstWindow();

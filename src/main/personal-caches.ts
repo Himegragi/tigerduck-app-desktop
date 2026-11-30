@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { LocalCache } from "./local-cache";
 
 // These snapshots can be downloaded again. Personal marks and timetable edits live separately.
-const moodleDirectories = ["moodle", "assignments", "moodle-downloads"];
+const moodleDirectories = ["moodle", "assignments", "moodle-downloads", "member-pictures"];
 
 async function bytesAt(path: string): Promise<number> {
   try {

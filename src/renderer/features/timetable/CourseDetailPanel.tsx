@@ -216,7 +216,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "grades" && grades && <MoodleGrades report={grades} />}
         {(page === "members" || page === "profile") && members && <div hidden={page !== "members"}><MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
           onSelect={person => { setMember(person); setPage("profile"); }} /></div>}
-        {page === "profile" && profile && member && <MemberProfileView member={member} profile={profile} />}
+        {page === "profile" && profile && member && <MemberProfileView key={member.id} member={member} profile={profile}
+          openPicture={() => api.openMemberPicture(semester, courseNo, member.id)} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "announcements" && <div className="course-assignments">

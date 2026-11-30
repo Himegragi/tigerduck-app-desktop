@@ -2,6 +2,7 @@ import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussi
 import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
@@ -823,7 +824,36 @@ export function registerDesktopIpc(
     if (school.getSession() !== session) return { error: "session-expired" };
     return { ...result, data: result.data && { sections: result.data, weeklyStart } };
   });
-  moodlePage(IPC_CHANNELS.getMemberProfile, "profiles", isMemberProfile, fetchMemberProfile, "member");
+  const profiles = cachedMoodlePage("profiles", isMemberProfile, fetchMemberProfile, "member");
+  windows.handle(IPC_CHANNELS.getMemberProfile, profiles.read);
+  let pictureWrite = Promise.resolve();
+  const pictures = personalCaches.registerDirectory("member-pictures", () => pictureWrite);
+  windows.handle(IPC_CHANNELS.openMemberPicture, async args => {
+    const memberId = args[2];
+    if (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0)
+      throw new Error("Invalid Moodle member request");
+    const key = moodleCourseKey(args.slice(0, 2)).toLowerCase() + "-" + memberId;
+    const session = school.getSession();
+    if (!session || clearingMoodle) return;
+    const generation = moodleGeneration;
+    const current = () => school.getSession() === session && generation === moodleGeneration;
+    const saved = await profiles.cacheFor(session.studentId, key).read();
+    if (!current()) return;
+    const picture = saved?.data.picture;
+    if (!picture) throw new Error("Member picture unavailable");
+    // The profile cache validator accepts only PNG, JPEG, WebP and GIF data URLs.
+    const extension = picture.slice("data:image/".length, picture.indexOf(";"));
+    const folder = join(pictures, accountCacheKey(session.studentId));
+    const path = join(folder, memberId + "." + extension);
+    const write = pictureWrite.then(async () => {
+      if (!current()) return;
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      await writeFile(path, Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"), { mode: 0o600 });
+    });
+    pictureWrite = write.catch(() => {});
+    await write;
+    if (current() && await shell.openPath(path)) throw new Error("Unable to open member picture");
+  });
   moodlePage(IPC_CHANNELS.getCourseMembers, "members", isMembers, fetchCourseMembers);
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
