@@ -1,7 +1,7 @@
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
-import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
+import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
@@ -15,7 +15,7 @@ import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { assignmentError } from "./assignments/assignment-http";
-import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
+import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
@@ -652,15 +652,19 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
   });
-  async function moodleCourseId(args: unknown[]) {
+  function moodleCourseKey(args: unknown[]) {
     const [semester, courseNo] = args;
     if (args.length !== 2 || !isSemester(semester) || typeof courseNo !== "string" || !courseNumberPattern.test(courseNo)) {
       throw new Error("Invalid Moodle course request");
     }
+    return semesterCode(semester) + courseNo;
+  }
+  async function moodleCourseId(args: unknown[]) {
+    const key = moodleCourseKey(args);
     const session = school.getSession();
     if (!session) return;
     const ids = await assignments.courseIds(session);
-    if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
+    if (school.getSession() === session) return ids[key];
   }
   windows.handle(IPC_CHANNELS.getCourseMaterials, async args => {
     const session = school.getSession();
@@ -676,13 +680,33 @@ export function registerDesktopIpc(
       return { error: assignmentError(error) };
     }
   });
+  const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
+  function courseAssignmentCache(studentId: string, key: string) {
+    const path = `moodle/${accountCacheKey(studentId)}/assignments/${key.toLowerCase()}.json`;
+    const existing = courseAssignmentCaches.get(path);
+    if (existing) return existing;
+    const cache = personalCaches.register(path, isCourseAssignmentList);
+    courseAssignmentCaches.set(path, cache);
+    return cache;
+  }
+
+  windows.handle(IPC_CHANNELS.getCachedCourseMoodleAssignments, async args => {
+    const session = school.getSession();
+    const key = moodleCourseKey(args);
+    if (!session) return [];
+    const saved = await courseAssignmentCache(session.studentId, key).read();
+    return school.getSession() === session ? saved?.data ?? [] : [];
+  });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
     if (!session || school.getSession() !== session) return { error: "session-expired" };
     if (!id) return { error: "unavailable" };
     try {
-      return { items: await assignments.forCourse(id, session) };
+      const items = await assignments.forCourse(id, session);
+      if (school.getSession() !== session) return { error: "session-expired" };
+      await courseAssignmentCache(session.studentId, moodleCourseKey(args)).write(items);
+      return school.getSession() === session ? { items } : { error: "session-expired" };
     } catch (error) {
       return { error: assignmentError(error) };
     }
