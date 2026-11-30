@@ -65,3 +65,42 @@ test("More opens score history and shows the newest semester first once the tran
     releaseTranscript.resolve();
   }
 });
+
+for (const { title, headerCell, indexCell, term, heading } of [
+  {
+    title: "score history skips a transcript header made of data cells",
+    headerCell: "td", indexCell: "td", term: "114H", heading: "114 學年度 · 第 H 學期",
+  },
+  {
+    title: "score history keeps a course whose index is a header cell",
+    headerCell: "th", indexCell: "th", term: "1142", heading: "114 學年度 · 第 2 學期",
+  },
+]) {
+  test(title, async ({ page, backendHandler, schoolHandler }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const school = fakeSchoolLogin();
+    const header = ["#", "學期", "課號", "課名", "學分", "成績", "備註", "向度", "遠距"]
+      .map((label) => `<${headerCell}>${label}</${headerCell}>`).join("");
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
+        <div class="box">
+          <div class="box-header"><h2>歷年學業成績列表</h2></div>
+          <table>
+            <tr>${header}</tr>
+            <tr><${indexCell}>1</${indexCell}><td>${term}</td><td>GE3001301</td><td>藝術與人生</td>
+              <td>[0.5]</td><td>A</td><td>跨校選修</td><td>C</td><td>否</td></tr>
+          </table>
+        </div>`);
+    };
+
+    const main = page.getByRole("main");
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
+    await main.getByRole("region", { name: "學業" }).getByRole("button", { name: "歷年成績" }).click();
+
+    await expect(main.getByRole("heading", { level: 2 })).toHaveText([heading]);
+    await expect(main.getByRole("table", { name: heading }).getByRole("cell"))
+      .toHaveText(["藝術與人生", "0.5", "A"]);
+  });
+}

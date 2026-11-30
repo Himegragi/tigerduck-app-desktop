@@ -11,8 +11,12 @@ export function transcriptCourseRows(html: string): string[][] {
     const table = children.find((child) => child.tagName === "table");
     if (!table) break;
     return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
-      const cells = row.childNodes.flatMap((cell) => "tagName" in cell && cell.tagName === "td"
+      const parent = row.parentNode;
+      if (parent && "tagName" in parent && parent.tagName === "thead") return [];
+      const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
         ? [textContent(cell).trim()] : []);
+      // The portal can put its column labels in the table body. A headerless table starts with a course.
+      if (cells[1] === "學期" && cells[2] === "課號") return [];
       return cells.length >= 9 ? [cells] : [];
     });
   }
