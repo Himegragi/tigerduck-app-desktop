@@ -14,6 +14,10 @@ type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 export class SchoolTimetable {
   private readonly historicalTables = new WeakMap<SchoolSession, Map<string, CachedTimetable>>();
 
+  historicalSnapshots(session: SchoolSession) {
+    return Array.from(this.historicalTables.get(session)?.values() ?? []);
+  }
+
   historicalSnapshot(session: SchoolSession, semester: string) {
     return this.historicalTables.get(session)?.get(semester);
   }

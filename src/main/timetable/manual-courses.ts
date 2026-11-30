@@ -173,6 +173,23 @@ export class ManualCourses {
     });
   }
 
+  async shareTerms(session: SchoolSession, terms: Map<string, Set<string>>) {
+    const saved = (await this.cache.read())?.data;
+    if (session !== this.session()) return [];
+    if (saved?.owner === accountCacheKey(session.studentId)) {
+      for (const [semester, courses] of Object.entries(saved.terms)) {
+        const numbers = terms.get(semester) ?? new Set<string>();
+        for (const course of courses) numbers.add(course.courseNo);
+        terms.set(semester, numbers);
+      }
+      for (const [semester, hidden] of Object.entries(saved.hidden ?? {})) {
+        for (const number of Object.keys(hidden)) terms.get(semester)?.delete(number);
+      }
+    }
+    return [...terms].filter(([, numbers]) => numbers.size)
+      .map(([semester, numbers]) => ({ semester, courseNos: [...numbers] }));
+  }
+
   async include(session: SchoolSession, snapshot?: CachedTimetable) {
     if (!snapshot) return;
     const saved = (await this.cache.read())?.data;

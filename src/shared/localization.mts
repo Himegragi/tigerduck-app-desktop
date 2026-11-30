@@ -41,6 +41,8 @@ export const translationKeys = [
   "add_course_not_found",
   "add_course_added",
   "error_courses_unavailable",
+  "class_table_share_all_semesters",
+  "library_qr_generate_failed",
   "class_table_share",
   "a11y_class_table_share_qr",
   "class_table_share_copy_link",
