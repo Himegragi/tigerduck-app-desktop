@@ -16,7 +16,7 @@ export function RefreshButton({ disabled, onRefresh }: { disabled: boolean; onRe
   });
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "r" || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      if (event.defaultPrevented || event.key.toLowerCase() !== "r" || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
       event.preventDefault();
       // The sign-in screen hides the page underneath, and with it this button.
       const current = button.current;

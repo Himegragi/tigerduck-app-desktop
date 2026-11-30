@@ -17,13 +17,13 @@ async function openNetworks(page: Page) {
   return page.getByRole("dialog", { name: "Networks" });
 }
 
-function networksSchool() {
+function networksSchool(instructions = "Lab instructions") {
   const roster = fakeTimetable("Networks", {
     term: "1142", courseNo: "CS200001",
     extraCourses: [{ courseNo: "CS100001", courseName: "Algorithms", node: "T1", room: "TR-101" }],
   });
   const moodle = fakeAssignmentSchool({ extraNetworkAssignments: [
-    { id: 32, cmid: 4032, name: "Lab instructions", duedate: 0, nosubmissions: 1 },
+    { id: 32, cmid: 4032, name: instructions, duedate: 0, nosubmissions: 1 },
   ] });
   const school: RequestListener = (request, response) =>
     request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
@@ -35,13 +35,18 @@ test("the full Moodle assignment page survives an offline restart", async ({
 }, testInfo) => {
   schoolHandler.respond = networksSchool();
   backendHandler.respond = fakeTeachingTerm;
-  async function readAssignments(page: Page) {
+  async function readAssignments(page: Page, online: boolean) {
     const course = await openNetworks(page);
     const entry = course.getByRole("button", { name: "Assignments 2" });
     await expect(entry).toBeVisible();
     await entry.click();
     const list = page.getByRole("dialog", { name: "Assignments" });
-    await expect(list.getByRole("button", { name: /^Lab instructions/ })).toBeVisible();
+    if (online) {
+      await expect(list.getByRole("button", { name: /^Lab instructions/ })).toBeVisible();
+      schoolHandler.respond = networksSchool("Revised lab instructions");
+      await page.keyboard.press("Control+r");
+    }
+    await expect(list.getByRole("button", { name: /^Revised lab instructions/ })).toBeVisible();
     await expect(list.getByRole("button", { name: /^Group network report/ })).toContainText(/Submitted/i);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -53,11 +58,11 @@ test("the full Moodle assignment page survives an offline restart", async ({
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     await signInToSchool(page);
-    await readAssignments(page);
+    await readAssignments(page, true);
   }, testInfo, desktopOptions);
   schoolHandler.respond = backendHandler.respond = request => request.destroy();
   await withDesktop(async desktop => {
-    await readAssignments(await desktop.firstWindow());
+    await readAssignments(await desktop.firstWindow(), false);
   }, testInfo, desktopOptions);
 });
 
