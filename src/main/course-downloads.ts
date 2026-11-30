@@ -140,11 +140,13 @@ export class CourseDownloads {
         },
       });
       try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
-      if (received <= 65536 && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+      if (received <= 65536 && !response.headers.has("content-disposition") &&
+          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
         let value;
         try { value = JSON.parse(await readFile(partial, "utf8")); }
         catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-        if (typeof value?.errorcode === "string")
+        if (typeof value?.errorcode === "string" && typeof value.error === "string" &&
+            "stacktrace" in value && "debuginfo" in value)
           throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
       }
       signal.throwIfAborted();
