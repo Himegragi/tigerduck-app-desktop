@@ -2,7 +2,7 @@ import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
-import type { AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "./assignments";
+import type { AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "./assignments";
 import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
@@ -188,7 +188,7 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
-  getCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
+  getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;

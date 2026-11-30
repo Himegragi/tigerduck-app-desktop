@@ -14,6 +14,7 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
+import { assignmentError } from "./assignments/assignment-http";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -662,8 +663,13 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
-    if (!id || !session || school.getSession() !== session) return [];
-    return assignments.forCourse(id, session);
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    try {
+      return { items: await assignments.forCourse(id, session) };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
   });
   windows.handle(IPC_CHANNELS.openCourseMoodleAssignment, async args => {
     const [cmid] = args;
