@@ -64,6 +64,14 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     void load().catch(() => {});
     return () => { active = false; };
   }, [semester, courseNo, showsMoodle]);
+  useEffect(() => {
+    if (!showsMoodle || !hasMoodleCourse) return;
+    let active = true;
+    void window.tigerDuck.getAnnouncementSummary(semester, courseNo).then(result => {
+      if (active) setSummary(result);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [semester, courseNo, showsMoodle, hasMoodleCourse]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
   const [page, setPage] = useState<"syllabus" | "assignments" | "materials">();
   const filesEntry = useRef<HTMLButtonElement>(null);
@@ -106,7 +114,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
   }
-  useEffect(() => { if (page) back.current?.focus(); }, [page]);
+  useEffect(() => {
+    if (returningToList.current) {
+      returningToList.current = false;
+      articleOrigin.current?.focus();
+    } else if (page) back.current?.focus();
+  }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);

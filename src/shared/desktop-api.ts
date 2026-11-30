@@ -1,4 +1,5 @@
 import type { CourseMaterialSection } from "./course-materials";
+import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -83,6 +84,8 @@ export const IPC_CHANNELS = {
   refreshTimetable: "timetable:refresh",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
+  getAnnouncementSummary: "timetable:get-announcement-summary",
+  getCourseAnnouncements: "timetable:get-course-announcements",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -193,6 +196,8 @@ export interface DesktopApi {
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
+  getAnnouncementSummary(semester: string, courseNo: string): Promise<AnnouncementSummary | undefined>;
+  getCourseAnnouncements(semester: string, courseNo: string): Promise<CourseAnnouncement[]>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;

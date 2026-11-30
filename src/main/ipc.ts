@@ -14,6 +14,8 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
+import { AssignmentMoodleClient } from "./assignments/assignment-http";
+import { announcements, newsForum } from "./course-announcements";
 import { assignmentError } from "./assignments/assignment-http";
 import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
@@ -696,6 +698,23 @@ export function registerDesktopIpc(
     if (!session) return [];
     const saved = await courseAssignmentCache(session.studentId, key).read();
     return school.getSession() === session ? saved?.data ?? [] : [];
+  });
+  async function courseNews(args: unknown[]) {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!session || !id || school.getSession() !== session) return;
+    const connection = session.connection ?? await school.renewSession(session);
+    if (!connection || school.getSession() !== session) return;
+    const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+    const forum = await newsForum(client, id);
+    if (forum && school.getSession() === session) return { forum, client, session };
+  }
+  windows.handle(IPC_CHANNELS.getAnnouncementSummary, async args => (await courseNews(args))?.forum);
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, async args => {
+    const news = await courseNews(args);
+    if (!news) return [];
+    const items = await announcements(news.client, news.forum.id);
+    return school.getSession() === news.session ? items : [];
   });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();

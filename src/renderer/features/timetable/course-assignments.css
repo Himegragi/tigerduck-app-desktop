@@ -50,3 +50,12 @@
 .course-material-list li + li { border-top: 1px solid var(--border); }
 .course-material-list .folder-file { padding-inline-start: 32px; }
 .course-material-list small { margin-inline-start: 8px; color: var(--muted); }
+.course-unread {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.course-announcement p { white-space: pre-wrap; overflow-wrap: anywhere; }
