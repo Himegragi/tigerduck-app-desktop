@@ -95,6 +95,16 @@ test("a failed historical query replaces its loading state with the refresh erro
   }
 });
 
+test("a historical semester stays visible when its roster cache cannot be saved", async ({ page, schoolHandler }, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Current", { historical: true });
+  await signIn(page);
+  // A directory at the cache file path prevents LocalCache from updating the roster.
+  await mkdir(desktopProfilePath(testInfo, "feature-cache/personal/timetable/historical-rosters.json"), { recursive: true });
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+});
+
 test("General switches English course abbreviations on the open timetable", async ({ page, desktop, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable(".NET Programming", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Special Topics 2040", node: "T1", room: "IB-102" },
