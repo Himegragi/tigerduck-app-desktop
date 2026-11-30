@@ -100,6 +100,7 @@ export const IPC_CHANNELS = {
   getDiscussionPosts: "timetable:get-discussion-posts",
   getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
+  openMemberPicture: "timetable:open-member-picture",
   getMemberProfile: "timetable:get-member-profile",
   getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
@@ -222,6 +223,7 @@ export interface DesktopApi {
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
+  openMemberPicture(semester: string, courseNo: string, memberId: number): Promise<void>;
   getMemberProfile(semester: string, courseNo: string, memberId: number): Promise<MoodlePageResult<MemberProfile>>;
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;

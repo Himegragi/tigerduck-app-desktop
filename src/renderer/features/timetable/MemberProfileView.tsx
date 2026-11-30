@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { CourseMember, MemberProfile } from "../../../shared/course-members";
 import { useLocalization } from "../../localization";
 
@@ -39,12 +40,19 @@ const departments = {
   "54": "course_member_department_as",
 } as const;
 
-export function MemberProfileView({ member, profile }: { member: CourseMember; profile: MemberProfile }) {
+export function MemberProfileView({ member, profile, openPicture }: {
+  member: CourseMember; profile: MemberProfile; openPicture: () => Promise<void>;
+}) {
   const { messages } = useLocalization();
+  const [failed, setFailed] = useState(false);
   const code = /^[BMD]\d{3}(\d{2})\d{3}$/iu.exec(member.studentId)?.[1];
   const department = code && departments[code as keyof typeof departments];
   return <article>
-    {profile.picture && <img width="100" height="100" alt={member.name} src={profile.picture} />}
+    {profile.picture && <button type="button" onClick={() => {
+      setFailed(false);
+      void openPicture().catch(() => setFailed(true));
+    }}><img width="100" height="100" alt={member.name} src={profile.picture} /></button>}
+    {failed && <span role="alert">{messages.course_member_picture_unreadable}</span>}
     <dl>
       {member.studentId && <><dt>{messages.sign_in_student_id}</dt><dd>{member.studentId}</dd></>}
       {department && <><dt>{messages.course_member_department}</dt><dd>{messages[department]}</dd></>}
