@@ -1,3 +1,5 @@
+import { readMoodleGrades } from "./moodle-grades";
+import { AssignmentMoodleClient } from "./assignments/assignment-http";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
@@ -659,6 +661,16 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
   }
+  windows.handle(IPC_CHANNELS.getCourseMoodleGrades, async args => {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!session || !id || school.getSession() !== session) throw new Error("Moodle course unavailable");
+    const connection = session.connection ?? await school.renewSession(session);
+    if (!connection || school.getSession() !== session) throw new Error("Moodle session unavailable");
+    const report = await readMoodleGrades(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
+    if (school.getSession() !== session) throw new Error("Moodle session changed");
+    return report;
+  });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);

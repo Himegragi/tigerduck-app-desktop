@@ -9,6 +9,8 @@ export const translationKeys = [
   "a11y_class_table_switch",
   "class_table_list_section_other",
   "class_table_import_lookup_failed",
+  "course_detail_moodle_grades_label",
+  "score_credit_total",
   "action_back",
   "action_cancel",
   "action_change",

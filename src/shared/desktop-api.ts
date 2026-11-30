@@ -1,3 +1,4 @@
+import type { MoodleGradeReport } from "./moodle-grades";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -80,6 +81,7 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  getCourseMoodleGrades: "timetable:get-course-moodle-grades",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -188,6 +190,7 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodleGradeReport>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
