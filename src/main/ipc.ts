@@ -91,10 +91,13 @@ export function registerDesktopIpc(
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
-  const downloads = new CourseDownloads(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
+  const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
+    windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
+  });
+  windows.handle(IPC_CHANNELS.getCourseDownloads, () => downloads.progress(school.getSession()?.studentId));
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
     // Like the Mac app, the school calendar link always comes from TigerDuck's own server.
@@ -695,13 +698,17 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.openCourseFile, async args => {
     if (clearingMoodle) throw new Error("Clearing Moodle cache");
     const generation = moodleGeneration;
-    const [semester, courseNo, url] = args;
+    const [semester, courseNo, url, cancel] = args;
     const session = school.getSession();
+    const courseKey = moodleCourseKey([semester, courseNo]);
+    if (!session || args.length !== 4 || typeof url !== "string" || typeof cancel !== "boolean")
+      throw new Error("Invalid material request");
+    if (cancel) return downloads.cancel(session.studentId, courseKey, url);
     const id = await moodleCourseId([semester, courseNo]);
-    if (!session || !id || args.length !== 3 || typeof url !== "string" || school.getSession() !== session)
+    if (!id || school.getSession() !== session)
       throw new Error("Invalid material request");
     const saved = await materials.cacheFor(session.studentId, moodleCourseKey([semester, courseNo]).toLowerCase()).read();
-    await downloads.open(session.studentId, id, url, saved?.data ?? [], async () => {
+    await downloads.open(session.studentId, id, courseKey, url, saved?.data ?? [], async () => {
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;

@@ -2,8 +2,9 @@ import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, open, rename, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { CourseMaterialSection } from "../shared/course-materials";
+import type { CourseDownloadProgress, CourseMaterialSection } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
@@ -27,30 +28,53 @@ function localName(filename: string) {
 
 export class CourseDownloads {
   private directory: string;
-  private pending = new Map<string, Promise<void>>();
-  private controller = new AbortController();
+  private pending = new Map<string, {
+    student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
+  }>();
 
-  constructor(caches: PersonalCaches, private schoolOrigin?: string) {
+  constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
     this.directory = caches.registerDirectory("moodle-downloads", async () => {
-      this.controller.abort();
-      await Promise.allSettled(this.pending.values());
-      this.controller = new AbortController();
+      const transfers = [...this.pending.values()];
+      for (const transfer of transfers) transfer.controller.abort();
+      await Promise.allSettled(transfers.map(t => t.operation));
     });
   }
 
-  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+  progress(student?: string) {
+    return [...this.pending.values()].filter(t => t.student === student).map(t => t.progress);
+  }
+
+  cancel(student: string, courseKey: string, url: string) {
+    this.pending.get(JSON.stringify([student, courseKey, url]))?.controller.abort();
+  }
+
+  async open(student: string, course: number, courseKey: string, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
     const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
     const source = new URL(url);
     if (!file || !current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
     const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
     const path = join(folder, localName(file.name));
-    if (!this.pending.has(path)) {
-      const operation = this.ensureFile(folder, path, source, token, this.controller.signal)
-        .finally(() => this.pending.delete(path));
-      this.pending.set(path, operation);
+    const key = JSON.stringify([student, courseKey, url]);
+    if (this.pending.has(key)) return;
+    const controller = new AbortController();
+    const progress: CourseDownloadProgress = { courseKey, url, percent: null };
+    const operation = this.ensureFile(folder, path, source, token, controller.signal, percent => {
+      if (progress.percent === percent) return;
+      progress.percent = percent;
+      this.changed();
+    });
+    this.pending.set(key, { student, progress, controller, operation });
+    this.changed();
+    try {
+      await operation;
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      this.pending.delete(key);
+      this.changed();
     }
-    await this.pending.get(path);
+    if (controller.signal.aborted) return;
     if (!current()) return;
     const handle = await open(path, "r");
     const prefix = Buffer.alloc(4);
@@ -64,7 +88,7 @@ export class CourseDownloads {
     } else if (await shell.openPath(path)) throw new Error("Unable to open material");
   }
 
-  private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal) {
+  private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
     try { await access(path); return; } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -82,7 +106,17 @@ export class CourseDownloads {
     const partial = join(folder, randomUUID() + ".part");
     try {
       const handle = await open(partial, "wx", 0o600);
-      try { await pipeline(response.body, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
+      const total = response.headers.has("content-encoding") ? 0 : Number(response.headers.get("content-length"));
+      let received = 0;
+      const counter = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          received += chunk.length;
+          if (total > 0) update(Math.min(100, Math.floor(received * 100 / total)));
+          done(null, chunk);
+        },
+      });
+      try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
+      signal.throwIfAborted();
       await rename(partial, path);
     } finally { await rm(partial, { force: true }); }
   }

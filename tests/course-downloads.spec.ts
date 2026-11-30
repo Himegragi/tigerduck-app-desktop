@@ -15,7 +15,7 @@ test.use({
   },
 });
 
-test("downloaded materials open offline, scripts are revealed, and sign-out removes the files", async ({
+test("a slow download can be cancelled and retried, completed materials open offline, and sign-out clears them", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const otherId = "B00015991";
@@ -31,6 +31,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   }));
   const payload = "course bytes".padEnd(1_000_000, ".");
   const downloads: string[] = [];
+  let cancelled = false;
   schoolHandler.respond = async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
@@ -40,6 +41,12 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
       const form = new URLSearchParams(Buffer.concat(chunks).toString());
       if (url.searchParams.has("token") || request.method !== "POST" || form.get("token") !== "fixture-webservice-token")
         return response.writeHead(403).end();
+      if (downloads.length === 1) {
+        response.writeHead(200, { "Content-Length": 12 });
+        response.write("par");
+        response.on("close", () => { cancelled = true; });
+        return;
+      }
       return response.end(payload);
     }
     if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
@@ -62,6 +69,14 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   await page.getByRole("button", { name: "Materials 3" }).click();
   const actions = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "materialActions") as string[]);
+  await page.getByRole("button", { name: "Handout", exact: true }).click();
+  const progress = page.getByRole("progressbar", { name: "Handout" });
+  await expect(progress).toBeVisible();
+  await expect(progress).toHaveAttribute("aria-valuenow", "25");
+  await page.getByRole("button", { name: /Cancel.*Handout/i }).click();
+  await expect(progress).toHaveCount(0);
+  await expect.poll(() => cancelled).toBe(true);
+  expect(await actions()).toEqual([]);
   const paths = [];
   for (const [index, label] of ["Handout", ...names.slice(1)].entries()) {
     if (index === 1) await page.getByRole("button", { name: /^Lab/ }).click();
@@ -87,7 +102,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   await page.getByRole("button", { name: "Handout" }).click();
   await expect.poll(actions).toHaveLength(4);
   expect((await actions())[3]).toBe("open " + paths[0]);
-  expect(downloads).toHaveLength(3);
+  expect(downloads).toHaveLength(4);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   schoolHandler.respond = online;

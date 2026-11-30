@@ -100,3 +100,18 @@
 .discussion-posts li { border-inline-start: 2px solid var(--border); padding: 0.5rem; overflow-wrap: anywhere; }
 .discussion-posts small { display: block; color: var(--muted); }
 .discussion-posts p { white-space: pre-wrap; }
+.course-download-ring {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-inline-start: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transform: rotate(-90deg);
+}
+.course-download-ring .track { opacity: 0.2; }
+@media (prefers-reduced-motion: no-preference) {
+  .course-download-ring:not([aria-valuenow]) { animation: course-download-spin 1s linear infinite; }
+  @keyframes course-download-spin { to { transform: rotate(270deg); } }
+}

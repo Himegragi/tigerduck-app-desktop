@@ -1,3 +1,9 @@
+export interface CourseDownloadProgress {
+  courseKey: string;
+  url: string;
+  percent: number | null;
+}
+
 export interface CourseMaterial {
   id: number;
   name: string;

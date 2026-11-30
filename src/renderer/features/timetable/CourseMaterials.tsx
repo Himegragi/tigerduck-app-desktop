@@ -1,5 +1,5 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
-import type { CourseMaterial, CourseMaterialsPage } from "../../../shared/course-materials";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
+import type { CourseDownloadProgress, CourseMaterial, CourseMaterialsPage } from "../../../shared/course-materials";
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useLocalization } from "../../localization";
 import { currentMaterialSection } from "./current-material-section";
@@ -10,6 +10,19 @@ export function CourseMaterials({ sections, weeklyStart, folder, semester, cours
   const { messages, locale } = useLocalization();
   const [query, setQuery] = useState("");
   const [failed, setFailed] = useState(false);
+  const [downloads, setDownloads] = useState<CourseDownloadProgress[]>([]);
+  useEffect(() => {
+    let useSnapshot = true;
+    const unsubscribe = window.tigerDuck.onCourseDownloadsChanged(progress => {
+      useSnapshot = false;
+      setDownloads(progress);
+    });
+    void window.tigerDuck.getCourseDownloads().then(progress => {
+      if (useSnapshot) setDownloads(progress);
+    });
+    return () => { useSnapshot = false; unsubscribe(); };
+  }, []);
+  const courseKey = semester.replaceAll(" ", "").toUpperCase() + courseNo;
   const [menu, setMenu] = useState<{
     item: CourseMaterial; label: string; position: ContextMenuPosition; container?: HTMLElement;
   }>();
@@ -34,10 +47,15 @@ export function CourseMaterials({ sections, weeklyStart, folder, semester, cours
   }
   function fileButton(label: string, url?: string) {
     if (!url) return label;
-    return <button type="button" onClick={() => {
+    const transfer = downloads.find(d => d.url === url && d.courseKey === courseKey);
+    return <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} onClick={() => {
       setFailed(false);
-      void window.tigerDuck.openCourseFile(semester, courseNo, url).catch(() => setFailed(true));
-    }}>{label}</button>;
+      void window.tigerDuck.openCourseFile(semester, courseNo, url, !!transfer).catch(() => setFailed(true));
+    }}>{label}{transfer && <svg className="course-download-ring" viewBox="0 0 20 20"
+      role="progressbar" aria-label={label} aria-valuenow={transfer.percent ?? undefined}>
+      <circle className="track" cx="10" cy="10" r="8" />
+      <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${transfer.percent ?? 25} 100`} />
+    </svg>}</button>;
   }
   function children(item: CourseMaterial, all: boolean) {
     return item.folderFiles?.flatMap((label, index) => all || matches(label)

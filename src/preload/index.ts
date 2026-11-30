@@ -1,3 +1,4 @@
+import type { CourseDownloadProgress } from "../shared/course-materials";
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { DeviceSettingsSnapshot } from "../shared/device-settings";
@@ -107,7 +108,14 @@ const api: DesktopApi = {
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
-  openCourseFile: (semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url),
+  onCourseDownloadsChanged: listener => {
+    const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.courseDownloadsChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.courseDownloadsChanged, notify);
+  },
+  getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
+  openCourseFile: (semester, courseNo, url, cancel = false) =>
+    ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
   getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
   getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),
