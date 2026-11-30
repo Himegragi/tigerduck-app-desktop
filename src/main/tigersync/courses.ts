@@ -307,7 +307,8 @@ export class CourseSync {
     }
     const { isCurrent } = account;
     const owner = accountCacheKey(session.studentId);
-    const saved = (await this.progress.read())?.data;
+    const cached = await this.progress.read();
+    const saved = cached?.data;
     checkSyncAccount(account);
     const previous = saved?.owner === owner ? saved : undefined;
     const checked = categories.filter((category) => reenabled.includes(category));
@@ -410,7 +411,8 @@ export class CourseSync {
           (term, number) => terms[term]?.courses.some(course => course.courseNo === number) ?? false,
           (term, number) => tombstones.has(courseOverrideKey(term, number)) ||
             (previous?.terms[term]?.courses.some(course => course.courseNo === number) ?? false),
-          (term, number) => tombstones.get(courseOverrideKey(term, number)));
+          (term, number) => tombstones.get(courseOverrideKey(term, number)),
+          (term, number) => previous?.terms[term]?.hidden.includes(number) ? cached?.lastUpdatedAt : undefined);
         checkSyncAccount(account);
       }
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
