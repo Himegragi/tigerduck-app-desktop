@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 import Reporter from "./verification-reporter.mjs";
-import { installDependencies, snapshot, suitePassed, validateEvidence, verificationEnv } from "./verify-local.mjs";
+import { installDependencies, snapshot, suitePassed, validateEvidence, verificationEnv } from "./verification.mjs";
 
 const sha = "a".repeat(40);
 const linuxSkips = [
@@ -30,7 +30,7 @@ function publish(dir, platform) {
   const runId = randomUUID();
   const instant = new Date().toISOString();
   const record = {
-    runId, platform, arch: "x64", os: "test", node: "v24.0.0",
+    runId, platform, fullCheckout: true, arch: "x64", os: "test", node: "v24.0.0",
     electron: JSON.parse(readFileSync("package-lock.json")).packages["node_modules/electron"].version,
     started: instant, finished: instant, sha, status: "passed",
     stages: { install: "passed", typecheck: "passed", lint: "passed", test: "passed" },
@@ -58,7 +58,7 @@ test("reject incomplete, contradictory and stale evidence", t => {
   const read = () => validateEvidence(dir, "win32", sha);
   assert.deepEqual(read(), record);
   for (const change of [
-    { arch: "arm64" }, { electron: "1.0.0" }, { node: "v20.0.0" }, { os: "" },
+    { fullCheckout: undefined }, { fullCheckout: false }, { arch: "arm64" }, { electron: "1.0.0" }, { node: "v20.0.0" }, { os: "" },
     { sha: "b".repeat(40) }, { stages: { ...record.stages, install: undefined } },
     { finished: undefined }, { status: "running" }, { error: "failed" },
     { suite: { ...record.suite, runId: randomUUID() } }, { suite: { ...record.suite, total: 0 } },
@@ -143,3 +143,64 @@ test("platforms must run the same suite", t => {
   writeFileSync(path.join(dir, linux.runId + "-suite.json"), JSON.stringify(linux.suite));
   assert.throws(() => snapshot(p => validateEvidence(dir, p, sha)), /inventory/);
 });
+
+function checkoutFixture(t) {
+  const root = fixture(t);
+  const cwd = path.join(root, "checkout");
+  const evidence = path.join(root, "evidence");
+  mkdirSync(path.join(cwd, "scripts"), { recursive: true });
+  for (const file of ["verify-local.mjs", "verification.mjs"]) {
+    copyFileSync(new URL(file, import.meta.url), path.join(cwd, "scripts", file));
+  }
+  const { scripts } = JSON.parse(readFileSync("package.json"));
+  writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts }));
+  mkdirSync(path.join(cwd, "tests"));
+  const spec = path.join(cwd, "tests", "tracked.spec.ts");
+  writeFileSync(spec, "// tracked test fixture");
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  git("add", ".");
+  git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
+    "commit", "--quiet", "-m", "fixture");
+  return { root, cwd, git, evidence, spec };
+}
+
+test("ready through a directory alias must report missing evidence", t => {
+  const { root, cwd, evidence, git } = checkoutFixture(t);
+  const alias = path.join(root, "alias");
+  symlinkSync(cwd, alias, process.platform === "win32" ? "junction" : "dir");
+  try {
+    const head = git("rev-parse", "HEAD");
+    for (const args of [
+      [path.join(alias, "scripts", "verify-local.mjs"), "ready", evidence, head],
+      [process.env.npm_execpath, "run", "verify:ready", "--", evidence, head],
+    ]) {
+      const result = spawnSync(process.execPath, args, { cwd: alias, encoding: "utf8" });
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /ENOENT.*win32\.json/);
+    }
+  } finally {
+    unlinkSync(alias);
+  }
+});
+
+for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
+  test("verify:local rejects a missing tracked test hidden by " + hazard, t => {
+    const { cwd, evidence, git, spec } = checkoutFixture(t);
+    if (hazard === "sparse checkout") {
+      git("sparse-checkout", "set", "--no-cone", "/scripts/", "/package.json");
+    } else {
+      git("update-index", "--" + hazard, "tests/tracked.spec.ts");
+      unlinkSync(spec);
+    }
+    assert.equal(existsSync(spec), false);
+    assert.equal(git("status", "--porcelain"), "");
+    const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:local", "--", evidence],
+      { cwd, encoding: "utf8" });
+    assert.equal(result.status, 1, result.stderr);
+    const record = JSON.parse(readFileSync(path.join(evidence, process.platform + ".json")));
+    assert.equal(record.status, "failed");
+    assert.match(record.error, new RegExp(hazard));
+    assert.deepEqual(record.stages, {});
+  });
+}
