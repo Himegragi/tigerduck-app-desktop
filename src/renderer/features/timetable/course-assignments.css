@@ -77,3 +77,18 @@
 
 .course-member-list strong { color: var(--accent); }
 .course-member-list small { display: block; color: var(--muted); }
+.course-material-list li:has(> button) { padding: 0; }
+.course-material-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.course-material-list small { margin-inline-start: auto; color: var(--muted); }
