@@ -248,8 +248,8 @@ export class CourseSync {
 
   async shareTerms(session: SchoolSession, isCurrent: () => boolean) {
     const saved = await this.progress.read();
-    const terms = new Map(this.timetable.historicalSnapshots(session).map(({ data }) =>
-      [data.semester, new Set(data.courses.map(course => course.courseNo))]));
+    const rosters = await this.timetable.historicalRosters(session);
+    const terms = new Map(Object.entries(rosters).map(([semester, numbers]) => [semester, new Set(numbers)]));
     if (saved?.data.owner === accountCacheKey(session.studentId)) {
       for (const [semester, remote] of Object.entries(saved.data.terms)) {
         const numbers = terms.get(semester) ?? new Set<string>();

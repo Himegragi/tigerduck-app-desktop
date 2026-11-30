@@ -46,7 +46,7 @@ import { syllabusWebsite } from "../shared/course-syllabus";
 import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
-import { isOwnedTimetable } from "./timetable/timetable-cache";
+import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -96,7 +96,8 @@ export function registerDesktopIpc(
     personalCaches.register("timetable/imported.json", isSavedImports));
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
-  const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
+  const timetable = new SchoolTimetable(school, timetableCache,
+    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school, teachingTerms);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const syncClient = new TigerSyncClient(backend, backendHttp);

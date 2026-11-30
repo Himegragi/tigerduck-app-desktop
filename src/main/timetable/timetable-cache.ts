@@ -40,3 +40,14 @@ export function isOwnedTimetable(value: unknown): value is OwnedTimetable {
     "owner" in value && typeof value.owner === "string" && /^[a-f\d]{64}$/.test(value.owner) &&
     "timetable" in value && isTimetable(value.timetable);
 }
+
+export interface HistoricalRosters {
+  owner: string;
+  terms: Record<string, string[]>;
+}
+
+export function isHistoricalRosters(value: unknown): value is HistoricalRosters {
+  return isRecord(value) && typeof value.owner === "string" && isRecord(value.terms) &&
+    Object.entries(value.terms).every(([semester, numbers]) => isSemester(semester) &&
+      Array.isArray(numbers) && numbers.every(number => typeof number === "string" && courseNumberPattern.test(number)));
+}
