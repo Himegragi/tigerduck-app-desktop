@@ -11,6 +11,8 @@ test("course forums summarize discussions and unread posts and support back navi
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   let viewed = false;
+  let viewAttempts = 0;
+  let newReply = false;
   let finishPosts: (() => void) | undefined;
   let delayPosts = true;
   let single = false;
@@ -42,12 +44,14 @@ test("course forums summarize discussions and unread posts and support back navi
     if (fields.get("discussionid") === "11") {
       if (operation === "mod_forum_get_discussion_posts" && delayPosts) await new Promise<void>(resolve => { finishPosts = resolve; });
       if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
+        ...(newReply ? [{ id: 24, parentid: 17, subject: "Fresh reply" }] : []),
         { id: 17, subject: "Root post", message: "<p>Lab instructions</p>" },
         { id: 21, parentid: 17, subject: "First reply", message: "A question" },
         { id: 22, parentid: 17, subject: "Sibling reply" },
         { id: 23, parentid: 21, subject: "Nested reply", author: { fullname: "Professor Lin" }, message: "An answer" },
       ] }));
       if (operation === "mod_forum_view_forum_discussion") {
+        if (++viewAttempts === 1) return response.end(JSON.stringify({ status: false }));
         viewed = true;
         return response.end(JSON.stringify({ status: true }));
       }
@@ -119,6 +123,7 @@ test("course forums summarize discussions and unread posts and support back navi
   replies = 9;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 9");
+  expect(viewAttempts).toBe(0);
   await expect(pinned).toContainText("Unread");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();
   const thread = page.getByRole("dialog", { name: "Lab rules" });
@@ -130,6 +135,15 @@ test("course forums summarize discussions and unread posts and support back navi
   await expect(children.first().getByRole("listitem")).toContainText("Professor Lin");
   await expect(children.first().getByRole("listitem")).toContainText("An answer");
   await expect(children.last()).toContainText("Sibling reply");
+  await expect.poll(() => viewAttempts).toBe(1);
+  await page.keyboard.press("Control+r");
+  await expect.poll(() => viewed).toBe(true);
+  viewed = false;
+  newReply = true;
+  await page.keyboard.press("Control+r");
+  await expect(thread.getByText("Fresh reply")).toBeVisible();
+  await expect.poll(() => viewed).toBe(true);
+  expect(viewAttempts).toBe(3);
   await page.keyboard.press("Escape");
   await expect(pinned.getByRole("button")).toBeFocused();
   await expect(pinned).not.toContainText("Unread");

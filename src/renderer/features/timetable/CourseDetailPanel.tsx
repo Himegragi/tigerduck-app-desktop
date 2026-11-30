@@ -106,10 +106,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return api.getDiscussionPosts(discussion.id);
   }, [api, discussion]);
   const posts = useMoodlePage(readPosts, page === "posts", page === "posts");
-  const viewedDiscussion = page === "posts" && posts.data?.length ? discussion?.id : undefined;
+  const viewedDiscussion = page === "posts" && !posts.error && posts.data?.length ? discussion?.id : undefined;
   useEffect(() => {
-    if (viewedDiscussion) pendingView.current = api.markDiscussionViewed(viewedDiscussion).catch(() => {});
-  }, [api, viewedDiscussion]);
+    if (!viewedDiscussion) return;
+    const view = api.markDiscussionViewed(viewedDiscussion);
+    pendingView.current = Promise.allSettled([pendingView.current, view]).then(() => {});
+  }, [api, viewedDiscussion, posts.data]);
   const assignments = assignmentsPage.data ?? cached;
   const sections = materialsPage.data?.sections ?? [];
   const [folderId, setFolderId] = useState<number>();
