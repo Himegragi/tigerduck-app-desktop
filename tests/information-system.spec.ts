@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -318,6 +319,82 @@ portalTest("the student directory follows a silent SSO return without submitting
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
   expect(visits).toEqual(["student", "SSO", "directory"]);
+});
+
+portalTest("a silent SSO return still works after waiting through a slow portal recovery", async ({ page, schoolHandler }, testInfo) => {
+  portalTest.setTimeout(45_000);
+  const sso = "https://ssoam2.ntust.edu.tw";
+  const portal = "https://i.ntust.edu.tw";
+  const score = "https://stuinfosys.ntust.edu.tw";
+  const transcript = "/StuScoreQueryServ/StuScoreQuery/DisplayAll";
+  const school = fakeSchoolLogin({ portalPage });
+  const timetable = fakeTimetable("Current", { historical: true, language: "zh" });
+  schoolHandler.respond = school;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  const freshForm = Promise.withResolvers<void>();
+  const queuedRead = Promise.withResolvers<void>();
+  const visits: { event: string; elapsedMs: number }[] = [];
+  const start = performance.now();
+  const record = (event: string) => visits.push({ event, elapsedMs: Math.round(performance.now() - start) });
+
+  schoolHandler.respond = async (request, response) => {
+    const origin = request.headers["x-tigerduck-test-school-origin"];
+    const url = new URL(request.url ?? "/", sso);
+    const cookies = request.headers.cookie ?? "";
+    if (origin === sso && url.pathname === "/account/login") {
+      if (request.method === "GET" && url.searchParams.has("ReturnUrl") && !cookies.includes("sso-session=")) {
+        record("fresh portal form requested");
+        freshForm.resolve();
+        await queuedRead.promise;
+        await delay(12_000);
+        record("fresh portal form served");
+      } else if (request.method === "POST" && request.headers.referer?.startsWith(sso + "/account/login?ReturnUrl=")) {
+        record("portal credentials submitted");
+        await delay(12_000);
+        record("portal credential response");
+      }
+    }
+    if (origin === score && url.pathname === transcript) {
+      if (cookies.includes("score-silent=yes")) {
+        record("transcript served");
+        return timetable(request, response);
+      }
+      record("transcript redirected to SSO");
+      response.writeHead(302, { location: sso + "/score-silent-return" }).end();
+      queuedRead.resolve();
+      return;
+    }
+    if (origin === sso && url.pathname === "/score-silent-return" && cookies.includes("sso-session=portal")) {
+      record("silent SSO return");
+      return response.writeHead(302, { location: score + "/score-callback" }).end();
+    }
+    if (origin === score && url.pathname === "/score-callback") {
+      return response.writeHead(302, {
+        location: transcript, "Set-Cookie": "score-silent=yes; Path=/; Secure; HttpOnly",
+      }).end();
+    }
+    if (origin === portal && url.pathname === "/student" && cookies.includes("portal-session=yes")) {
+      record("portal directory served");
+    }
+    return (url.pathname === "/QueryCourse/api//courses" ? timetable : school)(request, response);
+  };
+
+  const directory = page.evaluate(() => window.tigerDuck.getInformationSystem("zh")).catch(String);
+  await freshForm.promise;
+  const history = page.evaluate(() => window.tigerDuck.historicalTimetable("1222")).catch(String);
+  const [groups, historical] = await Promise.all([directory, history]);
+  await testInfo.attach("SSO timing", { body: JSON.stringify({ visits, historical }), contentType: "application/json" });
+  expect(groups).toHaveLength(6);
+  expect(historical).toMatchObject({
+    status: "updated",
+    snapshot: { data: { courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
+  });
+  expect(visits.map(({ event }) => event)).toEqual([
+    "fresh portal form requested", "transcript redirected to SSO", "fresh portal form served",
+    "portal credentials submitted", "portal credential response", "portal directory served",
+    "portal directory served", "silent SSO return", "transcript served",
+  ]);
 });
 
 portalTest("an SSO bridge landing does not count as a login when the SSO probe fails", async ({ page, schoolHandler }) => {

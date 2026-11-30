@@ -72,7 +72,10 @@ export class SchoolHttp {
 
   async visit(start: URL, form?: FormPost, { enterSso, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
     let url = start;
-    const signal = AbortSignal.timeout(20_000);
+    const timeout = 20_000;
+    const deadline = performance.now() + timeout;
+    let signal = AbortSignal.timeout(timeout);
+    let acquireSso = enterSso;
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
       if (!redirectStatuses.has(response.status)) {
@@ -90,7 +93,13 @@ export class SchoolHttp {
       url = new URL(location, url);
       if (enterSso && url.origin !== start.origin) {
         if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
-        await enterSso();
+        if (acquireSso) {
+          // Preserve the remaining navigation budget while the first SSO acquisition waits.
+          const remaining = Math.floor(deadline - performance.now());
+          await acquireSso();
+          acquireSso = undefined;
+          signal = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
+        }
       }
       form = undefined;
     }
