@@ -75,7 +75,7 @@ export class SchoolHttp {
     const timeout = 20_000;
     const deadline = performance.now() + timeout;
     let signal = AbortSignal.timeout(timeout);
-    let acquireSso = enterSso;
+    let crossedServiceOrigin = false;
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
       if (!redirectStatuses.has(response.status)) {
@@ -89,20 +89,21 @@ export class SchoolHttp {
       const location = response.headers.get("location");
       await response.body?.cancel();
       // Never replay form data on a redirect, including on the same origin.
-      if (!location || (form && (response.status === 307 || response.status === 308))) break;
+      if (!location || (form && (response.status === 307 || response.status === 308))) throw new SchoolRequestError();
       url = new URL(location, url);
       if (enterSso && url.origin !== start.origin) {
         if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
-        if (acquireSso) {
+        if (!crossedServiceOrigin) {
           // Preserve the remaining navigation budget while the first SSO acquisition waits.
           const remaining = Math.floor(deadline - performance.now());
-          await acquireSso();
-          acquireSso = undefined;
+          await enterSso();
+          crossedServiceOrigin = true;
           signal = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
         }
       }
       form = undefined;
     }
+    if (crossedServiceOrigin) throw new SchoolSessionExpired();
     throw new SchoolRequestError();
   }
 
