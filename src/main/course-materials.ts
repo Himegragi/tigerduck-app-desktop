@@ -24,8 +24,7 @@ function material(value: unknown): CourseMaterial[] {
   return value.modname === "folder" ? [{ ...entry, folderFiles: files }] : [];
 }
 
-export async function courseMaterials(courseId: number, token: string, schoolOrigin?: string): Promise<CourseMaterialSection[]> {
-  const client = new AssignmentMoodleClient(token, schoolOrigin);
+export async function courseMaterials(client: AssignmentMoodleClient, courseId: number): Promise<CourseMaterialSection[]> {
   const contents = await client.call("core_course_get_contents", { courseid: String(courseId) });
   if (!Array.isArray(contents)) throw new AssignmentRequestError();
   return contents.flatMap(section => {

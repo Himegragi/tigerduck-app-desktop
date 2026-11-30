@@ -1,22 +1,13 @@
-import { useEffect, useState } from "react";
 import type { ForumDiscussion } from "../../../shared/course-forums";
 import { useLocalization } from "../../localization";
 
-export function ForumDiscussions({ forumId, refresh }: { forumId: number; refresh: number }) {
+export function ForumDiscussions({ rows, failed, retry }: {
+  rows?: ForumDiscussion[]; failed: boolean; retry: () => void;
+}) {
   const { messages } = useLocalization();
-  const [rows, setRows] = useState<ForumDiscussion[]>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    void window.tigerDuck.getForumDiscussions(forumId).then(items => {
-      if (active) { setRows(items); setFailed(false); }
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [forumId, refresh, attempt]);
   return <>
-    {failed && <div role="alert">{messages.error_invalid_server_response}
-      <button type="button" onClick={() => setAttempt(value => value + 1)}>{messages.action_retry}</button>
+    {failed && <div>
+      <button type="button" onClick={retry}>{messages.action_retry}</button>
     </div>}
     {!failed && !rows && <p role="status">{messages.desktop_class_table_loading_value}</p>}
     <ul className="forum-discussions">{rows?.map(row =>

@@ -63,7 +63,8 @@ test("course files count visible materials and preserve the school's section and
   await expect(updated).toBeVisible();
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toHaveText("Session expired");
+  await expect(files.getByRole("alert")).toContainText("Session expired");
+  await expect(files.getByRole("button", { name: "Sign in again" })).toBeVisible();
   await expect(updated).toBeVisible();
   failure = undefined;
   await page.keyboard.press("Control+r");

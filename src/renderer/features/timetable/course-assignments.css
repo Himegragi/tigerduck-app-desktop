@@ -64,3 +64,16 @@
 }
 
 .course-announcement p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.course-member-list ul {
+  list-style: none;
+  padding: 0;
+}
+
+.course-member-list li {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.course-member-list strong { color: var(--accent); }
+.course-member-list small { display: block; color: var(--muted); }

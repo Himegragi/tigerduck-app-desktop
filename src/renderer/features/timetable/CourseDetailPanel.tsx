@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
-import { ExternalLink, FileText, Folder } from "lucide-react";
-import type { CourseMaterialSection } from "../../../shared/course-materials";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
+import type { CourseForum } from "../../../shared/course-forums";
+import { ForumDiscussions } from "./ForumDiscussions";
+import { MoodleGrades } from "./MoodleGrades";
+import { MoodleMemberList } from "./MoodleMemberList";
+import { useMoodlePage } from "./useMoodlePage";
 import { CourseMaterials } from "./CourseMaterials";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -19,64 +23,94 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
   onLogin: () => void;
 }) {
-  const { messages } = useLocalization();
-  type ListPage = "assignments" | "materials";
-  const [errors, setErrors] = useState<Partial<Record<ListPage, AssignmentError>>>({});
-  const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
-  const [sections, setSections] = useState<CourseMaterialSection[]>([]);
-  const fileCount = sections.reduce((count, section) =>
-    section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
-  const [summary, setSummary] = useState("");
-  useEffect(() => {
-    if (!showsMoodle || !hasMoodleCourse) return;
-    let active = true;
-    void window.tigerDuck.getCourseMoodleSummary(semester, courseNo).then(text => {
-      if (active) setSummary(text);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [semester, courseNo, showsMoodle, hasMoodleCourse]);
-  const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
+  const { messages, locale } = useLocalization();
+  type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "announcements" | "article" | "forums" | "discussions";
+  const [page, setPage] = useState<Page>();
+  const [available, setAvailable] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [cached, setCached] = useState<CourseMoodleAssignment[]>([]);
+  const [forum, setForum] = useState<CourseForum>();
+  const summaryDetails = useRef<HTMLDetailsElement>(null);
+  const [articleId, setArticleId] = useState<number>();
+  const api = window.tigerDuck;
+  const reads = useMemo(() => {
+    const args = [semester, courseNo] as const;
+    return {
+      materials: () => api.getCourseMaterials(...args),
+      members: () => api.getCourseMembers(...args),
+      grades: () => api.getCourseMoodleGrades(...args),
+      forums: () => api.getCourseForums(...args),
+      news: () => api.getCourseAnnouncements(...args),
+      newsCount: () => api.getAnnouncementSummary(...args),
+      summary: () => api.getCourseMoodleSummary(...args),
+      assignments: async (scheduled: boolean) => {
+        if (scheduled) {
+          const refresh = await refreshAssignments();
+          if ("error" in refresh) return { error: refresh.error };
+        }
+        const result = await api.getCourseMoodleAssignments(...args);
+        return "items" in result ? { data: result.items } : result;
+      },
+    };
+  }, [api, semester, courseNo]);
   useEffect(() => {
     if (!showsMoodle) return;
     let active = true;
     async function load() {
-      const check = () => window.tigerDuck.hasMoodleCourse(semester, courseNo);
-      const cached = await check();
+      const items = await api.getCachedCourseMoodleAssignments(semester, courseNo);
       if (!active) return;
-      setHasMoodleCourse(cached);
-      const refresh = await refreshAssignments();
+      setCached(items);
+      const result = await refreshAssignments();
       if (!active) return;
-      const available = await check();
+      const found = await api.hasMoodleCourse(semester, courseNo);
       if (!active) return;
-      setHasMoodleCourse(available);
-      if (available) {
-        void window.tigerDuck.getCourseMaterials(semester, courseNo).then(result => {
-          if (active && "sections" in result) setSections(result.sections);
-        }).catch(() => {});
-        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (!active) return;
-        if ("items" in result) setAssignments(result.items);
-        else setRefreshError(result.error);
-      } else if ("error" in refresh && refresh.error === "session-expired") {
-        setRefreshError(refresh.error);
-      }
+      setAvailable(found);
+      setExpired("error" in result && result.error === "session-expired");
+      setReady(found || "error" in result);
+      if (!found && !("error" in result)) setCached([]);
     }
     void load().catch(() => {});
     return () => { active = false; };
-  }, [semester, courseNo, showsMoodle]);
-  useEffect(() => {
-    if (!showsMoodle || !hasMoodleCourse) return;
-    let active = true;
-    void window.tigerDuck.getAnnouncementSummary(semester, courseNo).then(result => {
-      if (active) setSummary(result);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [semester, courseNo, showsMoodle, hasMoodleCourse]);
+  }, [api, semester, courseNo, showsMoodle]);
+  const showsNews = page === "announcements" || page === "article";
+  const overview = ready && !page;
+  const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials");
+  const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades");
+  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members", 1_800_000);
+  const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
+  const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums");
+  const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
+  const newsCountPage = useMoodlePage(reads.newsCount, ready, overview);
+  const summaryPage = useMoodlePage(reads.summary, ready, overview);
+  const readDiscussions = useCallback(() => forum ? api.getForumDiscussions(forum.id) : Promise.resolve({ data: [] }), [api, forum]);
+  const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions");
+  const assignments = assignmentsPage.data ?? cached;
+  const sections = materialsPage.data ?? [];
+  const grades = gradesPage.data;
+  const members = membersPage.data;
+  const forums = forumsPage.data ?? [];
+  const announcements = newsPage.data;
+  const announcement = announcements?.find(item => item.id === articleId);
+  const newsCount = newsCountPage.data;
+  const summary = summaryPage.data;
+  const pages = { assignments: assignmentsPage, materials: materialsPage, members: membersPage,
+    forums: forumsPage, grades: gradesPage, discussions, announcements: newsPage, article: newsPage };
+  const current = page && page !== "syllabus" ? pages[page] : undefined;
+  const refreshError = current?.error;
+  const gradeCount = grades?.items.length ?? 0;
+  const fileCount = sections.reduce((count, section) =>
+    section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
-  const [page, setPage] = useState<"syllabus" | "assignments" | "materials">();
   const filesEntry = useRef<HTMLButtonElement>(null);
+  const gradesEntry = useRef<HTMLButtonElement>(null);
+  const membersEntry = useRef<HTMLButtonElement>(null);
+  const announcementsEntry = useRef<HTMLButtonElement>(null);
+  const forumsEntry = useRef<HTMLButtonElement>(null);
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
+  const articleOrigin = useRef<HTMLButtonElement>(null);
+  const selectedForumEntry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -86,52 +120,26 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
-  const refreshing = useRef(new Set<ListPage>());
-  const refreshError = page && page !== "syllabus" ? errors[page] : undefined;
-  async function refreshList(target: ListPage) {
-    if (refreshing.current.has(target)) return;
-    refreshing.current.add(target);
-    let error: AssignmentError | undefined;
-    try {
-      if (target === "materials") {
-        const result = await window.tigerDuck.getCourseMaterials(semester, courseNo);
-        if ("sections" in result) setSections(result.sections);
-        else error = result.error;
-      } else {
-        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if ("items" in result) setAssignments(result.items);
-        else error = result.error;
-      }
-    } catch {
-      error = "unavailable";
-    } finally {
-      refreshing.current.delete(target);
-      setErrors(previous => ({ ...previous, [target]: error }));
-    }
-  }
-  async function refreshForums() {
-    if (refreshingForums.current) return;
-    refreshingForums.current = true;
-    try {
-      setForums(await window.tigerDuck.getCourseForums(semester, courseNo));
-      setForumRefreshFailed(false);
-    } catch {
-      setForumRefreshFailed(true);
-    } finally {
-      refreshingForums.current = false;
-    }
+  function openForum(selected: CourseForum) {
+    setForum(selected);
+    setPage("discussions");
   }
   function returnToDetails() {
-    const origin = page === "materials" ? filesEntry : page === "assignments" ? assignmentsEntry : entry;
-    setPage(undefined);
-    requestAnimationFrame(() => origin.current?.focus());
+    if (page === "article") {
+      setPage("announcements");
+      requestAnimationFrame(() => articleOrigin.current?.focus());
+    } else if (page === "discussions" && forums.length > 1) {
+      setPage("forums");
+      requestAnimationFrame(() => selectedForumEntry.current?.focus());
+    } else {
+      const origins = { materials: filesEntry, assignments: assignmentsEntry, grades: gradesEntry, members: membersEntry,
+        announcements: announcementsEntry, forums: forumsEntry, discussions: forumsEntry, syllabus: entry };
+      const origin = page && origins[page];
+      setPage(undefined);
+      requestAnimationFrame(() => origin?.current?.focus());
+    }
   }
-  useEffect(() => {
-    if (returningToList.current) {
-      returningToList.current = false;
-      articleOrigin.current?.focus();
-    } else if (page) back.current?.focus();
-  }, [page]);
+  useEffect(() => { if (page) back.current?.focus(); }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -142,23 +150,52 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   </p>;
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
-      if ((page !== "assignments" && page !== "materials") || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
-          event.shiftKey || event.altKey || event.metaKey) return;
+      const target = current ?? (overview && summaryDetails.current?.open ? summaryPage : undefined);
+      if (!target || event.key.toLowerCase() !== "r" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (!event.repeat) void refreshList(page);
+      if (!event.repeat) void target.refresh();
     }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{page === "materials" ? messages.course_detail_files_label : page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        <h2 id="course-detail-title">{{ syllabus: messages.course_detail_syllabus, assignments: messages.course_detail_assignments_label,
+          materials: messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
+          grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
+          forums: messages.course_detail_forums_label, discussions: forum?.name }[page]}</h2>
         {refreshError === "session-expired" && expiredNotice}
         {refreshError && refreshError !== "session-expired" && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "materials" && <CourseMaterials sections={sections} />}
+        {page === "grades" && grades && <MoodleGrades report={grades} />}
+        {page === "members" && members && <MoodleMemberList members={members} />}
+        {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "assignments" && <MoodleAssignmentList items={assignments} />}
+        {page === "announcements" && <div className="course-assignments">
+          {!refreshError && !announcements && <progress aria-label={messages.feature_announcements} />}
+          {announcements?.map(item => <button key={item.id} type="button"
+            ref={item.id === announcement?.id ? articleOrigin : undefined}
+            onClick={() => { setArticleId(item.id); setPage("article"); }}>
+            <Megaphone size={18} aria-hidden="true" />
+            <span>{item.title}<small>{item.author}</small></span>
+            {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
+          </button>)}
+        </div>}
+        {page === "article" && announcement && <article className="course-announcement">
+          <p>{announcement.author}</p>
+          {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
+          <p>{announcement.body}</p>
+        </article>}
+        {page === "forums" && <div className="course-assignments">{forums.map(item =>
+          <button type="button" key={item.id} ref={item.id === forum?.id ? selectedForumEntry : undefined}
+            onClick={() => openForum(item)}>
+            <span>{item.name}{item.intro && <small>{item.intro}</small>}</span>
+            <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
+          </button>)}</div>}
+        {page === "discussions" && <ForumDiscussions rows={discussions.data} failed={!!refreshError} retry={discussions.refresh} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
@@ -166,7 +203,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             aria-label={messages.course_detail_syllabus} title={messages.course_detail_syllabus}>
             <FileText aria-hidden="true" />
           </button>}
-          {showsMoodle && hasMoodleCourse && <button type="button"
+          {showsMoodle && available && <button type="button"
             aria-label={messages.a11y_course_detail_open_moodle} title={messages.a11y_course_detail_open_moodle}
             onClick={() => void window.tigerDuck.openMoodleCourse(semester, courseNo).catch(() => {})}>
             <ExternalLink aria-hidden="true" />
@@ -174,10 +211,16 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && refreshError === "session-expired" && expiredNotice}
-        {showsMoodle && hasMoodleCourse && (summary || fileCount > 0 || assignments.length > 0) &&
+        {showsMoodle && (expired || [...Object.values(pages), newsCountPage, summaryPage].some(value => value.error === "session-expired")) && expiredNotice}
+        {showsMoodle && (newsCount || fileCount > 0 || assignments.length > 0 || gradeCount > 0 || members || forums.length > 0 || summary) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
+            {newsCount && <button type="button" ref={announcementsEntry} onClick={() => setPage("announcements")}>
+              <Megaphone size={18} aria-hidden="true" />
+              <span>{messages.feature_announcements} {newsCount.unread > 0 &&
+                <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}</span>
+              <span>{newsCount.count}</span>
+            </button>}
             {fileCount > 0 && <button type="button" ref={filesEntry} onClick={() => setPage("materials")}>
               <Folder size={18} aria-hidden="true" />
               <span>{messages.course_detail_files_label}</span>
@@ -188,11 +231,30 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               <span>{messages.course_detail_assignments_label}</span>
               <span>{assignments.length}</span>
             </button>}
-            {summary && <details className="moodle-course-summary">
+            {gradeCount > 0 && <button type="button" ref={gradesEntry} onClick={() => setPage("grades")}>
+              <GraduationCap size={18} aria-hidden="true" />
+              <span>{messages.course_detail_moodle_grades_label}</span>
+              <span>{gradeCount}</span>
+            </button>}
+            {members && <button type="button" ref={membersEntry} onClick={() => setPage("members")}>
+              <Users size={18} aria-hidden="true" />
+              <span>{messages.course_detail_members_label}</span>
+              <span>{members.length}</span>
+            </button>}
+            {forums.length > 0 && <button type="button" className="forum-entry" ref={forumsEntry}
+              onClick={() => forums.length === 1 ? openForum(forums[0]) : setPage("forums")}>
+              <MessagesSquare size={18} aria-hidden="true" />
+              <span>{messages.course_detail_forums_label}</span>
+              <span>{forums.reduce((total, item) => total + item.count, 0)}</span>
+              {forums.some(item => item.unread) && <small>{messages.bulletin_unread_dot_label}</small>}
+            </button>}
+            {summary && <details className="moodle-course-summary" ref={summaryDetails}>
               <summary>
                 <strong>{messages.course_detail_summary_label}</strong>
                 <span>{summary}</span>
               </summary>
+              {summaryPage.error && summaryPage.error !== "session-expired" &&
+                <p role="alert">{summaryPage.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response}</p>}
               <div>{summary.split(/\n+/).filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}</div>
             </details>}
           </section>}

@@ -1,6 +1,7 @@
 import type { CourseMaterialSection } from "./course-materials";
 import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
 import type { MoodleGradeReport } from "./moodle-grades";
+import type { CourseMember } from "./course-members";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -90,6 +91,7 @@ export const IPC_CHANNELS = {
   getCourseForums: "timetable:get-course-forums",
   getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
+  getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -200,16 +202,17 @@ export interface DesktopApi {
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
-  getAnnouncementSummary(semester: string, courseNo: string): Promise<AnnouncementSummary | undefined>;
-  getCourseAnnouncements(semester: string, courseNo: string): Promise<CourseAnnouncement[]>;
-  getCourseForums(semester: string, courseNo: string): Promise<import("./course-forums").CourseForum[]>;
-  getForumDiscussions(forumId: number): Promise<import("./course-forums").ForumDiscussion[]>;
-  getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodleGradeReport | { error: AssignmentError }>;
+  getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
+  getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
+  getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
+  getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
+  getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
+  getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
-  getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
+  getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialSection[]>>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
-  getCourseMoodleSummary(semester: string, courseNo: string): Promise<string>;
+  getCourseMoodleSummary(semester: string, courseNo: string): Promise<MoodlePageResult<string>>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
@@ -229,3 +232,5 @@ export interface DesktopApi {
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
+
+export interface MoodlePageResult<T> { data?: T; error?: AssignmentError }
