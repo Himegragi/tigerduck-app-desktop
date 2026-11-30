@@ -83,6 +83,7 @@ export const IPC_CHANNELS = {
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
+  getCourseMoodleSummary: "timetable:get-course-moodle-summary",
   openMoodleCourse: "timetable:open-moodle-course",
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
@@ -191,6 +192,7 @@ export interface DesktopApi {
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
+  getCourseMoodleSummary(semester: string, courseNo: string): Promise<string>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;

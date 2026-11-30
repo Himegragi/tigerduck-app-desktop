@@ -108,6 +108,7 @@ const api: DesktopApi = {
   getCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleAssignments, semester, courseNo),
   openCourseMoodleAssignment: cmid => ipcRenderer.invoke(IPC_CHANNELS.openCourseMoodleAssignment, cmid),
   hasMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.hasMoodleCourse, semester, courseNo),
+  getCourseMoodleSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleSummary, semester, courseNo),
   openMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.openMoodleCourse, semester, courseNo),
   getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
