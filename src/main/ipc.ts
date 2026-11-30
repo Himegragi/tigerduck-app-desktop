@@ -14,6 +14,7 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
+import { fetchCourseMembers } from "./course-members";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -659,6 +660,16 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
   }
+  windows.handle(IPC_CHANNELS.getCourseMembers, async args => {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!id || !session || school.getSession() !== session) throw new Error("Moodle course unavailable");
+    const connection = session.connection ?? await school.renewSession(session);
+    if (!connection || school.getSession() !== session) throw new Error("Moodle session expired");
+    const members = await fetchCourseMembers(id, connection.moodleToken.wstoken, endpoints.school);
+    if (school.getSession() !== session) throw new Error("Moodle session expired");
+    return members;
+  });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
