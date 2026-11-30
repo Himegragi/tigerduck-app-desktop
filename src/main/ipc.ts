@@ -1,4 +1,4 @@
-import { isMaterials, isMembers, isGrades, isForums, isDiscussions, isNewsCount, isNews } from "./moodle/page-cache";
+import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isNewsCount, isNews } from "./moodle/page-cache";
 import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { announcements, newsForum } from "./course-announcements";
-import { fetchCourseMembers } from "./course-members";
+import { fetchCourseMembers, fetchMemberProfile } from "./course-members";
 import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -689,25 +689,30 @@ export function registerDesktopIpc(
     return school.getSession() === session ? saved?.data ?? [] : [];
   });
   function moodlePage<T>(channel: string, name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number) => Promise<T>, discussion = false) {
+    fetch: (client: AssignmentMoodleClient, id: number, memberId?: number) => Promise<T>, scope: "course" | "forum" | "member" = "course") {
     const caches = new Map<string, LocalCache<T>>();
     windows.handle(channel, async args => {
       const session = school.getSession();
       if (!session) return { error: "session-expired" };
+      const discussion = scope === "forum";
+      const memberId = scope === "member" ? args[2] : undefined;
+      if (scope === "member" && (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0))
+        throw new Error("Invalid Moodle member request");
+      const courseArgs = scope === "member" ? args.slice(0, 2) : args;
       const forumId = args[0];
       if (discussion && (args.length !== 1 || typeof forumId !== "number" || !Number.isSafeInteger(forumId) || forumId <= 0))
         throw new Error("Invalid Moodle forum request");
-      const key = discussion ? String(forumId) : moodleCourseKey(args).toLowerCase();
+      const key = discussion ? String(forumId) : moodleCourseKey(courseArgs).toLowerCase() + (memberId ? "-" + memberId : "");
       const path = `moodle/${accountCacheKey(session.studentId)}/${name}/${key}.json`;
       const cache = caches.get(path) ?? personalCaches.register(path, valid);
       caches.set(path, cache);
       try {
-        const id = discussion ? Number(forumId) : await moodleCourseId(args);
+        const id = discussion ? Number(forumId) : await moodleCourseId(courseArgs);
         if (!id) throw new AssignmentRequestError();
         let connection = session.connection ?? await school.renewSession(session);
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
-            const data = await fetch(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
+            const data = await fetch(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id, typeof memberId === "number" ? memberId : undefined);
             if (school.getSession() !== session) break;
             await cache.write(data);
             return school.getSession() === session ? { data } : { error: "session-expired" };
@@ -724,10 +729,11 @@ export function registerDesktopIpc(
     });
   }
   moodlePage(IPC_CHANNELS.getCourseMaterials, "materials", isMaterials, courseMaterials);
+  moodlePage(IPC_CHANNELS.getMemberProfile, "profiles", isMemberProfile, fetchMemberProfile, "member");
   moodlePage(IPC_CHANNELS.getCourseMembers, "members", isMembers, fetchCourseMembers);
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
-  moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, true);
+  moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");
   moodlePage(IPC_CHANNELS.getAnnouncementSummary, "news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null);
   moodlePage(IPC_CHANNELS.getCourseAnnouncements, "news", isNews, async (client, id) => {

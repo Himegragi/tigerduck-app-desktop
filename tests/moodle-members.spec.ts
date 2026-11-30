@@ -1,4 +1,9 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { signOutInSettings } from "./fixtures/settings";
+import { fakeStudentId } from "./fixtures/school-login";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -56,3 +61,69 @@ test("course members appear once by role and identify the signed-in Moodle user"
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
 });
+
+for (const cleanup of ["sign-out", "account change"]) {
+  test(`a classmate profile shows their photo and shared courses, and ${cleanup} clears the photo`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=";
+    const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+    const moodle = fakeAssignmentSchool({ memberCourses: new Map([[53, [
+      { id: 1, fullname: "Algorithms" }, { id: 3, fullname: "Networks" }, { id: 200, fullname: "Unrelated seminar" },
+    ]]]) });
+    schoolHandler.respond = async (request, response) => {
+      if (request.url?.startsWith("/webservice/pluginfile.php/53/user/icon/")) {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        if (new URLSearchParams(Buffer.concat(chunks).toString()).get("token") !== "fixture-webservice-token")
+          return response.writeHead(403).end();
+        return response.writeHead(200, { "content-type": "image/png" }).end(Buffer.from(picture, "base64"));
+      }
+      if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
+        return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B11215001", email: "jo@example.edu",
+          groups: [{ name: "Tuesday lab" }], profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/53/user/icon/moove/f1" }]));
+      }
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const panel = page.getByRole("dialog");
+      await panel.getByRole("button", { name: "Members 1" }).click();
+      await panel.getByRole("button", { name: /Jo/ }).click();
+      await expect(panel).toContainText("jo@example.edu");
+      await expect(panel).toContainText("B11215001");
+      await expect(panel).toContainText("Tuesday lab");
+      await expect(panel).toContainText("Department of Computer Science and Information Engineering");
+      await expect(panel).toContainText("Algorithms");
+      await expect(panel).not.toContainText(/Networks|Unrelated seminar/);
+      await expect.poll(() => panel.getByRole("img", { name: "Jo" }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
+      await page.keyboard.press("Escape");
+      await expect(panel.getByRole("button", { name: /Jo/ })).toBeFocused();
+      const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+      async function hasPicture() {
+        const files = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
+        for (const file of files.filter(entry => entry.isFile())) {
+          if ((await readFile(join(file.parentPath, file.name))).includes(picture)) return true;
+        }
+        return false;
+      }
+      expect(await hasPicture()).toBe(true);
+      if (cleanup === "sign-out") {
+        await signOutInSettings(desktop, page);
+      } else {
+        schoolHandler.respond = fakeTimetable("Networks", { selectionCookie: "selection=renewed", studentIds: [fakeStudentId, "OTHER-STUDENT"] });
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Refresh", exact: true }).click();
+        await page.getByRole("button", { name: "Sign in again", exact: true }).click();
+        const login = await signInToSchool(page, { studentId: "OTHER-STUDENT" });
+        await expect(login).toHaveCount(0);
+      }
+      await expect.poll(hasPicture).toBe(false);
+    }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+  });
+}

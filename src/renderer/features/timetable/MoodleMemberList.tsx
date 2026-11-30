@@ -1,7 +1,8 @@
 import type { CourseMember } from "../../../shared/course-members";
 import { useLocalization } from "../../localization";
 
-export function MoodleMemberList({ members }: { members: CourseMember[] }) {
+export function MoodleMemberList({ members, onSelect, selectedId, origin }: { members: CourseMember[]; onSelect: (member: CourseMember) => void;
+  selectedId?: number; origin: React.RefObject<HTMLButtonElement | null> }) {
   const { messages } = useLocalization();
   const labels: Record<string, string> = {
     editingteacher: messages.course_detail_instructor_label,
@@ -14,9 +15,9 @@ export function MoodleMemberList({ members }: { members: CourseMember[] }) {
     {Array.from(groups, ([role, people]) => <section key={role}>
       <h3>{Object.hasOwn(labels, role) ? labels[role] : people[0].role.name} {people.length}</h3>
       <ul>{people.map(person => <li key={person.id}>
-        {person.name}{person.isMe && <> <strong>{messages.course_member_me}</strong></>}
+        <button type="button" ref={person.id === selectedId ? origin : undefined} onClick={() => onSelect(person)}>{person.name}{person.isMe && <> <strong>{messages.course_member_me}</strong></>}
         {person.studentId && <> <small>{person.studentId}</small></>}
-      </li>)}</ul>
+      </button></li>)}</ul>
     </section>)}
   </div>;
 }

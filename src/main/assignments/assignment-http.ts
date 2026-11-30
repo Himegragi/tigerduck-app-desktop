@@ -57,6 +57,32 @@ type MoodleFunction = "core_course_get_contents" |
 export class AssignmentMoodleClient {
   constructor(private readonly token: string, private readonly testOrigin: string | undefined) {}
 
+  async memberPicture(source: unknown) {
+    if (typeof source !== "string" || !URL.canParse(source)) return;
+    const url = new URL(source);
+    if (url.origin !== moodleOrigin || url.username || url.password ||
+        !/^\/(?:webservice\/)?pluginfile\.php\/\d+\/user\/icon\//u.test(url.pathname)) return;
+    url.pathname = url.pathname.replace(/^\/pluginfile/u, "/webservice/pluginfile");
+    url.searchParams.delete("token");
+    const response = await schoolFetch(url, {
+      method: "POST", body: new URLSearchParams({ token: this.token }), redirect: "manual", signal: AbortSignal.timeout(15_000),
+    }, this.testOrigin);
+    const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (!response.ok || !mime || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) {
+      await response.body?.cancel();
+      return;
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (!response.body) return;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 4 * 1024 * 1024) return;
+      chunks.push(chunk);
+    }
+    return `data:${mime};base64,${Buffer.concat(chunks).toString("base64")}`;
+  }
+
   async call(operation: MoodleFunction, fields: Record<string, string> = {}) {
     const url = new URL("/webservice/rest/server.php", moodleOrigin);
     url.search = new URLSearchParams({ moodlewsrestformat: "json", wsfunction: operation }).toString();

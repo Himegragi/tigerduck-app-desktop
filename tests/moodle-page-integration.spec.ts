@@ -12,6 +12,7 @@ const entries = [
   { page: "Materials", path: [/Materials 1/], text: "Section" },
   { page: "Grades", path: [/Grades 1/], text: "Quiz" },
   { page: "Members", path: [/Members 1/], text: "Student" },
+  { page: "Member profile", path: [/Members 1/, /Student/], text: "Lab group" },
   { page: "Forums", path: [/Forums 2/], text: "General" },
   { page: "Discussions", path: [/Forums 2/, /Lab forum/], text: "Discussion" },
   { page: "Announcements", path: [/Announcements 1/], text: "Bulletin" },
@@ -51,7 +52,7 @@ function schoolData() {
         return json({ usergrades: [{ userid: 42, gradeitems: [{ id: 1, itemtype: "mod", itemname: `Quiz ${n}`,
           gradeformatted: "7", graderaw: 7, grademax: 10 }] }] });
       case "core_enrol_get_enrolled_users":
-        return json([{ id: 42, fullname: `Student ${n}`, roles: [{ shortname: "student" }] }]);
+        return json([{ id: 42, fullname: `Student ${n}`, groups: [{ name: `Lab group ${n}` }], roles: [{ shortname: "student" }] }]);
       case "mod_forum_get_forums_by_courses":
         return json([{ id: 1, course: 3, type: "news", numdiscussions: 1 },
           { id: 2, course: 3, name: "Lab forum", type: "general", numdiscussions: 1 },
@@ -87,7 +88,7 @@ for (const entry of entries) {
       await expect(panel).toContainText(`${entry.text} 1`);
       state.revision = 2;
       await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
-      await page.clock.fastForward(entry.page === "Members" ? 1_800_000 : 300_000);
+      await page.clock.fastForward(["Members", "Member profile"].includes(entry.page) ? 1_800_000 : 300_000);
       await expect(panel).toContainText(`${entry.text} 2`);
       state.revision = 3;
       state.token = "renewed-course-token";

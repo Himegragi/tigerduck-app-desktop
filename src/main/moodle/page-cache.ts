@@ -1,5 +1,5 @@
 import type { CourseMaterialSection } from "../../shared/course-materials";
-import type { CourseMember } from "../../shared/course-members";
+import type { CourseMember, MemberProfile } from "../../shared/course-members";
 import type { CourseForum, ForumDiscussion } from "../../shared/course-forums";
 import type { AnnouncementSummary, CourseAnnouncement } from "../../shared/course-announcements";
 import type { MoodleGradeReport } from "../../shared/moodle-grades";
@@ -19,6 +19,11 @@ export function isMembers(v: unknown): v is CourseMember[] {
   return Array.isArray(v) && v.every(item => named(item) && typeof item.studentId === "string" &&
     typeof item.isMe === "boolean" && row(item.role) && typeof item.role.shortName === "string" &&
     typeof item.role.name === "string" && typeof item.role.sortOrder === "number");
+}
+export function isMemberProfile(v: unknown): v is MemberProfile {
+  return row(v) && Array.isArray(v.courses) && v.courses.every(name => typeof name === "string") &&
+    (v.picture === undefined || typeof v.picture === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/u.test(v.picture)) &&
+    typeof v.email === "string" && Array.isArray(v.groups) && v.groups.every(group => typeof group === "string");
 }
 function grade(v: unknown) {
   return named(v) && typeof v.grade === "string" && (v.maximum === undefined || typeof v.maximum === "number");
