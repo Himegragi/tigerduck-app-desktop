@@ -15,7 +15,7 @@ function boxTable(root: Node, title: string): Element | undefined {
     const children = [...elements(box)];
     const heading = children
       .filter((child) => hasClass(child, "box-header"))
-      .flatMap((header) => [...elements(header)])
+      .flatMap((header) => header.childNodes.flatMap((node) => [...elements(node)]))
       .find((child) => child.tagName === "h2");
     if (heading && textContent(heading).includes(title)) {
       return children.find((child) => child.tagName === "table");

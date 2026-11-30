@@ -66,6 +66,12 @@ for (const { description, body, parseError } of [
     parseError: true,
   },
   {
+    description: "a heading with the header class followed by a genuine help header",
+    body: rankingBox.replace('<div class="box-header"><h2>排名資料</h2></div>',
+      '<h2 class="box-header">排名資料</h2><div class="box-header"><h2>Help</h2></div>'),
+    parseError: true,
+  },
+  {
     description: "a ranking box nested after a help table",
     body: `<div class="box"><div class="box-header"><h2>Help</h2></div>
       <table><tr><td>Help</td></tr></table>${rankingBox}</div>`,
