@@ -137,10 +137,10 @@ portalTest("portal sign-in fetches a fresh form when an old SSO session is prese
   await expect(await signInToSchool(page)).toHaveCount(0);
   const readDirectory = () => page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
   const recovered = await readDirectory().catch(() => null);
-  expect(events).toEqual(["stale form", "stale form", "fresh form", "fresh form submitted"]);
+  expect(events).toEqual(["stale form", "fresh form", "fresh form submitted"]);
   expect(recovered).toHaveLength(6);
   expect(await readDirectory()).toEqual(recovered);
-  expect(events).toHaveLength(4);
+  expect(events).toHaveLength(3);
 });
 
 portalTest("expired portal and historical timetable recover in the same school session", async ({ page, schoolHandler }) => {

@@ -59,6 +59,7 @@ export class SchoolHttp {
   // origin replaces a cookie with the same domain, path and name.
   private readonly cookieOrigins = new WeakMap<Cookie, string>();
   private readonly serviceReads = new Map<string, Promise<unknown>>();
+  private serviceRecovery = Promise.resolve();
 
   constructor(
     private readonly testOrigin: string | undefined,
@@ -71,10 +72,6 @@ export class SchoolHttp {
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
       if (!redirectStatuses.has(response.status)) {
-        if (serviceOrigin && url.origin !== serviceOrigin) {
-          await response.body?.cancel();
-          throw new SchoolSessionExpired();
-        }
         return this.readPage(url, response);
       }
 
@@ -83,8 +80,8 @@ export class SchoolHttp {
       // Never replay form data on a redirect, including on the same origin.
       if (!location || (form && (response.status === 307 || response.status === 308))) break;
       url = new URL(location, url);
-      // A protected service can signal expiry by redirecting to an unlisted portal.
-      if (serviceOrigin && url.origin !== serviceOrigin && !schoolOrigins.has(url.origin)) {
+      // Following a protected read to SSO can rotate the cookies used by a recovery in flight.
+      if (serviceOrigin && url.origin !== serviceOrigin) {
         throw new SchoolSessionExpired();
       }
       form = undefined;
@@ -103,8 +100,10 @@ export class SchoolHttp {
   }
 
   async readCourseRoster() {
-    const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin));
-    if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
+    const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin), undefined, {
+      serviceOrigin: courseSelectionOrigin,
+    });
+    if (readSchoolPage(page.html).forms.some(hasCredentialFields)) {
       throw new SchoolSessionExpired();
     }
     return page;
@@ -121,7 +120,7 @@ export class SchoolHttp {
       if (data === undefined) throw new SchoolSessionExpired();
       return data;
     };
-    // Cookie removal and sign-in modify the same service session for concurrent reads.
+    // A service read must not overlap another read resetting that service's cookies.
     const previous = this.serviceReads.get(url.origin);
     const result = Promise.resolve(previous).catch(() => {}).then(async () => {
       try {
@@ -130,9 +129,15 @@ export class SchoolHttp {
         if (!(error instanceof SchoolSessionExpired)) throw error;
         checkSession();
       }
-      await this.clearServiceCookies(url);
-      await signIn();
-      return readOnce();
+      // Different services share the SSO cookies and must recover one at a time.
+      const recovery = this.serviceRecovery.then(async () => {
+        checkSession();
+        await this.clearServiceCookies(url);
+        await signIn();
+        return readOnce();
+      });
+      this.serviceRecovery = recovery.then(() => {}, () => {});
+      return recovery;
     });
     this.serviceReads.set(url.origin, result);
     try {
