@@ -24,7 +24,7 @@ test("course members appear once by role and identify the signed-in Moodle user"
       ({ id, fullname, roles: roles.map(shortname => ({ shortname, name: shortname, sortorder: 0 })) });
     response.end(JSON.stringify([
       member(12, "Sam", "student"), member(42, "B123@Sam", "student"),
-      member(53, "Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
+      member(53, "B11415001@Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
       member(10, instructor, "editingteacher"),
     ]));
   };
@@ -38,7 +38,25 @@ test("course members appear once by role and identify the signed-in Moodle user"
   await expect(list.getByRole("heading", { level: 3 })).toHaveText([
     "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
   ]);
-  await expect(list.getByRole("listitem")).toHaveText(["Pat", "Kim", "Jo", "Sam Me B123", "Sam"]);
+  const roster = ["Pat", "Kim", "Jo B11415001", "Sam Me B123", "Sam"];
+  await expect(list.getByRole("listitem")).toHaveText(roster);
+  const search = list.getByRole("searchbox", { name: "Search" });
+  await expect(search).toBeVisible();
+  await search.fill(" sAm ");
+  await expect(list.getByRole("listitem")).toHaveText(["Sam Me B123", "Sam"]);
+  await expect(list.getByRole("heading", { level: 3 })).toHaveText(["Students 2"]);
+  await search.fill("b12");
+  await expect(list.getByRole("listitem")).toHaveText(["Sam Me B123"]);
+  await search.fill("computer science");
+  await expect(list.getByRole("listitem")).toHaveText(["Jo B11415001"]);
+  await search.fill("missing member");
+  await expect(list.getByRole("listitem")).toHaveCount(0);
+  await list.getByRole("button", { name: "Clear text" }).click();
+  await expect(search).toHaveValue("");
+  await expect(list.getByRole("heading", { level: 3 })).toHaveText([
+    "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
+  ]);
+  await expect(list.getByRole("listitem")).toHaveText(roster);
   instructor = "Robin";
   await page.keyboard.press("Control+r");
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");

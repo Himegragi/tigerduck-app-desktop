@@ -64,6 +64,9 @@
 }
 
 .course-announcement p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.course-member-search { display: flex; align-items: center; gap: 4px; }
+.course-member-search input { flex: 1; min-width: 0; }
+.course-member-search input::-webkit-search-cancel-button { display: none; }
 .course-member-list ul {
   list-style: none;
   padding: 0;

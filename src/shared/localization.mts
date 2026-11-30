@@ -1,9 +1,55 @@
+// NTUST student IDs encode the admission department after the three-digit entry year.
+const departments = {
+  "01": "course_member_department_im_short",
+  "02": "course_member_department_et_short",
+  "03": "course_member_department_me_short",
+  "04": "course_member_department_tx_short",
+  "05": "course_member_department_ct_short",
+  "06": "course_member_department_ch_short",
+  "07": "course_member_department_ee_short",
+  "08": "course_member_department_ba_short",
+  "09": "course_member_department_mi_short",
+  "10": "course_member_department_dt_short",
+  "11": "course_member_department_ve_short",
+  "12": "course_member_department_ac_short",
+  "13": "course_member_department_ad_short",
+  "15": "course_member_department_cs_short",
+  "16": "course_member_department_mg_short",
+  "17": "course_member_department_fl_short",
+  "18": "course_member_department_fn_short",
+  "19": "course_member_department_eo_short",
+  "20": "course_member_department_tm_short",
+  "21": "course_member_department_ma_short",
+  "22": "course_member_department_en_short",
+  "23": "course_member_department_be_short",
+  "24": "course_member_department_pa_short",
+  "25": "course_member_department_ci_short",
+  "27": "course_member_department_ic_short",
+  "30": "course_member_department_hc_short",
+  "31": "course_member_department_ce_short",
+  "32": "course_member_department_ec_short",
+  "33": "course_member_department_mb_short",
+  "37": "course_member_department_gd_short",
+  "51": "course_member_department_si_short",
+  "52": "course_member_department_ai_short",
+  "53": "course_member_department_es_short",
+  "54": "course_member_department_as_short",
+} as const;
+
+const memberDepartmentKeys = Object.values(departments);
+
+export function memberDepartmentKey(studentId: string) {
+  const code = /^[bmd]\d{3}(\d{2})\d{3}$/i.exec(studentId)?.[1];
+  if (code && Object.hasOwn(departments, code)) return departments[code as keyof typeof departments];
+}
+
 export const developmentLocale = "zh-Hant";
 export const systemLanguage = "system";
 /** Like the Mac app, "Follow system" uses English when no system language is bundled. */
 export const systemFallbackLocale = "en";
 
 export const translationKeys = [
+  ...memberDepartmentKeys,
   "a11y_calendar_day",
   "a11y_time_range",
   "a11y_class_table_switch",
@@ -13,6 +59,8 @@ export const translationKeys = [
   "score_credit_total",
   "action_back",
   "action_cancel",
+  "action_search",
+  "action_clear_text",
   "action_change",
   "action_confirm",
   "action_continue",
