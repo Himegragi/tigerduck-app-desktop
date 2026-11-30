@@ -35,5 +35,9 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   }, [refresh, initial]);
   useMoodleAutoRefresh(visible, interval, last, refresh);
   const result = snapshot?.source === read ? snapshot : undefined;
-  return { data: result?.data, error: result?.error, refresh };
+  function updateData(update: (data: T) => T) {
+    setSnapshot(previous => previous?.source === read && previous.data !== undefined
+      ? { ...previous, data: update(previous.data) } : previous);
+  }
+  return { data: result?.data, error: result?.error, refresh, updateData };
 }

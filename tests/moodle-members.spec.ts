@@ -10,11 +10,12 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("course members appear once by role and identify the signed-in Moodle user", async ({
+for (const remaining of ["self", "empty"]) test(remaining + " roster hides Members after course members appear once by role and identify the signed-in Moodle user", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
+  let reduced = false;
   let instructor = "Pat";
   schoolHandler.respond = async (request, response) => {
     if (!request.url?.startsWith("/webservice/")) return timetable(request, response);
@@ -27,7 +28,7 @@ test("course members appear once by role and identify the signed-in Moodle user"
     }
     const member = (id: number, fullname: string, ...roles: string[]) =>
       ({ id, fullname, roles: roles.map(shortname => ({ shortname, name: shortname, sortorder: 0 })) });
-    response.end(JSON.stringify([
+    response.end(JSON.stringify(reduced ? (remaining === "self" ? [member(42, "Sam", "student")] : []) : [
       member(12, "Sam", "student"), member(42, "B123@Sam", "student"),
       member(53, "B11415001@Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
       member(10, instructor, "editingteacher"),
@@ -76,8 +77,11 @@ test("course members appear once by role and identify the signed-in Moodle user"
   await list.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();
+  reduced = true;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByText("Robin")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(entry).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Members/ })).toHaveCount(0);
 });
 
 for (const cleanup of ["sign-out", "account change", "clear"]) {

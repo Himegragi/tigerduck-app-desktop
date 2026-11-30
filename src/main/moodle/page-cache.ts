@@ -1,3 +1,4 @@
+import { bulletinLinkUrl } from "../../shared/bulletin-links";
 import type { CourseMaterialSection } from "../../shared/course-materials";
 import type { CourseMember, MemberProfile } from "../../shared/course-members";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../../shared/course-forums";
@@ -51,6 +52,8 @@ export function isNewsCount(v: unknown): v is AnnouncementSummary | null {
 export function isNews(v: unknown): v is CourseAnnouncement[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     typeof item.body === "string" && typeof item.author === "string" && typeof item.unread === "number" &&
+    (item.parts === undefined || Array.isArray(item.parts) && item.parts.every(part => row(part) &&
+      typeof part.text === "string" && (part.url === undefined || !!bulletinLinkUrl(part.url)))) &&
     (item.attachments === undefined || Array.isArray(item.attachments) && item.attachments.every(file =>
       row(file) && typeof file.name === "string" && typeof file.url === "string")) &&
     (item.created === null || typeof item.created === "number"));

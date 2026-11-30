@@ -1,6 +1,7 @@
+import { AssignmentRequestError } from "./assignments/assignment-http";
 import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -70,7 +71,7 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: () => Promise<string>, current: () => boolean) {
+  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: (renew: boolean) => Promise<string>, current: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
@@ -78,10 +79,14 @@ export class CourseDownloads {
     if (this.pending.has(key)) return;
     const controller = new AbortController();
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const operation = this.ensureFile(folder, path, source, token, controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, () => token(renew), controller.signal, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
+    });
+    const operation = transfer(false).catch(error => {
+      if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
+      throw error;
     });
     this.pending.set(key, { student, progress, controller, operation });
     this.changed();
@@ -109,6 +114,8 @@ export class CourseDownloads {
 
   private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
     if (await this.completed(path)) return;
+    source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
+    source.searchParams.delete("token");
     const response = await schoolFetch(source, {
       method: "POST",
       body: new URLSearchParams({ token: await token() }),
@@ -133,6 +140,13 @@ export class CourseDownloads {
         },
       });
       try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
+      if (received <= 65536 && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+        let value;
+        try { value = JSON.parse(await readFile(partial, "utf8")); }
+        catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+        if (typeof value?.errorcode === "string")
+          throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
+      }
       signal.throwIfAborted();
       await rename(partial, path);
     } finally { await rm(partial, { force: true }); }

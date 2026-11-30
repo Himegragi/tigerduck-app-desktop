@@ -98,6 +98,7 @@ export const IPC_CHANNELS = {
   getAnnouncementSummary: "timetable:get-announcement-summary",
   getCourseAnnouncements: "timetable:get-course-announcements",
   getCourseForums: "timetable:get-course-forums",
+  markDiscussionViewed: "timetable:mark-discussion-viewed",
   getDiscussionPosts: "timetable:get-discussion-posts",
   getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
@@ -221,6 +222,7 @@ export interface DesktopApi {
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
+  markDiscussionViewed(discussionId: number): Promise<void>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;

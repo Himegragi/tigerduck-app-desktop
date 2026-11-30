@@ -19,7 +19,7 @@ for (const cleanup of ["clear", "sign-out"]) {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
     const moodle = fakeAssignmentSchool();
     const attachments = ["lab.pdf", "setup.cmd", "slow.pdf"].map(filename => ({
-      filename, fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/" + filename,
+      filename, fileurl: "https://moodle2.ntust.edu.tw/pluginfile.php/14/" + filename,
     }));
     schoolHandler.respond = (request, response) => {
       const url = new URL(request.url!, "http://localhost");
