@@ -71,78 +71,85 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
     return response.writeHead(400).end();
   };
   backendHandler.respond = fakeTeachingTerm;
-  await signInToSchool(page);
-  await openNetworks(page);
-  const panel = page.getByRole("dialog");
-  const entry = panel.getByRole("button", { name: /Announcements.*2/ });
-  await expect(entry.getByLabel("Unread", { exact: true })).toBeVisible();
-  await entry.click();
-  await expect(panel.getByRole("button", { name: /Office hours/ })).toBeVisible();
-  hours = "New office hours";
-  await page.keyboard.press("Control+r");
-  await expect(panel.getByRole("button", { name: /New office hours/ })).toBeVisible();
-  const lab = panel.getByRole("button", { name: /Lab location/ });
-  if (check === "stale response") {
-    delayList = true;
+  try {
+    await signInToSchool(page);
+    await openNetworks(page);
+    const panel = page.getByRole("dialog");
+    const entry = panel.getByRole("button", { name: /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread", { exact: true })).toBeVisible();
+    await entry.click();
+    await expect(panel.getByRole("button", { name: /Office hours/ })).toBeVisible();
+    hours = "New office hours";
     await page.keyboard.press("Control+r");
-    await oldList.requested;
-  }
-  await lab.click();
-  await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
-  if (check === "links") {
-    await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { Reflect.set(shell, "openedMap", url); }; });
-    await panel.getByRole("link", { name: "Map" }).click({ timeout: 3000 });
-    expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMap"))).toBe("https://moodle2.ntust.edu.tw/map");
-    await expect(panel.getByRole("link", { name: "Unsafe" })).toHaveCount(0);
-  } else if (check === "unread") {
-    await page.keyboard.press("Escape");
-    await expect(lab.getByLabel("Unread")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(entry.getByLabel("Unread")).toHaveCount(0);
-    await acknowledgement.requested;
-    holdView = false;
-    acknowledgement.release();
-    await expect.poll(() => unread).toBe(0);
-    await entry.click();
-    await lab.click();
-  } else {
-    await page.keyboard.press("Escape");
-    await expect(lab.getByLabel("Unread")).toHaveCount(0);
-    holdView = false;
-    await acknowledgement.requested;
-    acknowledgement.release();
-    await expect.poll(() => unread).toBe(0);
-    offline = true;
-    delayList = false;
-    oldList.release();
-    // Wait for a subsequent offline refresh to expose the persisted snapshot.
-    await expect(async () => {
+    await expect(panel.getByRole("button", { name: /New office hours/ })).toBeVisible();
+    const lab = panel.getByRole("button", { name: /Lab location/ });
+    if (check === "stale response") {
+      delayList = true;
       await page.keyboard.press("Control+r");
-      await expect(panel.getByRole("alert")).toBeVisible({ timeout: 500 });
-    }).toPass({ timeout: 5000 });
-    await expect(lab.getByLabel("Unread")).toHaveCount(0);
-    expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data?.unread).toBe(0);
-    await page.keyboard.press("Escape");
-    await expect(entry.getByLabel("Unread")).toHaveCount(0);
-    offline = false;
-    unread = 1;
-    await entry.click();
-    await expect(lab.getByLabel("Unread")).toBeVisible();
+      await oldList.requested;
+    }
     await lab.click();
+    await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
+    if (check === "links") {
+      await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { Reflect.set(shell, "openedMap", url); }; });
+      await panel.getByRole("link", { name: "Map" }).click({ timeout: 3000 });
+      expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMap"))).toBe("https://moodle2.ntust.edu.tw/map");
+      await expect(panel.getByRole("link", { name: "Unsafe" })).toHaveCount(0);
+    } else if (check === "unread") {
+      await page.keyboard.press("Escape");
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(entry.getByLabel("Unread")).toHaveCount(0);
+      await acknowledgement.requested;
+      expect(unread).toBe(1);
+      holdView = false;
+      acknowledgement.release();
+      await expect.poll(() => unread).toBe(0);
+      await entry.click();
+      await lab.click();
+    } else {
+      await page.keyboard.press("Escape");
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      await acknowledgement.requested;
+      expect(unread).toBe(1);
+      holdView = false;
+      acknowledgement.release();
+      await expect.poll(() => unread).toBe(0);
+      offline = true;
+      delayList = false;
+      oldList.release();
+      // Wait for a subsequent offline refresh to expose the persisted snapshot.
+      await expect(async () => {
+        await page.keyboard.press("Control+r");
+        await expect(panel.getByRole("alert")).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 5000 });
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data?.unread).toBe(0);
+      await page.keyboard.press("Escape");
+      await expect(entry.getByLabel("Unread")).toHaveCount(0);
+      offline = false;
+      unread = 1;
+      await entry.click();
+      await expect(lab.getByLabel("Unread")).toBeVisible();
+      await lab.click();
+    }
+    location = "room 208";
+    await page.keyboard.press("Control+r");
+    await expect(panel.getByRole("article")).toContainText("Meet in room 208.");
+    await panel.getByRole("button", { name: "Back" }).click();
+    await expect(lab).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeFocused();
+    await entry.click();
+    await lab.click();
+    await page.keyboard.press("Escape");
+    await expect(lab).toBeFocused();
+    await panel.getByRole("button", { name: "Back" }).click();
+    await expect(entry).toBeFocused();
+  } finally {
+    acknowledgement.release();
+    oldList.release();
   }
-  location = "room 208";
-  await page.keyboard.press("Control+r");
-  await expect(panel.getByRole("article")).toContainText("Meet in room 208.");
-  await panel.getByRole("button", { name: "Back" }).click();
-  await expect(lab).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(entry).toBeFocused();
-  await entry.click();
-  await lab.click();
-  await page.keyboard.press("Escape");
-  await expect(lab).toBeFocused();
-  await panel.getByRole("button", { name: "Back" }).click();
-  await expect(entry).toBeFocused();
 });
 
 test("a damaged news count preserves the last announcements until Moodle confirms zero", async ({

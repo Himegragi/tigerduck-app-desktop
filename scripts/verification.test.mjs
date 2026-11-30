@@ -205,3 +205,82 @@ for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
     assert.deepEqual(record.stages, {});
   });
 }
+
+function handoffFixture(t) {
+  const checkout = checkoutFixture(t);
+  const { cwd, root, git } = checkout;
+  const runner = path.join(root, "npm-fixture.cjs");
+  const entry = path.join(cwd, "scripts", "test-handoff.mjs");
+  copyFileSync(new URL("test-handoff.mjs", import.meta.url), entry);
+  writeFileSync(runner, `
+    console.log("Test command started.");
+    if (process.env.HANDOFF_MUTATION === "dirty") require("node:fs").writeFileSync("dirty.txt", "");
+    if (process.env.HANDOFF_MUTATION === "head") {
+      require("node:child_process").execFileSync("git", ["update-ref", "HEAD", process.env.OTHER_HEAD]);
+    }
+  `);
+  git("add", "scripts/test-handoff.mjs");
+  git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
+    "commit", "--quiet", "-m", "add handoff");
+  const run = (options = [], env = {}) => spawnSync(process.execPath,
+    [entry, ...options, "HEAD", "tests/tracked.spec.ts"],
+    { cwd, encoding: "utf8", env: { ...process.env, npm_execpath: runner, ...env } });
+  return { ...checkout, run };
+}
+
+test("handoff evidence requires a clean checkout and reports its tested commit", t => {
+  const { cwd, git, run, spec } = handoffFixture(t);
+  const clean = run();
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, new RegExp("Handoff passed for commit " + git("rev-parse", "HEAD")));
+
+  for (const file of [spec, path.join(cwd, "untracked.txt")]) {
+    writeFileSync(file, "changed");
+    const dirty = run();
+    assert.equal(dirty.status, 1, dirty.stderr);
+    assert.match(dirty.stderr, /requires a clean checkout/);
+    assert.doesNotMatch(dirty.stdout, /Test command started|Handoff passed/);
+    assert.equal(run(["--list"]).stdout.trim(), "tests/tracked.spec.ts");
+    const dev = run(["--dev"]);
+    assert.equal(dev.status, 0, dev.stderr);
+    assert.match(dev.stdout, /Development run.*\nTest command started/);
+    assert.doesNotMatch(dev.stdout, /Handoff passed/);
+  }
+  assert.match(run([], { npm_execpath: "" }).stderr, /Start handoff tests using npm run test:handoff/);
+});
+
+test("handoff evidence fails when the test command dirties the checkout or changes HEAD", t => {
+  const { cwd, git, run } = handoffFixture(t);
+  const dirty = run([], { HANDOFF_MUTATION: "dirty" });
+  assert.equal(dirty.status, 1, dirty.stderr);
+  assert.match(dirty.stderr, /Checkout changed during handoff testing.*clean checkout/);
+  assert.doesNotMatch(dirty.stdout, /Handoff passed/);
+  unlinkSync(path.join(cwd, "dirty.txt"));
+
+  const otherHead = git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid",
+    "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "different HEAD with identical files");
+  const changed = run([], { HANDOFF_MUTATION: "head", OTHER_HEAD: otherHead });
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(changed.stderr, /Checkout changed during handoff testing.*HEAD no longer matches/);
+  assert.doesNotMatch(changed.stdout, /Handoff passed/);
+});
+
+test("either main-process renderer boundary file adds the boundary suite", t => {
+  const { cwd, git, run } = handoffFixture(t);
+  mkdirSync(path.join(cwd, "src", "main"), { recursive: true });
+  writeFileSync(path.join(cwd, "tests", "renderer-boundary.spec.ts"), "// boundary test fixture");
+  for (const name of ["renderer-session.ts", "desktop-windows.ts"]) {
+    const relative = "src/main/" + name;
+    const file = path.join(cwd, relative);
+    writeFileSync(file, "// untracked change");
+    for (const stage of [false, true]) {
+      if (stage) git("add", relative);
+      const result = run(["--list"]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ["tests/renderer-boundary.spec.ts", "tests/tracked.spec.ts"]);
+    }
+    git("reset", "--", relative);
+    unlinkSync(file);
+  }
+  assert.equal(run(["--list"]).stdout.trim(), "tests/tracked.spec.ts");
+});

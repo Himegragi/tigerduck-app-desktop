@@ -10,5 +10,5 @@
     "noUncheckedSideEffectImports": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "playwright.config.ts", "playwright.contract.config.ts"]
+  "include": ["src", "tests", "playwright.config.ts", "playwright.contract.config.ts", "playwright.handoff.config.ts"]
 }
