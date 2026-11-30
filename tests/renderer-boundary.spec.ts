@@ -17,6 +17,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
       "answerTlsPinPrompt",
+      "clearMoodleCache",
       "confirmBackendEndpointChange",
       "copyCourseDetail",
       "copyTimetableShareLink",
@@ -54,6 +55,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "getImportedTimetables",
       "getLicenses",
       "getLocalization",
+      "getMoodleCacheSize",
       "getReadBulletinIds",
       "getSchoolStudentId",
       "getSyncStatus",

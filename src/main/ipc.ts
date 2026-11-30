@@ -238,6 +238,23 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();
   });
+  let moodleGeneration = 0;
+  let clearingMoodle: Promise<void> | undefined;
+  windows.handle(IPC_CHANNELS.getMoodleCacheSize, async args => {
+    if (args.length) throw new Error("Invalid Moodle cache size request");
+    await clearingMoodle;
+    return personalCaches.moodleSize();
+  });
+  windows.handle(IPC_CHANNELS.clearMoodleCache, async args => {
+    if (args.length) throw new Error("Invalid Moodle cache clear request");
+    if (!clearingMoodle) {
+      ++moodleGeneration;
+      assignments.clear(school.getSession());
+      clearingMoodle = personalCaches.clearMoodle().finally(() => { clearingMoodle = undefined; });
+    }
+    await clearingMoodle;
+    return personalCaches.moodleSize();
+  });
   windows.handle(IPC_CHANNELS.getBackendEndpoint, (args) => {
     if (args.length !== 0) throw new Error("Invalid backend endpoint request");
     return backendEndpoint.state();
@@ -446,6 +463,7 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshAssignments, async (args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     const session = school.getSession();
+    if (clearingMoodle) return { error: "unavailable" };
     if (!session) return assignments.refresh();
     return syncStatus.track("moodle", async (): Promise<AssignmentRefresh> => {
       if (!net.isOnline()) return { error: "unreachable" };
@@ -715,6 +733,8 @@ export function registerDesktopIpc(
       return cache;
     }
     async function read(args: unknown[]) {
+      if (clearingMoodle) return { error: "unavailable" };
+      const generation = moodleGeneration;
       const session = school.getSession();
       if (!session) return { error: "session-expired" };
       const forumId = args[0];
@@ -731,6 +751,7 @@ export function registerDesktopIpc(
             const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
             const data = await fetch(client, id);
             if (school.getSession() !== session) break;
+            if (generation !== moodleGeneration) return { error: "unavailable" };
             await cache.write(data);
             if (school.getSession() === session) await afterRead?.(client, id);
             return school.getSession() === session ? { data } : { error: "session-expired" };
@@ -774,6 +795,8 @@ export function registerDesktopIpc(
   });
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
+    if (clearingMoodle) return { error: "unavailable" };
+    const generation = moodleGeneration;
     const session = school.getSession();
     const id = await moodleCourseId(args);
     if (!session || school.getSession() !== session) return { error: "session-expired" };
@@ -781,6 +804,7 @@ export function registerDesktopIpc(
     try {
       const items = await assignments.forCourse(id, session);
       if (school.getSession() !== session) return { error: "session-expired" };
+      if (generation !== moodleGeneration) return { error: "unavailable" };
       await courseAssignmentCache(session.studentId, moodleCourseKey(args)).write(items);
       return school.getSession() === session ? { items } : { error: "session-expired" };
     } catch (error) {

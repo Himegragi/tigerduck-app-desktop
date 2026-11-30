@@ -1,6 +1,23 @@
-import { rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { LocalCache } from "./local-cache";
+
+// These snapshots can be downloaded again. Personal marks and timetable edits live separately.
+const moodleDirectories = ["moodle", "assignments"];
+
+async function bytesAt(path: string): Promise<number> {
+  try {
+    const entry = await lstat(path);
+    if (entry.isFile()) return entry.size;
+    if (!entry.isDirectory()) return 0;
+    let total = 0;
+    for (const child of await readdir(path)) total += await bytesAt(join(path, child));
+    return total;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+}
 
 /** Owns account data snapshots and downloaded files for this app profile. */
 export class PersonalCaches {
@@ -26,6 +43,20 @@ export class PersonalCaches {
     }
     this.caches.set(name, { clear: drain });
     return join(this.directory, name);
+  }
+
+  async moodleSize(): Promise<number> {
+    let total = 0;
+    for (const name of moodleDirectories) total += await bytesAt(join(this.directory, name));
+    return total;
+  }
+
+  async clearMoodle(): Promise<void> {
+    for (const name of moodleDirectories) {
+      const registered = [...this.caches].filter(([path]) => path === name || path.startsWith(name + "/"));
+      await Promise.all(registered.map(([, cache]) => cache.clear()));
+      await rm(join(this.directory, name), { recursive: true, force: true, maxRetries: 3 });
+    }
   }
 
   async clear(): Promise<void> {

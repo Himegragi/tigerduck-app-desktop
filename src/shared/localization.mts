@@ -50,6 +50,9 @@ export const systemFallbackLocale = "en";
 
 export const translationKeys = [
   ...memberDepartmentKeys,
+  "settings_moodle_files_section",
+  "school_mail_cache_size",
+  "school_mail_clear_cache",
   "a11y_calendar_day",
   "a11y_time_range",
   "a11y_class_table_switch",

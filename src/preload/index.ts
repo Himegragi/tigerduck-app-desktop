@@ -37,6 +37,8 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.updateRequired, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.updateRequired, notify);
   },
+  getMoodleCacheSize: () => ipcRenderer.invoke(IPC_CHANNELS.getMoodleCacheSize),
+  clearMoodleCache: () => ipcRenderer.invoke(IPC_CHANNELS.clearMoodleCache),
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
   saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
   resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
