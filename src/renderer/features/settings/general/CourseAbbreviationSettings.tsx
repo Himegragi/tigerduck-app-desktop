@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { classroomDisplayModes, type ClassroomDisplayMode } from "../../../../shared/device-settings";
-import { useDeviceSettings } from "../../../device-settings";
+import { setDeviceSetting, useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
 export function CourseAbbreviationSettings() {
@@ -27,7 +27,7 @@ function ClassroomModePicker({ mode }: { mode: ClassroomDisplayMode }) {
     setSaving(next);
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting("classroomMandarinDisplay", next);
+      await setDeviceSetting("classroomMandarinDisplay", next);
     } catch {
       setSaveFailed(true);
     } finally {
@@ -63,7 +63,7 @@ function AbbreviationSwitch({ setting, label }: {
     setSaving(show);
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting(setting, show);
+      await setDeviceSetting(setting, show);
     } catch {
       setSaveFailed(true);
     } finally {

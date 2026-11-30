@@ -6,7 +6,7 @@ import {
   deviceSettingsAtLaunch,
   deviceSettingsFrom,
   isDeviceSettingKey,
-  type DeviceSettings,
+  type DeviceSettingsSnapshot,
 } from "../shared/device-settings";
 import type { DesktopWindows } from "./desktop-windows";
 import { LocalCache } from "./local-cache";
@@ -22,11 +22,11 @@ function isStoredSettings(data: unknown): data is StoredSettings {
  * Fields this version does not know are kept, so another version's settings are not lost.
  */
 export class DeviceSettingsStore {
-  private readonly listeners = new Set<(settings: DeviceSettings) => void>();
+  private readonly listeners = new Set<(settings: DeviceSettingsSnapshot) => void>();
 
   private constructor(
     private readonly file: LocalCache<StoredSettings>,
-    private current: DeviceSettings,
+    private current: DeviceSettingsSnapshot,
   ) {}
 
   static async load(): Promise<DeviceSettingsStore> {
@@ -37,14 +37,14 @@ export class DeviceSettingsStore {
       console.error("Unable to read the device settings", error);
       return undefined;
     });
-    return new DeviceSettingsStore(file, deviceSettingsAtLaunch(stored?.data ?? {}));
+    return new DeviceSettingsStore(file, { ...deviceSettingsAtLaunch(stored?.data ?? {}), revision: 0 });
   }
 
-  get(): DeviceSettings {
+  get(): DeviceSettingsSnapshot {
     return this.current;
   }
 
-  async set(key: unknown, value: unknown): Promise<DeviceSettings> {
+  async set(key: unknown, value: unknown): Promise<DeviceSettingsSnapshot> {
     if (!isDeviceSettingKey(key) || !deviceSettingValidators[key](value)) {
       throw new Error("Invalid device setting");
     }
@@ -52,14 +52,15 @@ export class DeviceSettingsStore {
     await this.file.update((stored) => (saved = { ...stored, [key]: value }));
     // Only the changed setting takes its saved value: the others keep what this launch started with.
     const previous = this.current;
-    this.current = { ...previous, [key]: deviceSettingsFrom(saved)[key] };
-    if (JSON.stringify(this.current[key]) !== JSON.stringify(previous[key])) {
+    const next = deviceSettingsFrom(saved)[key];
+    if (JSON.stringify(next) !== JSON.stringify(previous[key])) {
+      this.current = { ...previous, [key]: next, revision: previous.revision + 1 };
       this.listeners.forEach((listener) => listener(this.current));
     }
     return this.current;
   }
 
-  onChanged(listener: (settings: DeviceSettings) => void) {
+  onChanged(listener: (settings: DeviceSettingsSnapshot) => void) {
     this.listeners.add(listener);
   }
 }

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { colorThemes, type ColorTheme } from "../../../../shared/device-settings";
-import { useDeviceSettings } from "../../../device-settings";
+import { setDeviceSetting, useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
 const optionLabels = {
@@ -19,7 +19,7 @@ export function ColorThemeSettings() {
   async function changeColorTheme(colorTheme: ColorTheme) {
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting("colorTheme", colorTheme);
+      await setDeviceSetting("colorTheme", colorTheme);
     } catch {
       setSaveFailed(true);
     }
