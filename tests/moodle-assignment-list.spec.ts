@@ -2,6 +2,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
+import { quiet } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -34,4 +35,67 @@ test("Moodle lists all assignments for the selected course and returns to its de
   await entry.click();
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
+});
+
+test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let moodle = fakeAssignmentSchool();
+  let failing = false;
+  const requests: { at: number }[] = [];
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return roster(request, response);
+    if (request.url.includes("mod_assign_get_assignments")) requests.push({ at: Date.now() });
+    if (failing) return response.writeHead(503).end();
+    return moodle(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.clock.install();
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const entry = page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" });
+  await entry.click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  const row = list.getByRole("button", { name: /Updated report/ });
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  moodle = fakeAssignmentSchool({ reportTitle: "Updated report", reportSubmitted: false });
+  await page.clock.fastForward(60_000);
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText(/Submitted/i);
+
+  failing = true;
+  await page.clock.fastForward(60_000);
+  await expect(list.getByText("Couldn't refresh")).toBeVisible();
+  await expect(row).toBeVisible();
+  failing = false;
+  await page.clock.fastForward(60_000);
+  await expect(list.getByText("Couldn't refresh")).toHaveCount(0);
+
+  const afterRecovery = requests.length;
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  await page.clock.fastForward(30_000);
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  await quiet(requests);
+  expect(requests).toHaveLength(afterRecovery);
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+  await page.clock.fastForward(60_000);
+  await quiet(requests);
+  expect(requests).toHaveLength(afterRecovery);
+  moodle = fakeAssignmentSchool({ reportTitle: "Back in focus" });
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  await expect(list.getByRole("button", { name: /Back in focus/ })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
+  // The course overview loads its incomplete assignments when it reopens.
+  await quiet(requests);
+  const afterLeaving = requests.length;
+  await page.clock.fastForward(60_000);
+  await quiet(requests);
+  expect(requests).toHaveLength(afterLeaving);
+  moodle = fakeAssignmentSchool({ reportTitle: "Reopened report" });
+  await entry.click();
+  await expect(list.getByRole("button", { name: /Reopened report/ })).toBeVisible();
 });

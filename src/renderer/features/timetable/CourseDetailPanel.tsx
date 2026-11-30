@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
+import { useMoodleAutoRefresh } from "./useMoodleAutoRefresh";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
@@ -19,6 +20,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const { messages } = useLocalization();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
+  const lastAssignmentRefresh = useRef(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   useEffect(() => {
     if (!showsMoodle) return;
     let active = true;
@@ -34,7 +37,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setHasMoodleCourse(available);
       if (available) {
         const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (active) setAssignments(items);
+        if (active) {
+          lastAssignmentRefresh.current = Date.now();
+          setAssignments(items);
+        }
       }
     }
     void load().catch(() => {});
@@ -42,6 +48,24 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
   const [page, setPage] = useState<"syllabus" | "assignments">();
+  const refreshList = useCallback(async (signal: AbortSignal) => {
+    try {
+      // The course list reads submission status from the current assignment snapshot.
+      const result = await refreshAssignments();
+      if (signal.aborted) return;
+      if ("error" in result) {
+        setRefreshFailed(true);
+        return;
+      }
+      const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+      if (signal.aborted) return;
+      setAssignments(items);
+      setRefreshFailed(false);
+    } catch {
+      if (!signal.aborted) setRefreshFailed(true);
+    }
+  }, [semester, courseNo]);
+  useMoodleAutoRefresh(page === "assignments", 60_000, lastAssignmentRefresh, refreshList);
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -71,7 +95,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
-        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "assignments" ? <>
+          {refreshFailed && <p role="alert">{messages.course_moodle_refresh_failed}</p>}
+          <MoodleAssignmentList items={assignments} />
+        </> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
