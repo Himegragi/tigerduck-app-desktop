@@ -109,6 +109,13 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   for (const path of paths) await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
   const secondAccount = await openHandout(/^Networks/, 6);
   expect(secondAccount).not.toBe(paths[0]);
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 3" }).click();
+  await page.getByRole("button", { name: "Handout" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Show in folder" }).click({ timeout: 5000 });
+  await expect.poll(actions).toEqual(expect.arrayContaining(["show " + secondAccount]));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await signOutInSettings(desktop, page);
   await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");
 });

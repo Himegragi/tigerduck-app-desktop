@@ -85,6 +85,7 @@ export const IPC_CHANNELS = {
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
   openCourseMaterial: "timetable:open-course-material",
+  downloadedCourseFile: "timetable:downloaded-course-file",
   openCourseFile: "timetable:open-course-file",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
@@ -212,6 +213,7 @@ export interface DesktopApi {
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
+  downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
   openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;

@@ -38,13 +38,30 @@ export class CourseDownloads {
     });
   }
 
-  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+  private location(student: string, course: number, url: string, sections: CourseMaterialSection[]) {
     const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
     const source = new URL(url);
-    if (!file || !current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
+    if (!file || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
     const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
     const path = join(folder, localName(file.name));
+    return { source, folder, path };
+  }
+
+  async downloaded(student: string, course: number, url: string, sections: CourseMaterialSection[], reveal: boolean, current: () => boolean) {
+    const { path } = this.location(student, course, url, sections);
+    try { await access(path); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+    if (!current()) return false;
+    if (reveal) shell.showItemInFolder(path);
+    return true;
+  }
+
+  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+    if (!current()) return;
+    const { source, folder, path } = this.location(student, course, url, sections);
     if (!this.pending.has(path)) {
       const operation = this.ensureFile(folder, path, source, token, this.controller.signal)
         .finally(() => this.pending.delete(path));
