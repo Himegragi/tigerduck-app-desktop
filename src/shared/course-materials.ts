@@ -1,6 +1,7 @@
 export interface CourseMaterial {
   id: number;
   name: string;
+  url?: string;
   folderFiles?: string[];
 }
 

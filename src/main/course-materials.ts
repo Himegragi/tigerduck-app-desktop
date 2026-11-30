@@ -1,5 +1,6 @@
 import { parseFragment } from "parse5";
 import type { CourseMaterial, CourseMaterialSection } from "../shared/course-materials";
+import { syllabusWebsite } from "../shared/course-syllabus";
 import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
 import { isRecord, textContent } from "./timetable/course-selection";
 
@@ -13,9 +14,8 @@ function material(value: unknown): CourseMaterial[] {
   const entry = { id: value.id, name: title(value.name) };
   const contents = value.contents.filter(isRecord);
   if (value.modname === "url") {
-    const url = contents.find(content => content.type === "url")?.fileurl;
-    return typeof url === "string" && URL.canParse(url) &&
-      ["https:", "http:"].includes(new URL(url).protocol) ? [entry] : [];
+    const url = syllabusWebsite(contents.find(content => content.type === "url")?.fileurl);
+    return url ? [{ ...entry, url }] : [];
   }
   const files = contents.flatMap(content => content.type === "file" && typeof content.filename === "string" &&
     typeof content.fileurl === "string" ? [content.filename] : []);

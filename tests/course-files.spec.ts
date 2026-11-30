@@ -6,11 +6,12 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("course files count visible materials and preserve the school's section and item order", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   const file = (filename: string) => ({ type: "file", filename, fileurl: "https://example.edu/" + filename });
+  const readingUrl = "https://library.example.edu/articles/networks?edition=2#routing";
   const sections = [
     { id: 80, name: "Week B", modules: [
       { id: 60, instance: 6, name: "Slides &amp; notes", modname: "resource", contents: [file("notes.pdf")] },
@@ -18,7 +19,7 @@ test("course files count visible materials and preserve the school's section and
       { id: 40, instance: 4, name: "Examples", modname: "folder", contents: [file("b.txt"), file("a.txt")] },
     ] },
     { id: 20, name: "Week A", modules: [
-      { id: 10, instance: 1, name: "Reading", modname: "url", contents: [{ type: "url", fileurl: "https://example.edu" }] },
+      { id: 10, instance: 1, name: "Reading", modname: "url", contents: [{ type: "url", fileurl: readingUrl }] },
     ] },
   ];
   const requests: string[] = [];
@@ -51,6 +52,11 @@ test("course files count visible materials and preserve the school's section and
   const files = page.getByRole("dialog", { name: "Materials" });
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B", "Week A"]);
   await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "b.txt", "a.txt", "Reading"]);
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await files.getByText("Reading", { exact: true }).click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl"))).toBe(readingUrl);
   sections[0].name = "Updated section";
   requests.length = 0;
   await page.keyboard.press("Control+r");
