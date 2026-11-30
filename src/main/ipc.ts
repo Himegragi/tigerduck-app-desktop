@@ -14,7 +14,7 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
-import { assignmentError } from "./assignments/assignment-http";
+import { assignmentError, AssignmentRequestError } from "./assignments/assignment-http";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -49,6 +49,7 @@ import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
+import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -83,6 +84,7 @@ export function registerDesktopIpc(
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
+  const downloads = new CourseDownloads(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
@@ -661,18 +663,36 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
   }
+  windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+    const [semester, courseNo, url] = args;
+    const session = school.getSession();
+    const id = await moodleCourseId([semester, courseNo]);
+    if (!session || !id || args.length !== 3 || typeof url !== "string" || school.getSession() !== session)
+      throw new Error("Invalid material request");
+    await downloads.open(session.studentId, id, url, async () => {
+      const connection = session.connection ?? await school.renewSession(session);
+      if (!connection || school.getSession() !== session) throw new Error("Session expired");
+      return connection.moodleToken.wstoken;
+    }, () => school.getSession() === session);
+  });
   windows.handle(IPC_CHANNELS.getCourseMaterials, async args => {
     const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    const catalog = downloads.catalog(session.studentId, id);
     try {
-      const id = await moodleCourseId(args);
-      if (!session || school.getSession() !== session) return { error: "session-expired" };
-      if (!id) return { error: "unavailable" };
       const connection = session.connection ?? await school.renewSession(session);
-      if (!connection || school.getSession() !== session) return { error: "session-expired" };
+      if (!connection) throw new AssignmentRequestError("session-expired");
+      if (school.getSession() !== session) return { error: "session-expired" };
       const sections = await courseMaterials(id, connection.moodleToken.wstoken, endpoints.school);
+      if (school.getSession() !== session) return { error: "session-expired" };
+      await catalog.write(sections);
       return school.getSession() === session ? { sections } : { error: "session-expired" };
     } catch (error) {
-      return { error: assignmentError(error) };
+      const cached = await catalog.read();
+      if (school.getSession() !== session) return { error: "session-expired" };
+      return { error: assignmentError(error), ...(cached && { sections: cached.data }) };
     }
   });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {

@@ -81,6 +81,7 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  openCourseFile: "timetable:open-course-file",
   getCourseMaterials: "timetable:get-course-materials",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
@@ -191,7 +192,8 @@ export interface DesktopApi {
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
-  getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
+  openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[]; error?: AssignmentError } | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;

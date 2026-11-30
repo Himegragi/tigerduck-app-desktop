@@ -74,7 +74,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (target === "materials") {
         const result = await window.tigerDuck.getCourseMaterials(semester, courseNo);
         if ("sections" in result) setSections(result.sections);
-        else error = result.error;
+        error = result.error;
       } else {
         const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if ("items" in result) setAssignments(result.items);
@@ -115,7 +115,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           "session-expired": messages.error_session_expired,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "materials" ? <CourseMaterials sections={sections} semester={semester} courseNo={courseNo} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>

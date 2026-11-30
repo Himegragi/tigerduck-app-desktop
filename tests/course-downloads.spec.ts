@@ -1,0 +1,109 @@
+import { readFile, stat } from "node:fs/promises";
+import { basename } from "node:path";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { signOutInSettings } from "./fixtures/settings";
+import { withDesktop } from "./fixtures/electron";
+import { fakeStudentId } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({
+  systemLanguages: ["en-US"],
+  desktop: async ({ desktopOptions }, use, info) => {
+    await withDesktop(use, info, { ...desktopOptions, testKeystore: "unavailable" });
+  },
+});
+
+test("downloaded materials open offline, scripts are revealed, and sign-out removes the files", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const otherId = "B00015991";
+  const options = {
+    term: "1142", courseNo: "CS200001", studentIds: [fakeStudentId, otherId],
+    extraCourses: [{ courseName: "Algorithms", courseNo: "CS100001", node: "T1", room: "TR-101" }],
+  };
+  let roster = fakeTimetable("Networks", options);
+  const moodle = fakeAssignmentSchool();
+  const names = ["notes.pdf", "setup.CMD", "install.sh"];
+  const contents = names.map(filename => ({
+    type: "file", filename, fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/" + filename,
+  }));
+  const downloads: string[] = [];
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      downloads.push(url.pathname);
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const form = new URLSearchParams(Buffer.concat(chunks).toString());
+      if (url.searchParams.has("token") || request.method !== "POST" || form.get("token") !== "fixture-webservice-token")
+        return response.writeHead(403).end();
+      return response.end("course bytes");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+        { id: 2, instance: 2, name: "Handout", modname: "resource", contents: contents.slice(0, 1) },
+        { id: 3, instance: 3, name: "Lab", modname: "folder", contents: contents.slice(1) },
+      ] }]));
+    }
+    return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    const actions: string[] = [];
+    Reflect.set(shell, "materialActions", actions);
+    shell.openPath = async path => { actions.push("open " + path); return ""; };
+    shell.showItemInFolder = path => { actions.push("show " + path); };
+  });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 3" }).click();
+  const actions = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "materialActions") as string[]);
+  const paths = [];
+  for (const [index, label] of ["Handout", ...names.slice(1)].entries()) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect.poll(actions).toHaveLength(index + 1);
+    const action = (await actions())[index];
+    expect(action.slice(0, 5)).toBe(index === 0 ? "open " : "show ");
+    const path = action.slice(5);
+    expect(basename(path)).toBe(names[index]);
+    expect(await readFile(path, "utf8")).toBe("course bytes");
+    paths.push(path);
+  }
+  const online = schoolHandler.respond;
+  schoolHandler.respond = request => request.socket.destroy();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 3" }).click();
+  await page.getByRole("button", { name: "Handout" }).click();
+  await expect.poll(actions).toHaveLength(4);
+  expect((await actions())[3]).toBe("open " + paths[0]);
+  expect(downloads).toHaveLength(3);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  schoolHandler.respond = online;
+  async function openHandout(course: RegExp, count: number) {
+    await page.getByRole("button", { name: course }).first().click();
+    await page.getByRole("button", { name: "Materials 3" }).click();
+    await page.getByRole("button", { name: "Handout" }).click();
+    await expect.poll(actions).toHaveLength(count);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    return (await actions())[count - 1].slice(5);
+  }
+  const secondCourse = await openHandout(/^Algorithms/, 5);
+  expect(secondCourse).not.toBe(paths[0]);
+  paths.push(secondCourse);
+  roster = fakeTimetable("Networks", { ...options, selectionCookie: "selection=renewed" });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in again" }).click();
+  await expect(await signInToSchool(page, { studentId: otherId })).toHaveCount(0);
+  for (const path of paths) await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  const secondAccount = await openHandout(/^Networks/, 6);
+  expect(secondAccount).not.toBe(paths[0]);
+  await signOutInSettings(desktop, page);
+  await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");
+});
