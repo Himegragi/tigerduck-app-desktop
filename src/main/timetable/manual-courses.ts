@@ -82,7 +82,7 @@ export class ManualCourses {
   constructor(private readonly cache: LocalCache<SavedCourses>, private readonly client: TigerSyncClient,
     private readonly session: () => SchoolSession | undefined) {}
 
-  private update(edit: (saved: SavedCourses | undefined) => SavedCourses | undefined) {
+  private update(edit: (saved: SavedCourses | undefined, previousUpdatedAt?: string) => SavedCourses | undefined) {
     return this.cache.update((saved, previousUpdatedAt) => {
       // Any write replaces the snapshot clock, including edits in another semester.
       if (saved) for (const courses of Object.values(saved.terms)) {
@@ -90,7 +90,7 @@ export class ManualCourses {
           if (course.addedAt === undefined) course.addedAt = previousUpdatedAt;
         }
       }
-      return edit(saved);
+      return edit(saved, previousUpdatedAt);
     });
   }
 
@@ -228,8 +228,9 @@ export class ManualCourses {
   async reconcileRoster(session: SchoolSession, isCurrent: () => boolean,
     contains: (semester: string, number: string) => boolean,
     previouslyKnown: (semester: string, number: string) => boolean,
-    tombstone: (semester: string, number: string) => unknown) {
-    await this.update(saved => {
+    tombstone: (semester: string, number: string) => unknown,
+    previouslyHiddenAt: (semester: string, number: string) => string | undefined) {
+    await this.update((saved, manualUpdatedAt) => {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       for (const [semester, courses] of Object.entries(saved.terms)) {
         saved.terms[semester] = courses.filter(course => {
@@ -246,8 +247,16 @@ export class ManualCourses {
         for (const [number, deletion] of Object.entries(rows)) {
           if (deletion.pendingAt || deletion.acknowledged === false) continue;
           const kind = tombstone(semester, number);
-          if (deletion.acknowledged === undefined && (kind === "hide" || kind === "remove") &&
-              (!deletion.kind || deletion.kind === kind)) deletion.acknowledged = true;
+          if (deletion.acknowledged === undefined) {
+            const hiddenAt = previouslyHiddenAt(semester, number);
+            // Older profiles only recorded the manual cache write time. An earlier
+            // roster cannot confirm a hide that may have been made afterwards.
+            const observedHide = deletion.kind === "hide" && hiddenAt && manualUpdatedAt &&
+              Date.parse(hiddenAt) >= Date.parse(manualUpdatedAt);
+            if (observedHide || ((kind === "hide" || kind === "remove") && (!deletion.kind || deletion.kind === kind))) {
+              deletion.acknowledged = true;
+            }
+          }
           if (deletion.acknowledged && contains(semester, number) && kind !== "hide" && kind !== "reset") {
             delete rows[number];
           }
