@@ -129,7 +129,7 @@ export function registerDesktopIpc(
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, assignmentMarkSync);
+    assignmentPersonalMarks, manualCourses, assignmentMarkSync);
   registerSignOutCheckIpc(windows, signOutCheck);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
@@ -716,7 +716,10 @@ export function registerDesktopIpc(
     const listedBySchool = schoolTable.data.courses.some(course => course.courseNo === number);
     await courseOverrides.update(session, isCurrent, courses => {
       const course = courses[courseOverrideKey(semester, number)];
-      if (course) delete course.ignoreAssignments;
+      if (course) {
+        delete course.ignoreAssignments;
+        delete course.ignoreAssignmentsPendingAt;
+      }
     });
     await manualCourses.hide(session, semester, number, listedBySchool, sync);
     if (!isCurrent()) throw new Error("School session changed");

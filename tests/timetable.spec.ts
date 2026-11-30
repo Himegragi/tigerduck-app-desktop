@@ -1469,8 +1469,10 @@ test("reassigning a known Moodle course restores its Moodle color offline", asyn
   }, testInfo, options);
 });
 
-for (const enabled of [true, false]) {
-  test(`manually added courses ${enabled ? "round trip through TigerSync" : "stay local with All courses off"}`, async ({
+for (const scenario of ["round trip through TigerSync", "stay local with All courses off", "follow remote deletion", "toggle off after upload",
+  "survive a pull while the upload is pending"]) {
+  const enabled = scenario !== "stay local with All courses off";
+  test(`manually added courses ${scenario}`, async ({
     page, desktop, schoolHandler, backendHandler, desktopOptions,
   }, testInfo) => {
     schoolHandler.respond = fakeTimetable("School course");
@@ -1478,6 +1480,9 @@ for (const enabled of [true, false]) {
     const key = `client:${semester}:${number}`;
     const uploads: Record<string, unknown>[] = [];
     let serverCourses: unknown[] = [];
+    let revision = 1;
+    let rejectAdd = scenario === "survive a pull while the upload is pending";
+    const removes: string[] = [];
     let revisions = 0;
     let allCourses = true;
     backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
@@ -1488,11 +1493,19 @@ for (const enabled of [true, false]) {
         { Semester: semester, CourseNo: number, CourseName: "Calculus", Node: "T3", ClassRoomNo: "IB-202",
           CourseTeacher: "John Wang", CreditPoint: "3" },
       ] });
-      if (path === "/v4/sync/full") return reply({ current_revision: 1, courses: serverCourses,
+      if (request.method === "DELETE") {
+        removes.push(new URL(request.url!, "http://localhost").searchParams.get("kind") ?? "");
+        serverCourses = [];
+        revision++;
+        return response.writeHead(204).end();
+      }
+      if (path === "/v4/sync") return reply({ returned_until_revision: revision, has_more: false,
+        changes: [{ entity_type: "course", operation: "delete" }] });
+      if (path === "/v4/sync/full") return reply({ current_revision: revision, courses: serverCourses,
         course_overrides: [], assignments: [], assignment_overrides: [] });
       if (path === "/v4/sync/revision") {
         revisions++;
-        return reply({ revision: 1 });
+        return reply({ revision });
       }
       if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
         const chunks: Buffer[] = [];
@@ -1503,6 +1516,7 @@ for (const enabled of [true, false]) {
           return reply({});
         }
         uploads.push(body);
+        if (rejectAdd && body.adds?.[0]?.course_key === key) return response.writeHead(503).end();
         if (body.adds?.[0]?.course_key === key) serverCourses = body.courses.map((row: object) =>
           ({ ...row, source: "user_added", enrollment_status: "enrolled" }));
         return reply({ accepted_keys: [key], adds: [{ course_key: key, applied: true }] });
@@ -1521,6 +1535,18 @@ for (const enabled of [true, false]) {
     const course = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Calculus/ });
     await course.click();
     await expect(course).toHaveAttribute("aria-pressed", "true");
+    if (scenario === "toggle off after upload") {
+      await expect.poll(() => serverCourses.length).toBe(1);
+      await course.click();
+      await expect(course).toHaveAttribute("aria-pressed", "false");
+      await expect.poll(() => removes).toEqual(["remove"]);
+      await page.keyboard.press("Escape");
+      const before = revisions;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => revisions).toBeGreaterThan(before);
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toHaveCount(0);
+      return;
+    }
     await page.keyboard.press("Escape");
     await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
     if (!enabled) {
@@ -1528,6 +1554,7 @@ for (const enabled of [true, false]) {
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
       await expect.poll(() => revisions).toBeGreaterThan(before);
       expect(JSON.stringify(uploads)).not.toContain(number);
+      expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
       return;
     }
     await expect.poll(() => uploads).toContainEqual({
@@ -1535,11 +1562,30 @@ for (const enabled of [true, false]) {
         schedule_json: { "2": ["3"] }, classroom_map: { "2-3": "IB-202" }, instructors: ["John Wang"], credits: 3 })],
       adds: [{ course_key: key, age_ms: expect.any(Number) }],
     });
+    if (rejectAdd) {
+      expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
+      revision++;
+      rejectAdd = false;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => serverCourses.length).toBe(1);
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
+      return;
+    }
+    if (scenario === "follow remote deletion") {
+      serverCourses = [];
+      revision++;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toHaveCount(0);
+      return;
+    }
     await desktop.close();
     await withDesktop(async other => {
       const next = await other.firstWindow();
       await signIn(next);
       await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+      await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("John Wang");
+      await expect(next.getByText("123-2 · 2 courses · 5.5 credits", { exact: true })).toBeVisible();
     }, testInfo, { ...desktopOptions, profileName: "second-device" });
   });
 }
@@ -1595,6 +1641,42 @@ for (const enabled of [true, false]) {
     if (enabled) {
       await expect.poll(() => deletes).toEqual([expect.stringMatching(
         new RegExp(`^/v4/sync/courses/client:${semester}:${courseNo}\\?age_ms=\\d+&kind=hide$`))]);
-    } else expect(deletes).toEqual([]);
+    } else {
+      expect(deletes).toEqual([]);
+      const settings = await signOutInSettings(desktop, page);
+      const alert = settings.getByRole("alertdialog", { name: "Sign out", exact: true });
+      await expect(alert).toHaveAccessibleDescription("Data not synced with TigerSync will be deleted.");
+      await alert.getByRole("button", { name: "Cancel" }).click();
+      await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
+      await expect(course).toHaveCount(0);
+    }
   });
 }
+
+
+test("deleting a course with a pending ignore preserves other overrides across saves and relaunch", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "IB-102" },
+    { courseNo: "CS4567890", courseName: "Algebra", node: "W1", room: "IB-103" },
+  ] });
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
+    await page.evaluate(async ({ semester, courseNo }) => {
+      const api = window.tigerDuck;
+      await api.saveCourseOverride(semester, "CS3456789", { name: "My Logic", color: "#da5514" });
+      await api.saveCourseOverride(semester, courseNo, { ignoreAssignments: true });
+      await api.deleteCourse(semester, courseNo);
+      await api.saveCourseOverride(semester, "CS4567890", { name: "My Algebra" });
+    }, { semester, courseNo });
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^My Logic/ })).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+  }, testInfo, options);
+});

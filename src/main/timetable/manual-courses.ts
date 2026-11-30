@@ -9,11 +9,13 @@ import { isCourse } from "./timetable-cache";
 interface ManualCourse extends TimetableCourse {
   // null for a settled or local-only edit. Older caches use the snapshot timestamp.
   addedAt?: string | null;
+  acknowledged?: boolean;
 }
 
 interface CourseDeletion {
   kind?: "hide" | "remove";
   pendingAt?: string;
+  acknowledged?: boolean;
 }
 
 interface SavedCourses {
@@ -27,10 +29,11 @@ export function isSavedCourses(value: unknown): value is SavedCourses {
     (value.hidden === undefined || (isRecord(value.hidden) &&
       Object.entries(value.hidden).every(([term, rows]) => isSemester(term) && isRecord(rows) &&
         Object.entries(rows).every(([number, edit]) => courseNumberPattern.test(number) && isRecord(edit) &&
+          (edit.acknowledged === undefined || typeof edit.acknowledged === "boolean") &&
           (edit.kind === undefined || edit.kind === "hide" || edit.kind === "remove") &&
           (edit.pendingAt === undefined || (typeof edit.pendingAt === "string" && Number.isFinite(Date.parse(edit.pendingAt)))))))) &&
     Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(row =>
-      isCourse(row) && (!("addedAt" in row) || row.addedAt === null ||
+      isCourse(row) && (!("acknowledged" in row) || typeof row.acknowledged === "boolean") && (!("addedAt" in row) || row.addedAt === null ||
         (typeof row.addedAt === "string" && Number.isFinite(Date.parse(row.addedAt))))));
 }
 
@@ -107,9 +110,16 @@ export class ManualCourses {
     const owner = accountCacheKey(session.studentId);
     await this.cache.update(previous => {
       if (session !== this.session()) throw new Error("School session changed");
-      const saved = previous?.owner === owner ? previous : { owner, terms: {} };
+      const saved: SavedCourses = previous?.owner === owner ? previous : { owner, terms: {} };
       const courses = saved.terms[semester] ??= [];
       if (!added) {
+        const removed = courses.find(row => row.courseNo === number);
+        if (!removed) return;
+        // A pending upload may already have reached the server.
+        if (removed.acknowledged !== false || removed.addedAt !== null) {
+          const hidden = (saved.hidden ??= {})[semester] ??= {};
+          hidden[number] = { kind: "remove", pendingAt: sync ? new Date().toISOString() : undefined };
+        }
         saved.terms[semester] = courses.filter(row => row.courseNo !== number);
         return saved;
       }
@@ -117,7 +127,7 @@ export class ManualCourses {
       if (courses.some(row => row.courseNo === number)) return;
       const { courseNo, schoolName, meetings, enrollment } = course;
       courses.push({ courseNo, schoolName, meetings, enrollment, instructor: course.instructor,
-        addedAt: sync ? new Date().toISOString() : null });
+        acknowledged: false, addedAt: sync ? new Date().toISOString() : null });
       return saved;
     });
   }
@@ -150,6 +160,7 @@ export class ManualCourses {
       const hidden = saved.hidden?.[semester];
       if (hidden?.[number]?.pendingAt !== at) return;
       delete hidden[number].pendingAt;
+      hidden[number].acknowledged = true;
       return saved;
     });
   }
@@ -167,8 +178,43 @@ export class ManualCourses {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       const course = saved.terms[semester]?.find(row => row.courseNo === number);
       if (!course || (course.addedAt !== undefined && course.addedAt !== addedAt)) return;
-      if (applied) course.addedAt = null;
-      else saved.terms[semester] = saved.terms[semester].filter(row => row !== course);
+      if (applied) {
+        course.addedAt = null;
+        course.acknowledged = true;
+      } else saved.terms[semester] = saved.terms[semester].filter(row => row !== course);
+      return saved;
+    });
+  }
+
+  async signOutState(session: SchoolSession) {
+    const saved = (await this.cache.read())?.data;
+    if (saved?.owner !== accountCacheKey(session.studentId) || session !== this.session()) {
+      return { held: false, unsent: false };
+    }
+    const additions = Object.values(saved.terms).flat();
+    const deletions = Object.values(saved.hidden ?? {}).flatMap(rows => Object.values(rows));
+    return {
+      held: additions.length > 0 || deletions.length > 0,
+      unsent: additions.some(row => !row.acknowledged) || deletions.some(row => !row.acknowledged),
+    };
+  }
+
+  async reconcileRoster(session: SchoolSession, isCurrent: () => boolean,
+    contains: (semester: string, number: string) => boolean,
+    previouslyKnown: (semester: string, number: string) => boolean) {
+    await this.cache.update(saved => {
+      if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
+      for (const [semester, courses] of Object.entries(saved.terms)) {
+        saved.terms[semester] = courses.filter(course => {
+          if (course.addedAt !== null || course.acknowledged === false) return true;
+          if (contains(semester, course.courseNo)) {
+            course.acknowledged = true;
+            return true;
+          }
+          // Old caches used null for both local-only and uploaded additions.
+          return !course.acknowledged && !previouslyKnown(semester, course.courseNo);
+        });
+      }
       return saved;
     });
   }
@@ -184,8 +230,9 @@ export class ManualCourses {
     for (const addition of additions) {
       const existing = courses.get(addition.courseNo);
       if (!existing) courses.set(addition.courseNo, addition);
-      else if (!existing.enrollment && addition.enrollment) {
-        courses.set(addition.courseNo, { ...existing, enrollment: addition.enrollment });
+      else if (existing.enrollment?.enrolledCount === undefined && addition.enrollment) {
+        courses.set(addition.courseNo, { ...existing, enrollment: { ...addition.enrollment,
+          credits: existing.enrollment?.credits ?? addition.enrollment.credits } });
       }
     }
     for (const number of Object.keys(hidden ?? {})) courses.delete(number);

@@ -104,7 +104,11 @@ function parseRoster(rows: unknown[], tombstones: unknown[]) {
         return [{ weekday, period, room: typeof room === "string" ? room : typeof row.classroom === "string" ? row.classroom : "" }];
       });
     });
-    roster.courses.push({ courseNo, schoolName, meetings });
+    const instructor = Array.isArray(row.instructors)
+      ? row.instructors.filter((name): name is string => typeof name === "string" && !!name.trim()).join(", ") : "";
+    const enrollment = typeof row.credits === "number" && Number.isFinite(row.credits)
+      ? { dimension: "", allYear: "", requireOption: "", credits: row.credits } : undefined;
+    roster.courses.push({ courseNo, schoolName, meetings, instructor: instructor || undefined, enrollment });
   }
 
   for (const row of tombstones) {
@@ -379,6 +383,14 @@ export class CourseSync {
         }
       });
       checkSyncAccount(account);
+      if (roster) {
+        const deletedKeys = new Set((snapshot.course_tombstones ?? []).filter(isRecord).map(rowKey));
+        await this.manual.reconcileRoster(session, isCurrent,
+          (term, number) => terms[term]?.courses.some(course => course.courseNo === number) ?? false,
+          (term, number) => deletedKeys.has(courseOverrideKey(term, number)) ||
+            (previous?.terms[term]?.courses.some(course => course.courseNo === number) ?? false));
+        checkSyncAccount(account);
+      }
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
       await this.progress.write({
         owner, revision: answer?.keepLocal ? undefined : revision, courseIgnoresRead: true,
@@ -417,7 +429,7 @@ export class CourseSync {
       for (const { semester, course, addedAt } of await this.manual.pending(session)) {
         const key = courseOverrideKey(semester, course.courseNo);
         const row = { ...courseUpload(semester, course), instructors: course.instructor ? [course.instructor] : [],
-          credits: course.enrollment?.credits || undefined };
+          credits: course.enrollment?.credits };
         const reply = await this.client.request(account, "/sync/courses/upload", {
           method: "POST", body: () => ({ courses: [row], adds: [{ course_key: key, age_ms: editAge(addedAt) }] }),
         });

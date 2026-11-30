@@ -4,6 +4,7 @@ import { syncEnabled, type TigerSyncCategory } from "../shared/tigersync";
 import type { AssignmentPersonalMarkStore } from "./assignments/assignment-personal-marks";
 import type { DesktopWindows } from "./desktop-windows";
 import type { SchoolLogin } from "./school/school-login";
+import type { ManualCourses } from "./timetable/manual-courses";
 import type { LocalCourseOverrides } from "./timetable/course-overrides";
 import type { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import type { CourseSync } from "./tigersync/courses";
@@ -11,6 +12,7 @@ import type { TigerSyncSettings } from "./tigersync/settings";
 
 /** Which kinds of personal data this device holds for the signed-in student. Mac: `SignOutData`. */
 export interface HeldSignOutData {
+  courses: boolean;
   courseNames: boolean;
   courseColors: boolean;
   assignmentMarks: boolean;
@@ -57,6 +59,7 @@ function keptCategories(state: SignOutSyncState) {
 /** Each kind of data, whether it is held, and every category TigerSync needs to keep it. */
 function categoriesNeeded(held: HeldSignOutData): Array<[boolean, TigerSyncCategory[]]> {
   return [
+    [held.courses, ["sync_courses"]],
     [held.courseNames, ["sync_course_names"]],
     [held.courseColors, ["sync_course_colors"]],
     [held.assignmentMarks, ["sync_assignments"]],
@@ -77,6 +80,7 @@ export class SignOutCheck {
     private readonly overrides: LocalCourseOverrides,
     private readonly courseSync: CourseSync,
     private readonly marks: AssignmentPersonalMarkStore,
+    private readonly manual: ManualCourses,
     private readonly markSync: AssignmentMarkSync,
   ) {}
 
@@ -108,11 +112,12 @@ export class SignOutCheck {
     if (!session) return undefined;
     const isCurrent = () => this.school.getSession() === session;
     try {
-      const [{ value: preferences, reenabled }, courses, coursesSynced, markState] = await Promise.all([
+      const [{ value: preferences, reenabled }, courses, coursesSynced, markState, manual] = await Promise.all([
         this.settings.read(session.studentId, isCurrent),
         this.overrides.read(),
         this.courseSync.syncedOnce(session, isCurrent),
         this.marks.readState(session.studentId, isCurrent),
+        this.manual.signOutState(session),
       ]);
       if (!isCurrent()) return undefined;
       const switchedOn = categories.filter((category) => syncEnabled(preferences, category));
@@ -121,6 +126,7 @@ export class SignOutCheck {
       // An edit in a category TigerSync does not sync is never sent, so it counts only as held data.
       const unsent = (category: TigerSyncCategory, edits: boolean) => edits && switchedOn.includes(category);
       return [{
+        courses: manual.held,
         courseNames: names.some(({ value }) => value),
         courseColors: colors.some(({ value }) => value),
         assignmentMarks: Object.keys(markState.marks).length > 0,
@@ -133,7 +139,7 @@ export class SignOutCheck {
           ...this.courseSync.conflict(session)?.categories ?? [],
           ...this.markSync.conflict(session) ? ["sync_assignments" as const] : [],
         ],
-        unsent: unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
+        unsent: manual.unsent || unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
           unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
           unsent("sync_course_colors", colors.some(({ synced }) => !synced)) ||
           unsent("sync_assignments", Object.keys(markState.pending).length > 0),

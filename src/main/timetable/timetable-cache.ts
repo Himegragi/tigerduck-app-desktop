@@ -25,7 +25,8 @@ export function isCourse(value: unknown): value is TimetableCourse {
 function isEnrollment(value: unknown) {
   return isRecord(value) && typeof value.dimension === "string" &&
     typeof value.allYear === "string" && typeof value.requireOption === "string" &&
-    Number.isFinite(value.credits) && Number.isFinite(value.enrolledCount) && Number.isFinite(value.maxCount);
+    Number.isFinite(value.credits) && ((value.enrolledCount === undefined && value.maxCount === undefined) ||
+      (Number.isFinite(value.enrolledCount) && Number.isFinite(value.maxCount)));
 }
 
 function isTimetable(value: unknown): value is Timetable {

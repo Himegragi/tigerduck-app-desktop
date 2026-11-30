@@ -37,8 +37,8 @@ export interface CourseEnrollment {
   allYear: string;
   requireOption: string;
   credits: number;
-  enrolledCount: number;
-  maxCount: number;
+  enrolledCount?: number;
+  maxCount?: number;
 }
 
 export interface CatalogCourse extends TimetableCourse {

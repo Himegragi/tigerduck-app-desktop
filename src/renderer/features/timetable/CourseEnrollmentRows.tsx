@@ -15,7 +15,8 @@ export function CourseEnrollmentRows({ enrollment }: { enrollment: CourseEnrollm
     [messages.course_detail_duration_label, duration],
     [messages.course_detail_require_option_label, courseType],
     [messages.course_detail_credits_label, enrollment.credits.toLocaleString(locale, { maximumFractionDigits: 2 })],
-    [messages.course_detail_enrollment_label, `${enrollment.enrolledCount} / ${enrollment.maxCount}`],
+    [messages.course_detail_enrollment_label, enrollment.enrolledCount === undefined ? undefined :
+      `${enrollment.enrolledCount} / ${enrollment.maxCount}`],
   ];
   return (
     <dl className="course-enrollment">
