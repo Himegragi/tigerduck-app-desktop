@@ -4,6 +4,8 @@ import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, Messag
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
+import type { CourseMember } from "../../../shared/course-members";
+import { MemberProfileView } from "./MemberProfileView";
 import { MoodleMemberList } from "./MoodleMemberList";
 import { useMoodlePage } from "./useMoodlePage";
 import { CourseMaterials } from "./CourseMaterials";
@@ -24,12 +26,14 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onLogin: () => void;
 }) {
   const { messages, locale } = useLocalization();
-  type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "announcements" | "article" | "forums" | "discussions" | "posts";
+  type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "profile" | "announcements" | "article" | "forums" | "discussions" | "posts";
   const [page, setPage] = useState<Page>();
   const [available, setAvailable] = useState(false);
   const [ready, setReady] = useState(false);
   const [expired, setExpired] = useState(false);
   const [cached, setCached] = useState<CourseMoodleAssignment[]>([]);
+  const [member, setMember] = useState<CourseMember>();
+  const memberOrigin = useRef<HTMLButtonElement>(null);
   const [forum, setForum] = useState<CourseForum>();
   const [discussion, setDiscussion] = useState<ForumDiscussion>();
   const discussionOrigin = useRef<HTMLButtonElement>(null);
@@ -80,6 +84,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials");
   const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades");
   const membersPage = useMoodlePage(reads.members, ready, overview || page === "members", 1_800_000);
+  const readProfile = useCallback(() => api.getMemberProfile(semester, courseNo, member!.id), [api, semester, courseNo, member]);
+  const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000);
+  const profile = profilePage.data;
   const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
   const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums");
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
@@ -111,7 +118,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const announcement = announcements?.find(item => item.id === articleId);
   const newsCount = newsCountPage.data;
   const summary = summaryPage.data;
-  const pages = { assignments: assignmentsPage, materials: materialsPage, members: membersPage,
+  const pages = { assignments: assignmentsPage, materials: materialsPage, members: membersPage, profile: profilePage,
     forums: forumsPage, grades: gradesPage, discussions, posts, announcements: newsPage, article: newsPage };
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
@@ -149,6 +156,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       void pendingView.current.then(() => forumsPage.refresh());
       setPage("discussions");
       requestAnimationFrame(() => discussionOrigin.current?.focus());
+    } else if (page === "profile") {
+      setPage("members");
+      requestAnimationFrame(() => memberOrigin.current?.focus());
     } else if (page === "article") {
       setPage("announcements");
       requestAnimationFrame(() => articleOrigin.current?.focus());
@@ -192,7 +202,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <h2 id="course-detail-title">{{ syllabus: messages.course_detail_syllabus, assignments: messages.course_detail_assignments_label,
           materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
           grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
-          forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page]}</h2>
+          profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page]}</h2>
         {refreshError === "session-expired" && expiredNotice}
         {refreshError && refreshError !== "session-expired" && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
@@ -201,7 +211,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "materials" && <CourseMaterials sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
-        {page === "members" && members && <MoodleMemberList members={members} />}
+        {page === "members" && members && <MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
+          onSelect={person => { setMember(person); setPage("profile"); }} />}
+        {page === "profile" && profile && member && <MemberProfileView member={member} profile={profile} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "announcements" && <div className="course-assignments">

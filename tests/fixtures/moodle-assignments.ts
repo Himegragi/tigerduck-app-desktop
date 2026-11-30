@@ -21,6 +21,7 @@ export function fakeAssignmentSchool({
   replacementCourseToken = "",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
+  memberCourses = new Map<number, { id: number; fullname: string }[]>(),
   extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
@@ -59,6 +60,7 @@ export function fakeAssignmentSchool({
       case "core_webservice_get_site_info":
         return json({ userid: 42 });
       case "core_enrol_get_users_courses":
+        if (memberCourses.has(Number(fields.get("userid")))) return json(memberCourses.get(Number(fields.get("userid"))));
         if (fields.get("userid") !== "42") break;
         return json([
           course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),

@@ -1,7 +1,7 @@
 import type { CourseMaterialsPage } from "./course-materials";
 import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
 import type { MoodleActivity, MoodleGradeReport } from "./moodle-grades";
-import type { CourseMember } from "./course-members";
+import type { CourseMember, MemberProfile } from "./course-members";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -96,6 +96,7 @@ export const IPC_CHANNELS = {
   getDiscussionPosts: "timetable:get-discussion-posts",
   getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
+  getMemberProfile: "timetable:get-member-profile",
   getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openForumDiscussion: "timetable:open-forum-discussion",
@@ -217,6 +218,7 @@ export interface DesktopApi {
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
+  getMemberProfile(semester: string, courseNo: string, memberId: number): Promise<MoodlePageResult<MemberProfile>>;
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;

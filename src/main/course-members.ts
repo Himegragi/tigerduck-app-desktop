@@ -55,3 +55,28 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
     return collator.compare(a.name, b.name) || a.id - b.id;
   });
 }
+
+export async function fetchMemberProfile(client: AssignmentMoodleClient, courseId: number, memberId?: number) {
+  if (memberId === undefined) throw new AssignmentRequestError();
+  const enrolled = await client.call("core_enrol_get_enrolled_users", {
+    courseid: String(courseId), "options[0][name]": "userfields",
+    "options[0][value]": "id,email,groups,profileimageurl",
+  });
+  if (!Array.isArray(enrolled)) throw new AssignmentRequestError();
+  const member = record(enrolled.find(user => user.id === memberId));
+  const groups = Array.isArray(member.groups) ? member.groups.map(group => record(group).name)
+    .filter((name): name is string => typeof name === "string") : [];
+  const ownId = record(await client.call("core_webservice_get_site_info")).userid;
+  if (typeof ownId !== "number") throw new AssignmentRequestError();
+  const courses = async () => {
+    if (memberId === ownId) return [];
+    const enrollments = (id: number) => client.call("core_enrol_get_users_courses", { userid: String(id), returnusercount: "0" });
+    const [own, theirs] = await Promise.all([enrollments(ownId), enrollments(memberId)]);
+    if (!Array.isArray(own) || !Array.isArray(theirs)) throw new AssignmentRequestError();
+    const ownIds = new Set(own.map(course => record(course).id));
+    return theirs.filter(course => ownIds.has(course.id) && course.id !== courseId && typeof course.fullname === "string")
+      .map(course => course.fullname as string);
+  };
+  const [common, picture] = await Promise.all([courses(), client.memberPicture(member.profileimageurl)]);
+  return { groups, picture, courses: common, email: typeof member.email === "string" ? member.email : "" };
+}

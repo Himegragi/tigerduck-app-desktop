@@ -5,3 +5,10 @@ export interface CourseMember {
   isMe: boolean;
   role: { shortName: string; name: string; sortOrder: number };
 }
+
+export interface MemberProfile {
+  groups: string[];
+  courses: string[];
+  picture?: string;
+  email: string;
+}
