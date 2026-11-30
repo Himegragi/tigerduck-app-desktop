@@ -1,3 +1,4 @@
+import { dayLabels } from "./TimetableGrid";
 import { useClassroomDisplay } from "./classroom-display";
 import { useEffect, useRef, useState } from "react";
 import { Check, Plus, ListFilter } from "lucide-react";
@@ -9,6 +10,7 @@ import { admits, CatalogFilters, defaultFilters, slots } from "./CatalogFilters"
 
 interface Props {
   timetable: Timetable;
+  allowUndo: boolean;
   onAdd(snapshot: CachedTimetable): void;
 }
 
@@ -31,7 +33,7 @@ function matches(courses: CatalogCourse[], text: string) {
       .some(value => value?.toLowerCase().includes(query)));
 }
 
-function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
+function CatalogDialog({ timetable, onAdd, close, allowUndo }: Props & { close(): void }) {
   const displayRoom = useClassroomDisplay();
   const { messages, locale } = useLocalization();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -42,6 +44,8 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
   const [addedHere, setAddedHere] = useState<string[]>([]);
   const [filters, setFilters] = useState(defaultFilters);
   const [showFilters, setShowFilters] = useState(false);
+  const conflictDialog = useRef<HTMLDialogElement>(null);
+  const [conflictMessage, setConflictMessage] = useState("");
   const [saving, setSaving] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -53,11 +57,19 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
     return () => { active = false; };
   }, [timetable.semester, locale, attempt]);
 
-  async function add(number: string) {
+  async function add(course: CatalogCourse) {
+    const number = course.courseNo;
     setSaving(true);
     try {
       const add = !addedHere.includes(number);
-      onAdd(await window.tigerDuck.setCatalogCourseAdded(timetable.semester, number, add));
+      const result = await window.tigerDuck.setCatalogCourseAdded(timetable.semester, number, add);
+      if ("existing" in result) {
+        setConflictMessage(formatMessage(messages.class_table_conflict_add_failed_message, course.schoolName,
+          messages[dayLabels[result.weekday]], result.period, ...result.existing));
+        conflictDialog.current?.showModal();
+        return;
+      }
+      onAdd(result);
       setAddedHere(current => add ? [...current, number] : current.filter(item => item !== number));
     }
     catch { setFailed(true); }
@@ -85,8 +97,8 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
         {messages.action_retry}</button></p> : !catalog ? <p role="status">{messages.add_course_searching}</p> :
         !found.length ? <p>{query.trim() ? messages.add_course_not_found : messages.add_course_placeholder}</p> :
         found.map(({ course, added, conflicts }) => {
-          return <button key={course.courseNo} className="catalog-result" aria-pressed={added} disabled={(added && !addedHere.includes(course.courseNo)) || saving}
-            onClick={() => void add(course.courseNo)}>
+          return <button key={course.courseNo} className="catalog-result" aria-pressed={added} disabled={(added && (!allowUndo || !addedHere.includes(course.courseNo))) || saving}
+            onClick={() => void add(course)}>
             <span><strong>{course.schoolName}{course.alternateName && course.alternateName !== course.schoolName
               ? ` (${course.alternateName})` : ""}</strong>
               <small>{formatMessage(messages.add_course_result_meta, course.courseNo, course.instructor, course.credits)}</small>
@@ -99,6 +111,12 @@ function CatalogDialog({ timetable, onAdd, close }: Props & { close(): void }) {
           </button>;
         })}
     </section>
+    <dialog ref={conflictDialog} role="alertdialog" className="confirm-alert" aria-labelledby="catalog-conflict-title"
+      onClose={event => event.stopPropagation()}>
+      <h2 id="catalog-conflict-title">{messages.class_table_conflict_add_failed_title}</h2>
+      <p>{conflictMessage}</p>
+      <button onClick={() => conflictDialog.current?.close()}>{messages.action_confirm}</button>
+    </dialog>
     <footer><button onClick={close}>{messages.action_close}</button></footer>
   </dialog>;
 }

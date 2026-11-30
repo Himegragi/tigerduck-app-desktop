@@ -11,7 +11,7 @@ import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
-import type { CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
+import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
 import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
@@ -179,7 +179,7 @@ export interface DesktopApi {
   deletesUnsyncedData(): Promise<boolean>;
   getCourseCatalog(semester: string): Promise<CatalogCourse[]>;
   deleteCourse(semester: string, courseNo: string): Promise<void>;
-  setCatalogCourseAdded(semester: string, courseNo: string, added: boolean): Promise<CachedTimetable>;
+  setCatalogCourseAdded(semester: string, courseNo: string, added: boolean): Promise<CachedTimetable | CatalogConflict>;
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
@@ -190,7 +190,7 @@ export interface DesktopApi {
   getImportedTimetables(): Promise<ImportedTimetable[]>;
   takeTimetableLink(): Promise<string | undefined>;
   onTimetableLinkAvailable(listener: () => void): () => void;
-  importTimetable(code: string, nickname: string): Promise<ImportedTimetable>;
+  importTimetable(code: string, nickname: string, replaceId?: string): Promise<ImportedTimetable>;
   renameImportedTimetable(id: string, nickname: string): Promise<string>;
   deleteImportedTimetable(id: string): Promise<void>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;

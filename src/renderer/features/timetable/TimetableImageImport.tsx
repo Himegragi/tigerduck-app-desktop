@@ -1,3 +1,4 @@
+import { formatMessage } from "../../components/SyncConflictAlert";
 import { ScanQrCode } from "lucide-react";
 import jsQR from "jsqr";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -47,8 +48,8 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
   const { messages, locale } = useLocalization();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<SharedTimetable & { code: string }>();
-  const [problem, setProblem] = useState<"own" | "unrelated" | "damaged" | "newer">();
+  const [preview, setPreview] = useState<SharedTimetable & { code: string; existing?: ImportedTimetable }>();
+  const [problem, setProblem] = useState<"lookup" | "own" | "unrelated" | "damaged" | "newer">();
   const [failed, setFailed] = useState(false);
   const [nickname, setNickname] = useState("");
   useEffect(() => {
@@ -68,8 +69,14 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
       const table = typeof source === "string" ? { ...decodeTimetableShare(source), code: source } : await readImage(source);
       if (table.studentId === studentId.toUpperCase()) setProblem("own");
       else {
-        setNickname(table.studentId);
-        setPreview(table);
+        const people = await window.tigerDuck.getImportedTimetables().catch(() => undefined);
+        if (!people) {
+          setProblem("lookup");
+          return;
+        }
+        const existing = table.studentId ? people.find(person => person.studentId === table.studentId) : undefined;
+        setNickname(existing?.nickname ?? table.studentId);
+        setPreview({ ...table, existing });
       }
     } catch (error) {
       setProblem(error instanceof ShareCodeError ? error.reason : "unrelated");
@@ -80,13 +87,14 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
     setBusy(true);
     setFailed(false);
     try {
-      onImport(await window.tigerDuck.importTimetable(preview.code, nickname));
+      onImport(await window.tigerDuck.importTimetable(preview.code, nickname, preview.existing?.id));
       dialog.current?.close();
     } catch {
       setFailed(true);
     } finally { setBusy(false); }
   }
   const problems = {
+    lookup: messages.class_table_import_lookup_failed,
     own: messages.class_table_import_own_code_message, newer: messages.share_code_needs_update_message,
     damaged: messages.class_table_import_invalid_message, unrelated: messages.class_table_import_no_code_message,
   };
@@ -104,9 +112,11 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
     {(preview || problem) && <dialog ref={dialog} className="timetable-import" aria-labelledby="import-title"
       onCancel={event => { if (busy) event.preventDefault(); }}
       onClose={() => { setPreview(undefined); setProblem(undefined); }}>
-      <h2 id="import-title">{problem ? messages.class_table_import_failed : messages.class_table_import}</h2>
+      <h2 id="import-title">{problem ? messages.class_table_import_failed : preview?.existing
+        ? formatMessage(messages.class_table_import_replace_title, preview.existing.nickname) : messages.class_table_import}</h2>
       {problem && <p>{problems[problem]}</p>}
-      {preview && <>
+      {preview?.existing && <p>{messages.class_table_import_replace_message}</p>}
+      {preview && !preview.existing && <>
         <label>{messages.class_table_nickname}<input disabled={busy} value={nickname} onChange={e => setNickname(e.target.value)} /></label>
         <dl>
           {preview.studentId && <><dt>{messages.sign_in_student_id}</dt><dd>{preview.studentId}</dd></>}
@@ -120,7 +130,7 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
       </>}
       {failed && <p role="alert">{messages.class_table_import_lookup_failed}</p>}
       <footer><button disabled={busy} onClick={() => dialog.current?.close()}>{problem ? messages.action_confirm : messages.action_cancel}</button>
-        {preview && <button disabled={busy || !nickname.trim()} onClick={() => void confirm()}>{messages.action_import}</button>}</footer>
+        {preview && <button disabled={busy || !nickname.trim()} onClick={() => void confirm()}>{preview.existing ? messages.action_update : messages.action_import}</button>}</footer>
     </dialog>}
   </>;
 }

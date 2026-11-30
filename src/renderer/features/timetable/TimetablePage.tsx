@@ -213,10 +213,12 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
               }))} onClose={() => setMenu(undefined)} />}
           </div>
         )}
-        {!person && !isHistorical && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} onAdd={setSnapshot} />}
-        {snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
+        {!person && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} allowUndo={!isHistorical}
+          onAdd={updated => isHistorical ? setHistory({ status: "updated", snapshot: updated }) : setSnapshot(updated)} />}
+        {!person && snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
         <TimetableImageImport key={shareLink?.id} picker={imagePicker} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
-          setPeople(current => [...current, entry]);
+          setPeople(current => current.some(person => person.id === entry.id)
+            ? current.map(person => person.id === entry.id ? entry : person) : [...current, entry]);
           setPersonId(entry.id);
           setTermIndex(0);
           setSelection(undefined);

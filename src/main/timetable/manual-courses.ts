@@ -1,4 +1,4 @@
-import type { CatalogCourse, CachedTimetable, TimetableCourse } from "../../shared/timetable";
+import type { CatalogConflict, CatalogCourse, CachedTimetable, TimetableCourse } from "../../shared/timetable";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { SchoolSession } from "../school/school-login";
@@ -100,11 +100,12 @@ export class ManualCourses {
     return [...courses.values()];
   }
 
-  async setAdded(session: SchoolSession, semester: string, number: string, added: boolean, sync: boolean) {
+  async setAdded(session: SchoolSession, semester: string, number: string, added: boolean, sync: boolean, base: TimetableCourse[]) {
     const catalog = this.catalogs.get(session);
     const course = catalog?.courses.get(number);
     if (!course || catalog?.semester !== semester) throw new Error("Unknown catalog course");
     const owner = accountCacheKey(session.studentId);
+    let conflict: CatalogConflict | undefined;
     await this.cache.update(previous => {
       if (session !== this.session()) throw new Error("School session changed");
       const saved = previous?.owner === owner ? previous : { owner, terms: {} };
@@ -113,6 +114,18 @@ export class ManualCourses {
         saved.terms[semester] = courses.filter(row => row.courseNo !== number);
         return saved;
       }
+      const occupied = new Map([...courses, ...base].map(row => [row.courseNo, row]));
+      for (const hidden of Object.keys(saved.hidden?.[semester] ?? {})) occupied.delete(hidden);
+      if (!occupied.has(number)) {
+        for (const { weekday, period } of course.meetings) {
+          const existing = [...occupied.values()].filter(row =>
+            row.meetings.some(meeting => meeting.weekday === weekday && meeting.period === period));
+          if (existing.length >= 2) {
+            conflict = { weekday, period, existing: existing.map(row => row.schoolName) };
+            return;
+          }
+        }
+      }
       if (saved.hidden?.[semester]) delete saved.hidden[semester][number];
       if (courses.some(row => row.courseNo === number)) return;
       const { courseNo, schoolName, meetings, enrollment } = course;
@@ -120,6 +133,7 @@ export class ManualCourses {
         addedAt: sync ? new Date().toISOString() : null });
       return saved;
     });
+    return conflict;
   }
 
   async hide(session: SchoolSession, semester: string, number: string, listedBySchool: boolean, sync: boolean) {

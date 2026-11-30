@@ -41,6 +41,12 @@ export interface CourseEnrollment {
   maxCount: number;
 }
 
+export interface CatalogConflict {
+  weekday: Weekday;
+  period: string;
+  existing: string[];
+}
+
 export interface CatalogCourse extends TimetableCourse {
   instructor: string;
   credits: string;

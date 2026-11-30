@@ -1,5 +1,7 @@
 import { periods, type TimetableCourse, type Weekday } from "../../../shared/timetable";
 
+const periodOrder = Object.keys(periods);
+
 interface Block {
   course: TimetableCourse;
   room: string;
@@ -17,7 +19,8 @@ export function weekdayLanes(courses: TimetableCourse[], day: Weekday, visiblePe
     for (const [index, period] of visiblePeriods.entries()) {
       const room = rooms.get(period);
       if (room === undefined) continue;
-      if (block && block.end === index && Object.hasOwn(periods, period)) {
+      const precedingPeriod = periodOrder[periodOrder.indexOf(period) - 1];
+      if (block && block.end === index && precedingPeriod === visiblePeriods[index - 1]) {
         block.end++;
       } else {
         block = { course, room, start: index, end: index + 1 };
