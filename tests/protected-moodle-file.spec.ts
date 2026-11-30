@@ -11,10 +11,11 @@ test.use({
     withDesktop(use, info, { ...desktopOptions, testKeystore: "available" }),
 });
 
-for (const scenario of ["ordinary path", "declared attachment", "error reply", "expired token"]) {
+for (const scenario of ["ordinary path", "declared attachment", "error reply", "expired token", "compact expired token"]) {
   test("protected Moodle file handles " + scenario, async ({ desktop, page, schoolHandler, backendHandler }) => {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
     const moodle = fakeAssignmentSchool();
+    const expired = scenario.endsWith("expired token");
     let requests = 0;
     let logins = 0;
     const error = { error: "Access denied", errorcode: "accessexception", stacktrace: null, debuginfo: null, reproductionlink: null };
@@ -29,6 +30,7 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
         if (token !== "fixture-webservice-token" || url.searchParams.has("token")) return response.writeHead(403).end();
         requests++;
         response.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (requests === 1 && scenario === "compact expired token") return response.end(JSON.stringify({ errorcode: "invalidtoken" }));
         if (requests === 1 && (scenario === "expired token" || scenario === "error reply"))
           return response.end(JSON.stringify({ ...error, errorcode: scenario === "expired token" ? "invalidtoken" : "accessexception" }));
         if (scenario === "declared attachment") response.setHeader("Content-Disposition", 'attachment; filename="data.json"');
@@ -59,7 +61,7 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
     }
     await expect.poll(opened).toBeTruthy();
     expect(await readFile((await opened())!, "utf8")).toBe(payload);
-    expect(logins - before).toBe(scenario === "expired token" ? 1 : 0);
-    expect(requests).toBe(scenario === "expired token" || scenario === "error reply" ? 2 : 1);
+    expect(logins - before).toBe(expired ? 1 : 0);
+    expect(requests).toBe(expired || scenario === "error reply" ? 2 : 1);
   });
 }

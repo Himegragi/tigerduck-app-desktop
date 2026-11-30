@@ -1,3 +1,4 @@
+import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -149,4 +150,60 @@ test("a damaged news count preserves the last announcements until Moodle confirm
   }
   count = 0;
   expect(await read()).toEqual({ data: [] });
+});
+
+test("opening a newly unread announcement preserves another unread discussion after an offline restart", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let labUnread = 0;
+  let viewed = false;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 2, unreadpostscount: labUnread + 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: "Lab", message: "Lab update", numunread: labUnread },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: 1 },
+      ] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    const entry = page.getByRole("button", { name: /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    labUnread = 1;
+    await entry.click();
+    const lab = page.getByRole("button", { name: /Lab/ });
+    await expect(lab.getByLabel("Unread")).toBeVisible();
+    await lab.click();
+    await expect.poll(() => viewed).toBe(true);
+    schoolHandler.respond = backendHandler.respond = req => req.destroy();
+    await page.keyboard.press("Escape");
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    const entry = page.getByRole("button", { name: /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toBeVisible();
+    const lab = page.getByRole("button", { name: /Lab/ });
+    await expect(lab).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+  }, info, options);
 });

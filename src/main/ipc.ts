@@ -1,3 +1,4 @@
+import { announcementSummary, type AnnouncementSummary } from "../shared/course-announcements";
 import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
 import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
@@ -879,14 +880,15 @@ export function registerDesktopIpc(
       try {
         await markDiscussionViewed(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
         if (key && school.getSession() === session && generation === moodleGeneration && !clearingMoodle) {
-          let unread = 0;
-          await newsPage.update(session.studentId, key, rows => rows?.map(row => {
-            if (row.id !== id) return row;
-            unread = row.unread;
-            return { ...row, unread: 0 };
-          }));
+          let summary: AnnouncementSummary | undefined;
+          await newsPage.update(session.studentId, key, rows => {
+            if (!rows?.some(row => row.id === id)) return;
+            const updated = rows.map(row => row.id === id ? { ...row, unread: 0 } : row);
+            summary = announcementSummary(updated);
+            return updated;
+          });
           if (school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
-            await newsCount.update(session.studentId, key, count => count && { ...count, unread: Math.max(0, count.unread - unread) });
+            await newsCount.update(session.studentId, key, () => summary);
         }
         return;
       } catch (error) {

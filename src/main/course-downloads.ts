@@ -145,6 +145,8 @@ export class CourseDownloads {
         let value;
         try { value = JSON.parse(await readFile(partial, "utf8")); }
         catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+        if (value?.errorcode === "invalidtoken" && Object.keys(value).length === 1)
+          throw new AssignmentRequestError("session-expired");
         if (typeof value?.errorcode === "string" && typeof value.error === "string" &&
             "stacktrace" in value && "debuginfo" in value)
           throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");

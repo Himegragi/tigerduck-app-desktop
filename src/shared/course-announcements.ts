@@ -15,3 +15,7 @@ export interface AnnouncementSummary {
   count: number;
   unread: number;
 }
+
+export function announcementSummary(rows: CourseAnnouncement[]): AnnouncementSummary {
+  return { count: rows.length, unread: rows.reduce((total, row) => total + row.unread, 0) };
+}

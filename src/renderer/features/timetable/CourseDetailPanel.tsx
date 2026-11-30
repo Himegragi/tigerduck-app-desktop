@@ -1,3 +1,4 @@
+import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
@@ -230,8 +231,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           {announcements?.map(item => <button key={item.id} type="button"
             ref={item.id === announcement?.id ? articleOrigin : undefined}
             onClick={() => { setArticleId(item.id); setPage("article");
-              newsPage.updateData(rows => rows.map(row => row.id === item.id ? { ...row, unread: 0 } : row));
-              newsCountPage.updateData(count => count && { ...count, unread: Math.max(0, count.unread - item.unread) });
+              const updated = announcements.map(row => row.id === item.id ? { ...row, unread: 0 } : row);
+              newsPage.updateData(() => updated);
+              newsCountPage.updateData(() => announcementSummary(updated));
               const view = api.markDiscussionViewed(item.id, semester, courseNo);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
