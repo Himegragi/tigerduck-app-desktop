@@ -51,6 +51,8 @@ export function isNewsCount(v: unknown): v is AnnouncementSummary | null {
 export function isNews(v: unknown): v is CourseAnnouncement[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     typeof item.body === "string" && typeof item.author === "string" && typeof item.unread === "number" &&
+    (item.attachments === undefined || Array.isArray(item.attachments) && item.attachments.every(file =>
+      row(file) && typeof file.name === "string" && typeof file.url === "string")) &&
     (item.created === null || typeof item.created === "number"));
 }
 

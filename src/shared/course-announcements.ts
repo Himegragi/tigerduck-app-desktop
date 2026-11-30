@@ -1,4 +1,7 @@
+import type { MoodleFile } from "./course-materials";
+
 export interface CourseAnnouncement {
+  attachments?: MoodleFile[];
   id: number;
   title: string;
   body: string;

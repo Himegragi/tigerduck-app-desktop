@@ -115,8 +115,8 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.courseDownloadsChanged, notify);
   },
   getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
-  openCourseFile: (semester, courseNo, url, cancel = false) =>
-    ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel),
+  openCourseFile: (semester, courseNo, url, cancel = false, source = "materials") =>
+    ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel, source),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
   getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
   getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),

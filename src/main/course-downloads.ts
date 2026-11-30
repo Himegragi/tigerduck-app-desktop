@@ -4,7 +4,7 @@ import { access, mkdir, open, rename, rm } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { CourseDownloadProgress, CourseMaterialSection } from "../shared/course-materials";
+import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
@@ -48,18 +48,18 @@ export class CourseDownloads {
     this.pending.get(JSON.stringify([student, courseKey, url]))?.controller.abort();
   }
 
-  private location(student: string, course: number, url: string, sections: CourseMaterialSection[]) {
-    const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
+  private location(student: string, course: number, file: MoodleFile) {
+    const url = file.url;
     const source = new URL(url);
-    if (!file || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
+    if (source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
     const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
     const path = join(folder, localName(file.name));
     return { source, folder, path };
   }
 
-  async downloaded(student: string, course: number, url: string, sections: CourseMaterialSection[], reveal: boolean, current: () => boolean) {
-    const { path } = this.location(student, course, url, sections);
+  async downloaded(student: string, course: number, file: MoodleFile, reveal: boolean, current: () => boolean) {
+    const { path } = this.location(student, course, file);
     try { await access(path); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
@@ -69,9 +69,10 @@ export class CourseDownloads {
     return true;
   }
 
-  async open(student: string, course: number, courseKey: string, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: () => Promise<string>, current: () => boolean) {
     if (!current()) return;
-    const { source, folder, path } = this.location(student, course, url, sections);
+    const { source, folder, path } = this.location(student, course, file);
+    const url = file.url;
     const key = JSON.stringify([student, courseKey, url]);
     if (this.pending.has(key)) return;
     const controller = new AbortController();

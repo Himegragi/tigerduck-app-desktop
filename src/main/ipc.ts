@@ -698,28 +698,34 @@ export function registerDesktopIpc(
   async function courseFileContext(args: unknown[]) {
     if (clearingMoodle) throw new Error("Clearing Moodle cache");
     const generation = moodleGeneration;
-    const [semester, courseNo, url] = args;
+    const [semester, courseNo, url, source] = args;
     const session = school.getSession();
     const courseKey = moodleCourseKey([semester, courseNo]);
-    if (!session || args.length !== 3 || typeof url !== "string")
+    if (!session)
       throw new Error("Invalid material request");
     const id = await moodleCourseId([semester, courseNo]);
-    if (!id || school.getSession() !== session)
+    if (!id || args.length !== 4 || typeof url !== "string" ||
+        (source !== "materials" && source !== "news") || school.getSession() !== session)
       throw new Error("Invalid material request");
-    const saved = await materials.cacheFor(session.studentId, moodleCourseKey([semester, courseNo]).toLowerCase()).read();
-    return { session, courseKey, id, url, sections: saved?.data ?? [], current: () => school.getSession() === session && generation === moodleGeneration };
+    const key = courseKey.toLowerCase();
+    const files = source === "news"
+      ? (await newsPage.cacheFor(session.studentId, key).read())?.data.flatMap(article => article.attachments ?? [])
+      : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
+    const file = files?.find(item => item.url === url);
+    if (!file) throw new Error("Unknown Moodle file");
+    return { session, courseKey, id, file, current: () => school.getSession() === session && generation === moodleGeneration };
   }
   windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
     if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
-    const { session, id, url, sections, current } = await courseFileContext(args);
-    return downloads.downloaded(session.studentId, id, url, sections, action === "reveal", current);
+    const { session, id, file, current } = await courseFileContext([...args, "materials"]);
+    return downloads.downloaded(session.studentId, id, file, action === "reveal", current);
   });
-  windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, ...extra]) => {
+  windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
-    const args = [semester, courseNo, urlArg];
-    const { session, courseKey, id, url, sections, current } = await courseFileContext(args);
-    if (cancel) return downloads.cancel(session.studentId, courseKey, url);
-    await downloads.open(session.studentId, id, courseKey, url, sections, async () => {
+    const args = [semester, courseNo, urlArg, source];
+    const { session, courseKey, id, file, current } = await courseFileContext(args);
+    if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+    await downloads.open(session.studentId, id, courseKey, file, async () => {
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
@@ -815,10 +821,11 @@ export function registerDesktopIpc(
   moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, "forum", markDiscussionViewed);
   moodlePage(IPC_CHANNELS.getAnnouncementSummary, "news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null);
-  moodlePage(IPC_CHANNELS.getCourseAnnouncements, "news", isNews, async (client, id) => {
+  const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
   });
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     if (clearingMoodle) return { error: "unavailable" };

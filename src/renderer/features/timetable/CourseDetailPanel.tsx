@@ -9,6 +9,7 @@ import { MemberProfileView } from "./MemberProfileView";
 import { MoodleMemberList } from "./MoodleMemberList";
 import { useMoodlePage } from "./useMoodlePage";
 import { CourseMaterials } from "./CourseMaterials";
+import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -25,6 +26,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
   onLogin: () => void;
 }) {
+  const downloads = useCourseDownloads();
   const { messages, locale } = useLocalization();
   type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "profile" | "announcements" | "article" | "forums" | "discussions" | "posts";
   const [page, setPage] = useState<Page>();
@@ -208,7 +210,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           unreachable: messages.error_network_unavailable,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" && <CourseMaterials sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
+        {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
         {page === "members" && members && <MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
@@ -230,6 +232,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           <p>{announcement.author}</p>
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
           <p>{announcement.body}</p>
+          {!!announcement.attachments?.length && <ul className="course-material-list">
+            {announcement.attachments.map(file => <li key={file.url}><CourseFileButton downloads={downloads} semester={semester}
+              courseNo={courseNo} source="news" url={file.url} label={file.name} /></li>)}
+          </ul>}
         </article>}
         {page === "forums" && <div className="course-assignments">{forums.map(item =>
           <button type="button" key={item.id} ref={item.id === forum?.id ? selectedForumEntry : undefined}

@@ -4,6 +4,16 @@ import { syllabusWebsite } from "../shared/course-syllabus";
 import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
 import { isRecord, textContent } from "./timetable/course-selection";
 
+export function moodleFile(value: unknown) {
+  if (!isRecord(value) || typeof value.filename !== "string" || typeof value.fileurl !== "string") return [];
+  const url = URL.parse(value.fileurl);
+  if (!url || !["https:", "http:"].includes(url.protocol)) return [];
+  url.username = url.password = url.hash = "";
+  url.searchParams.delete("token");
+  url.searchParams.delete("wstoken");
+  return [{ name: value.filename, url: url.href }];
+}
+
 function title(value: unknown) {
   return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";
 }
@@ -17,15 +27,7 @@ function material(value: unknown): CourseMaterial[] {
     const url = syllabusWebsite(contents.find(content => content.type === "url")?.fileurl);
     return url ? [{ ...entry, module: "url", url }] : [];
   }
-  const files = contents.flatMap(content => {
-    if (content.type !== "file" || typeof content.filename !== "string" || typeof content.fileurl !== "string") return [];
-    const url = URL.parse(content.fileurl);
-    if (!url || !["https:", "http:"].includes(url.protocol)) return [];
-    url.username = url.password = url.hash = "";
-    url.searchParams.delete("token");
-    url.searchParams.delete("wstoken");
-    return [{ name: content.filename, url: url.href }];
-  });
+  const files = contents.filter(content => content.type === "file").flatMap(moodleFile);
   if (!files.length) return [];
   if (value.modname === "resource") return [{ ...entry, module: "resource", files: files.slice(0, 1) }];
   return value.modname === "folder" ? [{ ...entry, module: "folder", files, folderFiles: files.map(file => file.name) }] : [];

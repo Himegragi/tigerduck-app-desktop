@@ -4,10 +4,15 @@ export interface CourseDownloadProgress {
   percent: number | null;
 }
 
+export interface MoodleFile {
+  name: string;
+  url: string;
+}
+
 export interface CourseMaterial {
   id: number;
   name: string;
-  files?: { name: string; url: string }[];
+  files?: MoodleFile[];
   module?: "resource" | "folder" | "url";
   url?: string;
   folderFiles?: string[];
