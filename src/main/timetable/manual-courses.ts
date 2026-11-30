@@ -82,6 +82,18 @@ export class ManualCourses {
   constructor(private readonly cache: LocalCache<SavedCourses>, private readonly client: TigerSyncClient,
     private readonly session: () => SchoolSession | undefined) {}
 
+  private update(edit: (saved: SavedCourses | undefined) => SavedCourses | undefined) {
+    return this.cache.update((saved, previousUpdatedAt) => {
+      // Any write replaces the snapshot clock, including edits in another semester.
+      if (saved) for (const courses of Object.values(saved.terms)) {
+        for (const course of courses) {
+          if (course.addedAt === undefined) course.addedAt = previousUpdatedAt;
+        }
+      }
+      return edit(saved);
+    });
+  }
+
   async searchCatalog(session: SchoolSession, semester: string, language: "zh" | "en") {
     const account = { studentId: session.studentId, signal: AbortSignal.timeout(15_000),
       isCurrent: () => session === this.session() };
@@ -109,7 +121,7 @@ export class ManualCourses {
     if (!course || catalog?.semester !== semester) throw new Error("Unknown catalog course");
     const owner = accountCacheKey(session.studentId);
     let conflict: CatalogConflict | undefined;
-    await this.cache.update(previous => {
+    await this.update(previous => {
       if (session !== this.session()) throw new Error("School session changed");
       const saved: SavedCourses = previous?.owner === owner ? previous : { owner, terms: {} };
       const courses = saved.terms[semester] ??= [];
@@ -119,7 +131,7 @@ export class ManualCourses {
         // A pending upload may already have reached the server.
         if (removed.acknowledged !== false || removed.addedAt !== null) {
           const hidden = (saved.hidden ??= {})[semester] ??= {};
-          hidden[number] = { kind: "remove", pendingAt: sync ? new Date().toISOString() : undefined };
+          hidden[number] = { kind: "remove", acknowledged: false, pendingAt: sync ? new Date().toISOString() : undefined };
         }
         saved.terms[semester] = courses.filter(row => row.courseNo !== number);
         return saved;
@@ -148,14 +160,14 @@ export class ManualCourses {
 
   async hide(session: SchoolSession, semester: string, number: string, listedBySchool: boolean, sync: boolean) {
     const owner = accountCacheKey(session.studentId);
-    await this.cache.update(previous => {
+    await this.update(previous => {
       if (session !== this.session()) throw new Error("School session changed");
       const saved: SavedCourses = previous?.owner === owner ? previous : { owner, terms: {} };
       const hidden = (saved.hidden ??= {})[semester] ??= {};
       if (Object.hasOwn(hidden, number)) return;
       const manuallyAdded = saved.terms[semester]?.some(row => row.courseNo === number);
       const kind = listedBySchool ? "hide" : manuallyAdded ? "remove" : undefined;
-      hidden[number] = { kind, pendingAt: sync ? new Date().toISOString() : undefined };
+      hidden[number] = { kind, acknowledged: false, pendingAt: sync ? new Date().toISOString() : undefined };
       if (saved.terms[semester]) saved.terms[semester] = saved.terms[semester].filter(row => row.courseNo !== number);
       return saved;
     });
@@ -169,7 +181,7 @@ export class ManualCourses {
   }
 
   async finishDelete(session: SchoolSession, semester: string, number: string, at: string) {
-    await this.cache.update(saved => {
+    await this.update(saved => {
       if (session !== this.session() || saved?.owner !== accountCacheKey(session.studentId)) return;
       const hidden = saved.hidden?.[semester];
       if (hidden?.[number]?.pendingAt !== at) return;
@@ -188,10 +200,10 @@ export class ManualCourses {
 
   async finishAdd(session: SchoolSession, semester: string, number: string, addedAt: string,
     isCurrent: () => boolean, applied: boolean) {
-    await this.cache.update(saved => {
+    await this.update(saved => {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       const course = saved.terms[semester]?.find(row => row.courseNo === number);
-      if (!course || (course.addedAt !== undefined && course.addedAt !== addedAt)) return;
+      if (!course || course.addedAt !== addedAt) return;
       if (applied) {
         course.addedAt = null;
         course.acknowledged = true;
@@ -215,8 +227,9 @@ export class ManualCourses {
 
   async reconcileRoster(session: SchoolSession, isCurrent: () => boolean,
     contains: (semester: string, number: string) => boolean,
-    previouslyKnown: (semester: string, number: string) => boolean) {
-    await this.cache.update(saved => {
+    previouslyKnown: (semester: string, number: string) => boolean,
+    tombstone: (semester: string, number: string) => unknown) {
+    await this.update(saved => {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       for (const [semester, courses] of Object.entries(saved.terms)) {
         saved.terms[semester] = courses.filter(course => {
@@ -228,6 +241,17 @@ export class ManualCourses {
           // Old caches used null for both local-only and uploaded additions.
           return !course.acknowledged && !previouslyKnown(semester, course.courseNo);
         });
+      }
+      for (const [semester, rows] of Object.entries(saved.hidden ?? {})) {
+        for (const [number, deletion] of Object.entries(rows)) {
+          if (deletion.pendingAt || deletion.acknowledged === false) continue;
+          const kind = tombstone(semester, number);
+          if (deletion.acknowledged === undefined && (kind === "hide" || kind === "remove") &&
+              (!deletion.kind || deletion.kind === kind)) deletion.acknowledged = true;
+          if (deletion.acknowledged && contains(semester, number) && kind !== "hide" && kind !== "reset") {
+            delete rows[number];
+          }
+        }
       }
       return saved;
     });

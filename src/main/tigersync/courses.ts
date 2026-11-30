@@ -26,6 +26,7 @@ interface CourseProgress {
   owner: string;
   revision?: number;
   courseIgnoresRead?: true;
+  manualDeletesReconciled?: true;
   terms: Record<string, RemoteTerm>;
   serverRosterFor?: string;
   synced?: TigerSyncCategory[];
@@ -35,6 +36,7 @@ export function isCourseProgress(value: unknown): value is CourseProgress {
   return isRecord(value) && typeof value.owner === "string" && isRecord(value.terms) &&
     (value.revision === undefined || isRevision(value.revision)) &&
     (value.courseIgnoresRead === undefined || value.courseIgnoresRead === true) &&
+    (value.manualDeletesReconciled === undefined || value.manualDeletesReconciled === true) &&
     Object.entries(value.terms).every(([semester, term]) => isRecord(term) &&
       isOwnedTimetable({ owner: value.owner, timetable: { semester, courses: term.courses } }) &&
       Array.isArray(term.hidden) && term.hidden.every((number: unknown) => typeof number === "string") &&
@@ -309,7 +311,8 @@ export class CourseSync {
     checkSyncAccount(account);
     const previous = saved?.owner === owner ? saved : undefined;
     const checked = categories.filter((category) => reenabled.includes(category));
-    const since = previous?.courseIgnoresRead ? previous.revision : undefined;
+    const since = previous?.courseIgnoresRead && (!roster || previous.manualDeletesReconciled)
+      ? previous.revision : undefined;
     const { revision, snapshot } = await this.client.pullForConflict(account, since,
       (change) => change.entity_type === "course" || change.entity_type === "course_override", checked.length > 0);
     checkSyncAccount(account);
@@ -401,16 +404,19 @@ export class CourseSync {
       });
       checkSyncAccount(account);
       if (roster) {
-        const deletedKeys = new Set((snapshot.course_tombstones ?? []).filter(isRecord).map(rowKey));
+        const tombstones = new Map((snapshot.course_tombstones ?? []).filter(isRecord)
+          .map((row: Record<string, unknown>) => [rowKey(row), row.kind] as const));
         await this.manual.reconcileRoster(session, isCurrent,
           (term, number) => terms[term]?.courses.some(course => course.courseNo === number) ?? false,
-          (term, number) => deletedKeys.has(courseOverrideKey(term, number)) ||
-            (previous?.terms[term]?.courses.some(course => course.courseNo === number) ?? false));
+          (term, number) => tombstones.has(courseOverrideKey(term, number)) ||
+            (previous?.terms[term]?.courses.some(course => course.courseNo === number) ?? false),
+          (term, number) => tombstones.get(courseOverrideKey(term, number)));
         checkSyncAccount(account);
       }
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
       await this.progress.write({
         owner, revision: answer?.keepLocal ? undefined : revision, courseIgnoresRead: true,
+        manualDeletesReconciled: roster || previous?.manualDeletesReconciled,
         terms: roster ? terms : previous?.terms ?? {}, synced, serverRosterFor,
       });
       checkSyncAccount(account);

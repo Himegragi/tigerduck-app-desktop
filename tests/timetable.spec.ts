@@ -1367,28 +1367,60 @@ test("Use Local resets the term and reuploads school courses without creating hi
   });
 });
 
-test("a manual course stays in its original semester after the school opens the next term", async ({ page, backendHandler, schoolHandler }) => {
-  schoolHandler.respond = fakeTimetable("Previous roster", { term: "1222" });
+test("sharing either semester after rollover preserves manual additions and hidden school courses", async ({ page, desktop, backendHandler, schoolHandler }) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Algorithms", { term: "1222", courseNo: "CS7654321", studentIds: [studentId] });
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
     response.writeHead(200).end(JSON.stringify({ courses: [
       { Semester: "1222", CourseNo: "CS5550001", CourseName: "Field lab", Node: "R2" },
     ] }));
   });
-  await signIn(page);
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+  const hidden = page.getByRole("button", { name: /^Algorithms/ });
+  await hidden.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(hidden).toHaveCount(0);
   await page.getByRole("button", { name: "Add course", exact: true }).click();
   await page.getByRole("searchbox").fill("Field lab");
   await page.getByRole("button", { name: /Field lab/ }).click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   const manual = page.getByRole("table").getByRole("button", { name: /Field lab/ });
   await expect(manual).toBeVisible();
-  schoolHandler.respond = fakeTimetable("Next roster", { historical: true });
+  schoolHandler.respond = fakeTimetable("Next roster", { historical: true, studentIds: [studentId] });
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await expect(page.getByRole("button", { name: /^Next roster/ }).first()).toBeVisible();
   await expect(manual).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Algorithms/ })).toBeVisible();
-  await expect(manual).toBeVisible();
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  const terms = [
+    { semester: "1232", courseNos: [courseNo] },
+    { semester: "1222", courseNos: ["CS5550001"] },
+  ];
+  for (const term of terms) {
+    if (term.semester === "1222") {
+      await page.getByRole("button", { name: "Semester 1232" }).click();
+      await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+      await expect(manual).toBeVisible();
+      await expect(hidden).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "Share class table" }).click();
+    const share = page.getByRole("dialog", { name: "Share class table" });
+    for (const selection of ["all", "1232", "1222"]) {
+      await share.getByRole("combobox").selectOption(selection);
+      await share.getByRole("button", { name: "Copy link" }).click();
+      await expect(share.getByRole("status")).toHaveText("Link copied");
+      const link = await desktop.evaluate(({ clipboard }) => clipboard.readText());
+      expect(decodeTimetableShare(link).terms).toEqual(
+        selection === "all" ? terms : terms.filter(row => row.semester === selection),
+      );
+    }
+    await share.getByRole("button", { name: "Done" }).click();
+  }
 });
 
 test("catalog rejects a third course in one period and permits adjacent or double bookings", async ({ page, backendHandler, schoolHandler }) => {
@@ -1614,6 +1646,10 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
       await expect.poll(() => revisions).toBeGreaterThan(before);
       await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toHaveCount(0);
+      serverCourses = [{ course_key: key, course_name: "Calculus from phone", schedule_json: { "2": ["3"] } }];
+      revision++;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus from phone/ })).toBeVisible();
       return;
     }
     await page.keyboard.press("Escape");
@@ -1749,3 +1785,64 @@ test("deleting a course with a pending ignore preserves other overrides across s
     await expect(page.getByRole("button", { name: /^My Logic/ })).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }, testInfo, options);
 });
+for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfirmed legacy hide"]) {
+  test(`older manual course profile preserves ${scenario}`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    schoolHandler.respond = fakeTimetable("School course");
+    const old = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+    const key = `client:${semester}:${courseNo}`;
+    const ageTest = scenario === "old pending add age";
+    const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/manually-added.json");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify({ lastUpdatedAt: old, data: {
+      owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+      terms: ageTest ? { [semester]: ["AC1013711", "AC1013712"].map(number =>
+        ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
+      hidden: { [semester]: { [courseNo]: { kind: "hide" } } },
+    } }));
+    if (scenario === "confirmed legacy hide") {
+      const progress = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/courses.json");
+      await mkdir(dirname(progress), { recursive: true });
+      await writeFile(progress, JSON.stringify({ lastUpdatedAt: old, data: {
+        owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+        revision: 1, courseIgnoresRead: true, synced: ["sync_courses"],
+        terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
+      } }));
+    }
+    const ages: number[] = [];
+    let pulls = 0;
+    backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const reply = (body: unknown) => response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify(body));
+      if (path === "/v4/sync/full") {
+        pulls++;
+        return reply({ current_revision: 1, courses: [], course_overrides: [],
+          course_tombstones: scenario === "unconfirmed legacy hide" ? [] : [{ course_key: key, kind: "hide" }],
+          assignments: [], assignment_overrides: [] });
+      }
+      if (path === "/v4/sync/revision") return reply({ revision: 1 });
+      if (path === "/v4/sync/courses/upload") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const { adds = [] } = JSON.parse(Buffer.concat(chunks).toString());
+        for (const add of adds) ages.push(add.age_ms);
+        return reply({ adds: adds.map((add: { course_key: string }) => ({ ...add, applied: true })) });
+      }
+      return response.writeHead(404).end();
+    });
+    await withDesktop(async app => {
+      const page = await app.firstWindow();
+      await signIn(page);
+      await expect.poll(() => pulls).toBeGreaterThan(0);
+      if (ageTest) {
+        await expect.poll(() => ages.length).toBe(2);
+        expect(Math.min(...ages)).toBeGreaterThanOrEqual(24 * 60 * 60_000);
+      } else {
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData()))
+          .toBe(scenario === "unconfirmed legacy hide");
+      }
+    }, testInfo, desktopOptions);
+  });
+}
