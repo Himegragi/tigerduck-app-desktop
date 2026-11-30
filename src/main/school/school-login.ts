@@ -41,8 +41,9 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
   return fields;
 }
 
-async function signInToService(http: SchoolHttp, credentials: Credentials, service = new URL(courseSelectionOrigin)) {
-  let page = await http.visit(service);
+async function signInToService(http: SchoolHttp, credentials: Credentials, service?: URL) {
+  const destination = service ?? new URL(courseSelectionOrigin);
+  let page = await http.visit(destination);
   let posted = false;
   for (let step = 0; step < 6; step += 1) {
     const { forms, hasLoginError } = readSchoolPage(page.html);
@@ -64,11 +65,11 @@ async function signInToService(http: SchoolHttp, credentials: Credentials, servi
     const bridge = forms.find(isServiceBridge);
     if (bridge?.action) {
       const action = new URL(bridge.action, page.url);
-      if (![ssoOrigin, service.origin].includes(action.origin)) throw new SchoolRequestError();
+      if (![ssoOrigin, destination.origin].includes(action.origin)) throw new SchoolRequestError();
       page = await http.visit(action, { fields: bridge.fields });
       continue;
     }
-    if (service.origin === scoreRoot.origin && page.url.origin === service.origin) return;
+    if (service && page.url.origin === service.origin && !login) return;
     if (posted && await http.hasSsoSession()) return;
     break;
   }
@@ -159,20 +160,22 @@ export class SchoolLogin {
     return this.session;
   }
 
-  async transcript(session: SchoolSession) {
+  transcript(session: SchoolSession) {
+    return this.readServicePage(session, scoreRoot, scoreDisplay);
+  }
+
+  async readServicePage(session: SchoolSession, service: URL, url: URL) {
+    if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     if (!connection || session !== this.session) throw new SchoolSessionExpired();
     const http = connection.courseSelection;
-    const isTranscriptPage = (page: Awaited<ReturnType<SchoolHttp["visit"]>>) =>
-      page.url.href === scoreDisplay.href && !readSchoolPage(page.html).forms.some(hasCredentialFields);
-    let page = await http.visit(scoreDisplay);
-    if (!isTranscriptPage(page)) {
+    const page = await http.readServicePage(url, async () => {
       const saved = await this.credentials.read();
       if (session !== this.session || saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
-      await signInToService(http, saved, scoreRoot);
-      page = await http.visit(scoreDisplay);
-    }
-    if (!isTranscriptPage(page) || session !== this.session) throw new SchoolSessionExpired();
+      await signInToService(http, saved, service);
+      if (session !== this.session) throw new SchoolSessionExpired();
+    });
+    if (session !== this.session) throw new SchoolSessionExpired();
     return page.html;
   }
 

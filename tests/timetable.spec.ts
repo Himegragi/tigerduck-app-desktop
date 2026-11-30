@@ -111,6 +111,116 @@ test("a historical semester stays visible when its roster cache cannot be saved"
   await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
 });
 
+function fakeScoreSession({ bounce = "sso", expiresAgain = false }: {
+  bounce?: "sso" | "other-host" | "inline";
+  expiresAgain?: boolean;
+} = {}) {
+  const school = fakeTimetable("Current", { historical: true });
+  const scoreRoot = "/StuScoreQueryServ/";
+  const transcript = scoreRoot + "StuScoreQuery/DisplayAll";
+  const login = "/account/login?service=score";
+  const ssoLogin = "https://ssoam2.ntust.edu.tw" + login;
+  const unlistedRedirect = "https://unlisted.ntust.edu.tw/unlisted-score";
+  const requests: Array<[string, string]> = [];
+  const rosterCookies: string[] = [];
+  let signedIn = false;
+  const respond: typeof school = async (request, response) => {
+    const cookie = request.headers.cookie ?? "";
+    if (request.url === "/ChooseList/D01/D01") rosterCookies.push(cookie);
+    if (request.url === "/unlisted-score") {
+      requests.push(["unlisted host", cookie]);
+      return response.end("Unlisted host");
+    }
+    if (request.url === transcript) {
+      requests.push(["transcript", cookie]);
+      if (signedIn && !expiresAgain) return school(request, response);
+      response.setHeader("Set-Cookie", [
+        "score=stale; Path=/; Secure",
+        "transcript=stale; Path=" + transcript + "; Secure",
+      ]);
+      if (bounce === "inline" || signedIn) {
+        return response.end('<form id="loginForm"><input name="Username"><input name="Password"></form>');
+      }
+      return response.writeHead(302, { location: bounce === "sso" ? ssoLogin : unlistedRedirect }).end();
+    }
+    if (request.url === scoreRoot) {
+      requests.push(["score login", cookie]);
+      if (signedIn) {
+        response.setHeader("Set-Cookie", "score=fresh; Path=/; Secure");
+        return response.end("Score home");
+      }
+      if (cookie) return response.writeHead(403).end();
+      return response.writeHead(302, { location: ssoLogin }).end();
+    }
+    if (request.method === "POST" && request.url === login) {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      if (fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+        return response.writeHead(403).end();
+      }
+      requests.push(["submit login", ""]);
+      signedIn = true;
+      return response.writeHead(302, { location: "https://stuinfosys.ntust.edu.tw" + scoreRoot }).end();
+    }
+    return school(request, response);
+  };
+  return { respond, requests, rosterCookies };
+}
+
+async function openHistoricalSemester(page: Page) {
+  await signIn(page);
+  await expect(page.getByRole("table", { name: "Class table" }).getByText("Current").first()).toBeVisible();
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+}
+
+persistedSessionTest("historical timetable clears expired score cookies before signing in again", async ({
+  page, schoolHandler,
+}) => {
+  const { respond, requests, rosterCookies } = fakeScoreSession();
+  schoolHandler.respond = respond;
+  await openHistoricalSemester(page);
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+  expect(requests).toEqual([
+    ["transcript", ""], ["score login", ""], ["submit login", ""], ["score login", ""], ["transcript", "score=fresh"],
+  ]);
+  rosterCookies.length = 0;
+  expect(await page.evaluate(async () => (await window.tigerDuck.refreshTimetable()).status)).toBe("updated");
+  expect(rosterCookies).toEqual(["selection=yes"]);
+});
+
+persistedSessionTest("historical timetable retries once when redirected to an unlisted host", async ({
+  page, schoolHandler,
+}) => {
+  const { respond, requests } = fakeScoreSession({ bounce: "other-host", expiresAgain: true });
+  schoolHandler.respond = respond;
+  await openHistoricalSemester(page);
+  const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+  await expect(prompt.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  expect(requests).toEqual([
+    ["transcript", ""], ["score login", ""], ["submit login", ""], ["score login", ""], ["transcript", "score=fresh"],
+  ]);
+});
+
+test("historical timetable asks for sign-in when the score login page returns and no password was saved", async ({
+  backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
+}, testInfo) => {
+  const { respond, requests } = fakeScoreSession({ bounce: "inline" });
+  schoolHandler.respond = respond;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openHistoricalSemester(page);
+    const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
+    await expect(prompt.getByRole("button", { name: "Sign in again" })).toBeVisible();
+    expect(requests).toEqual([["transcript", ""]]);
+  }, testInfo, {
+    systemLanguages,
+    testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "unavailable",
+  });
+});
+
 test("General switches English course abbreviations on the open timetable", async ({ page, desktop, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable(".NET Programming", { extraCourses: [
     { courseNo: "CS3456789", courseName: "Special Topics 2040", node: "T1", room: "IB-102" },

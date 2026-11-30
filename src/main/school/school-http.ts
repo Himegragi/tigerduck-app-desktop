@@ -49,24 +49,35 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
 
 export class SchoolHttp {
   private readonly cookies = new CookieJar();
+  private readonly serviceReads = new Map<string, Promise<SchoolPage>>();
 
   constructor(
     private readonly testOrigin: string | undefined,
     private readonly userAgent = schoolUserAgent,
   ) {}
 
-  async visit(start: URL, form?: FormPost): Promise<SchoolPage> {
+  async visit(start: URL, form?: FormPost, serviceOrigin?: string): Promise<SchoolPage> {
     let url = start;
     const signal = AbortSignal.timeout(20_000);
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form);
-      if (!redirectStatuses.has(response.status)) return this.readPage(url, response);
+      if (!redirectStatuses.has(response.status)) {
+        if (serviceOrigin && url.origin !== serviceOrigin) {
+          await response.body?.cancel();
+          throw new SchoolSessionExpired();
+        }
+        return this.readPage(url, response);
+      }
 
       const location = response.headers.get("location");
       await response.body?.cancel();
       // Never replay form data on a redirect, including on the same origin.
       if (!location || (form && (response.status === 307 || response.status === 308))) break;
       url = new URL(location, url);
+      // A protected service can signal expiry by redirecting to an unlisted portal.
+      if (serviceOrigin && url.origin !== serviceOrigin && !schoolOrigins.has(url.origin)) {
+        throw new SchoolSessionExpired();
+      }
       form = undefined;
     }
     throw new SchoolRequestError();
@@ -88,6 +99,34 @@ export class SchoolHttp {
       throw new SchoolSessionExpired();
     }
     return page;
+  }
+
+  async readServicePage(url: URL, signIn: () => Promise<void>): Promise<SchoolPage> {
+    const read = async () => {
+      const page = await this.visit(url, undefined, url.origin);
+      if (readSchoolPage(page.html).forms.some((form) => form.id === "loginForm" || hasCredentialFields(form))) {
+        throw new SchoolSessionExpired();
+      }
+      return page;
+    };
+    // Cookie removal and sign-in modify the same service session for concurrent reads.
+    const previous = this.serviceReads.get(url.origin);
+    const result = Promise.resolve(previous).catch(() => {}).then(async () => {
+      try {
+        return await read();
+      } catch (error) {
+        if (!(error instanceof SchoolSessionExpired)) throw error;
+      }
+      await this.cookies.store.removeCookies(url.hostname, null);
+      await signIn();
+      return read();
+    });
+    this.serviceReads.set(url.origin, result);
+    try {
+      return await result;
+    } finally {
+      if (this.serviceReads.get(url.origin) === result) this.serviceReads.delete(url.origin);
+    }
   }
 
   private async request(url: URL, signal: AbortSignal, form?: FormPost) {
