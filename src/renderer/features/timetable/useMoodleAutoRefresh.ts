@@ -17,10 +17,7 @@ export function useMoodleAutoRefresh(
         await refresh(controller.signal);
       } finally {
         running = false;
-        if (!controller.signal.aborted) {
-          lastAttempt.current = Date.now();
-          schedule();
-        }
+        schedule();
       }
     }
     function schedule() {

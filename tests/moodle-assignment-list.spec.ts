@@ -1,8 +1,8 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { quiet } from "./fixtures/window-return";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
-import { quiet } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -37,6 +37,42 @@ test("Moodle lists all assignments for the selected course and returns to its de
   await expect(entry).toBeFocused();
 });
 
+test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, schoolHandler, backendHandler }) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const extraNetworkAssignments: { id: number; cmid: number; name: string; duedate: number; nosubmissions: number }[] = [];
+  const moodle = fakeAssignmentSchool({ extraNetworkAssignments });
+  const requests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    requests.push(url.searchParams.get("wsfunction") ?? url.pathname);
+    return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
+  backendHandler.respond = (request, response) => {
+    requests.push(request.url ?? "/");
+    return fakeTeachingTerm(request, response);
+  };
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  await expect(list.getByRole("button", { name: /Group network report/ })).toBeVisible();
+  extraNetworkAssignments.push({ id: 32, cmid: 4032, name: "New lab", duedate: 0, nosubmissions: 1 });
+  requests.length = 0;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("button", { name: /New lab/ })).toBeVisible();
+  expect(requests).toEqual(["mod_assign_get_assignments"]);
+
+  const online = schoolHandler.respond;
+  schoolHandler.respond = request => request.socket.destroy();
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(list.getByRole("button", { name: /New lab/ })).toBeVisible();
+  schoolHandler.respond = online;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveCount(0);
+});
+
 test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -60,18 +96,26 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   const list = page.getByRole("dialog", { name: "Assignments" });
   const row = list.getByRole("button", { name: /Updated report/ });
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  await page.clock.fastForward(30_000);
+  moodle = fakeAssignmentSchool({ reportTitle: "Manually refreshed" });
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("button", { name: /Manually refreshed/ })).toBeVisible();
+  const afterManual = requests.length;
   moodle = fakeAssignmentSchool({ reportTitle: "Updated report", reportSubmitted: false });
-  await page.clock.fastForward(60_000);
+  await page.clock.fastForward(30_000);
+  await quiet(requests);
+  expect(requests).toHaveLength(afterManual);
+  await page.clock.fastForward(30_000);
   await expect(row).toBeVisible();
   await expect(row).not.toContainText(/Submitted/i);
 
   failing = true;
   await page.clock.fastForward(60_000);
-  await expect(list.getByText("Couldn't refresh")).toBeVisible();
+  await expect(list.getByRole("alert")).toBeVisible();
   await expect(row).toBeVisible();
   failing = false;
   await page.clock.fastForward(60_000);
-  await expect(list.getByText("Couldn't refresh")).toHaveCount(0);
+  await expect(list.getByRole("alert")).toHaveCount(0);
 
   const afterRecovery = requests.length;
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));

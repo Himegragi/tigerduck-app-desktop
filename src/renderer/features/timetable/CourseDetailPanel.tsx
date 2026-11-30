@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import { useMoodleAutoRefresh } from "./useMoodleAutoRefresh";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -18,10 +18,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
 }) {
   const { messages } = useLocalization();
+  const [refreshError, setRefreshError] = useState<AssignmentError>();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   const lastAssignmentRefresh = useRef(0);
-  const [refreshFailed, setRefreshFailed] = useState(false);
   useEffect(() => {
     if (!showsMoodle) return;
     let active = true;
@@ -36,10 +36,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
-        const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (active) {
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if (active && "items" in result) {
           lastAssignmentRefresh.current = Date.now();
-          setAssignments(items);
+          setAssignments(result.items);
         }
       }
     }
@@ -48,24 +48,6 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
   const [page, setPage] = useState<"syllabus" | "assignments">();
-  const refreshList = useCallback(async (signal: AbortSignal) => {
-    try {
-      // The course list reads submission status from the current assignment snapshot.
-      const result = await refreshAssignments();
-      if (signal.aborted) return;
-      if ("error" in result) {
-        setRefreshFailed(true);
-        return;
-      }
-      const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-      if (signal.aborted) return;
-      setAssignments(items);
-      setRefreshFailed(false);
-    } catch {
-      if (!signal.aborted) setRefreshFailed(true);
-    }
-  }, [semester, courseNo]);
-  useMoodleAutoRefresh(page === "assignments", 60_000, lastAssignmentRefresh, refreshList);
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -77,6 +59,36 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
+  const refreshingAssignments = useRef<Promise<void> | undefined>(undefined);
+  const refreshAssignmentList = useCallback((scheduled?: AbortSignal) => {
+    async function load() {
+      try {
+        if (scheduled) {
+          // The Mac foreground assignment refresh also updates submission statuses.
+          const snapshot = await refreshAssignments();
+          if (scheduled.aborted) return;
+          if ("error" in snapshot) {
+            setRefreshError(snapshot.error);
+            return;
+          }
+        }
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if (scheduled?.aborted) return;
+        if ("error" in result) setRefreshError(result.error);
+        else {
+          setAssignments(result.items);
+          setRefreshError(undefined);
+        }
+      } catch {
+        if (!scheduled?.aborted) setRefreshError("unavailable");
+      } finally {
+        if (!scheduled?.aborted) lastAssignmentRefresh.current = Date.now();
+        refreshingAssignments.current = undefined;
+      }
+    }
+    return refreshingAssignments.current ??= load();
+  }, [courseNo, semester]);
+  useMoodleAutoRefresh(page === "assignments", 60_000, lastAssignmentRefresh, refreshAssignmentList);
   function returnToDetails() {
     const origin = page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
@@ -88,17 +100,24 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   }, []);
 
   return (
-    <dialog ref={dialog} closedby="any" onClose={onClose} onCancel={event => {
+    <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if (page !== "assignments" || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
+          event.shiftKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      if (!event.repeat) void refreshAssignmentList();
+    }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
-        {page === "assignments" ? <>
-          {refreshFailed && <p role="alert">{messages.course_moodle_refresh_failed}</p>}
-          <MoodleAssignmentList items={assignments} />
-        </> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "assignments" && refreshError && <p role="alert">{{
+          unreachable: messages.error_network_unavailable,
+          "session-expired": messages.error_session_expired,
+          unavailable: messages.error_invalid_server_response,
+        }[refreshError]}</p>}
+        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
