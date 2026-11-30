@@ -31,6 +31,6 @@ export async function courseMaterials(client: AssignmentMoodleClient, courseId: 
     if (!isRecord(section) || section.uservisible === false || typeof section.id !== "number" ||
         !Array.isArray(section.modules)) return [];
     const materials = section.modules.flatMap(material);
-    return materials.length ? [{ id: section.id, name: title(section.name), materials }] : [];
+    return materials.length ? [{ id: section.id, name: title(section.name), number: typeof section.section === "number" ? section.section : undefined, materials }] : [];
   });
 }

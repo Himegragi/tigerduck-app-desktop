@@ -14,6 +14,8 @@ export function fakeAssignmentSchool({
   enrollmentTerm = "1142",
   networkCourseTerm = "",
   networkCourseNo = "CS200001",
+  networkFormat = "topics",
+  networkStart = 1_755_000_000,
   rosterCourse = "CS200001",
   webserviceToken = "fixture-webservice-token",
   replacementCourseToken = "",
@@ -61,7 +63,7 @@ export function fakeAssignmentSchool({
         return json([
           course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
-          course(3, `${networksEnrollmentTerm}${networkCourseNo}`, `${networksEnrollmentTerm} ${networkCourseNo} Networks`, 1_755_000_000),
+          { ...course(3, `${networksEnrollmentTerm}${networkCourseNo}`, `${networksEnrollmentTerm} ${networkCourseNo} Networks`, networkStart), format: networkFormat },
           course(4, `1132${networkCourseNo}`, `1132 ${networkCourseNo} Previous Networks`, 1_740_000_000),
           course(5, "1141CS300001", "1141 CS300001 History"),
         ]);

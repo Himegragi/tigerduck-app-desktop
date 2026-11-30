@@ -75,3 +75,40 @@ test("course files count visible materials and preserve the school's section and
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
 });
+
+for (const weekly of [false, true]) {
+  test(`opening materials finds the current ${weekly ? "numbered" : "dated"} section and allows browsing outside the term`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+    const moodle = fakeAssignmentSchool(weekly ? { networkFormat: "weeks", networkStart: Date.parse("2025-09-22T00:00:00+08:00") / 1000 } : {});
+    const sections = Array.from({ length: 30 }, (_, index) => ({
+      id: 100 + index, section: index + 6, name: index === (weekly ? 1 : 20) ? "3/16 Routing" : `Topic ${index + 1}`,
+      modules: [{ id: index + 1, instance: 1, name: "Reading", modname: "url",
+        contents: [{ type: "url", fileurl: "https://example.edu" }] }],
+    }));
+    schoolHandler.respond = (request, response) => {
+      if (new URL(request.url ?? "/", "http://localhost").searchParams.get("wsfunction") === "core_course_get_contents") {
+        return response.end(JSON.stringify(sections));
+      }
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await signInToSchool(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    const entry = page.getByRole("button", { name: "Materials 30" });
+    await page.clock.setFixedTime(new Date("2026-03-16T00:01:00+08:00"));
+    await entry.click();
+    const files = page.getByRole("dialog", { name: "Materials" });
+    const heading = (name: string) => files.getByRole("heading", { name, exact: true });
+    await expect(heading(weekly ? "Topic 21" : "3/16 Routing")).toBeInViewport({ ratio: 0.95 });
+    await expect(heading("Topic 1")).not.toBeInViewport();
+    await page.keyboard.press("Escape");
+    await page.clock.setFixedTime(new Date("2026-09-01T12:00:00+08:00"));
+    await entry.click();
+    await expect(heading("Topic 1")).toBeInViewport();
+    await heading("Topic 30").scrollIntoViewIfNeeded();
+    await expect(heading("Topic 30")).toBeInViewport();
+  });
+}
