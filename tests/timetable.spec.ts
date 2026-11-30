@@ -254,6 +254,34 @@ for (const expiresAgain of [false, true]) {
   });
 }
 
+persistedSessionTest("sign-out prevents a pending score login from submitting credentials", async ({ page, schoolHandler }) => {
+  const { respond } = fakeScoreSession({ bounce: "inline" });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let submissions = 0;
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/account/login?service=score") {
+      if (request.method === "GET") {
+        started.resolve();
+        await release.promise;
+      } else if (request.method === "POST") {
+        submissions += 1;
+      }
+    }
+    return respond(request, response);
+  };
+  await signIn(page);
+  const history = page.evaluate(() => window.tigerDuck.historicalTimetable("1222"));
+  try {
+    await started.promise;
+    await page.evaluate(() => window.tigerDuck.signOut());
+  } finally {
+    release.resolve();
+  }
+  expect((await history).status).toBe("session-expired");
+  expect(submissions).toBe(0);
+});
+
 test("queued historical timetable reads stop at sign-out", async ({ page, schoolHandler }) => {
   const school = fakeTimetable("Current", { historical: true });
   const started = Promise.withResolvers<void>();
