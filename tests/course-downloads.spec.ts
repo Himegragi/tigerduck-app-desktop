@@ -72,6 +72,10 @@ test("a slow download can be cancelled and retried, completed materials open off
   await page.getByRole("button", { name: "Handout", exact: true }).click();
   const progress = page.getByRole("progressbar", { name: "Handout" });
   await expect(progress).toBeVisible();
+  await page.getByRole("button", { name: /Cancel.*Handout/i }).click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Show in folder" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(progress).toHaveAttribute("aria-valuenow", "25");
   await page.getByRole("button", { name: /Cancel.*Handout/i }).click();
   await expect(progress).toHaveCount(0);

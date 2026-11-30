@@ -186,6 +186,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   </p>;
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape" && page) {
         event.preventDefault();
         if (!event.repeat) returnToDetails();
@@ -213,8 +214,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
-        {page === "members" && members && <MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
-          onSelect={person => { setMember(person); setPage("profile"); }} />}
+        {(page === "members" || page === "profile") && members && <div hidden={page !== "members"}><MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
+          onSelect={person => { setMember(person); setPage("profile"); }} /></div>}
         {page === "profile" && profile && member && <MemberProfileView member={member} profile={profile} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}

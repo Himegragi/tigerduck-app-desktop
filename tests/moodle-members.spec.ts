@@ -1,5 +1,5 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
-import { signOutInSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { readdir, readFile } from "node:fs/promises";
@@ -80,11 +80,12 @@ test("course members appear once by role and identify the signed-in Moodle user"
   await expect(entry).toBeFocused();
 });
 
-for (const cleanup of ["sign-out", "account change"]) {
+for (const cleanup of ["sign-out", "account change", "clear"]) {
   test(`a classmate profile shows their photo and shared courses, and ${cleanup} clears the photo`, async ({
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
-    const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=";
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=";
+    const picture = Buffer.concat([Buffer.from(pixel, "base64"), Buffer.alloc(750_000)]).toString("base64");
     const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
     const moodle = fakeAssignmentSchool({ memberCourses: new Map([[53, [
       { id: 1, fullname: "Algorithms" }, { id: 3, fullname: "Networks" }, { id: 200, fullname: "Unrelated seminar" },
@@ -111,6 +112,7 @@ for (const cleanup of ["sign-out", "account change"]) {
       await page.getByRole("button", { name: /^Networks/ }).first().click();
       const panel = page.getByRole("dialog");
       await panel.getByRole("button", { name: "Members 1" }).click();
+      await panel.getByRole("searchbox").fill("B11215");
       await panel.getByRole("button", { name: /Jo/ }).click();
       await expect(panel).toContainText("jo@example.edu");
       await expect(panel).toContainText("B11215001");
@@ -121,6 +123,7 @@ for (const cleanup of ["sign-out", "account change"]) {
       await expect.poll(() => panel.getByRole("img", { name: "Jo" }).evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
       await page.keyboard.press("Escape");
       await expect(panel.getByRole("button", { name: /Jo/ })).toBeFocused();
+      await expect(panel.getByRole("searchbox")).toHaveValue("B11215");
       const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
       async function hasPicture() {
         const files = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
@@ -130,7 +133,14 @@ for (const cleanup of ["sign-out", "account change"]) {
         return false;
       }
       expect(await hasPicture()).toBe(true);
-      if (cleanup === "sign-out") {
+      if (cleanup === "clear") {
+        schoolHandler.respond = backendHandler.respond = request => request.destroy();
+        const settings = await openSettings(desktop, page, "other");
+        const cache = settings.getByRole("region", { name: "Moodle materials" });
+        await expect(cache.getByRole("status")).toHaveText(/^1(?:\.0)? MB$/);
+        await cache.getByRole("button", { name: "Clear cache" }).click();
+        await expect(cache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
+      } else if (cleanup === "sign-out") {
         await signOutInSettings(desktop, page);
       } else {
         schoolHandler.respond = fakeTimetable("Networks", { selectionCookie: "selection=renewed", studentIds: [fakeStudentId, "OTHER-STUDENT"] });
@@ -142,6 +152,12 @@ for (const cleanup of ["sign-out", "account change"]) {
         await expect(login).toHaveCount(0);
       }
       await expect.poll(hasPicture).toBe(false);
-    }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+    }, testInfo, { ...desktopOptions, testKeystore: cleanup === "clear" ? "available" : "unavailable" });
+    if (cleanup === "clear") await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await expect(page.getByRole("navigation")).toBeVisible();
+      const settings = await openSettings(desktop, page, "other");
+      await expect(settings.getByRole("region", { name: "Moodle materials" }).getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
