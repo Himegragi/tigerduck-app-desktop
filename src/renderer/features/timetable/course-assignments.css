@@ -37,5 +37,18 @@
 }
 .course-material-list li { padding: 10px 12px; overflow-wrap: anywhere; }
 .course-material-list li + li { border-top: 1px solid var(--border); }
-.course-material-list .folder-file { padding-inline-start: 32px; }
-.course-material-list small { margin-inline-start: 8px; color: var(--muted); }
+.course-material-list li:has(> button) { padding: 0; }
+.course-material-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.course-material-list small { margin-inline-start: auto; color: var(--muted); }

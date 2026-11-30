@@ -23,6 +23,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [errors, setErrors] = useState<Partial<Record<ListPage, AssignmentError>>>({});
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
   const [sections, setSections] = useState<CourseMaterialSection[]>([]);
+  const [folderId, setFolderId] = useState<number>();
+  const folder = folderId === undefined ? undefined : sections.flatMap(section => section.materials)
+    .find(item => item.id === folderId && item.folderFiles);
+  if (folderId !== undefined && !folder) setFolderId(undefined);
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
@@ -87,7 +91,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setErrors(previous => ({ ...previous, [target]: error }));
     }
   }
-  function returnToDetails() {
+  function goBack() {
+    if (folder) {
+      setFolderId(undefined);
+      requestAnimationFrame(() => document.getElementById(`course-folder-${folder.id}`)?.focus());
+      return;
+    }
     const origin = page === "materials" ? filesEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
@@ -104,18 +113,23 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       event.preventDefault();
       if (!event.repeat) void refreshList(page);
     }} onCancel={event => {
-      if (page) { event.preventDefault(); returnToDetails(); }
+      if (page) { event.preventDefault(); goBack(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
-        <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{page === "materials" ? messages.course_detail_files_label : page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        <button type="button" ref={back} onClick={goBack}>{messages.action_back}</button>
+        <h2 id="course-detail-title">{folder?.name ?? (page === "materials" ? messages.course_detail_files_label : page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label)}</h2>
         {refreshError && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
           "session-expired": messages.error_session_expired,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {folder?.folderFiles ? <ul className="course-material-list">
+          {folder.folderFiles.map((file, index) => <li key={index}>{file}</li>)}
+        </ul> : page === "materials" ? <CourseMaterials sections={sections} openFolder={id => {
+          setFolderId(id);
+          back.current?.focus();
+        }} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
