@@ -1,3 +1,4 @@
+import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
@@ -75,6 +76,7 @@ export const IPC_CHANNELS = {
   getCourseCatalog: "timetable:catalog",
   deleteCourse: "timetable:delete-course",
   setCatalogCourseAdded: "timetable:set-course-added",
+  timetableShareTerms: "timetable:share-terms",
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
@@ -180,6 +182,7 @@ export interface DesktopApi {
   getCourseCatalog(semester: string): Promise<CatalogCourse[]>;
   deleteCourse(semester: string, courseNo: string): Promise<void>;
   setCatalogCourseAdded(semester: string, courseNo: string, added: boolean): Promise<CachedTimetable>;
+  timetableShareTerms(): Promise<SharedTimetable["terms"]>;
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;

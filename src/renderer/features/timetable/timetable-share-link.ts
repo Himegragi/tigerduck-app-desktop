@@ -1,7 +1,5 @@
-// ADR 0023, version 1. The desktop share dialog exports the displayed semester.
-const prefix = "HTTPS://SHARE.TIGERDUCK.APP/CLASSTABLE/1";
-const knownHeads = ("3N 3NG 3T 3TG AC AD AI AS AT BA BB BE CC CE CH CI CS CT CX DT EC EE EN EO EP ES ET FB FE FL FN GD " +
-  "GE HC IB IC IM IS MA MB ME MG MI PA PE RD SD SI TB TC TE TM TU TX VE ZA").split(" ");
+import { knownHeads, prefix } from "../../../shared/timetable-share-format";
+import type { SharedTimetable } from "../../../shared/timetable-share";
 
 function bits(value: number | bigint, width: number) {
   return width === 0 ? "" : value.toString(2).padStart(width, "0");
@@ -16,14 +14,19 @@ function characters(text: string) {
   return [...text].map((char) => bits(parseInt(char, 36), 6)).join("");
 }
 
-function semesterBits(term: string, sharedAt: Date) {
+function semesterBits(terms: string[], sharedAt: Date) {
+  const term = terms[0];
   const taipei = new Date(sharedAt.getTime() + 8 * 3600_000);
   const year = Number(term.slice(0, 3));
   const distance = taipei.getUTCFullYear() - 1911 - Number(taipei.getUTCMonth() < 7) - year;
   const kind = "12H".indexOf(term[3]);
-  if (kind < 0 || distance < -1) return "11" + bits(year, 10) + characters(term[3]);
+  const count = gamma(terms.length);
+  if (distance < -1 || terms.some(term => !"12H".includes(term[3]))) {
+    return "1" + count + terms.map(term => bits(Number(term.slice(0, 3)), 10) + characters(term[3])).join("");
+  }
+  const slots = terms.map(term => Number(term.slice(0, 3)) * 3 + "12H".indexOf(term[3]));
   const distanceCode = distance === -1 ? 2 : distance === 0 ? 1 : distance + 2;
-  return "01" + gamma(distanceCode) + bits(kind, 2);
+  return "0" + count + gamma(distanceCode) + bits(kind, 2) + slots.slice(1).map((slot, i) => gamma(slots[i] - slot)).join("");
 }
 
 function studentBits(id: string, year: number) {
@@ -76,9 +79,9 @@ function tailBits(tails: string[]) {
   }).join("");
 }
 
-function courseBits(numbers: string[]) {
+function courseGroups(numbers: string[]) {
   const groups = new Map<string, string[]>();
-  let count = 0;
+
   for (const number of new Set(numbers.map((code) => code.toUpperCase()))) {
     const match = /^(3[A-Z]{2}|[A-Z]{2}|3[A-Z])([0-9A-Z]{6,7})$/.exec(number);
     if (!match) continue;
@@ -86,17 +89,30 @@ function courseBits(numbers: string[]) {
     const tails = groups.get(head) ?? [];
     tails.push(tail);
     groups.set(head, tails);
-    count++;
   }
-  if (count === 0 || count > 64) return;
-  const known = knownHeads.filter((head) => groups.has(head));
-  const unknown = [...groups.keys()].filter((head) => !knownHeads.includes(head)).sort((a, b) => headValue(a) - headValue(b));
-  const rank = known.reduce((sum, head, i) => sum + choose(knownHeads.indexOf(head), i + 1), 0n);
-  const maxRank = choose(knownHeads.length, known.length) - 1n;
-  const heads = gamma(known.length + 1) + bits(rank, maxRank === 0n ? 0 : maxRank.toString(2).length) +
+  return groups;
+}
+
+function subsetBits(indices: number[], size: number, allowEmpty: boolean) {
+  const rank = indices.reduce((sum, index, i) => sum + choose(index, i + 1), 0n);
+  const maxRank = choose(size, indices.length) - 1n;
+  return gamma(indices.length + Number(allowEmpty)) + bits(rank, maxRank === 0n ? 0 : maxRank.toString(2).length);
+}
+
+function courseBits(terms: Map<string, string[]>[]) {
+  const departments = new Set(terms.flatMap(groups => [...groups.keys()]));
+  const known = knownHeads.filter(head => departments.has(head));
+  const unknown = [...departments].filter(head => !knownHeads.includes(head)).sort((a, b) => headValue(a) - headValue(b));
+  const heads = subsetBits(known.map(head => knownHeads.indexOf(head)), knownHeads.length, true) +
     gamma(unknown.length + 1) + unknown.map((head) => bits(headValue(head), 11)).join("");
-  const tails = [...known, ...unknown].map((head) => groups.get(head)!);
-  return heads + tails.map((group) => gamma(group.length)).join("") + tails.map(tailBits).join("");
+  const ordered = [...known, ...unknown];
+  const memberships = ordered.length > 1 && terms.length > 1 ? ordered.map(head =>
+    subsetBits(terms.flatMap((groups, i) => groups.has(head) ? [i] : []), terms.length, false)).join("") : "";
+  const bodies = terms.map(groups => {
+    const tails = ordered.filter(head => groups.has(head)).map(head => groups.get(head)!);
+    return tails.map(group => gamma(group.length)).join("") + tails.map(tailBits).join("");
+  });
+  return heads + memberships + bodies.join("");
 }
 
 function checksummedLink(data: string) {
@@ -118,12 +134,20 @@ function checksummedLink(data: string) {
   return link;
 }
 
-export function timetableShareLink(studentId: string, term: string, courseNumbers: string[], sharedAt: Date) {
+export function timetableShareLink(studentId: string, terms: SharedTimetable["terms"], sharedAt: Date) {
   const id = studentId.toUpperCase();
-  const semester = term.toUpperCase();
   const minutes = Math.floor((sharedAt.getTime() - Date.parse("2024-01-01T00:00:00+08:00")) / 60000);
-  if (!/^[0-9A-Z]{1,16}$/.test(id) || !/^\d{3}[0-9A-Z]$/.test(semester) || !(minutes >= 0 && minutes < 2 ** 24)) return;
-  const courses = courseBits(courseNumbers);
-  if (courses) return checksummedLink(bits(minutes, 24) + semesterBits(semester, sharedAt) +
-    studentBits(id, Number(semester.slice(0, 3))) + courses);
+  if (!/^[0-9A-Z]{1,16}$/.test(id) || !(minutes >= 0 && minutes < 2 ** 24)) return;
+  const numbers = new Map<string, string[]>();
+  for (const { semester, courseNos } of terms) {
+    const term = semester.toUpperCase();
+    if (!/^\d{3}[0-9A-Z]$/.test(term)) continue;
+    numbers.set(term, [...(numbers.get(term) ?? []), ...courseNos]);
+  }
+  const semesters = [...numbers.keys()].sort().reverse()
+    .map(term => ({ term, groups: courseGroups(numbers.get(term)!) }))
+    .filter(({ groups }) => groups.size).slice(0, 24);
+  if (!semesters.length || semesters.some(({ groups }) => [...groups.values()].flat().length > 64)) return;
+  return checksummedLink(bits(minutes, 24) + semesterBits(semesters.map(s => s.term), sharedAt) +
+    studentBits(id, Number(semesters.at(-1)!.term.slice(0, 3))) + courseBits(semesters.map(s => s.groups)));
 }

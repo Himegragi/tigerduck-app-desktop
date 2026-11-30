@@ -101,6 +101,7 @@ const api: DesktopApi = {
   getCourseCatalog: (semester) => ipcRenderer.invoke(IPC_CHANNELS.getCourseCatalog, semester),
   deleteCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.deleteCourse, semester, courseNo),
   setCatalogCourseAdded: (semester, courseNo, added) => ipcRenderer.invoke(IPC_CHANNELS.setCatalogCourseAdded, semester, courseNo, added),
+  timetableShareTerms: () => ipcRenderer.invoke(IPC_CHANNELS.timetableShareTerms),
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
