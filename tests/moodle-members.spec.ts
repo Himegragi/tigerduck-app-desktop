@@ -10,6 +10,7 @@ test("course members appear once by role and identify the signed-in Moodle user"
 }) => {
   const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
+  let instructor = "Pat";
   schoolHandler.respond = async (request, response) => {
     if (!request.url?.startsWith("/webservice/")) return timetable(request, response);
     if (!request.url.includes("wsfunction=core_enrol_get_enrolled_users")) return moodle(request, response);
@@ -24,7 +25,7 @@ test("course members appear once by role and identify the signed-in Moodle user"
     response.end(JSON.stringify([
       member(12, "Sam", "student"), member(42, "B123@Sam", "student"),
       member(53, "Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
-      member(10, "Pat", "editingteacher"),
+      member(10, instructor, "editingteacher"),
     ]));
   };
   backendHandler.respond = fakeTeachingTerm;
@@ -38,6 +39,17 @@ test("course members appear once by role and identify the signed-in Moodle user"
     "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
   ]);
   await expect(list.getByRole("listitem")).toHaveText(["Pat", "Kim", "Jo", "Sam Me B123", "Sam"]);
+  instructor = "Robin";
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("listitem").first()).toHaveText("Robin");
+  const online = schoolHandler.respond;
+  schoolHandler.respond = request => request.socket.destroy();
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(list.getByRole("listitem").first()).toHaveText("Robin");
+  schoolHandler.respond = online;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveCount(0);
   await list.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();

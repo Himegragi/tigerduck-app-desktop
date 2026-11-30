@@ -15,6 +15,7 @@ import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { fetchCourseMembers } from "./course-members";
+import { assignmentError } from "./assignments/assignment-http";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -663,18 +664,28 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCourseMembers, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
-    if (!id || !session || school.getSession() !== session) throw new Error("Moodle course unavailable");
-    const connection = session.connection ?? await school.renewSession(session);
-    if (!connection || school.getSession() !== session) throw new Error("Moodle session expired");
-    const members = await fetchCourseMembers(id, connection.moodleToken.wstoken, endpoints.school);
-    if (school.getSession() !== session) throw new Error("Moodle session expired");
-    return members;
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    try {
+      const connection = session.connection ?? await school.renewSession(session);
+      if (!connection || school.getSession() !== session) return { error: "session-expired" };
+      const items = await fetchCourseMembers(id, connection.moodleToken.wstoken, endpoints.school);
+      if (school.getSession() !== session) return { error: "session-expired" };
+      return { items };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
   });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
-    if (!id || !session || school.getSession() !== session) return [];
-    return assignments.forCourse(id, session);
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    try {
+      return { items: await assignments.forCourse(id, session) };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
   });
   windows.handle(IPC_CHANNELS.openCourseMoodleAssignment, async args => {
     const [cmid] = args;

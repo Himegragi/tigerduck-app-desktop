@@ -35,3 +35,39 @@ test("Moodle lists all assignments for the selected course and returns to its de
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
 });
+
+test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, schoolHandler, backendHandler }) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const extraNetworkAssignments: { id: number; cmid: number; name: string; duedate: number; nosubmissions: number }[] = [];
+  const moodle = fakeAssignmentSchool({ extraNetworkAssignments });
+  const requests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    requests.push(url.searchParams.get("wsfunction") ?? url.pathname);
+    return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
+  backendHandler.respond = (request, response) => {
+    requests.push(request.url ?? "/");
+    return fakeTeachingTerm(request, response);
+  };
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  await expect(list.getByRole("button", { name: /Group network report/ })).toBeVisible();
+  extraNetworkAssignments.push({ id: 32, cmid: 4032, name: "New lab", duedate: 0, nosubmissions: 1 });
+  requests.length = 0;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("button", { name: /New lab/ })).toBeVisible();
+  expect(requests).toEqual(["mod_assign_get_assignments"]);
+
+  const online = schoolHandler.respond;
+  schoolHandler.respond = request => request.socket.destroy();
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(list.getByRole("button", { name: /New lab/ })).toBeVisible();
+  schoolHandler.respond = online;
+  await page.keyboard.press("Control+r");
+  await expect(list.getByRole("alert")).toHaveCount(0);
+});
