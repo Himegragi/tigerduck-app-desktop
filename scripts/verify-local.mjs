@@ -82,12 +82,8 @@ function verify() {
         record.stages[stage] = "failed";
         throw error;
       } finally {
-        if (stage === "test") {
-          try {
-            record.suite = JSON.parse(readFileSync(report, "utf8"));
-          } catch (error) {
-            if (error.code !== "ENOENT") throw error;
-          }
+        if (stage === "test" && existsSync(report)) {
+          record.suite = JSON.parse(readFileSync(report, "utf8"));
         }
       }
     }
