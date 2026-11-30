@@ -781,6 +781,15 @@ export function registerDesktopIpc(
       return { error: assignmentError(error) };
     }
   });
+  windows.handle(IPC_CHANNELS.openForumDiscussion, async args => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !school.getSession()) {
+      throw new Error("Invalid Moodle discussion request");
+    }
+    const url = new URL("/mod/forum/discuss.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("d", String(id));
+    await shell.openExternal(url.href);
+  });
   windows.handle(IPC_CHANNELS.openCourseMoodleAssignment, async args => {
     const [cmid] = args;
     if (args.length !== 1 || typeof cmid !== "number" || !Number.isSafeInteger(cmid) || cmid <= 0 || !school.getSession()) {

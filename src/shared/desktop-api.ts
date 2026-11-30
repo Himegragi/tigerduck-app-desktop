@@ -95,6 +95,7 @@ export const IPC_CHANNELS = {
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
   getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
+  openForumDiscussion: "timetable:open-forum-discussion",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
   getCourseMoodleSummary: "timetable:get-course-moodle-summary",
@@ -214,6 +215,7 @@ export interface DesktopApi {
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
   openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
+  openForumDiscussion(id: number): Promise<void>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   getCourseMoodleSummary(semester: string, courseNo: string): Promise<MoodlePageResult<string>>;
