@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText, MessagesSquare } from "lucide-react";
 import type { CourseForum } from "../../../shared/course-forums";
 import { ForumDiscussions } from "./ForumDiscussions";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -19,9 +19,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
 }) {
   const { messages } = useLocalization();
+  const [refreshError, setRefreshError] = useState<AssignmentError>();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
   const [forums, setForums] = useState<CourseForum[]>([]);
   const [forum, setForum] = useState<CourseForum>();
+  const [discussionRefresh, setDiscussionRefresh] = useState(0);
+  const [forumRefreshFailed, setForumRefreshFailed] = useState(false);
+  const refreshingForums = useRef(false);
   const forumsEntry = useRef<HTMLButtonElement>(null);
   const selectedForumEntry = useRef<HTMLButtonElement>(null);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
@@ -42,8 +46,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         void window.tigerDuck.getCourseForums(semester, courseNo).then(rows => {
           if (active) setForums(rows);
         }).catch(() => {});
-        const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (active) setAssignments(items);
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if (active && "items" in result) setAssignments(result.items);
       }
     }
     void load().catch(() => {});
@@ -62,6 +66,36 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
+  const refreshingAssignments = useRef(false);
+  async function refreshAssignmentList() {
+    if (refreshingAssignments.current) return;
+    refreshingAssignments.current = true;
+    try {
+      const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+      if ("error" in result) {
+        setRefreshError(result.error);
+      } else {
+        setAssignments(result.items);
+        setRefreshError(undefined);
+      }
+    } catch {
+      setRefreshError("unavailable");
+    } finally {
+      refreshingAssignments.current = false;
+    }
+  }
+  async function refreshForums() {
+    if (refreshingForums.current) return;
+    refreshingForums.current = true;
+    try {
+      setForums(await window.tigerDuck.getCourseForums(semester, courseNo));
+      setForumRefreshFailed(false);
+    } catch {
+      setForumRefreshFailed(true);
+    } finally {
+      refreshingForums.current = false;
+    }
+  }
   function returnToDetails() {
     if (page === "discussions" && forums.length > 1) {
       setPage("forums");
@@ -85,22 +119,36 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     forums: messages.course_detail_forums_label, discussions: forum?.name };
 
   return (
-    <dialog ref={dialog} closedby="any" onClose={onClose} onCancel={event => {
+    <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if (!page || page === "syllabus" || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
+          event.shiftKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (page === "forums") void refreshForums();
+      else if (page === "discussions") setDiscussionRefresh(value => value + 1);
+      else void refreshAssignmentList();
+    }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{titles[page]}</h2>
+        {page === "assignments" && refreshError && <p role="alert">{{
+          unreachable: messages.error_network_unavailable,
+          "session-expired": messages.error_session_expired,
+          unavailable: messages.error_invalid_server_response,
+        }[refreshError]}</p>}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "forums" && forumRefreshFailed && <p role="alert">{messages.error_invalid_server_response}</p>}
         {page === "forums" && <div className="course-assignments">{forums.map(item =>
           <button type="button" key={item.id} ref={item.id === forum?.id ? selectedForumEntry : undefined}
             onClick={() => openForum(item)}>
             <span>{item.name}{item.intro && <small>{item.intro}</small>}</span>
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
-        {page === "discussions" && forum && <ForumDiscussions forumId={forum.id} />}
+        {page === "discussions" && forum && <ForumDiscussions forumId={forum.id} refresh={discussionRefresh} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>

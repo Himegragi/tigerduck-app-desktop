@@ -10,6 +10,8 @@ test("course forums summarize discussions and unread posts and support back navi
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
+  let single = false;
+  let replies = 7;
   schoolHandler.respond = async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const operation = url.searchParams.get("wsfunction");
@@ -24,13 +26,13 @@ test("course forums summarize discussions and unread posts and support back navi
       return response.end(JSON.stringify([
         { id: 1, course: 3, type: "news", name: "Announcements", numdiscussions: 8 },
         { id: 2, course: 3, type: "general", name: "Labs", numdiscussions: 2, unreadpostscount: 3 },
-        { id: 3, course: 3, type: "general", name: "Questions", numdiscussions: 1 },
+        { id: 3, course: 3, type: "general", name: "Questions", numdiscussions: single ? 0 : 1 },
         { id: 4, course: 3, type: "general", name: "Empty forum", numdiscussions: 0 },
       ]));
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "2") {
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 11, name: "Lab rules", pinned: true, numunread: 3, numreplies: 7 },
+        { discussion: 11, name: "Lab rules", pinned: true, numunread: 3, numreplies: replies },
         { discussion: 12, name: "Week one", pinned: false, numunread: 0, numreplies: 0 },
       ] }));
     }
@@ -49,8 +51,19 @@ test("course forums summarize discussions and unread posts and support back navi
   const pinned = dialog.getByRole("listitem").filter({ hasText: "Lab rules" });
   for (const label of ["Pinned", "Unread", "Reply 7"]) await expect(pinned).toContainText(label);
   await expect(dialog.getByRole("listitem").filter({ hasText: "Week one" })).not.toContainText(/Unread|Pinned/);
+  replies = 8;
+  await page.keyboard.press("Control+r");
+  await expect(pinned).toContainText("Reply 8");
   await dialog.getByRole("button", { name: "Back" }).click();
   await expect(labs).toBeFocused();
+  single = true;
+  await page.keyboard.press("Control+r");
+  await expect(page.getByRole("button", { name: "Questions 1" })).toBeHidden();
   await page.keyboard.press("Escape");
-  await expect(entry).toBeFocused();
+  const singleEntry = page.getByRole("button", { name: /Forums.*2.*Unread/ });
+  await expect(singleEntry).toBeFocused();
+  await singleEntry.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(singleEntry).toBeFocused();
 });
