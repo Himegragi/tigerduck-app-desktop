@@ -83,6 +83,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "openForumDiscussion",
       "openLicenseWebsite",
       "openLicensesWindow",
+      "openMoodleActivity",
       "openMoodleCourse",
       "openServerStatus",
       "openSettingsWindow",

@@ -2,7 +2,7 @@ import type { CourseMaterialSection } from "../../shared/course-materials";
 import type { CourseMember } from "../../shared/course-members";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../../shared/course-forums";
 import type { AnnouncementSummary, CourseAnnouncement } from "../../shared/course-announcements";
-import type { MoodleGradeReport } from "../../shared/moodle-grades";
+import { isMoodleActivity, type MoodleGradeReport } from "../../shared/moodle-grades";
 
 function row(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -26,7 +26,8 @@ export function isMembers(v: unknown): v is CourseMember[] {
     typeof item.role.name === "string" && typeof item.role.sortOrder === "number");
 }
 function grade(v: unknown) {
-  return named(v) && typeof v.grade === "string" && (v.maximum === undefined || typeof v.maximum === "number");
+  return named(v) && typeof v.grade === "string" && (v.feedback === undefined || typeof v.feedback === "string") &&
+    (v.activity === undefined || isMoodleActivity(v.activity)) && (v.maximum === undefined || typeof v.maximum === "number");
 }
 export function isGrades(v: unknown): v is MoodleGradeReport {
   return row(v) && Array.isArray(v.items) && v.items.every(grade) && (v.total === undefined || grade(v.total));

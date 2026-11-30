@@ -1,4 +1,5 @@
 import { isMaterials, isMembers, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
+import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
@@ -809,6 +810,10 @@ export function registerDesktopIpc(
       throw new Error("Invalid Moodle material request");
     }
     await openMoodleModule(module, cmid);
+  });
+  windows.handle(IPC_CHANNELS.openMoodleActivity, async ([activity]) => {
+    if (!isMoodleActivity(activity) || !school.getSession()) throw new Error("Invalid Moodle activity");
+    await openMoodleModule(activity.module, activity.cmid);
   });
   windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
   windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {

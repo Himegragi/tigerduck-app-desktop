@@ -18,3 +18,7 @@
 
 .moodle-grades dd { margin: 0; font-variant-numeric: tabular-nums; }
 .moodle-grades small { color: var(--muted); }
+
+.moodle-grades .moodle-grade-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.moodle-grade-row button { border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.grade-feedback { grid-column: 1 / -1; white-space: pre-line; }

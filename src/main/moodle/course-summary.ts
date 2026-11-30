@@ -1,7 +1,7 @@
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "../assignments/assignment-http";
 
-function readableText(node: DefaultTreeAdapterTypes.Node): string {
+export function readableText(node: DefaultTreeAdapterTypes.Node): string {
   if ("value" in node) return node.value;
   if (!("childNodes" in node)) return "";
   if ("tagName" in node && ["script", "style"].includes(node.tagName)) return "";

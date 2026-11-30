@@ -1,6 +1,6 @@
 import type { CourseMaterialsPage } from "./course-materials";
 import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
-import type { MoodleGradeReport } from "./moodle-grades";
+import type { MoodleActivity, MoodleGradeReport } from "./moodle-grades";
 import type { CourseMember } from "./course-members";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
@@ -97,6 +97,7 @@ export const IPC_CHANNELS = {
   getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openForumDiscussion: "timetable:open-forum-discussion",
+  openMoodleActivity: "timetable:open-moodle-activity",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
   getCourseMoodleSummary: "timetable:get-course-moodle-summary",
@@ -218,6 +219,7 @@ export interface DesktopApi {
   openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
+  openMoodleActivity(activity: MoodleActivity): Promise<void>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   getCourseMoodleSummary(semester: string, courseNo: string): Promise<MoodlePageResult<string>>;
