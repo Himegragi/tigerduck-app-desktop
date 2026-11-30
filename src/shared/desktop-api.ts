@@ -1,4 +1,4 @@
-import type { CourseMaterialSection } from "./course-materials";
+import type { CourseMaterial, CourseMaterialSection } from "./course-materials";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -82,6 +82,7 @@ export const IPC_CHANNELS = {
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
   getCourseMaterials: "timetable:get-course-materials",
+  openCourseMaterial: "timetable:open-course-material",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -192,6 +193,7 @@ export interface DesktopApi {
   refreshTimetable(): Promise<TimetableRefresh>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
+  openCourseMaterial(module: CourseMaterial["module"], cmid: number): Promise<void>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;

@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("course files count visible materials and preserve the school's section and item order", async ({
-  page, schoolHandler, backendHandler,
+  page, schoolHandler, backendHandler, desktop, schoolOrigin,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -51,6 +51,19 @@ test("course files count visible materials and preserve the school's section and
   const files = page.getByRole("dialog", { name: "Materials" });
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B", "Week A"]);
   await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "b.txt", "a.txt", "Reading"]);
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  for (const [name, path] of [
+    ["Slides & notes", "resource/view.php?id=60"], ["a.txt", "folder/view.php?id=40"], ["Reading", "url/view.php?id=10"],
+  ]) {
+    await files.getByText(name, { exact: true }).click({ button: "right" });
+    const action = page.getByRole("menuitem", { name: "Open in Moodle" });
+    await expect(action).toBeVisible();
+    await action.click();
+    await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+      .toBe(`${schoolOrigin}/mod/${path}`);
+  }
   sections[0].name = "Updated section";
   requests.length = 0;
   await page.keyboard.press("Control+r");

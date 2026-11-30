@@ -106,6 +106,7 @@ const api: DesktopApi = {
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
+  openCourseMaterial: (module, cmid) => ipcRenderer.invoke(IPC_CHANNELS.openCourseMaterial, module, cmid),
   getCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleAssignments, semester, courseNo),
   openCourseMoodleAssignment: cmid => ipcRenderer.invoke(IPC_CHANNELS.openCourseMoodleAssignment, cmid),
   hasMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.hasMoodleCourse, semester, courseNo),

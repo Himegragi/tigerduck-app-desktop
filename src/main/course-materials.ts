@@ -15,13 +15,13 @@ function material(value: unknown): CourseMaterial[] {
   if (value.modname === "url") {
     const url = contents.find(content => content.type === "url")?.fileurl;
     return typeof url === "string" && URL.canParse(url) &&
-      ["https:", "http:"].includes(new URL(url).protocol) ? [entry] : [];
+      ["https:", "http:"].includes(new URL(url).protocol) ? [{ ...entry, module: "url" }] : [];
   }
   const files = contents.flatMap(content => content.type === "file" && typeof content.filename === "string" &&
     typeof content.fileurl === "string" ? [content.filename] : []);
   if (!files.length) return [];
-  if (value.modname === "resource") return [entry];
-  return value.modname === "folder" ? [{ ...entry, folderFiles: files }] : [];
+  if (value.modname === "resource") return [{ ...entry, module: "resource" }];
+  return value.modname === "folder" ? [{ ...entry, module: "folder", folderFiles: files }] : [];
 }
 
 export async function courseMaterials(courseId: number, token: string, schoolOrigin?: string): Promise<CourseMaterialSection[]> {

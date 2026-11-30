@@ -456,10 +456,10 @@ export function registerDesktopIpc(
     if (args.length !== 1 || !session) throw new Error("Invalid Moodle assignment request");
     const assignment = await assignments.find(args[0], session);
     if (!assignment || school.getSession() !== session) throw new Error("Assignment unavailable");
-    await openAssignmentModule(assignment.cmid);
+    await openMoodleModule("assign", assignment.cmid);
   });
-  async function openAssignmentModule(cmid: number) {
-    const url = new URL("/mod/assign/view.php", endpoints.school ?? moodleOrigin);
+  async function openMoodleModule(module: string, cmid: number) {
+    const url = new URL(`/mod/${module}/view.php`, endpoints.school ?? moodleOrigin);
     url.searchParams.set("id", String(cmid));
     await shell.openExternal(url.href);
   }
@@ -691,7 +691,15 @@ export function registerDesktopIpc(
     if (args.length !== 1 || typeof cmid !== "number" || !Number.isSafeInteger(cmid) || cmid <= 0 || !school.getSession()) {
       throw new Error("Invalid Moodle assignment request");
     }
-    await openAssignmentModule(cmid);
+    await openMoodleModule("assign", cmid);
+  });
+  windows.handle(IPC_CHANNELS.openCourseMaterial, async args => {
+    const [module, cmid] = args;
+    if (args.length !== 2 || (module !== "resource" && module !== "url" && module !== "folder") ||
+        typeof cmid !== "number" || !Number.isSafeInteger(cmid) || cmid <= 0 || !school.getSession()) {
+      throw new Error("Invalid Moodle material request");
+    }
+    await openMoodleModule(module, cmid);
   });
   windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
   windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {
