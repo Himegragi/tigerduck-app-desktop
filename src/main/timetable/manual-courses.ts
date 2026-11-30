@@ -13,7 +13,6 @@ interface ManualCourse extends TimetableCourse {
 }
 
 interface CourseDeletion {
-  legacyEditedAt?: string;
   kind?: "hide" | "remove";
   pendingAt?: string;
   acknowledged?: boolean;
@@ -31,7 +30,6 @@ export function isSavedCourses(value: unknown): value is SavedCourses {
       Object.entries(value.hidden).every(([term, rows]) => isSemester(term) && isRecord(rows) &&
         Object.entries(rows).every(([number, edit]) => courseNumberPattern.test(number) && isRecord(edit) &&
           (edit.acknowledged === undefined || typeof edit.acknowledged === "boolean") &&
-          (edit.legacyEditedAt === undefined || (typeof edit.legacyEditedAt === "string" && Number.isFinite(Date.parse(edit.legacyEditedAt)))) &&
           (edit.kind === undefined || edit.kind === "hide" || edit.kind === "remove") &&
           (edit.pendingAt === undefined || (typeof edit.pendingAt === "string" && Number.isFinite(Date.parse(edit.pendingAt)))))))) &&
     Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(row =>
@@ -90,13 +88,6 @@ export class ManualCourses {
       if (saved) for (const courses of Object.values(saved.terms)) {
         for (const course of courses) {
           if (course.addedAt === undefined) course.addedAt = previousUpdatedAt;
-        }
-      }
-      for (const rows of Object.values(saved?.hidden ?? {})) {
-        for (const deletion of Object.values(rows)) {
-          if (deletion.kind === "hide" && deletion.acknowledged === undefined && !deletion.pendingAt) {
-            deletion.legacyEditedAt ??= previousUpdatedAt;
-          }
         }
       }
       return edit(saved);
@@ -239,8 +230,7 @@ export class ManualCourses {
   async reconcileRoster(session: SchoolSession, isCurrent: () => boolean,
     contains: (semester: string, number: string) => boolean,
     previouslyKnown: (semester: string, number: string) => boolean,
-    tombstone: (semester: string, number: string) => unknown,
-    previouslyHiddenAt: (semester: string, number: string) => string | undefined) {
+    tombstone: (semester: string, number: string) => unknown) {
     await this.update(saved => {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       for (const [semester, courses] of Object.entries(saved.terms)) {
@@ -258,15 +248,11 @@ export class ManualCourses {
         for (const [number, deletion] of Object.entries(rows)) {
           if (deletion.pendingAt || deletion.acknowledged === false) continue;
           const kind = tombstone(semester, number);
-          if (deletion.acknowledged === undefined) {
-            const hiddenAt = previouslyHiddenAt(semester, number);
-            // Older profiles only recorded the manual cache write time. An earlier
-            // roster cannot confirm a hide that may have been made afterwards.
-            const observedHide = deletion.kind === "hide" && hiddenAt && deletion.legacyEditedAt &&
-              Date.parse(hiddenAt) >= Date.parse(deletion.legacyEditedAt);
-            if (observedHide || ((kind === "hide" || kind === "remove") && (!deletion.kind || deletion.kind === kind))) {
-              deletion.acknowledged = true;
-            }
+          // Legacy revision-only writes could copy a stale hidden roster after a local hide.
+          // Only a matching server tombstone confirms an unacknowledged legacy deletion.
+          if (deletion.acknowledged === undefined && (kind === "hide" || kind === "remove") &&
+              (!deletion.kind || deletion.kind === kind)) {
+            deletion.acknowledged = true;
           }
           if (deletion.acknowledged && contains(semester, number) && kind !== "hide" && kind !== "reset") {
             delete rows[number];

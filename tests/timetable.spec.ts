@@ -1896,7 +1896,7 @@ test("deleting a course with a pending ignore preserves other overrides across s
   }, testInfo, options);
 });
 for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfirmed legacy hide",
-  "readded legacy hide", "newer legacy hide", "pending hide after readd", "local-only hide after readd",
+  "legacy roster snapshot", "legacy assignment-only revision", "acknowledged hide after readd", "pending hide after readd", "local-only hide after readd",
   "older hide after names sync", "newer hide after names sync", "legacy mixed sync history"]) {
   test(`older manual course profile preserves ${scenario}`, async ({
     desktopOptions, schoolHandler, backendHandler,
@@ -1906,10 +1906,10 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
     const key = `client:${semester}:${courseNo}`;
     const ageTest = scenario === "old pending add age";
     const namesFirst = scenario.endsWith("after names sync");
-    const newer = scenario === "newer legacy hide" || scenario === "newer hide after names sync";
+    const newer = scenario === "newer hide after names sync";
     const mixedHistory = scenario === "legacy mixed sync history";
-    const restored = scenario === "readded legacy hide" || scenario === "older hide after names sync";
-    const readded = mixedHistory || namesFirst || ["readded legacy hide", "newer legacy hide", "pending hide after readd",
+    const restored = scenario === "acknowledged hide after readd";
+    const readded = mixedHistory || namesFirst || ["legacy roster snapshot", "legacy assignment-only revision", "acknowledged hide after readd", "pending hide after readd",
       "local-only hide after readd"].includes(scenario);
     const progress = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/courses.json");
     const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/manually-added.json");
@@ -1920,16 +1920,23 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
         ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
       hidden: { [semester]: { [courseNo]: { kind: "hide",
         pendingAt: scenario === "pending hide after readd" ? old : undefined,
-        acknowledged: scenario === "local-only hide after readd" ? false : undefined } } },
+        acknowledged: restored ? true : scenario === "local-only hide after readd" ? false : undefined } } },
     } }));
     if (scenario === "confirmed legacy hide" || readded) {
       await mkdir(dirname(progress), { recursive: true });
-      await writeFile(progress, JSON.stringify({ lastUpdatedAt: old, data: {
+      const previous = {
         owner: createHash("sha256").update(fakeStudentId).digest("hex"),
-        revision: namesFirst ? undefined : 1, courseIgnoresRead: true,
+        revision: 0, courseIgnoresRead: true, manualDeletesReconciled: readded || undefined,
         synced: mixedHistory ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
         terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
-      } }));
+      };
+      // Revision 1 can be a freshly observed hidden roster or an assignment-only
+      // advance from revision 0 that copied a roster observed before the local hide.
+      const revision = namesFirst ? undefined : 1;
+      const data = scenario === "legacy assignment-only revision"
+        ? { ...previous, revision } // pre-upgrade revision-only writer
+        : { ...previous, terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } }, revision };
+      await writeFile(progress, JSON.stringify({ lastUpdatedAt: new Date(Date.parse(old) + 1000).toISOString(), data }));
     }
     if (namesFirst) {
       await writeFile(desktopProfilePath(testInfo, "feature-cache/personal/tigersync/preferences.json"),
@@ -1953,6 +1960,8 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
           course_tombstones: scenario === "unconfirmed legacy hide" || readded ? [] : [{ course_key: key, kind: "hide" }],
           assignments: [], assignment_overrides: [] });
       }
+      if (path === "/v4/sync") return reply({ returned_until_revision: 2, has_more: false,
+        changes: [{ entity_type: "course", operation: "upsert" }] });
       if (path === "/v4/sync/revision") return reply({ revision: readded ? 2 : 1 });
       if (path === "/v4/sync/courses/upload") {
         const chunks: Buffer[] = [];
