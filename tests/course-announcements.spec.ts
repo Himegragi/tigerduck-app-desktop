@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { glob, mkdir, rename, rmdir } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
@@ -7,6 +8,25 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
+async function openNetworks(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+}
+
+// A scenario can wait for the actual Moodle request, then choose when it responds.
+function heldResponse() {
+  const request = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<void>();
+  return {
+    requested: request.promise,
+    hold() {
+      request.resolve();
+      return response.promise;
+    },
+    release: response.resolve,
+  };
+}
+
 for (const check of ["links", "unread", "stale response"]) test(check + " when reading the selected course's news forum and return through both panel levels", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
@@ -14,9 +34,9 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
   const moodle = fakeAssignmentSchool();
   let location = "room 102";
   let unread = 1;
-  let acknowledge: (() => void) | undefined;
+  const acknowledgement = heldResponse();
   let holdView = check !== "links";
-  let releaseList: (() => void) | undefined;
+  const oldList = heldResponse();
   let delayList = false;
   let offline = false;
   let hours = "Office hours";
@@ -37,14 +57,14 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "8") {
       const snapshotUnread = unread;
-      if (delayList) await new Promise<void>(resolve => { releaseList = resolve; });
+      if (delayList) await oldList.hold();
       return response.end(JSON.stringify({ discussions: [
         { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: snapshotUnread, userfullname: "Dr. Liu" },
         { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
       ] }));
     }
     if (operation === "mod_forum_view_forum_discussion" && fields.get("discussionid") === "14") {
-      if (holdView) await new Promise<void>(resolve => { acknowledge = resolve; });
+      if (holdView) await acknowledgement.hold();
       unread = 0;
       return response.end(JSON.stringify({ status: true }));
     }
@@ -52,8 +72,7 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
   };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
-  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await openNetworks(page);
   const panel = page.getByRole("dialog");
   const entry = panel.getByRole("button", { name: /Announcements.*2/ });
   await expect(entry.getByLabel("Unread", { exact: true })).toBeVisible();
@@ -66,7 +85,7 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
   if (check === "stale response") {
     delayList = true;
     await page.keyboard.press("Control+r");
-    await expect.poll(() => !!releaseList).toBe(true);
+    await oldList.requested;
   }
   await lab.click();
   await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
@@ -80,9 +99,9 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
     await expect(lab.getByLabel("Unread")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(entry.getByLabel("Unread")).toHaveCount(0);
-    await expect.poll(() => !!acknowledge).toBe(true);
+    await acknowledgement.requested;
     holdView = false;
-    acknowledge!();
+    acknowledgement.release();
     await expect.poll(() => unread).toBe(0);
     await entry.click();
     await lab.click();
@@ -90,12 +109,12 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
     await page.keyboard.press("Escape");
     await expect(lab.getByLabel("Unread")).toHaveCount(0);
     holdView = false;
-    await expect.poll(() => !!acknowledge).toBe(true);
-    acknowledge!();
+    await acknowledgement.requested;
+    acknowledgement.release();
     await expect.poll(() => unread).toBe(0);
     offline = true;
     delayList = false;
-    releaseList!();
+    oldList.release();
     // Wait for a subsequent offline refresh to expose the persisted snapshot.
     await expect(async () => {
       await page.keyboard.press("Control+r");
@@ -141,8 +160,7 @@ test("a damaged news count preserves the last announcements until Moodle confirm
   };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
-  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await openNetworks(page);
   await expect(page.getByRole("button", { name: /Assignments.*[0-9]/ })).toBeVisible();
   const read = () => page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
   expect((await read()).data?.[0].title).toBe("Room change");
@@ -182,8 +200,7 @@ for (const fallback of [false, true]) test(
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     await signInToSchool(page);
-    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await openNetworks(page);
     if (fallback) {
       await page.getByRole("button", { name: /Announcements.*2/ }).click();
       await expect(page.getByRole("button", { name: /Office hours/ })).toBeVisible();
@@ -209,8 +226,7 @@ for (const fallback of [false, true]) test(
   }, info, options);
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
-    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await openNetworks(page);
     const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
     await expect(entry.getByLabel("Unread")).toBeVisible();
     await entry.click();
@@ -227,10 +243,9 @@ test("a held two-discussion list preserves the newer three-discussion overview",
   const moodle = fakeAssignmentSchool();
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const bothLookups = Promise.withResolvers<void>();
-  const releaseList = Promise.withResolvers<void>();
+  const oldList = heldResponse();
   let recovering = false;
   let recoveryLookups = 0;
-  let listHeld = false;
   let viewed = false;
   schoolHandler.respond = async (req, res) => {
     if (req.url?.includes("mod_forum_get_forums_by_courses")) {
@@ -245,10 +260,7 @@ test("a held two-discussion list preserves the newer three-discussion overview",
         numdiscussions: recovering ? 3 : 2, unreadpostscount: 1 }]));
     }
     if (req.url?.includes("mod_forum_get_forum_discussions")) {
-      if (recovering) {
-        listHeld = true;
-        await releaseList.promise;
-      }
+      if (recovering) await oldList.hold();
       return res.end(JSON.stringify({ discussions: [
         { discussion: 14, name: recovering ? "Returned lab" : "Lab", message: "Lab update", numunread: 1 },
         { discussion: 16, name: "Office hours", message: "Friday", numunread: 0 },
@@ -267,17 +279,16 @@ test("a held two-discussion list preserves the newer three-discussion overview",
 
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
-  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await openNetworks(page);
   await page.getByRole("button", { name: /Announcements.*2/ }).click();
   const cachedSummary = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
   try {
     await page.getByRole("button", { name: /Lab/ }).click();
-    await expect.poll(() => listHeld && recoveryLookups >= 2).toBe(true);
+    await oldList.requested;
     await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
   } finally {
     bothLookups.resolve();
-    releaseList.resolve();
+    oldList.release();
   }
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /Returned lab/ }).click();
@@ -293,17 +304,19 @@ test("a held two-discussion list preserves the newer three-discussion overview",
   await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
 });
 
-for (const openFirst of [true, false]) test("superseded refresh completes " +
-  (openFirst ? "during acknowledgement" : "before opening the last unread article"), async ({
+const staleListSchedules = [
+  { name: "during acknowledgement", steps: ["open lab", "deliver old list"] },
+  { name: "before opening the last unread article", steps: ["deliver old list", "open lab"] },
+] as const;
+
+for (const schedule of staleListSchedules) test("superseded refresh completes " + schedule.name, async ({
     desktop, page, schoolHandler, backendHandler,
   }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
-  const releaseOld = Promise.withResolvers<void>();
-  const releaseView = Promise.withResolvers<void>();
+  const oldList = heldResponse();
+  const view = heldResponse();
   let holdNext = false;
-  let held = false;
-  let viewing = false;
   let expanded = false;
   let offline = false;
   schoolHandler.respond = async (req, res) => {
@@ -318,22 +331,19 @@ for (const openFirst of [true, false]) test("superseded refresh completes " +
       if (expanded) discussions.push({ discussion: 18, name: "Seminar", message: "Monday", numunread: 0 });
       if (holdNext) {
         holdNext = false;
-        held = true;
-        await releaseOld.promise;
+        await oldList.hold();
       }
       return res.end(JSON.stringify({ discussions }));
     }
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
-      viewing = true;
-      await releaseView.promise;
+      await view.hold();
       return res.end(JSON.stringify({ status: true }));
     }
     return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
   };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
-  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await openNetworks(page);
   await page.getByRole("button", { name: /Announcements.*2/ }).click();
   const lab = page.getByRole("button", { name: /Lab/ });
   await expect(lab).toBeVisible();
@@ -352,26 +362,30 @@ for (const openFirst of [true, false]) test("superseded refresh completes " +
   try {
     holdNext = true;
     await page.keyboard.press("Control+r");
-    await expect.poll(() => held).toBe(true);
+    await oldList.requested;
     expanded = true;
     await page.clock.setFixedTime(new Date(Date.now() + 360_000));
     await page.keyboard.press("Escape");
     const entry = page.getByRole("button", { name: /Announcements.*3/ });
     await entry.click();
     await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
-    if (openFirst) {
-      await lab.click();
-      await expect.poll(() => viewing).toBe(true);
-    }
-    releaseOld.resolve();
-    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "newsReadsCompleted"))).toBe(2);
-    if (!openFirst) await lab.click();
+    const actions = {
+      "open lab": async () => {
+        await lab.click();
+        await view.requested;
+      },
+      "deliver old list": async () => {
+        oldList.release();
+        await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "newsReadsCompleted"))).toBe(2);
+      },
+    };
+    for (const step of schedule.steps) await actions[step]();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(entry).toBeVisible();
     await expect(entry.getByLabel("Unread")).toHaveCount(0);
     offline = true;
-    releaseView.resolve();
+    view.release();
     await entry.click();
     await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
     const summary = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
@@ -379,19 +393,26 @@ for (const openFirst of [true, false]) test("superseded refresh completes " +
     await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
     await expect(lab.getByLabel("Unread")).toHaveCount(0);
   } finally {
-    releaseOld.resolve();
-    releaseView.resolve();
+    oldList.release();
+    view.release();
   }
 });
 
-for (const ordering of ["no reply", "reply before mark", "reply after mark"] as const)
-  test("an acknowledgement reconciles the refreshed list before an offline restart: " + ordering, async ({
+// Moodle may mark the thread on receipt or just before responding. A reply
+// between those events produces identical list metadata but different unread state.
+const replySchedules = [
+  { name: "no reply", markOnReceipt: false, newReplies: 0, offlineBeforeResponse: true, cachedUnread: 0 },
+  { name: "reply before mark", markOnReceipt: false, newReplies: 1, offlineBeforeResponse: false, cachedUnread: 0 },
+  { name: "reply after mark", markOnReceipt: true, newReplies: 1, offlineBeforeResponse: false, cachedUnread: 1 },
+];
+
+for (const schedule of replySchedules)
+  test("an acknowledgement reconciles the refreshed list before an offline restart: " + schedule.name, async ({
   desktopOptions, schoolHandler, backendHandler,
 }, info) => {
   const moodle = fakeAssignmentSchool();
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
-  const viewStarted = Promise.withResolvers<void>();
-  const releaseView = Promise.withResolvers<void>();
+  const view = heldResponse();
   let refreshed = false;
   let unread = 1;
   schoolHandler.respond = async (req, res) => {
@@ -399,15 +420,14 @@ for (const ordering of ["no reply", "reply before mark", "reply after mark"] as 
       return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: refreshed ? 5 : 1, unreadpostscount: refreshed ? 3 : 1 }]));
     if (req.url?.includes("mod_forum_get_forum_discussions"))
       return res.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numreplies: Number(refreshed && ordering !== "no reply"),
+        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numreplies: refreshed ? schedule.newReplies : 0,
           numunread: unread },
         ...(refreshed ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 2 }] : []),
       ] }));
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
-      if (ordering === "reply after mark") unread = 0;
-      viewStarted.resolve();
-      await releaseView.promise;
-      if (ordering !== "reply after mark") unread = 0;
+      if (schedule.markOnReceipt) unread = 0;
+      await view.hold();
+      if (!schedule.markOnReceipt) unread = 0;
       return res.end(JSON.stringify({ status: true }));
     }
     return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
@@ -418,8 +438,7 @@ for (const ordering of ["no reply", "reply before mark", "reply after mark"] as 
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     await signInToSchool(page);
-    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await openNetworks(page);
     await page.getByRole("button", { name: /Announcements.*1/ }).click();
     await desktop.evaluate(({ ipcMain }) => {
       const handlers = Reflect.get(ipcMain, "_invokeHandlers");
@@ -432,17 +451,17 @@ for (const ordering of ["no reply", "reply before mark", "reply after mark"] as 
     });
     try {
       await page.getByRole("button", { name: /Lab/ }).click();
-      await viewStarted.promise;
+      await view.requested;
       refreshed = true;
-      if (ordering !== "no reply") unread++;
+      unread += schedule.newReplies;
       const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
       expect(list.data?.map(row => row.unread)).toEqual([unread, 2]);
       refreshedAt = list.snapshotAt;
       expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
         .toMatchObject({ count: 5, unread: 3 });
-      if (ordering === "no reply") schoolHandler.respond = backendHandler.respond = req => req.destroy();
+      if (schedule.offlineBeforeResponse) schoolHandler.respond = backendHandler.respond = req => req.destroy();
     } finally {
-      releaseView.resolve();
+      view.release();
     }
     await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
     schoolHandler.respond = backendHandler.respond = req => req.destroy();
@@ -454,11 +473,16 @@ for (const ordering of ["no reply", "reply before mark", "reply after mark"] as 
   }, info, options);
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
-    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
-    await page.getByRole("button", { name: /Announcements.*5/ }).click();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*5/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    const lab = page.getByRole("button", { name: /Updated lab/ });
+    await expect(lab).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(schedule.cachedUnread);
+    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toBeVisible();
     const cached = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
-    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", Number(ordering === "reply after mark")], ["Office hours", 2]]);
+    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", schedule.cachedUnread], ["Office hours", 2]]);
     expect(cached.snapshotAt).toBe(refreshedAt);
     expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
       .toMatchObject({ count: 5, unread: 3 });
@@ -484,8 +508,7 @@ test("opening an announcement reaches Moodle when the list cache cannot be read"
   };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
-  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await openNetworks(page);
   await page.getByRole("button", { name: /Announcements.*1/ }).click();
   const lab = page.getByRole("button", { name: /Lab/ });
   await expect(lab).toBeVisible();

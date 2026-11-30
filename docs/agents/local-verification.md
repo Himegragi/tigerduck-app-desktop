@@ -20,3 +20,15 @@ npm run verify:ready -- <evidence-directory> <current-PR-head-SHA>
 ```
 
 Readiness checks both platform records and their run-specific suite reports. It requires zero Windows skips and exactly the two Linux skips for Windows DPAPI coverage. It prints the verified records when both passes observe the same completed attempts. Retry if an attempt changed during the check. Run npm run test:verifier for the focused evidence and concurrency regressions.
+
+## Ticket handoff
+
+From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.
+
+```sh
+npm run test:handoff -- <base-ref> tests/course-announcements.spec.ts
+```
+
+The command builds both Electron bundles and runs the selected files with two workers. On Linux run it under `bash scripts/verify-linux.sh` for a private managed display. Add `--list` immediately before the base to print the selection without building. Include the command, tested SHA and outcome in the ticket handoff.
+
+Selection compares HEAD with the merge base and includes staged, unstaged and untracked paths. Changes under `src/preload/` or `src/shared/`, or to `src/renderer/desktop-api.d.ts`, add `tests/renderer-boundary.spec.ts`. The shared directory includes DTOs used in the desktop API. Supply exact suite paths. The command rejects additional Playwright filters so they cannot exclude the boundary suite.
