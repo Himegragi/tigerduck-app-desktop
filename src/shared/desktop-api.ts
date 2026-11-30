@@ -1,4 +1,4 @@
-import type { CourseMaterialSection } from "./course-materials";
+import type { CourseMaterialsPage } from "./course-materials";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
@@ -191,7 +191,7 @@ export interface DesktopApi {
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
-  getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
+  getCourseMaterials(semester: string, courseNo: string): Promise<CourseMaterialsPage | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;

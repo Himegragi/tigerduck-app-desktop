@@ -7,6 +7,7 @@ interface MoodleCourse {
   term: string;
   courseNo: string;
   name: string;
+  weekly: boolean;
   startAt: number;
 }
 
@@ -14,7 +15,7 @@ export function relevantCourses(enrolled: unknown, term: string, roster: string[
   if (!Array.isArray(enrolled)) throw new AssignmentRequestError();
   const rosterNumbers = new Set(roster);
   const courses = enrolled.map((entry): MoodleCourse => {
-    const { id, idnumber, fullname, startdate } = record(entry);
+    const { id, idnumber, fullname, startdate, format } = record(entry);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) throw new AssignmentRequestError();
     const code = typeof idnumber === "string" ? idnumber : "";
     const prefix = /^\d{3}[A-Za-z0-9](?=.)/.exec(code)?.[0] ?? "";
@@ -22,11 +23,13 @@ export function relevantCourses(enrolled: unknown, term: string, roster: string[
     const words = typeof fullname === "string" ? fullname.split(" ") : [];
     const index = words.findIndex((word) => courseNumberPattern.test(word));
     const name = words.slice(index >= 0 && index < words.length - 1 ? index + 1 : 0).join(" ");
-    return { id, term: semesterCode(prefix), courseNo, name, startAt: typeof startdate === "number" ? startdate : 0 };
+    return { id, term: semesterCode(prefix), courseNo, name, weekly: format === "weeks", startAt: typeof startdate === "number" ? startdate : 0 };
   });
   const moodleCourseIds: Record<string, number> = {};
+  const weeklyStarts: Record<number, number> = {};
   const byNumber = new Map<string, MoodleCourse[]>();
   for (const course of courses) {
+    if (course.weekly && course.startAt > 0 && course.startAt <= 8_640_000_000_000) weeklyStarts[course.id] = course.startAt;
     if (course.courseNo) moodleCourseIds[course.term + course.courseNo] = course.id;
     if (!course.courseNo || (course.term !== term && !rosterNumbers.has(course.courseNo))) continue;
     const siblings = byNumber.get(course.courseNo) ?? [];
@@ -45,5 +48,5 @@ export function relevantCourses(enrolled: unknown, term: string, roster: string[
       return [course.id, { courseNo: displayNo, courseName: course.name }] as const;
     });
   }));
-  return { relevant, moodleCourseIds };
+  return { relevant, moodleCourseIds, weeklyStarts };
 }

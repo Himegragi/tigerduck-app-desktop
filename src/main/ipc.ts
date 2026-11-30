@@ -670,7 +670,8 @@ export function registerDesktopIpc(
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) return { error: "session-expired" };
       const sections = await courseMaterials(id, connection.moodleToken.wstoken, endpoints.school);
-      return school.getSession() === session ? { sections } : { error: "session-expired" };
+      const weeklyStart = await assignments.weeklyStart(session, id);
+      return school.getSession() === session ? { sections, weeklyStart } : { error: "session-expired" };
     } catch (error) {
       return { error: assignmentError(error) };
     }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder } from "lucide-react";
-import type { CourseMaterialSection } from "../../../shared/course-materials";
+import type { CourseMaterialsPage } from "../../../shared/course-materials";
 import { CourseMaterials } from "./CourseMaterials";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -22,8 +22,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   type ListPage = "assignments" | "materials";
   const [errors, setErrors] = useState<Partial<Record<ListPage, AssignmentError>>>({});
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
-  const [sections, setSections] = useState<CourseMaterialSection[]>([]);
-  const fileCount = sections.reduce((count, section) =>
+  const [materials, setMaterials] = useState<CourseMaterialsPage>({ sections: [] });
+  const fileCount = materials.sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
@@ -41,7 +41,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setHasMoodleCourse(available);
       if (available) {
         void window.tigerDuck.getCourseMaterials(semester, courseNo).then(result => {
-          if (active && "sections" in result) setSections(result.sections);
+          if (active && "sections" in result) setMaterials(result);
         }).catch(() => {});
         const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if (active && "items" in result) setAssignments(result.items);
@@ -73,7 +73,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     try {
       if (target === "materials") {
         const result = await window.tigerDuck.getCourseMaterials(semester, courseNo);
-        if ("sections" in result) setSections(result.sections);
+        if ("sections" in result) setMaterials(result);
         else error = result.error;
       } else {
         const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
@@ -92,7 +92,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
   }
-  useEffect(() => { if (page) back.current?.focus(); }, [page]);
+  useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -115,7 +115,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           "session-expired": messages.error_session_expired,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "materials" ? <CourseMaterials {...materials} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
