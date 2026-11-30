@@ -39,6 +39,8 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "getCourseCatalog",
       "getCourseMaterials",
       "getCourseMoodleAssignments",
+      "getCourseMoodleAssignments",
+      "getCourseMoodleGrades",
       "getCourseOverrides",
       "getCourseSyllabus",
       "getDeviceSettings",

@@ -1,3 +1,4 @@
+import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { courseForums, forumDiscussions } from "./course-forums";
@@ -680,6 +681,21 @@ export function registerDesktopIpc(
       if (!connection || school.getSession() !== session) return { error: "session-expired" };
       const sections = await courseMaterials(id, connection.moodleToken.wstoken, endpoints.school);
       return school.getSession() === session ? { sections } : { error: "session-expired" };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
+  });
+  windows.handle(IPC_CHANNELS.getCourseMoodleGrades, async args => {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    try {
+      const connection = session.connection ?? await school.renewSession(session);
+      if (!connection || school.getSession() !== session) return { error: "session-expired" };
+      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+      const report = await readMoodleGrades(client, id);
+      return school.getSession() === session ? report : { error: "session-expired" };
     } catch (error) {
       return { error: assignmentError(error) };
     }
