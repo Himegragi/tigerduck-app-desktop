@@ -8,6 +8,17 @@
 
 .course-assignments h3 { margin: 0; }
 
+.moodle-course-summary { overflow-wrap: anywhere; }
+.moodle-course-summary summary { cursor: pointer; }
+.moodle-course-summary summary span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.moodle-course-summary[open] summary span { display: none; }
+
 .course-assignments button {
   display: grid;
   grid-template-columns: auto 1fr auto;

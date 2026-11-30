@@ -25,6 +25,15 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [sections, setSections] = useState<CourseMaterialSection[]>([]);
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
+  const [summary, setSummary] = useState("");
+  useEffect(() => {
+    if (!showsMoodle || !hasMoodleCourse) return;
+    let active = true;
+    void window.tigerDuck.getCourseMoodleSummary(semester, courseNo).then(text => {
+      if (active) setSummary(text);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [semester, courseNo, showsMoodle, hasMoodleCourse]);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -131,7 +140,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && hasMoodleCourse && (fileCount > 0 || assignments.length > 0) &&
+        {showsMoodle && hasMoodleCourse && (summary || fileCount > 0 || assignments.length > 0) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
             {fileCount > 0 && <button type="button" ref={filesEntry} onClick={() => setPage("materials")}>
@@ -144,6 +153,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               <span>{messages.course_detail_assignments_label}</span>
               <span>{assignments.length}</span>
             </button>}
+            {summary && <details className="moodle-course-summary">
+              <summary>
+                <strong>{messages.course_detail_summary_label}</strong>
+                <span>{summary}</span>
+              </summary>
+              <div>{summary.split(/\n+/).filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}</div>
+            </details>}
           </section>}
       </>}
     </dialog>

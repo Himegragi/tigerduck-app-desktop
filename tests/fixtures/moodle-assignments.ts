@@ -45,6 +45,9 @@ export function fakeAssignmentSchool({
       return json({ exception: "moodle_exception", errorcode: "invalidtoken" });
     }
     switch (url.searchParams.get("wsfunction")) {
+      case "core_course_get_courses_by_field":
+        if (fields.get("field") !== "id" || fields.get("value") !== "3") break;
+        return json({ courses: [{ id: 3, summary: "<p>Course overview</p><p>Routing &amp; switching across networks.</p>" }] });
       case "core_webservice_get_site_info":
         return json({ userid: 42 });
       case "core_enrol_get_users_courses":

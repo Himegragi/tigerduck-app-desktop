@@ -35,6 +35,7 @@ import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
+import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
@@ -694,6 +695,11 @@ export function registerDesktopIpc(
     await openAssignmentModule(cmid);
   });
   windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
+  windows.handle(IPC_CHANNELS.getCourseMoodleSummary, async args => {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    return id && session && school.getSession() === session ? courseSummary(id, school, session, endpoints.school) : "";
+  });
   windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {
     const id = await moodleCourseId(args);
     if (!id) throw new Error("Moodle course unavailable");
