@@ -149,7 +149,7 @@ test("a damaged news count preserves the last announcements until Moodle confirm
     expect(await read()).toMatchObject({ error: "unavailable", data: [{ title: "Room change" }] });
   }
   count = 0;
-  expect(await read()).toEqual({ data: [] });
+  expect(await read()).toEqual({ data: [], snapshotAt: expect.any(String) });
 });
 
 for (const fallback of [false, true]) test(
@@ -290,4 +290,95 @@ test("a held two-discussion list preserves the newer three-discussion overview",
   await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: /Returned lab/ }).getByLabel("Unread")).toHaveCount(0);
   await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
+});
+
+for (const openFirst of [true, false]) test("superseded refresh completes " +
+  (openFirst ? "during acknowledgement" : "before opening the last unread article"), async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const releaseOld = Promise.withResolvers<void>();
+  const releaseView = Promise.withResolvers<void>();
+  let holdNext = false;
+  let held = false;
+  let viewing = false;
+  let expanded = false;
+  let offline = false;
+  schoolHandler.respond = async (req, res) => {
+    if (offline && req.url?.includes("mod_forum_get_")) return res.writeHead(503).end();
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: expanded ? 3 : 2, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      const discussions = [
+        { discussion: 14, name: "Lab", message: "Lab update", numunread: 1 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: 0 },
+      ];
+      if (expanded) discussions.push({ discussion: 18, name: "Seminar", message: "Monday", numunread: 0 });
+      if (holdNext) {
+        holdNext = false;
+        held = true;
+        await releaseOld.promise;
+      }
+      return res.end(JSON.stringify({ discussions }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewing = true;
+      await releaseView.promise;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /Announcements.*2/ }).click();
+  const lab = page.getByRole("button", { name: /Lab/ });
+  await expect(lab).toBeVisible();
+  // Observe completion of the real IPC handler, including any queued disk write.
+  await desktop.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+    const channel = "timetable:get-course-announcements";
+    const read = handlers.get(channel);
+    let completed = 0;
+    handlers.set(channel, async (...args: unknown[]) => {
+      const result = await read(...args);
+      Reflect.set(ipcMain, "newsReadsCompleted", ++completed);
+      return result;
+    });
+  });
+  try {
+    holdNext = true;
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => held).toBe(true);
+    expanded = true;
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+    await page.keyboard.press("Escape");
+    const entry = page.getByRole("button", { name: /Announcements.*3/ });
+    await entry.click();
+    await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
+    if (openFirst) {
+      await lab.click();
+      await expect.poll(() => viewing).toBe(true);
+    }
+    releaseOld.resolve();
+    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "newsReadsCompleted"))).toBe(2);
+    if (!openFirst) await lab.click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeVisible();
+    await expect(entry.getByLabel("Unread")).toHaveCount(0);
+    offline = true;
+    releaseView.resolve();
+    await entry.click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    const summary = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+    expect(summary.data).toMatchObject({ count: 3, unread: 0 });
+    await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+  } finally {
+    releaseOld.resolve();
+    releaseView.resolve();
+  }
 });

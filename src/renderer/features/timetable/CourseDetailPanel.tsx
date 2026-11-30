@@ -44,8 +44,6 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
   const announcementView = useRef<Promise<void>>(Promise.resolve());
-  const overviewRevision = useRef(0);
-  const freshNewsList = useRef(false);
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
     return {
@@ -55,19 +53,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       forums: () => api.getCourseForums(...args),
       news: async () => {
         await announcementView.current;
-        const revision = overviewRevision.current;
-        const result = await api.getCourseAnnouncements(...args);
-        freshNewsList.current = revision === overviewRevision.current && !result.error && result.data !== undefined;
-        return result;
+        return api.getCourseAnnouncements(...args);
       },
       newsCount: async () => {
         await announcementView.current;
-        const result = await api.getAnnouncementSummary(...args);
-        if (!result.error) {
-          overviewRevision.current++;
-          freshNewsList.current = false;
-        }
-        return result;
+        return api.getAnnouncementSummary(...args);
       },
       summary: () => api.getCourseMoodleSummary(...args),
       assignments: async (scheduled: boolean) => {
@@ -249,8 +239,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             onClick={() => { setArticleId(item.id); setPage("article");
               const updated = announcements.map(row => row.id === item.id ? { ...row, unread: 0 } : row);
               newsPage.updateData(() => updated);
-              if (freshNewsList.current && !newsPage.error) newsCountPage.updateData(() => announcementSummary(updated));
-              const view = api.markDiscussionViewed(item.id, semester, courseNo);
+              const snapshotAt = newsPage.snapshotAt;
+              if (!snapshotAt) return;
+              if (!newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt)) newsCountPage.updateData(() => announcementSummary(updated));
+              const view = api.markDiscussionViewed(item.id, semester, courseNo, snapshotAt, !newsPage.error);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />

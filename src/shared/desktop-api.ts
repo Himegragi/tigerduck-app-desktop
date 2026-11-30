@@ -222,7 +222,7 @@ export interface DesktopApi {
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
-  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string]): Promise<void>;
+  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
@@ -262,4 +262,4 @@ export interface DesktopApi {
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
 
-export interface MoodlePageResult<T> { data?: T; error?: AssignmentError }
+export interface MoodlePageResult<T> { data?: T; snapshotAt?: string; error?: AssignmentError }

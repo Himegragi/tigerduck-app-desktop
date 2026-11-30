@@ -15,10 +15,11 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
         setSnapshot(previous => ({ source: read, error: result.error,
+          snapshotAt: result.data !== undefined ? result.snapshotAt : previous?.source === read ? previous.snapshotAt : undefined,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
-          setSnapshot(previous => ({ source: read, error: "unavailable", data: previous?.source === read ? previous.data : undefined }));
+          setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", data: previous?.source === read ? previous.data : undefined }));
         }
       } finally {
         if (current === generation.current) {
@@ -41,5 +42,5 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     setSnapshot(previous => previous?.source === read && previous.data !== undefined
       ? { ...previous, data: update(previous.data) } : previous);
   }
-  return { data: result?.data, error: result?.error, refresh, updateData };
+  return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, refresh, updateData };
 }

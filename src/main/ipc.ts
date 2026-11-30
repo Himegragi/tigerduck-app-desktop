@@ -1,4 +1,4 @@
-import { announcementSummary, type CourseAnnouncement, type AnnouncementSummary } from "../shared/course-announcements";
+import { announcementSummary, type AnnouncementSummary } from "../shared/course-announcements";
 import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
 import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
@@ -761,10 +761,18 @@ export function registerDesktopIpc(
     const saved = await courseAssignmentCache(session.studentId, key).read();
     return school.getSession() === session ? saved?.data ?? [] : [];
   });
+  // Order observations even when multiple responses arrive in the same millisecond.
+  let observationTime = 0;
+  function nextObservation() {
+    observationTime = Math.max(Date.now(), observationTime + 1);
+    return new Date(observationTime).toISOString();
+  }
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course") {
+    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
+    observation?: "list" | "overview") {
     const caches = new Map<string, LocalCache<T>>();
     const revisions = new WeakMap<LocalCache<T>, number>();
+    const acceptedRead = new WeakMap<LocalCache<T>, string>();
     function cacheFor(studentId: string, key: string) {
       const path = `moodle/${accountCacheKey(studentId)}/${name}/${key}.json`;
       const cache = caches.get(path) ?? personalCaches.register(path, valid);
@@ -787,6 +795,9 @@ export function registerDesktopIpc(
       const key = discussion ? String(forumId) : moodleCourseKey(courseArgs).toLowerCase() + (memberId ? "-" + memberId : "");
       const cache = cacheFor(session.studentId, key);
       const revision = revisions.get(cache);
+      // A list observes the forum before loading its discussions. An overview
+      // observes the total when its single request completes.
+      const startedAt = observation && nextObservation();
       try {
         const id = discussion ? Number(forumId) : await moodleCourseId(courseArgs);
         if (!id) throw new AssignmentRequestError();
@@ -799,6 +810,19 @@ export function registerDesktopIpc(
             if (school.getSession() !== session) break;
             if (generation !== moodleGeneration) return { error: "unavailable" };
             if (revision !== revisions.get(cache)) return { error: "unavailable" };
+            if (startedAt) {
+              const snapshotAt = observation === "list" ? startedAt : nextObservation();
+              await cache.update(() => {
+                if (startedAt < (acceptedRead.get(cache) ?? "") || revision !== revisions.get(cache) ||
+                    school.getSession() !== session || generation !== moodleGeneration) return;
+                acceptedRead.set(cache, startedAt);
+                return data;
+              }, snapshotAt);
+              if (school.getSession() !== session) return { error: "session-expired" };
+              if (acceptedRead.get(cache) !== startedAt || revision !== revisions.get(cache) ||
+                  generation !== moodleGeneration) return { error: "unavailable" };
+              return { data, snapshotAt };
+            }
             await cache.write(data);
             return school.getSession() === session ? { data } : { error: "session-expired" };
           } catch (error) {
@@ -809,13 +833,18 @@ export function registerDesktopIpc(
         throw new AssignmentRequestError("session-expired");
       } catch (error) {
         const saved = await cache.read();
-        return school.getSession() === session ? { data: saved?.data, error: assignmentError(error) } : { error: "session-expired" };
+        if (school.getSession() !== session) return { error: "session-expired" };
+        if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
+        return { data: saved?.data, error: assignmentError(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
       }
     }
-    function update(student: string, key: string, change: (previous: T | undefined) => T | undefined) {
+    function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined, snapshotAt?: string) {
       const cache = cacheFor(student, key);
-      revisions.set(cache, (revisions.get(cache) ?? 0) + 1);
-      return cache.update(change);
+      return cache.update((previous, storedAt) => {
+        const updated = change(previous, storedAt);
+        if (updated !== undefined) revisions.set(cache, (revisions.get(cache) ?? 0) + 1);
+        return updated;
+      }, snapshotAt);
     }
     return { read, cacheFor, update };
   }
@@ -868,33 +897,30 @@ export function registerDesktopIpc(
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
   moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");
   moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, "forum");
-  // Only a successfully fetched list newer than the overview can replace its totals.
-  const newsFreshness = new WeakMap<LocalCache<CourseAnnouncement[]>, { freshList: boolean }>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
-    if (!session || (args.length !== 1 && args.length !== 3) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+    if (!session || (args.length !== 1 && args.length !== 5) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
       throw new Error("Invalid Moodle discussion request");
-    const key = args.length === 3 ? moodleCourseKey(args.slice(1)).toLowerCase() : undefined;
-    const list = key && newsPage.cacheFor(session.studentId, key);
-    const observation = list ? newsFreshness.get(list) : undefined;
-    const openedFreshList = observation?.freshList;
+    const key = args.length === 5 ? moodleCourseKey(args.slice(1, 3)).toLowerCase() : undefined;
+    const [, , , snapshotAt, live] = args;
+    if (key && (typeof snapshotAt !== "string" || typeof live !== "boolean")) throw new Error("Invalid announcement snapshot");
     const generation = moodleGeneration;
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
       try {
         await markDiscussionViewed(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
-        if (key && school.getSession() === session && generation === moodleGeneration && !clearingMoodle) {
+        if (key && typeof snapshotAt === "string" && school.getSession() === session && generation === moodleGeneration && !clearingMoodle) {
           let summary: AnnouncementSummary | undefined;
-          await newsPage.update(session.studentId, key, rows => {
-            if (!rows?.some(row => row.id === id)) return;
+          await newsPage.update(session.studentId, key, (rows, storedAt) => {
+            if (storedAt !== snapshotAt || !rows?.some(row => row.id === id)) return;
             const updated = rows.map(row => row.id === id ? { ...row, unread: 0 } : row);
             summary = announcementSummary(updated);
             return updated;
-          });
-          if (summary && list && openedFreshList && newsFreshness.get(list) === observation &&
-              school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
-            await newsCount.update(session.studentId, key, () => summary);
+          }, snapshotAt);
+          if (summary && live && school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
+            await newsCount.update(session.studentId, key, (_, overviewAt) =>
+              !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
         }
         return;
       } catch (error) {
@@ -905,31 +931,13 @@ export function registerDesktopIpc(
     throw new AssignmentRequestError("session-expired");
   });
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
-    await newsForum(client, id) ?? null);
-  windows.handle(IPC_CHANNELS.getAnnouncementSummary, async args => {
-    const session = school.getSession();
-    const result = await newsCount.read(args);
-    if (session && !result.error) {
-      const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
-      newsFreshness.set(cache, { freshList: false });
-    }
-    return result;
-  });
+    await newsForum(client, id) ?? null, "course", "overview");
+  windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
   const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
-  });
-  windows.handle(IPC_CHANNELS.getCourseAnnouncements, async args => {
-    const session = school.getSession();
-    if (!session) return newsPage.read(args);
-    const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
-    const atStart = newsFreshness.get(cache) ?? { freshList: false };
-    newsFreshness.set(cache, atStart);
-    const result = await newsPage.read(args);
-    const current = newsFreshness.get(cache);
-    if (current) current.freshList = !result.error && current === atStart;
-    return result;
-  });
+  }, "course", "list");
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     if (clearingMoodle) return { error: "unavailable" };
