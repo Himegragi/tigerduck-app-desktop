@@ -5,7 +5,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-for (const check of ["links", "unread"]) test(check + " when reading the selected course's news forum and return through both panel levels", async ({
+for (const check of ["links", "unread", "stale response"]) test(check + " when reading the selected course's news forum and return through both panel levels", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
@@ -13,7 +13,10 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
   let location = "room 102";
   let unread = 1;
   let acknowledge: (() => void) | undefined;
-  let holdView = check === "unread";
+  let holdView = check !== "links";
+  let releaseList: (() => void) | undefined;
+  let delayList = false;
+  let offline = false;
   let hours = "Office hours";
   schoolHandler.respond = async (request, response) => {
     const operation = new URL(request.url!, "http://localhost").searchParams.get("wsfunction");
@@ -23,6 +26,7 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const fields = new URLSearchParams(Buffer.concat(chunks).toString());
+    if (offline) return response.writeHead(503).end();
     if (operation === "mod_forum_get_forums_by_courses" && fields.get("courseids[0]") === "3") {
       return response.end(JSON.stringify([
         { id: 5, course: 3, type: "general", numdiscussions: 9, unreadpostscount: 0 },
@@ -30,8 +34,10 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
       ]));
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "8") {
+      const snapshotUnread = unread;
+      if (delayList) await new Promise<void>(resolve => { releaseList = resolve; });
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: unread, userfullname: "Dr. Liu" },
+        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: snapshotUnread, userfullname: "Dr. Liu" },
         { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
       ] }));
     }
@@ -55,6 +61,11 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
   await page.keyboard.press("Control+r");
   await expect(panel.getByRole("button", { name: /New office hours/ })).toBeVisible();
   const lab = panel.getByRole("button", { name: /Lab location/ });
+  if (check === "stale response") {
+    delayList = true;
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => !!releaseList).toBe(true);
+  }
   await lab.click();
   await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
   if (check === "links") {
@@ -62,7 +73,7 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
     await panel.getByRole("link", { name: "Map" }).click({ timeout: 3000 });
     expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMap"))).toBe("https://moodle2.ntust.edu.tw/map");
     await expect(panel.getByRole("link", { name: "Unsafe" })).toHaveCount(0);
-  } else {
+  } else if (check === "unread") {
     await page.keyboard.press("Escape");
     await expect(lab.getByLabel("Unread")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -72,6 +83,30 @@ for (const check of ["links", "unread"]) test(check + " when reading the selecte
     acknowledge!();
     await expect.poll(() => unread).toBe(0);
     await entry.click();
+    await lab.click();
+  } else {
+    await page.keyboard.press("Escape");
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+    holdView = false;
+    await expect.poll(() => !!acknowledge).toBe(true);
+    acknowledge!();
+    await expect.poll(() => unread).toBe(0);
+    offline = true;
+    delayList = false;
+    releaseList!();
+    // Wait for a subsequent offline refresh to expose the persisted snapshot.
+    await expect(async () => {
+      await page.keyboard.press("Control+r");
+      await expect(panel.getByRole("alert")).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 5000 });
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+    expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data?.unread).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(entry.getByLabel("Unread")).toHaveCount(0);
+    offline = false;
+    unread = 1;
+    await entry.click();
+    await expect(lab.getByLabel("Unread")).toBeVisible();
     await lab.click();
   }
   location = "room 208";

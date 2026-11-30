@@ -232,7 +232,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             onClick={() => { setArticleId(item.id); setPage("article");
               newsPage.updateData(rows => rows.map(row => row.id === item.id ? { ...row, unread: 0 } : row));
               newsCountPage.updateData(count => count && { ...count, unread: Math.max(0, count.unread - item.unread) });
-              const view = api.markDiscussionViewed(item.id);
+              const view = api.markDiscussionViewed(item.id, semester, courseNo);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />
