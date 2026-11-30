@@ -1,4 +1,4 @@
-﻿import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -10,6 +10,8 @@ test("read the selected course's news forum and return through both panel levels
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
+  let location = "room 102";
+  let hours = "Office hours";
   schoolHandler.respond = async (request, response) => {
     const operation = new URL(request.url!, "http://localhost").searchParams.get("wsfunction");
     if (!operation?.startsWith("mod_forum_")) {
@@ -26,8 +28,8 @@ test("read the selected course's news forum and return through both panel levels
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "8") {
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: "Lab location", message: "<p>Meet in <b>room 102</b>.</p>", numunread: 1, userfullname: "Dr. Liu" },
-        { discussion: 16, name: "Office hours", message: "Fridays", numunread: 0 },
+        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>.</p>`, numunread: 1, userfullname: "Dr. Liu" },
+        { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
       ] }));
     }
     return response.writeHead(400).end();
@@ -41,9 +43,15 @@ test("read the selected course's news forum and return through both panel levels
   await expect(entry.getByLabel("Unread", { exact: true })).toBeVisible();
   await entry.click();
   await expect(panel.getByRole("button", { name: /Office hours/ })).toBeVisible();
+  hours = "New office hours";
+  await page.keyboard.press("Control+r");
+  await expect(panel.getByRole("button", { name: /New office hours/ })).toBeVisible();
   const lab = panel.getByRole("button", { name: /Lab location/ });
   await lab.click();
   await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
+  location = "room 208";
+  await page.keyboard.press("Control+r");
+  await expect(panel.getByRole("article")).toContainText("Meet in room 208.");
   await panel.getByRole("button", { name: "Back" }).click();
   await expect(lab).toBeFocused();
   await page.keyboard.press("Escape");
