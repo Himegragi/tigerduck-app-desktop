@@ -2,6 +2,8 @@
 
 Reviewers use [CODING_STANDARDS.md](CODING_STANDARDS.md) to assess UI copy and Mac parity.
 
+Before running the local PR matrix or declaring a PR ready, follow [Local PR verification](docs/agents/local-verification.md).
+
 ## Agent skills
 
 ### Issue tracker
