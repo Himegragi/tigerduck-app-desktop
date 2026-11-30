@@ -188,7 +188,7 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
-  getCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[] | { error: AssignmentError }>;
+  getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;

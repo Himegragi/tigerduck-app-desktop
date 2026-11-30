@@ -1,4 +1,3 @@
-import { assignmentError } from "./assignments/assignment-http";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
@@ -15,6 +14,7 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
+import { assignmentError } from "./assignments/assignment-http";
 import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -663,9 +663,10 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);
-    if (!id || !session || school.getSession() !== session) return [];
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
     try {
-      return await assignments.forCourse(id, session);
+      return { items: await assignments.forCourse(id, session) };
     } catch (error) {
       return { error: assignmentError(error) };
     }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -18,8 +18,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onLogin: () => void;
 }) {
   const { messages } = useLocalization();
+  const [refreshError, setRefreshError] = useState<AssignmentError>();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -35,12 +35,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
-        const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if (!active) return;
-        if ("error" in items) setSessionExpired(items.error === "session-expired");
-        else setAssignments(items);
+        if ("items" in result) setAssignments(result.items);
+        else setRefreshError(result.error);
       } else if ("error" in refresh && refresh.error === "session-expired") {
-        setSessionExpired(true);
+        setRefreshError(refresh.error);
       }
     }
     void load().catch(() => {});
@@ -59,6 +59,24 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
+  const refreshingAssignments = useRef(false);
+  async function refreshAssignmentList() {
+    if (refreshingAssignments.current) return;
+    refreshingAssignments.current = true;
+    try {
+      const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+      if ("error" in result) {
+        setRefreshError(result.error);
+      } else {
+        setAssignments(result.items);
+        setRefreshError(undefined);
+      }
+    } catch {
+      setRefreshError("unavailable");
+    } finally {
+      refreshingAssignments.current = false;
+    }
+  }
   function returnToDetails() {
     const origin = page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
@@ -69,14 +87,28 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     dialog.current?.showModal();
   }, []);
 
+  const expiredNotice = <p role="alert">
+    {messages.error_session_expired}{" "}
+    <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+  </p>;
   return (
-    <dialog ref={dialog} closedby="any" onClose={onClose} onCancel={event => {
+    <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if (page !== "assignments" || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
+          event.shiftKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      if (!event.repeat) void refreshAssignmentList();
+    }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        {page === "assignments" && refreshError === "session-expired" && expiredNotice}
+        {page === "assignments" && refreshError && refreshError !== "session-expired" && <p role="alert">{{
+          unreachable: messages.error_network_unavailable,
+          unavailable: messages.error_invalid_server_response,
+        }[refreshError]}</p>}
         {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
@@ -93,10 +125,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && sessionExpired && <p role="alert">
-          {messages.error_session_expired}{" "}
-          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
-        </p>}
+        {showsMoodle && refreshError === "session-expired" && expiredNotice}
         {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
