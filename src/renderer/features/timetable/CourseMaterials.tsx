@@ -15,6 +15,7 @@ export function CourseMaterials({ sections, weeklyStart, folder, semester, cours
   }>();
   const current = currentMaterialSection(sections, weeklyStart);
   const target = useRef<HTMLElement>(null);
+  const draggedFile = useRef<string | undefined>(undefined);
   const positioned = useRef(false);
   useLayoutEffect(() => {
     if (positioned.current || !target.current) return;
@@ -34,7 +35,12 @@ export function CourseMaterials({ sections, weeklyStart, folder, semester, cours
   }
   function fileButton(label: string, url?: string) {
     if (!url) return label;
-    return <button type="button" onClick={() => {
+    return <button type="button" draggable onPointerDown={() => { draggedFile.current = undefined; }} onDragStart={event => {
+      event.preventDefault();
+      draggedFile.current = url;
+      void window.tigerDuck.dragCourseFile(semester, courseNo, url).catch(() => setFailed(true));
+    }} onClick={event => {
+      if (event.detail && draggedFile.current === url) return;
       setFailed(false);
       void window.tigerDuck.openCourseFile(semester, courseNo, url).catch(() => setFailed(true));
     }}>{label}</button>;

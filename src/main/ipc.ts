@@ -673,14 +673,25 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[key];
   }
-  windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+  async function courseFileRequest(args: unknown[]) {
     const [semester, courseNo, url] = args;
     const session = school.getSession();
     const id = await moodleCourseId([semester, courseNo]);
     if (!session || !id || args.length !== 3 || typeof url !== "string" || school.getSession() !== session)
       throw new Error("Invalid material request");
     const saved = await materials.cacheFor(session.studentId, moodleCourseKey([semester, courseNo]).toLowerCase()).read();
-    await downloads.open(session.studentId, id, url, saved?.data ?? [], async () => {
+    const path = downloads.materialPath(session.studentId, id, url, saved?.data ?? []);
+    return { session, url, path };
+  }
+  windows.handle(IPC_CHANNELS.dragCourseFile, async (args, sender) => {
+    const { session, path } = await courseFileRequest(args);
+    if (!await downloads.completed(path)) return;
+    const icon = await app.getFileIcon(path);
+    if (school.getSession() === session && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
+  });
+  windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+    const { session, url, path } = await courseFileRequest(args);
+    await downloads.open(path, url, async () => {
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;

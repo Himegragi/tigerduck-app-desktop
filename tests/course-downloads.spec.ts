@@ -15,7 +15,7 @@ test.use({
   },
 });
 
-test("downloaded materials open offline, scripts are revealed, and sign-out removes the files", async ({
+test("downloaded materials open and drag offline, scripts are revealed, and sign-out removes the files", { tag: "@mouse-drag" }, async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const otherId = "B00015991";
@@ -50,9 +50,10 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
     return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   };
   backendHandler.respond = fakeTeachingTerm;
-  await desktop.evaluate(({ shell }) => {
+  await desktop.evaluate(({ shell, BrowserWindow }) => {
     const actions: string[] = [];
     Reflect.set(shell, "materialActions", actions);
+    BrowserWindow.getAllWindows()[0].webContents.startDrag = ({ file }) => { actions.push("drag " + file); };
     shell.openPath = async path => { actions.push("open " + path); return ""; };
     shell.showItemInFolder = path => { actions.push("show " + path); };
   });
@@ -86,6 +87,15 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   await page.getByRole("button", { name: "Handout" }).click();
   await expect.poll(actions).toHaveLength(4);
   expect((await actions())[3]).toBe("open " + paths[0]);
+  const handout = page.getByRole("button", { name: "Handout" });
+  await handout.hover();
+  const bounds = (await handout.boundingBox())!;
+  await page.mouse.down();
+  try {
+    await page.mouse.move(bounds.x + bounds.width / 2 + 24, bounds.y + bounds.height / 2, { steps: 8 });
+    await expect.poll(actions).toContain("drag " + paths[0]);
+  } finally { await page.mouse.up(); }
+  expect(await readFile(paths[0], "utf8")).toBe("course bytes");
   expect(downloads).toHaveLength(3);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -99,7 +109,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
     await page.keyboard.press("Escape");
     return (await actions())[count - 1].slice(5);
   }
-  const secondCourse = await openHandout(/^Algorithms/, 5);
+  const secondCourse = await openHandout(/^Algorithms/, 6);
   expect(secondCourse).not.toBe(paths[0]);
   paths.push(secondCourse);
   roster = fakeTimetable("Networks", { ...options, selectionCookie: "selection=renewed" });
@@ -107,7 +117,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   await page.getByRole("button", { name: "Sign in again" }).click();
   await expect(await signInToSchool(page, { studentId: otherId })).toHaveCount(0);
   for (const path of paths) await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
-  const secondAccount = await openHandout(/^Networks/, 6);
+  const secondAccount = await openHandout(/^Networks/, 7);
   expect(secondAccount).not.toBe(paths[0]);
   await signOutInSettings(desktop, page);
   await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");

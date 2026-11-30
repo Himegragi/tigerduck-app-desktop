@@ -1,7 +1,7 @@
 import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, open, rename, rm } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { CourseMaterialSection } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
@@ -38,15 +38,26 @@ export class CourseDownloads {
     });
   }
 
-  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+  materialPath(student: string, course: number, url: string, sections: CourseMaterialSection[]) {
     const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
     const source = new URL(url);
-    if (!file || !current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
+    if (!file || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
     const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
-    const path = join(folder, localName(file.name));
+    return join(folder, localName(file.name));
+  }
+
+  async completed(path: string) {
+    try { return (await stat(path)).isFile(); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
+  async open(path: string, url: string, token: () => Promise<string>, current: () => boolean) {
+    if (!current()) return;
     if (!this.pending.has(path)) {
-      const operation = this.ensureFile(folder, path, source, token, this.controller.signal)
+      const operation = this.ensureFile(dirname(path), path, new URL(url), token, this.controller.signal)
         .finally(() => this.pending.delete(path));
       this.pending.set(path, operation);
     }
@@ -65,9 +76,7 @@ export class CourseDownloads {
   }
 
   private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal) {
-    try { await access(path); return; } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    if (await this.completed(path)) return;
     const response = await schoolFetch(source, {
       method: "POST",
       body: new URLSearchParams({ token: await token() }),
