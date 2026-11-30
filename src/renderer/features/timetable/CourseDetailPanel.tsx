@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText, GraduationCap } from "lucide-react";
 import type { MoodleGradeReport } from "../../../shared/moodle-grades";
 import { MoodleGrades } from "./MoodleGrades";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -19,6 +19,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
 }) {
   const { messages } = useLocalization();
+  const [refreshError, setRefreshError] = useState<{ target: "assignments" | "grades"; error: AssignmentError }>();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
@@ -35,8 +36,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
-        const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (active) setAssignments(items);
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if (active && "items" in result) setAssignments(result.items);
       }
     }
     void load().catch(() => {});
@@ -47,7 +48,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     if (!showsMoodle || !hasMoodleCourse) return;
     let active = true;
     void window.tigerDuck.getCourseMoodleGrades(semester, courseNo).then(report => {
-      if (active) setGrades(report);
+      if (active && "items" in report) setGrades(report);
     }).catch(() => {});
     return () => { active = false; };
   }, [semester, courseNo, hasMoodleCourse, showsMoodle]);
@@ -65,6 +66,32 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
+  const refreshing = useRef(new Set<"assignments" | "grades">());
+  async function refreshPage(target: "assignments" | "grades") {
+    if (refreshing.current.has(target)) return;
+    refreshing.current.add(target);
+    try {
+      if (target === "grades") {
+        const result = await window.tigerDuck.getCourseMoodleGrades(semester, courseNo);
+        if ("error" in result) setRefreshError({ target, error: result.error });
+        else {
+          setGrades(result);
+          setRefreshError(undefined);
+        }
+      } else {
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if ("error" in result) setRefreshError({ target, error: result.error });
+        else {
+          setAssignments(result.items);
+          setRefreshError(undefined);
+        }
+      }
+    } catch {
+      setRefreshError({ target, error: "unavailable" });
+    } finally {
+      refreshing.current.delete(target);
+    }
+  }
   function returnToDetails() {
     const origin = page === "grades" ? gradesEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
@@ -82,13 +109,23 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   };
   const gradeCount = grades?.items.length ?? 0;
   return (
-    <dialog ref={dialog} closedby="any" onClose={onClose} onCancel={event => {
+    <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if ((page !== "assignments" && page !== "grades") || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
+          event.shiftKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      if (!event.repeat) void refreshPage(page);
+    }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{pageTitles[page]}</h2>
+        {refreshError?.target === page && <p role="alert">{{
+          unreachable: messages.error_network_unavailable,
+          "session-expired": messages.error_session_expired,
+          unavailable: messages.error_invalid_server_response,
+        }[refreshError.error]}</p>}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
