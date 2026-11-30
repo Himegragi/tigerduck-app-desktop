@@ -693,6 +693,8 @@ export function registerDesktopIpc(
     if (school.getSession() === session) return ids[key];
   }
   windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+    if (clearingMoodle) throw new Error("Clearing Moodle cache");
+    const generation = moodleGeneration;
     const [semester, courseNo, url] = args;
     const session = school.getSession();
     const id = await moodleCourseId([semester, courseNo]);
@@ -703,7 +705,7 @@ export function registerDesktopIpc(
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
-    }, () => school.getSession() === session);
+    }, () => school.getSession() === session && generation === moodleGeneration);
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
   function courseAssignmentCache(studentId: string, key: string) {

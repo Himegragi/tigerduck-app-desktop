@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { signOutInSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { withDesktop } from "./fixtures/electron";
 import { fakeStudentId } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -29,6 +29,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   const contents = names.map(filename => ({
     type: "file", filename, fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/" + filename,
   }));
+  const payload = "course bytes".padEnd(1_000_000, ".");
   const downloads: string[] = [];
   schoolHandler.respond = async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -39,7 +40,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
       const form = new URLSearchParams(Buffer.concat(chunks).toString());
       if (url.searchParams.has("token") || request.method !== "POST" || form.get("token") !== "fixture-webservice-token")
         return response.writeHead(403).end();
-      return response.end("course bytes");
+      return response.end(payload);
     }
     if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
       return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
@@ -74,7 +75,7 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
     expect(action.slice(0, 5)).toBe(index === 0 ? "open " : "show ");
     const path = action.slice(5);
     expect(basename(path)).toBe(names[index]);
-    expect(await readFile(path, "utf8")).toBe("course bytes");
+    expect(await readFile(path, "utf8")).toBe(payload);
     paths.push(path);
   }
   const online = schoolHandler.respond;
@@ -107,8 +108,22 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   await page.getByRole("button", { name: "Sign in again" }).click();
   await expect(await signInToSchool(page, { studentId: otherId })).toHaveCount(0);
   for (const path of paths) await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  const settings = await openSettings(desktop, page, "other");
+  const cache = settings.getByRole("region", { name: "Moodle materials" });
+  const size = cache.getByRole("status");
+  await expect(size).toHaveText(/(?:bytes?|kB|B)$/);
+  await expect(size).not.toHaveText(/MB$/);
+  await settings.close();
   const secondAccount = await openHandout(/^Networks/, 6);
   expect(secondAccount).not.toBe(paths[0]);
+  const updated = await openSettings(desktop, page, "other");
+  const updatedCache = updated.getByRole("region", { name: "Moodle materials" });
+  await expect(updatedCache.getByRole("status")).toHaveText(/^1(?:\.0)? MB$/);
+  await updatedCache.getByRole("button", { name: "Clear cache" }).click();
+  await expect(updatedCache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
+  await expect(stat(secondAccount)).rejects.toMatchObject({ code: "ENOENT" });
+  await updated.close();
+  await openHandout(/^Networks/, 7);
   await signOutInSettings(desktop, page);
   await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");
 });
