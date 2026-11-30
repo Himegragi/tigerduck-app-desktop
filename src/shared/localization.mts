@@ -194,6 +194,7 @@ export const translationKeys = [
   "course_detail_incomplete_assignments",
   "a11y_course_detail_open_moodle",
   "course_detail_summary_label",
+  "action_open_in_moodle",
   "course_detail_syllabus",
   "course_detail_syllabus_grading",
   "course_detail_syllabus_outline",

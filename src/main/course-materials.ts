@@ -15,7 +15,7 @@ function material(value: unknown): CourseMaterial[] {
   const contents = value.contents.filter(isRecord);
   if (value.modname === "url") {
     const url = syllabusWebsite(contents.find(content => content.type === "url")?.fileurl);
-    return url ? [{ ...entry, url }] : [];
+    return url ? [{ ...entry, module: "url", url }] : [];
   }
   const files = contents.flatMap(content => {
     if (content.type !== "file" || typeof content.filename !== "string" || typeof content.fileurl !== "string") return [];
@@ -27,8 +27,8 @@ function material(value: unknown): CourseMaterial[] {
     return [{ name: content.filename, url: url.href }];
   });
   if (!files.length) return [];
-  if (value.modname === "resource") return [{ ...entry, files: files.slice(0, 1) }];
-  return value.modname === "folder" ? [{ ...entry, files, folderFiles: files.map(file => file.name) }] : [];
+  if (value.modname === "resource") return [{ ...entry, module: "resource", files: files.slice(0, 1) }];
+  return value.modname === "folder" ? [{ ...entry, module: "folder", files, folderFiles: files.map(file => file.name) }] : [];
 }
 
 export async function courseMaterials(client: AssignmentMoodleClient, courseId: number): Promise<CourseMaterialSection[]> {

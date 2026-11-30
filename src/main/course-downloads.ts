@@ -5,11 +5,9 @@ import { extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { CourseMaterialSection } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
-import type { LocalCache } from "./local-cache";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
-import { isRecord } from "./timetable/course-selection";
 
 // Programs, scripts, shell shortcuts and installer packages must never be activated by the app.
 const revealExtensions = new Set((
@@ -27,25 +25,12 @@ function localName(filename: string) {
   return name;
 }
 
-function validMaterial(value: unknown) {
-  return isRecord(value) && Number.isSafeInteger(value.id) && typeof value.name === "string" &&
-    (value.folderFiles === undefined || Array.isArray(value.folderFiles) && value.folderFiles.every(name => typeof name === "string")) &&
-    (value.files === undefined || Array.isArray(value.files) && value.files.every(file =>
-      isRecord(file) && typeof file.name === "string" && typeof file.url === "string"));
-}
-
-function validCatalog(value: unknown): value is CourseMaterialSection[] {
-  return Array.isArray(value) && value.every(section => isRecord(section) && Number.isSafeInteger(section.id) &&
-    typeof section.name === "string" && Array.isArray(section.materials) && section.materials.every(validMaterial));
-}
-
 export class CourseDownloads {
   private directory: string;
-  private catalogs = new Map<string, LocalCache<CourseMaterialSection[]>>();
   private pending = new Map<string, Promise<void>>();
   private controller = new AbortController();
 
-  constructor(private caches: PersonalCaches, private schoolOrigin?: string) {
+  constructor(caches: PersonalCaches, private schoolOrigin?: string) {
     this.directory = caches.registerDirectory("moodle-downloads", async () => {
       this.controller.abort();
       await Promise.allSettled(this.pending.values());
@@ -53,19 +38,8 @@ export class CourseDownloads {
     });
   }
 
-  catalog(student: string, course: number) {
-    const name = `moodle/${accountCacheKey(student)}/${course}.json`;
-    let cache = this.catalogs.get(name);
-    if (!cache) {
-      cache = this.caches.register(name, validCatalog);
-      this.catalogs.set(name, cache);
-    }
-    return cache;
-  }
-
-  async open(student: string, course: number, url: string, token: () => Promise<string>, current: () => boolean) {
-    const catalog = await this.catalog(student, course).read();
-    const file = catalog?.data.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
+  async open(student: string, course: number, url: string, sections: CourseMaterialSection[], token: () => Promise<string>, current: () => boolean) {
+    const file = sections.flatMap(s => s.materials.flatMap(m => m.files ?? [])).find(f => f.url === url);
     const source = new URL(url);
     if (!file || !current() || source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");

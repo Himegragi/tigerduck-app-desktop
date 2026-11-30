@@ -86,7 +86,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const readDiscussions = useCallback(() => forum ? api.getForumDiscussions(forum.id) : Promise.resolve({ data: [] }), [api, forum]);
   const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions");
   const assignments = assignmentsPage.data ?? cached;
-  const sections = materialsPage.data ?? [];
+  const sections = materialsPage.data?.sections ?? [];
+  const [folderId, setFolderId] = useState<number>();
+  const folder = sections.flatMap(section => section.materials).find(item => item.id === folderId);
+  if (folderId !== undefined && !folder) setFolderId(undefined);
   const grades = gradesPage.data;
   const members = membersPage.data;
   const forums = forumsPage.data ?? [];
@@ -125,7 +128,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     setPage("discussions");
   }
   function returnToDetails() {
-    if (page === "article") {
+    if (page === "materials" && folder) {
+      setFolderId(undefined);
+      requestAnimationFrame(() => document.getElementById(`course-folder-${folder.id}`)?.focus());
+    } else if (page === "article") {
       setPage("announcements");
       requestAnimationFrame(() => articleOrigin.current?.focus());
     } else if (page === "discussions" && forums.length > 1) {
@@ -161,7 +167,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{{ syllabus: messages.course_detail_syllabus, assignments: messages.course_detail_assignments_label,
-          materials: messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
+          materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
           grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
           forums: messages.course_detail_forums_label, discussions: forum?.name }[page]}</h2>
         {refreshError === "session-expired" && expiredNotice}
@@ -169,7 +175,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           unreachable: messages.error_network_unavailable,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "materials" && <CourseMaterials sections={sections} />}
+        {page === "materials" && <CourseMaterials sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
+          semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
         {page === "members" && members && <MoodleMemberList members={members} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}

@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("course files count visible materials and preserve the school's section and item order", async ({
-  desktop, page, schoolHandler, backendHandler,
+  schoolOrigin, desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -84,7 +84,7 @@ test("course files count visible materials and preserve the school's section and
   await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(folder.getByRole("alert")).toHaveText("Session expired");
+  await expect(folder.getByRole("alert")).toContainText("Session expired");
   await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
   await page.keyboard.press("Escape");
   await expect(examples).toBeFocused();
@@ -93,7 +93,19 @@ test("course files count visible materials and preserve the school's section and
     shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
   });
   await files.getByText("Reading", { exact: true }).click();
-  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl"))).toBe("https://example.edu");
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl"))).toBe("https://example.edu/");
+  for (const [name, path] of [
+    ["Slides & notes", "resource/view.php?id=60"], ["a.txt", "folder/view.php?id=40"], ["Reading", "url/view.php?id=10"],
+  ]) {
+    if (name === "a.txt") await search.fill(name);
+    await files.getByText(name, { exact: true }).click({ button: "right" });
+    const action = page.getByRole("menuitem", { name: "Open in Moodle" });
+    await expect(action).toBeVisible();
+    await action.click();
+    await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+      .toBe(`${schoolOrigin}/mod/${path}`);
+    await search.clear();
+  }
   sections[0].name = "Updated section";
   requests.length = 0;
   await page.keyboard.press("Control+r");

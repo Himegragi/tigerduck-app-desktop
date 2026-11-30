@@ -63,6 +63,11 @@ test("downloaded materials open offline, scripts are revealed, and sign-out remo
   const actions = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "materialActions") as string[]);
   const paths = [];
   for (const [index, label] of ["Handout", ...names.slice(1)].entries()) {
+    if (index === 1) await page.getByRole("button", { name: /^Lab/ }).click();
+    if (index === 2) {
+      await page.keyboard.press("Escape");
+      await page.getByRole("searchbox").fill(label);
+    }
     await page.getByRole("button", { name: label, exact: true }).click();
     await expect.poll(actions).toHaveLength(index + 1);
     const action = (await actions())[index];
