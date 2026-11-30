@@ -138,6 +138,8 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(page.getByText("114H CS5001701")).toBeVisible();
   await expect(header).toContainText("114-H · 1 courses · 3 credits");
   await expect(page.getByText("Compiler Design")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share class table" })).toHaveCount(0);
+  await choosePerson(page, ownId);
   await desktop.evaluate(({ clipboard }) => {
     let copied = "";
     clipboard.writeText = async text => { copied = text; };
@@ -152,7 +154,6 @@ test("confirmed classmate timetable uses school details and survives restart", a
     studentId: ownId, terms: [{ semester: timetableSemester, courseNos: [timetableCourseNo] }],
   });
   await share.getByRole("button", { name: "Done" }).click();
-  await choosePerson(page, ownId);
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   await desktop.close();
   schoolHandler.respond = school;
@@ -214,12 +215,12 @@ test("person menu switches between own, direct and Other class tables", async ({
   await expect(ownTile).toBeVisible();
 });
 
-async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }, nickname = "Alex") {
+async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }, nickname = "Alex", image = "ONE_TERM") {
   const school = schoolHandler.respond;
   schoolHandler.respond = (req, res) => req.url === "/QueryCourse/api//courses"
     ? res.writeHead(200, { "content-type": "application/json" }).end("[]") : school(req, res);
   try {
-    await selectImage(page, "ONE_TERM");
+    await selectImage(page, image);
     const preview = page.getByRole("dialog", { name: "Add class table" });
     await preview.getByRole("textbox").fill(nickname);
     await preview.getByRole("button", { name: "Import", exact: true }).click();
@@ -235,7 +236,7 @@ test("deleting a selected classmate requires confirmation and persists after res
   page, desktop, desktopOptions, schoolHandler,
 }, testInfo) => {
   const picker = await importClassmate(page, schoolHandler, "Alex");
-  await importClassmate(page, schoolHandler, "Beth");
+  await importClassmate(page, schoolHandler, "Beth", "EXPLICIT_TERMS");
   await choosePerson(page, "Alex");
   async function requestDelete() {
     await page.getByRole("button", { name: "More actions" }).click();
@@ -259,6 +260,39 @@ test("deleting a selected classmate requires confirmation and persists after res
     const reopened = await app.firstWindow();
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     await checkRemaining(reopened);
+  }, testInfo, desktopOptions);
+});
+
+test("reimporting a student replaces their courses only after confirmation", async ({ page, schoolHandler, desktop, desktopOptions }, testInfo) => {
+  await importClassmate(page, schoolHandler);
+  const read = () => page.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const before = await read();
+  await selectImage(page, "ONE_TERM");
+  const prompt = page.getByRole("dialog", { name: "Alex is already imported" });
+  await prompt.getByRole("button", { name: "Cancel" }).click();
+  expect(await read()).toEqual(before);
+  const school = schoolHandler.respond;
+  schoolHandler.respond = async (request, response) => {
+    if (request.url !== "/QueryCourse/api//courses") return school(request, response);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
+    response.writeHead(200).end(JSON.stringify([{ Semester, CourseNo, CourseName: "Updated lecture", Node: "M1" }]));
+  };
+  await selectImage(page, "ONE_TERM");
+  await prompt.getByRole("button", { name: "Update" }).click();
+  await expect(prompt).toBeHidden();
+  const saved = await read();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ id: before[0].id, nickname: "Alex" });
+  expect(saved[0].terms[0].courses[0].schoolName).toBe("Updated lecture");
+  await desktop.close();
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await choosePerson(reopened, "Alex");
+    await expect(reopened.getByRole("table").getByText("Updated lecture").first()).toBeVisible();
+    expect(await reopened.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual(saved);
   }, testInfo, desktopOptions);
 });
 

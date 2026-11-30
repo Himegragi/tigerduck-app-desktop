@@ -10,7 +10,7 @@ import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from ".
 import { weekdayLanes } from "./timetable-lanes";
 import { TimetableMeeting } from "./TimetableMeeting";
 
-const dayLabels = {
+export const dayLabels = {
   M: "weekday_mon_short", T: "weekday_tue_short", W: "weekday_wed_short", R: "weekday_thu_short",
   F: "weekday_fri_short", S: "weekday_sat_short", U: "weekday_sun_short",
 } as const;

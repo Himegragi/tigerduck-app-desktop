@@ -61,7 +61,7 @@ export class ImportedTimetables {
     return nickname;
   }
 
-  async save(code: string, nickname: string, language: "en" | "zh") {
+  async save(code: string, nickname: string, language: "en" | "zh", replaceId?: string) {
     const session = this.school.getSession();
     const shared = decodeTimetableShare(code);
     if (!session || shared.studentId === session.studentId.toUpperCase()) throw new Error("Invalid import");
@@ -78,7 +78,12 @@ export class ImportedTimetables {
     await this.cache.update(previous => {
       checkSession();
       const people = previous?.owner === owner ? previous.people : [];
-      return { owner, people: [...people, person] };
+      const existing = person.studentId ? people.find(entry => entry.studentId === person.studentId) : undefined;
+      if (existing?.id !== replaceId) throw new Error("Imported timetable changed");
+      if (!existing) return { owner, people: [...people, person] };
+      person.id = existing.id;
+      person.nickname = existing.nickname;
+      return { owner, people: people.map(entry => entry.id === existing.id ? person : entry) };
     });
     checkSession();
     return person;

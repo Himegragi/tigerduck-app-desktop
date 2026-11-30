@@ -307,7 +307,7 @@ test("clicking a course shows its detail header over the timetable until dismiss
   await expect(course).toBeFocused();
 });
 
-test("switching to a historical semester shows its courses and restricts editing", async ({ page, desktop, schoolHandler }) => {
+test("switching to a historical semester shows its courses and restricts editing", async ({ page, desktop, schoolHandler, backendHandler }) => {
   const studentId = "B12201001";
   schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId], extraCourses: [
     { courseNo: "CS3456789", courseName: "Practicum", node: "", room: "", credits: 1 },
@@ -326,7 +326,7 @@ test("switching to a historical semester shows its courses and restricts editing
   const historical = page.getByRole("button", { name: /Algorithms/ });
   await expect(historical).toContainText("IB-201");
   await expect(header.getByText("122-2 · 1 courses · 0 credits", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add course", exact: true })).toBeVisible();
   await expect(current).toHaveCount(0);
   await desktop.evaluate(({ clipboard }) => {
     let copied = "";
@@ -357,6 +357,29 @@ test("switching to a historical semester shows its courses and restricts editing
   await expect(historical).toHaveCount(0);
   await openCourseEditor(current);
   await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Robotics", Node: "R1" },
+    ] }));
+  });
+  async function pick(from: string, to: string) {
+    await page.getByRole("button", { name: "Semester " + from }).click();
+    await page.getByRole("menuitem", { name: to, exact: true }).click();
+  }
+  await pick("1232", "1222");
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Robotics");
+  await page.getByRole("button", { name: /Robotics/ }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const manual = page.getByRole("table").getByRole("button", { name: /Robotics/ });
+  await expect(manual).toBeVisible();
+  await pick("1222", "1232");
+  await expect(current).toBeVisible();
+  await expect(manual).toHaveCount(0);
+  await pick("1232", "1222");
+  await expect(manual).toBeVisible();
 });
 
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
@@ -506,21 +529,21 @@ test("Timetable borders, classrooms and periods update independently and survive
 
 test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
-    { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4", room: "TR-101" },
+    { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4, W6", room: "TR-101" },
   ] });
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
   const tiles = table.getByRole("button", { name: /Graphics/ });
-  await expect(tiles).toHaveCount(2);
+  await expect(tiles).toHaveCount(3);
   const secondPeriod = await table.getByRole("rowheader").filter({ hasText: "09:10" }).boundingBox();
   const thirdPeriod = await table.getByRole("rowheader").filter({ hasText: "10:20" }).boundingBox();
   const firstTile = await tiles.first().boundingBox();
-  const lastTile = await tiles.last().boundingBox();
+  const fourthPeriodTile = await tiles.nth(1).boundingBox();
   expect(firstTile!.y).toBeLessThan(secondPeriod!.y);
   expect(firstTile!.y + firstTile!.height).toBeGreaterThan(secondPeriod!.y + secondPeriod!.height / 2);
   expect(firstTile!.y + firstTile!.height).toBeLessThanOrEqual(thirdPeriod!.y);
-  expect(lastTile!.y).toBeGreaterThanOrEqual(thirdPeriod!.y + thirdPeriod!.height);
+  expect(fourthPeriodTile!.y).toBeGreaterThanOrEqual(thirdPeriod!.y + thirdPeriod!.height);
 });
 
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
@@ -1342,6 +1365,52 @@ test("Use Local resets the term and reuploads school courses without creating hi
   expect(uploads.at(-1)).toMatchObject({
     roster_terms: ["1232"], courses: [{ course_no: "CS1234567" }],
   });
+});
+
+test("a manual course stays in its original semester after the school opens the next term", async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Previous roster", { term: "1222" });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Field lab", Node: "R2" },
+    ] }));
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Field lab");
+  await page.getByRole("button", { name: /Field lab/ }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const manual = page.getByRole("table").getByRole("button", { name: /Field lab/ });
+  await expect(manual).toBeVisible();
+  schoolHandler.respond = fakeTimetable("Next roster", { historical: true });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await expect(manual).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toBeVisible();
+  await expect(manual).toBeVisible();
+});
+
+test("catalog rejects a third course in one period and permits adjacent or double bookings", async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Physics", { overlap: true });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab triple", Node: "M2" },
+      { Semester: semester, CourseNo: "CS5550002", CourseName: "Lab double", Node: "M1, M3" },
+    ] }));
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Lab");
+  const triple = page.getByRole("button", { name: /Lab triple/ });
+  await triple.click();
+  await expect(page.getByRole("alertdialog")).toContainText("triple conflicts");
+  await page.getByRole("alertdialog").getByRole("button").click();
+  await expect(triple).toHaveAttribute("aria-pressed", "false");
+  const double = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Lab double/ });
+  await double.click();
+  await expect(double).toHaveAttribute("aria-pressed", "true");
 });
 
 test("a catalog course keeps its palette fill through an offline relaunch", async ({
