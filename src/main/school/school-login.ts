@@ -47,6 +47,13 @@ async function signInToService(http: SchoolHttp, credentials: Credentials, servi
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
   let page = await http.visit(destination, undefined, options);
+  if (destination.origin === portalOrigin && page.url.origin === ssoOrigin &&
+      findLoginForm(readSchoolPage(page.html).forms)) {
+    // The first visit can return a login form tied to the previous SSO session.
+    checkSession?.();
+    await http.clearSsoCookies();
+    page = await http.visit(destination, undefined, options);
+  }
   let posted = false;
   for (let step = 0; step < 6; step += 1) {
     const { forms, hasLoginError } = readSchoolPage(page.html);

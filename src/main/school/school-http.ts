@@ -149,6 +149,15 @@ export class SchoolHttp {
       .map(({ domain, path, key }) => this.cookies.store.removeCookie(domain, path, key)));
   }
 
+  async clearSsoCookies() {
+    const sso = new URL(ssoOrigin);
+    const cookies = this.cookies.getCookiesSync(sso.href, { allPaths: true });
+    // Match the Mac reset scope and preserve cookies shared with other school hosts.
+    await Promise.all(cookies
+      .filter((cookie) => cookie.domain === sso.hostname)
+      .map(({ domain, path, key }) => this.cookies.store.removeCookie(domain, path, key)));
+  }
+
   private async request(url: URL, signal: AbortSignal, form?: FormPost, checkSession?: () => void) {
     if (!schoolOrigins.has(url.origin) || url.username || url.password) throw new SchoolRequestError();
     if (form?.loginPage && (url.origin !== ssoOrigin || form.loginPage.origin !== ssoOrigin)) {

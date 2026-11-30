@@ -96,7 +96,50 @@ portalTest("an empty directory triggers one school sign-in and then displays the
 
   await openSchoolSystem(page);
   await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
-  expect(studentReads).toBe(4);
+  expect(studentReads).toBe(5);
+});
+
+portalTest("portal sign-in fetches a fresh form when an old SSO session is present", async ({ page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  const events: string[] = [];
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "https://ssoam2.ntust.edu.tw");
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://ssoam2.ntust.edu.tw" && url.pathname === "/account/login") {
+      const cookies = (request.headers.cookie ?? "").split("; ");
+      const returnUrl = url.searchParams.get("ReturnUrl");
+      if (request.method === "GET" && returnUrl) {
+        if (cookies.includes("sso-session=yes") || cookies.includes("antiforgery=yes")) {
+          events.push("stale form");
+          response.setHeader("Set-Cookie", "portal-old-form=yes; Path=/account; Secure; HttpOnly");
+          return response.end(`<form id="loginForm" action="/account/login">
+            <input name="__RequestVerificationToken" value="old-token">
+            <input name="ReturnUrl" value="${returnUrl.replaceAll("&", "&amp;")}">
+            <input name="Username"><input name="Password" type="password">
+          </form>`);
+        }
+        events.push("fresh form");
+      }
+      if (request.method === "POST" && !url.search) {
+        if (cookies.includes("portal-old-form=yes")) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(chunk);
+          const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+          events.push(`rejected token: ${fields.get("__RequestVerificationToken")}`);
+          return response.writeHead(400).end();
+        }
+        events.push("fresh form submitted");
+      }
+    }
+    return school(request, response);
+  };
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const readDirectory = () => page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  const recovered = await readDirectory().catch(() => null);
+  expect(events).toEqual(["stale form", "stale form", "fresh form", "fresh form submitted"]);
+  expect(recovered).toHaveLength(6);
+  expect(await readDirectory()).toEqual(recovered);
+  expect(events).toHaveLength(4);
 });
 
 portalTest("an invalid directory still unreadable after school sign-in displays an error and keeps the account", async ({ page, schoolHandler }) => {
@@ -111,7 +154,7 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
 
   await openSchoolSystem(page);
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(studentReads).toBe(4);
+  expect(studentReads).toBe(5);
   await expect(page.getByText("未搜尋到任何服務")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("button", { name: "重試" })).toHaveCount(0);
   expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
