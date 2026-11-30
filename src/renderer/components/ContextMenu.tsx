@@ -24,11 +24,12 @@ interface Props {
   label: string;
   position: ContextMenuPosition;
   entries: ContextMenuEntry[];
+  container?: HTMLElement;
   onClose: () => void;
 }
 
 /** A right-click menu: it takes focus, moves with the arrow keys and closes on Escape or anywhere outside it. */
-export function ContextMenu({ label, position, entries, onClose }: Props) {
+export function ContextMenu({ label, position, entries, onClose, container }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [subIndex, setSubIndex] = useState<number>();
@@ -111,6 +112,6 @@ export function ContextMenu({ label, position, entries, onClose }: Props) {
           </button>
         ))}
     </div>,
-    document.body,
+    container ?? document.body,
   );
 }

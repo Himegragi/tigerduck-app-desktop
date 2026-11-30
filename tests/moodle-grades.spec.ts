@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("the course shows the student's published Moodle grades and course total", async ({
-  page, schoolHandler, backendHandler,
+  page, desktop, schoolOrigin, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -21,7 +21,8 @@ test("the course shows the student's published Moodle grades and course total", 
     const fields = new URLSearchParams(Buffer.concat(chunks).toString());
     if (fields.get("courseid") !== "3" || fields.get("userid") !== "42" ||
         fields.get("wstoken") !== "fixture-webservice-token") return response.writeHead(400).end();
-    const lab = { id: 1, itemtype: "mod", itemname: "Lab &amp; quiz", graderaw: 0, gradeformatted: "<b>0</b>", grademax: 10 };
+    const lab = { id: 1, itemtype: "mod", itemname: "Lab &amp; quiz", graderaw: 0, gradeformatted: "<b>0</b>", grademax: 10,
+      cmid: 4102, itemmodule: "quiz", feedback: "<p>Review the <strong>routing table</strong>.</p>" };
     return response.end(JSON.stringify({ usergrades: [
       { userid: 13, gradeitems: [{ ...lab, itemname: "Another student" }] },
       { userid: 42, gradeitems: [
@@ -43,6 +44,22 @@ test("the course shows the student's published Moodle grades and course total", 
   await expect(report).toContainText(/Total\s*76\.50\s*\/ 100/);
   await expect(report).toContainText(/Lab & quiz\s*0\s*\/ 10/);
   await expect(report).not.toContainText(/Another student|subtotal|Hidden exam|Unreleased quiz/);
+  const row = report.getByRole("button", { name: "Lab & quiz" });
+  const feedback = report.getByText("Review the routing table.", { exact: true });
+  await expect(feedback).toBeHidden();
+  await row.click();
+  await expect(feedback).toBeVisible();
+  await row.click();
+  await expect(feedback).toBeHidden();
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await row.click({ button: "right" });
+  const open = page.getByRole("menuitem", { name: "Open in Moodle" });
+  await expect(open).toBeVisible();
+  await open.click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe(`${schoolOrigin}/mod/quiz/view.php?id=4102`);
   total = 87;
   const previousAssignments = assignmentsRequested;
   await page.keyboard.press("Control+r");

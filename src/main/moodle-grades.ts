@@ -1,10 +1,10 @@
 import { parseFragment } from "parse5";
-import type { MoodleGradeReport } from "../shared/moodle-grades";
+import { isMoodleActivity, type MoodleGradeReport } from "../shared/moodle-grades";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
-import { textContent } from "./timetable/course-selection";
+import { readableText } from "./moodle/course-summary";
 
 function plainText(value: unknown) {
-  return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";
+  return typeof value === "string" ? readableText(parseFragment(value)).trim() : "";
 }
 
 export async function readMoodleGrades(client: AssignmentMoodleClient, courseId: number): Promise<MoodleGradeReport> {
@@ -27,7 +27,11 @@ export async function readMoodleGrades(client: AssignmentMoodleClient, courseId:
     const row = { id: item.id, name: plainText(item.itemname), grade,
       maximum: typeof item.grademax === "number" ? item.grademax : undefined };
     if (item.itemtype === "course") report.total ??= row;
-    else report.items.push(row);
+    else {
+      const activity = { module: item.itemmodule, cmid: item.cmid };
+      report.items.push({ ...row, feedback: plainText(item.feedback) || undefined,
+        activity: item.itemtype === "mod" && isMoodleActivity(activity) ? activity : undefined });
+    }
   }
   return report;
 }

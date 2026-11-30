@@ -1,6 +1,6 @@
 import type { CourseMaterialSection } from "./course-materials";
 import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
-import type { MoodleGradeReport } from "./moodle-grades";
+import type { MoodleActivity, MoodleGradeReport } from "./moodle-grades";
 import type { CourseMember } from "./course-members";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
@@ -93,6 +93,7 @@ export const IPC_CHANNELS = {
   getCourseMoodleGrades: "timetable:get-course-moodle-grades",
   getCourseMembers: "timetable:get-course-members",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
+  openMoodleActivity: "timetable:open-moodle-activity",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
   getCourseMoodleSummary: "timetable:get-course-moodle-summary",
@@ -210,6 +211,7 @@ export interface DesktopApi {
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialSection[]>>;
+  openMoodleActivity(activity: MoodleActivity): Promise<void>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
   getCourseMoodleSummary(semester: string, courseNo: string): Promise<MoodlePageResult<string>>;
