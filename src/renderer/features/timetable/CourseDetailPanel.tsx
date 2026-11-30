@@ -44,6 +44,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
   const announcementView = useRef<Promise<void>>(Promise.resolve());
+  const overviewRevision = useRef(0);
   const freshNewsList = useRef(false);
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
@@ -54,14 +55,18 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       forums: () => api.getCourseForums(...args),
       news: async () => {
         await announcementView.current;
+        const revision = overviewRevision.current;
         const result = await api.getCourseAnnouncements(...args);
-        freshNewsList.current = !result.error && result.data !== undefined;
+        freshNewsList.current = revision === overviewRevision.current && !result.error && result.data !== undefined;
         return result;
       },
       newsCount: async () => {
         await announcementView.current;
         const result = await api.getAnnouncementSummary(...args);
-        if (!result.error) freshNewsList.current = false;
+        if (!result.error) {
+          overviewRevision.current++;
+          freshNewsList.current = false;
+        }
         return result;
       },
       summary: () => api.getCourseMoodleSummary(...args),

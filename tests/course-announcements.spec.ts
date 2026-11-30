@@ -219,3 +219,75 @@ for (const fallback of [false, true]) test(
     await expect(lab.getByLabel("Unread")).toHaveCount(0);
   }, info, options);
 });
+
+test("a held two-discussion list preserves the newer three-discussion overview", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const bothLookups = Promise.withResolvers<void>();
+  const releaseList = Promise.withResolvers<void>();
+  let recovering = false;
+  let recoveryLookups = 0;
+  let listHeld = false;
+  let viewed = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses")) {
+      // Both recovery requests look up the same news forum. Subsequent
+      // summary reads fall back to disk so they can observe the accepted count.
+      if (recovering) {
+        if (++recoveryLookups > 2) return res.writeHead(503).end();
+        if (recoveryLookups === 2) bothLookups.resolve();
+        await bothLookups.promise;
+      }
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news",
+        numdiscussions: recovering ? 3 : 2, unreadpostscount: 1 }]));
+    }
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      if (recovering) {
+        listHeld = true;
+        await releaseList.promise;
+      }
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: recovering ? "Returned lab" : "Lab", message: "Lab update", numunread: 1 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: 0 },
+      ] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      if (!recovering) {
+        recovering = true;
+        return res.writeHead(503).end();
+      }
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /Announcements.*2/ }).click();
+  const cachedSummary = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  try {
+    await page.getByRole("button", { name: /Lab/ }).click();
+    await expect.poll(() => listHeld && recoveryLookups >= 2).toBe(true);
+    await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
+  } finally {
+    bothLookups.resolve();
+    releaseList.resolve();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Returned lab/ }).click();
+  await expect.poll(() => viewed).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const entry = page.getByRole("button", { name: /Announcements.*3/ });
+  await expect(entry.getByLabel("Unread")).toBeVisible();
+  // Reopening waits for the acknowledgement and its cache writes before reading.
+  await entry.click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Returned lab/ }).getByLabel("Unread")).toHaveCount(0);
+  await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
+});

@@ -909,8 +909,10 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getAnnouncementSummary, async args => {
     const session = school.getSession();
     const result = await newsCount.read(args);
-    if (session && !result.error)
-      newsFreshness.set(newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase()), { freshList: false });
+    if (session && !result.error) {
+      const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
+      newsFreshness.set(cache, { freshList: false });
+    }
     return result;
   });
   const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
@@ -919,13 +921,13 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.getCourseAnnouncements, async args => {
     const session = school.getSession();
+    if (!session) return newsPage.read(args);
+    const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
+    const atStart = newsFreshness.get(cache) ?? { freshList: false };
+    newsFreshness.set(cache, atStart);
     const result = await newsPage.read(args);
-    if (session) {
-      const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
-      const observation = newsFreshness.get(cache) ?? { freshList: false };
-      observation.freshList = !result.error;
-      newsFreshness.set(cache, observation);
-    }
+    const current = newsFreshness.get(cache);
+    if (current) current.freshList = !result.error && current === atStart;
     return result;
   });
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
