@@ -382,6 +382,103 @@ test("switching to a historical semester shows its courses and restricts editing
   await expect(manual).toBeVisible();
 });
 
+test("share All after offline relaunch includes every viewed historical course and manual addition", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true, studentIds: [studentId] });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Robotics", Node: "R1" },
+    ] }));
+  });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Current/ }).first()).toBeVisible();
+  await page.evaluate(async () => {
+    await window.tigerDuck.setTigerSyncPreferences({ sync_courses: false });
+    await window.tigerDuck.historicalTimetable("1222");
+    await window.tigerDuck.getCourseCatalog("1222");
+    await window.tigerDuck.setCatalogCourseAdded("1222", "CS5550001", true);
+  });
+  await desktop.close();
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async app => {
+    const next = await app.firstWindow();
+    await openClassTable(next);
+    await app.evaluate(({ clipboard }) => {
+      let copied = "";
+      clipboard.writeText = async text => { copied = text; };
+      clipboard.readText = async () => copied;
+    });
+    await next.getByRole("button", { name: "Share class table" }).click();
+    const share = next.getByRole("dialog", { name: "Share class table" });
+    await share.getByRole("combobox").selectOption("all");
+    await share.getByRole("button", { name: "Copy link" }).click();
+    await expect(share.getByRole("status")).toHaveText("Link copied");
+    const decoded = decodeTimetableShare(await app.evaluate(({ clipboard }) => clipboard.readText()));
+    expect(decoded.terms).toEqual([
+      { semester, courseNos: [courseNo] },
+      { semester: "1222", courseNos: ["CS5550001", "CS7654321", "CS7654322"] },
+    ]);
+  }, testInfo, desktopOptions);
+});
+
+test("a slow current catalog leaves a newer historical catalog usable", async ({ page, schoolHandler, backendHandler }) => {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  schoolHandler.respond = fakeTimetable("Current", { historical: true });
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    const term = request.url.split("/").at(-1)!.split("?")[0];
+    if (term === semester) {
+      started.resolve();
+      await finish.promise;
+    }
+    response.end(JSON.stringify({ courses: [
+      { Semester: term, CourseNo: "CS5550001", CourseName: "Robotics " + term, Node: "R1" },
+    ] }));
+  });
+  await signIn(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Current/ }).first()).toBeVisible();
+  const slow = page.evaluate(term => window.tigerDuck.getCourseCatalog(term), semester);
+  try {
+    await started.promise;
+    await page.evaluate(async () => {
+      await window.tigerDuck.historicalTimetable("1222");
+      await window.tigerDuck.getCourseCatalog("1222");
+    });
+  } finally {
+    finish.resolve();
+    await slow;
+  }
+  const restored = await page.evaluate(() => window.tigerDuck.setCatalogCourseAdded("1222", "CS5550001", true));
+  expect(restored).toMatchObject({ data: { courses: expect.arrayContaining([expect.objectContaining({ schoolName: "Robotics 1222" })]) } });
+});
+
+test("restoring a hidden school course checks its school meetings for triple bookings", async ({ page, schoolHandler, backendHandler }) => {
+  schoolHandler.respond = fakeTimetable("Physics", { overlap: true });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    response.end(JSON.stringify({ courses: [
+      { Semester: semester, CourseNo: courseNo, CourseName: "Physics catalog", Node: "M3" },
+      { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab", Node: "M2" },
+    ] }));
+  });
+  await signIn(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Physics/ }).first()).toBeVisible();
+  const result = await page.evaluate(async ({ semester, courseNo }) => {
+    const api = window.tigerDuck;
+    await api.setTigerSyncPreferences({ sync_courses: false });
+    await api.getCourseCatalog(semester);
+    await api.deleteCourse(semester, courseNo);
+    await api.setCatalogCourseAdded(semester, "CS5550001", true);
+    return api.setCatalogCourseAdded(semester, courseNo, true);
+  }, { semester, courseNo });
+  expect(result).toMatchObject({ period: "2", existing: expect.arrayContaining(["Networks", "Lab"]) });
+});
+
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -702,11 +799,13 @@ test("a fresh app process restores the saved roster for the signed-in student wh
 });
 
 test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
-  const live = fakeTimetable("Software Engineering");
+  const live = fakeTimetable("Software Engineering", { historical: true });
   schoolHandler.respond = live;
   await signIn(page);
   await expect(page.getByText("Software Eng").first()).toBeVisible();
 
+  const history = await page.evaluate(() => window.tigerDuck.historicalTimetable("1222"));
+  expect(history.status).toBe("updated");
   await signOutInSettings(desktop, page);
   schoolHandler.respond = (request, response) => {
     if (request.url === "/ChooseList/D01/D01") return request.destroy();
@@ -715,6 +814,7 @@ test("signing out clears the timetable", async ({ desktop, page, schoolHandler }
 
   await signIn(page);
   await expectOffline(page);
+  expect(await page.evaluate(() => window.tigerDuck.timetableShareTerms())).toEqual([]);
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
 });
 

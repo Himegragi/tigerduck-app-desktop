@@ -77,7 +77,7 @@ function parseCatalog(document: Record<string, unknown>, semester: string) {
 }
 
 export class ManualCourses {
-  private catalogs = new WeakMap<SchoolSession, { semester: string; courses: Map<string, CatalogCourse> }>();
+  private readonly catalogs = new WeakMap<SchoolSession, Map<string, Map<string, CatalogCourse>>>();
 
   constructor(private readonly cache: LocalCache<SavedCourses>, private readonly client: TigerSyncClient,
     private readonly session: () => SchoolSession | undefined) {}
@@ -111,14 +111,15 @@ export class ManualCourses {
         course.alternateInstructor = other.instructor;
       } else courses.set(number, other);
     }
-    this.catalogs.set(session, { semester, courses });
+    const semesters = this.catalogs.get(session) ?? new Map<string, Map<string, CatalogCourse>>();
+    semesters.set(semester, courses);
+    this.catalogs.set(session, semesters);
     return [...courses.values()];
   }
 
   async setAdded(session: SchoolSession, semester: string, number: string, added: boolean, sync: boolean, base: TimetableCourse[]) {
-    const catalog = this.catalogs.get(session);
-    const course = catalog?.courses.get(number);
-    if (!course || catalog?.semester !== semester) throw new Error("Unknown catalog course");
+    const course = this.catalogs.get(session)?.get(semester)?.get(number);
+    if (!course) throw new Error("Unknown catalog course");
     const owner = accountCacheKey(session.studentId);
     let conflict: CatalogConflict | undefined;
     await this.update(previous => {
@@ -137,9 +138,10 @@ export class ManualCourses {
         return saved;
       }
       const occupied = new Map([...courses, ...base].map(row => [row.courseNo, row]));
+      const effectiveCourse = occupied.get(number) ?? course;
       for (const hidden of Object.keys(saved.hidden?.[semester] ?? {})) occupied.delete(hidden);
       if (!occupied.has(number)) {
-        for (const { weekday, period } of course.meetings) {
+        for (const { weekday, period } of effectiveCourse.meetings) {
           const existing = [...occupied.values()].filter(row =>
             row.meetings.some(meeting => meeting.weekday === weekday && meeting.period === period));
           if (existing.length >= 2) {

@@ -7,15 +7,16 @@ import type { SchoolLogin } from "../school/school-login";
 import { CourseQuery, readEnrollment } from "./course-selection";
 import { transcriptRoster } from "./transcript-roster";
 import { SelectionTerm } from "./selection-term";
-import { type OwnedTimetable } from "./timetable-cache";
+import type { HistoricalRosters, OwnedTimetable } from "./timetable-cache";
 
 type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
 export class SchoolTimetable {
   private readonly historicalTables = new WeakMap<SchoolSession, Map<string, CachedTimetable>>();
 
-  historicalSnapshots(session: SchoolSession) {
-    return Array.from(this.historicalTables.get(session)?.values() ?? []);
+  async historicalRosters(session: SchoolSession) {
+    const saved = (await this.history.read())?.data;
+    return session === this.school.getSession() && saved?.owner === accountCacheKey(session.studentId) ? saved.terms : {};
   }
 
   historicalSnapshot(session: SchoolSession, semester: string) {
@@ -29,6 +30,7 @@ export class SchoolTimetable {
   constructor(
     private readonly school: SchoolLogin,
     private readonly cache: LocalCache<OwnedTimetable>,
+    private readonly history: LocalCache<HistoricalRosters>,
     cacheDirectory: string,
     schoolOrigin: string | undefined,
     teachingTerms: TeachingTerms,
@@ -66,6 +68,14 @@ export class SchoolTimetable {
       if (session !== this.school.getSession()) return { status: "unavailable" };
       const snapshot = { lastUpdatedAt: new Date().toISOString(),
         data: { semester, courses: courses.filter((course) => course.meetings.length > 0) } };
+      const owner = accountCacheKey(session.studentId);
+      await this.history.update(previous => {
+        if (session !== this.school.getSession()) return;
+        const saved = previous?.owner === owner ? previous : { owner, terms: {} };
+        saved.terms[semester] = snapshot.data.courses.map(course => course.courseNo);
+        return saved;
+      });
+      if (session !== this.school.getSession()) return { status: "unavailable" };
       const tables = this.historicalTables.get(session) ?? new Map<string, CachedTimetable>();
       tables.set(semester, snapshot);
       this.historicalTables.set(session, tables);

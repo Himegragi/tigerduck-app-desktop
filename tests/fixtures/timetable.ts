@@ -26,6 +26,7 @@ export function fakeTimetable(
     courseNo?: string;
     closed?: boolean;
     historical?: boolean;
+    secondHistoricalCourse?: boolean;
     overlap?: boolean;
     selectionCookie?: string;
     extraCourses?: ExtraCourse[];
@@ -66,7 +67,9 @@ export function fakeTimetable(
     if (options.historical && path === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
       return response.end(`<div class="box"><div class="box-header"><h2>歷年學業成績列表</h2></div>
         <table><tr><td>1</td><td>1222</td><td>CS7654321</td><td>Algorithms</td><td>3</td>
-        <td>A</td><td></td><td></td><td>N</td></tr></table></div>`);
+        <td>A</td><td></td><td></td><td>N</td></tr>
+        ${options.secondHistoricalCourse ? "<tr><td>2</td><td>1222</td><td>CS7654322</td><td>Systems</td><td>3</td><td>A</td><td></td><td></td><td>N</td></tr>" : ""}
+        </table></div>`);
     }
     if (path === "/QueryCourse/api/semestersinfo" && request.method === "GET") {
       return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
@@ -81,6 +84,9 @@ export function fakeTimetable(
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      if (options.secondHistoricalCourse && body.Semester === "1222" && body.CourseNo === "CS7654322") {
+        return response.end(JSON.stringify([{ Semester: "1222", CourseNo: "CS7654322", CourseName: "Systems", Node: "F3" }]));
+      }
       if (options.historical && body.Semester === "1222" && body.CourseNo === "CS7654321") {
         return response.end(JSON.stringify([
           { Semester: "1222", CourseNo: "CS7654321", CourseName: "Algorithms", Node: "W3", ClassRoomNo: "IB-201" },
