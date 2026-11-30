@@ -20,14 +20,14 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string | undefined): Promise<unknown> {
+async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string | undefined, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
     response = await schoolFetch(url, {
       method: "POST",
       body,
       redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
     }, testOrigin);
   } catch (error) {
     throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
@@ -87,10 +87,10 @@ export class AssignmentMoodleClient {
     return `data:${mime};base64,${Buffer.concat(chunks).toString("base64")}`;
   }
 
-  async call(operation: MoodleFunction, fields: Record<string, string> = {}) {
+  async call(operation: MoodleFunction, fields: Record<string, string> = {}, signal?: AbortSignal) {
     const url = new URL("/webservice/rest/server.php", moodleOrigin);
     url.search = new URLSearchParams({ moodlewsrestformat: "json", wsfunction: operation }).toString();
-    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }), this.testOrigin);
+    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }), this.testOrigin, signal);
     if (typeof value === "object" && value !== null && ("exception" in value || "errorcode" in value)) {
       throw new AssignmentRequestError(
         "errorcode" in value && value.errorcode === "invalidtoken" ? "session-expired" : "unavailable",

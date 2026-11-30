@@ -11,26 +11,37 @@ test.use({
     withDesktop(use, info, { ...desktopOptions, testKeystore: "available" }),
 });
 
-for (const scenario of ["ordinary path", "declared attachment", "error reply", "expired token", "compact expired token"]) {
+for (const scenario of ["ordinary path", "declared attachment", "error reply", "expired token", "compact expired token", "compact attachment", "validation unavailable"]) {
   test("protected Moodle file handles " + scenario, async ({ desktop, page, schoolHandler, backendHandler }) => {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
-    const moodle = fakeAssignmentSchool();
+    let validToken = "fixture-webservice-token";
+    let moodle = fakeAssignmentSchool({ webserviceToken: validToken });
     const expired = scenario.endsWith("expired token");
     let requests = 0;
     let logins = 0;
     const error = { error: "Access denied", errorcode: "accessexception", stacktrace: null, debuginfo: null, reproductionlink: null };
-    const payload = JSON.stringify(scenario === "declared attachment" ? error : { errorcode: "example" });
+    const compact = JSON.stringify({ errorcode: "invalidtoken" });
+    const payload = scenario === "compact attachment" || scenario === "validation unavailable" ? compact : JSON.stringify(scenario === "declared attachment" ? error : { errorcode: "example" });
     schoolHandler.respond = async (request, response) => {
       const url = new URL(request.url!, "http://localhost");
-      if (url.pathname === "/mobile-result") logins++;
+      if (url.pathname === "/mobile-result") {
+        logins++;
+        return moodle(request, response);
+      }
+      if (scenario === "validation unavailable" && requests === 1 &&
+          url.searchParams.get("wsfunction") === "core_webservice_get_site_info") return response.writeHead(503).end();
       if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
         const chunks = [];
         for await (const chunk of request) chunks.push(chunk);
         const token = new URLSearchParams(Buffer.concat(chunks).toString()).get("token");
-        if (token !== "fixture-webservice-token" || url.searchParams.has("token")) return response.writeHead(403).end();
+        if (token !== validToken || url.searchParams.has("token")) return response.writeHead(403).end();
         requests++;
         response.setHeader("Content-Type", "application/json; charset=utf-8");
-        if (requests === 1 && scenario === "compact expired token") return response.end(JSON.stringify({ errorcode: "invalidtoken" }));
+        if (requests === 1 && expired) {
+          validToken = "renewed-token";
+          moodle = fakeAssignmentSchool({ webserviceToken: validToken });
+          if (scenario === "compact expired token") return response.end(compact);
+        }
         if (requests === 1 && (scenario === "expired token" || scenario === "error reply"))
           return response.end(JSON.stringify({ ...error, errorcode: scenario === "expired token" ? "invalidtoken" : "accessexception" }));
         if (scenario === "declared attachment") response.setHeader("Content-Disposition", 'attachment; filename="data.json"');
@@ -54,7 +65,7 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
     const file = page.getByRole("button", { name: "Dataset" });
     const opened = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "dataset") as string | undefined);
     await file.click();
-    if (scenario === "error reply") {
+    if (scenario === "error reply" || scenario === "validation unavailable") {
       await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
       expect(await opened()).toBeUndefined();
       await file.click();
@@ -62,6 +73,6 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
     await expect.poll(opened).toBeTruthy();
     expect(await readFile((await opened())!, "utf8")).toBe(payload);
     expect(logins - before).toBe(expired ? 1 : 0);
-    expect(requests).toBe(expired || scenario === "error reply" ? 2 : 1);
+    expect(requests).toBe(expired || scenario === "error reply" || scenario === "validation unavailable" ? 2 : 1);
   });
 }

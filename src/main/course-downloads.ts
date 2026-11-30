@@ -1,4 +1,4 @@
-import { AssignmentRequestError } from "./assignments/assignment-http";
+import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
@@ -116,9 +116,10 @@ export class CourseDownloads {
     if (await this.completed(path)) return;
     source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
     source.searchParams.delete("token");
+    const accessToken = await token();
     const response = await schoolFetch(source, {
       method: "POST",
-      body: new URLSearchParams({ token: await token() }),
+      body: new URLSearchParams({ token: accessToken }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
       redirect: "error",
     }, this.schoolOrigin);
@@ -145,8 +146,13 @@ export class CourseDownloads {
         let value;
         try { value = JSON.parse(await readFile(partial, "utf8")); }
         catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-        if (value?.errorcode === "invalidtoken" && Object.keys(value).length === 1)
-          throw new AssignmentRequestError("session-expired");
+        if (value?.errorcode === "invalidtoken" && Object.keys(value).length === 1) {
+          // A genuine JSON file can have exactly this content. Probe with the download credential.
+          const client = new AssignmentMoodleClient(accessToken, this.schoolOrigin);
+          const info = record(await client.call("core_webservice_get_site_info", {}, signal));
+          if (typeof info.userid !== "number" || !Number.isSafeInteger(info.userid) || info.userid <= 0)
+            throw new AssignmentRequestError();
+        }
         if (typeof value?.errorcode === "string" && typeof value.error === "string" &&
             "stacktrace" in value && "debuginfo" in value)
           throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");

@@ -44,6 +44,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
   const announcementView = useRef<Promise<void>>(Promise.resolve());
+  const freshNewsList = useRef(false);
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
     return {
@@ -51,8 +52,18 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       members: () => api.getCourseMembers(...args),
       grades: () => api.getCourseMoodleGrades(...args),
       forums: () => api.getCourseForums(...args),
-      news: async () => { await announcementView.current; return api.getCourseAnnouncements(...args); },
-      newsCount: async () => { await announcementView.current; return api.getAnnouncementSummary(...args); },
+      news: async () => {
+        await announcementView.current;
+        const result = await api.getCourseAnnouncements(...args);
+        freshNewsList.current = !result.error && result.data !== undefined;
+        return result;
+      },
+      newsCount: async () => {
+        await announcementView.current;
+        const result = await api.getAnnouncementSummary(...args);
+        if (!result.error) freshNewsList.current = false;
+        return result;
+      },
       summary: () => api.getCourseMoodleSummary(...args),
       assignments: async (scheduled: boolean) => {
         if (scheduled) {
@@ -233,7 +244,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             onClick={() => { setArticleId(item.id); setPage("article");
               const updated = announcements.map(row => row.id === item.id ? { ...row, unread: 0 } : row);
               newsPage.updateData(() => updated);
-              newsCountPage.updateData(() => announcementSummary(updated));
+              if (freshNewsList.current && !newsPage.error) newsCountPage.updateData(() => announcementSummary(updated));
               const view = api.markDiscussionViewed(item.id, semester, courseNo);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>

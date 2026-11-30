@@ -152,20 +152,23 @@ test("a damaged news count preserves the last announcements until Moodle confirm
   expect(await read()).toEqual({ data: [] });
 });
 
-test("opening a newly unread announcement preserves another unread discussion after an offline restart", async ({
+for (const fallback of [false, true]) test(
+  (fallback ? "a cached list" : "a fresh list") + " preserves another unread discussion after an offline restart", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, info) => {
   const moodle = fakeAssignmentSchool();
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   let labUnread = 0;
+  let newerOverview = false;
   let viewed = false;
   schoolHandler.respond = (req, res) => {
     if (req.url?.includes("mod_forum_get_forums_by_courses"))
-      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 2, unreadpostscount: labUnread + 1 }]));
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: newerOverview ? 3 : 2, unreadpostscount: newerOverview ? 1 : labUnread + Number(!fallback) }]));
+    if (newerOverview && req.url?.includes("mod_forum_get_forum_discussions")) return res.writeHead(503).end();
     if (req.url?.includes("mod_forum_get_forum_discussions"))
       return res.end(JSON.stringify({ discussions: [
         { discussion: 14, name: "Lab", message: "Lab update", numunread: labUnread },
-        { discussion: 16, name: "Office hours", message: "Friday", numunread: 1 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: Number(!fallback) },
       ] }));
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
       viewed = true;
@@ -180,12 +183,21 @@ test("opening a newly unread announcement preserves another unread discussion af
     await signInToSchool(page);
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
-    const entry = page.getByRole("button", { name: /Announcements.*2/ });
+    if (fallback) {
+      await page.getByRole("button", { name: /Announcements.*2/ }).click();
+      await expect(page.getByRole("button", { name: /Office hours/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      newerOverview = true;
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+    }
+    const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
     await expect(entry.getByLabel("Unread")).toBeVisible();
     labUnread = 1;
     await entry.click();
     const lab = page.getByRole("button", { name: /Lab/ });
-    await expect(lab.getByLabel("Unread")).toBeVisible();
+    if (fallback) await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    else await expect(lab.getByLabel("Unread")).toBeVisible();
     await lab.click();
     await expect.poll(() => viewed).toBe(true);
     schoolHandler.respond = backendHandler.respond = req => req.destroy();
@@ -198,10 +210,10 @@ test("opening a newly unread announcement preserves another unread discussion af
     const page = await desktop.firstWindow();
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
-    const entry = page.getByRole("button", { name: /Announcements.*2/ });
+    const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
     await expect(entry.getByLabel("Unread")).toBeVisible();
     await entry.click();
-    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toHaveCount(Number(!fallback));
     const lab = page.getByRole("button", { name: /Lab/ });
     await expect(lab).toBeVisible();
     await expect(lab.getByLabel("Unread")).toHaveCount(0);

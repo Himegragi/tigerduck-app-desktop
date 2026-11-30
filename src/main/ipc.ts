@@ -1,4 +1,4 @@
-import { announcementSummary, type AnnouncementSummary } from "../shared/course-announcements";
+import { announcementSummary, type CourseAnnouncement, type AnnouncementSummary } from "../shared/course-announcements";
 import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
 import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
@@ -868,12 +868,17 @@ export function registerDesktopIpc(
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
   moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");
   moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, "forum");
+  // Only a successfully fetched list newer than the overview can replace its totals.
+  const newsFreshness = new WeakMap<LocalCache<CourseAnnouncement[]>, { freshList: boolean }>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
     if (!session || (args.length !== 1 && args.length !== 3) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
       throw new Error("Invalid Moodle discussion request");
     const key = args.length === 3 ? moodleCourseKey(args.slice(1)).toLowerCase() : undefined;
+    const list = key && newsPage.cacheFor(session.studentId, key);
+    const observation = list ? newsFreshness.get(list) : undefined;
+    const openedFreshList = observation?.freshList;
     const generation = moodleGeneration;
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
@@ -887,7 +892,8 @@ export function registerDesktopIpc(
             summary = announcementSummary(updated);
             return updated;
           });
-          if (school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
+          if (summary && list && openedFreshList && newsFreshness.get(list) === observation &&
+              school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
             await newsCount.update(session.studentId, key, () => summary);
         }
         return;
@@ -900,12 +906,28 @@ export function registerDesktopIpc(
   });
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null);
-  windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
+  windows.handle(IPC_CHANNELS.getAnnouncementSummary, async args => {
+    const session = school.getSession();
+    const result = await newsCount.read(args);
+    if (session && !result.error)
+      newsFreshness.set(newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase()), { freshList: false });
+    return result;
+  });
   const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
   });
-  windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, async args => {
+    const session = school.getSession();
+    const result = await newsPage.read(args);
+    if (session) {
+      const cache = newsPage.cacheFor(session.studentId, moodleCourseKey(args).toLowerCase());
+      const observation = newsFreshness.get(cache) ?? { freshList: false };
+      observation.freshList = !result.error;
+      newsFreshness.set(cache, observation);
+    }
+    return result;
+  });
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     if (clearingMoodle) return { error: "unavailable" };
