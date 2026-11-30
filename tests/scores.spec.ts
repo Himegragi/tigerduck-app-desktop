@@ -12,6 +12,15 @@ const courseHeaderOnly = `
       <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr></table>
   </div>`;
 
+const rankingBox = `<div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
+          <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+        <tr><td>1142</td><td>2</td><td>5</td><td>4.12</td><td>3</td><td>7</td><td>3.98</td></tr>
+      </table>
+    </div>`;
+
 async function openScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
   const main = page.getByRole("main");
   await expect(await signInToSchool(page)).toHaveCount(0);
@@ -48,14 +57,18 @@ for (const { description, body, parseError } of [
   { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
   {
     description: "a ranking-only transcript",
-    body: `<div class="box">
-      <div class="box-header"><h2>排名資料</h2></div>
-      <table>
-        <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
-          <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
-        <tr><td>1142</td><td>2</td><td>5</td><td>4.12</td><td>3</td><td>7</td><td>3.98</td></tr>
-      </table>
-    </div>`,
+    body: rankingBox,
+    parseError: false,
+  },
+  {
+    description: "a help box mentioning rankings outside its header",
+    body: rankingBox.replace("<h2>排名資料</h2></div>", "<h2>Help</h2></div><h2>排名資料</h2>"),
+    parseError: true,
+  },
+  {
+    description: "a ranking box nested after a help table",
+    body: `<div class="box"><div class="box-header"><h2>Help</h2></div>
+      <table><tr><td>Help</td></tr></table>${rankingBox}</div>`,
     parseError: false,
   },
   {

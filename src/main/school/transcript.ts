@@ -13,7 +13,11 @@ function boxTable(root: Node, title: string): Element | undefined {
   for (const box of elements(root)) {
     if (box.tagName !== "div" || !hasClass(box, "box")) continue;
     const children = [...elements(box)];
-    if (children.some((child) => child.tagName === "h2" && textContent(child).includes(title))) {
+    const heading = children
+      .filter((child) => hasClass(child, "box-header"))
+      .flatMap((header) => [...elements(header)])
+      .find((child) => child.tagName === "h2");
+    if (heading && textContent(heading).includes(title)) {
       return children.find((child) => child.tagName === "table");
     }
   }
