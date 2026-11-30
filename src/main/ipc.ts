@@ -274,8 +274,8 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.copyTimetableShareLink, (args) => {
     const [link] = args;
-    if (args.length !== 1 || typeof link !== "string" ||
-        !/^https:\/\/share\.tigerduck\.app\/CLASSTABLE\/1[0-9A-Z]{1,4096}$/.test(link)) {
+    if (args.length !== 1 || typeof link !== "string" || link.length > 32768 ||
+        !/^https:\/\/share\.tigerduck\.app\/CLASSTABLE\/1[0-9A-Z]+$/.test(link)) {
       throw new Error("Invalid timetable share link");
     }
     return clipboard.writeText(link);
@@ -585,6 +585,11 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getSyncStatus, (args) => {
     if (args.length !== 0) throw new Error("Invalid sync status request");
     return readSyncStatus();
+  });
+  windows.handle(IPC_CHANNELS.timetableShareTerms, (args) => {
+    const session = school.getSession();
+    if (args.length || !session) throw new Error("Invalid share terms request");
+    return courseSync.shareTerms(session, () => school.getSession() === session);
   });
   windows.handle(IPC_CHANNELS.timetableSemesters, (args) => {
     if (args.length !== 0) throw new Error("Invalid semester catalog request");

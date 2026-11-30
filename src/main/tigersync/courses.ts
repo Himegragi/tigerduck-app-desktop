@@ -246,6 +246,23 @@ export class CourseSync {
     return saved?.owner === accountCacheKey(session.studentId) ? saved.synced ?? [] : [];
   }
 
+  async shareTerms(session: SchoolSession, isCurrent: () => boolean) {
+    const saved = await this.progress.read();
+    const terms = new Map(this.timetable.historicalSnapshots(session).map(({ data }) =>
+      [data.semester, new Set(data.courses.map(course => course.courseNo))]));
+    if (saved?.data.owner === accountCacheKey(session.studentId)) {
+      for (const [semester, remote] of Object.entries(saved.data.terms)) {
+        const numbers = terms.get(semester) ?? new Set<string>();
+        for (const course of remote.courses) numbers.add(course.courseNo);
+        for (const number of [...remote.hidden, ...Object.keys(remote.dropped)]) numbers.delete(number);
+        terms.set(semester, numbers);
+      }
+    }
+    const current = await this.readTimetable(session, isCurrent);
+    if (current) terms.set(current.data.semester, new Set(current.data.courses.map(course => course.courseNo)));
+    return this.manual.shareTerms(session, terms);
+  }
+
   async readTimetable(session: SchoolSession, isCurrent: () => boolean): Promise<CachedTimetable | undefined> {
     if (!isCurrent()) return undefined;
     const school = await this.timetable.readCached();

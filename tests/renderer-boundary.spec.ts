@@ -97,6 +97,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "signOut",
       "takeTimetableLink",
       "timetableSemesters",
+      "timetableShareTerms",
     ]);
   expect(await page.evaluate(() => typeof window.require)).toBe("undefined");
 });

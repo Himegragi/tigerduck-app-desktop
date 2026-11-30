@@ -1,3 +1,5 @@
+import { knownHeads as heads, prefix } from "./timetable-share-format";
+
 // Wire format and canonical representations are defined in Apple ADR 0023.
 export interface SharedTimetable {
   studentId: string;
@@ -15,8 +17,6 @@ function check(condition: unknown): asserts condition {
 }
 
 const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const heads = "3N 3NG 3T 3TG AC AD AI AS AT BA BB BE CC CE CH CI CS CT CX DT EC EE EN EO EP ES ET FB FE FL FN GD GE HC IB IC IM IS MA MB ME MG MI PA PE RD SD SI TB TC TE TM TU TX VE ZA".split(" ");
-const prefix = "HTTPS://SHARE.TIGERDUCK.APP/CLASSTABLE/1";
 const course = /^(3[A-Z]{2}|[A-Z]{2}|3[A-Z])([0-9A-Z]{6,7})$/;
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
 const repeat = <T>(n: number, read: () => T) => Array.from({ length: n }, read);
