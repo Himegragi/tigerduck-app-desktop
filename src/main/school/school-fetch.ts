@@ -26,6 +26,10 @@ export function schoolFetch(url: URL, init: RequestInit, testOrigin: string | un
     target = new URL(testOrigin);
     target.pathname = url.pathname;
     target.search = url.search;
+    // The fake server handles multiple school origins on one local address.
+    const headers = new Headers(init.headers);
+    headers.set("x-tigerduck-test-school-origin", url.origin);
+    init = { ...init, headers };
   }
   // Only a test build's fake school server speaks plain HTTP, and it has no certificate to pin.
   if (target.protocol !== "https:") return fetch(target, init);

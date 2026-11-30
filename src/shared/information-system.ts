@@ -9,8 +9,6 @@ export type InformationSystemLanguage = "zh" | "en";
 export interface InformationSystemLink {
   name: string;
   url: string;
-  opens: boolean;
-  campusOnly: boolean;
 }
 
 export interface InformationSystemGroup {

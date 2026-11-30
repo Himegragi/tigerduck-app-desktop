@@ -1,4 +1,4 @@
-import { ArrowUpRight, GraduationCap, LockKeyhole } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
@@ -17,19 +17,6 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
 
 export function InformationSystemPage({ studentId }: SchoolPageProps) {
   const messages = useMessages();
-  const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!studentId) return;
-    let current = true;
-    void window.tigerDuck.getInformationSystem("zh").then(
-      (result) => { if (current) setGroups(result); },
-      () => { if (current) setGroups(null); },
-    );
-    return () => { current = false; };
-  }, [studentId, attempt]);
-
   if (!studentId) {
     return (
       <div className="empty-state">
@@ -39,22 +26,31 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
       </div>
     );
   }
+  return <InformationSystemDirectory key={studentId} />;
+}
+
+function InformationSystemDirectory() {
+  const messages = useMessages();
+  const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
+
+  useEffect(() => {
+    let current = true;
+    void window.tigerDuck.getInformationSystem("zh").then(
+      (result) => { if (current) setGroups(result); },
+      () => { if (current) setGroups(null); },
+    );
+    return () => { current = false; };
+  }, []);
+
   if (groups === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
   }
   if (groups === null) {
     return (
       <div className="empty-state">
-        <p role="alert">{messages.information_system_load_failed}</p>
-        <button type="button" className="school-button" onClick={() => {
-          setGroups(undefined);
-          setAttempt((previous) => previous + 1);
-        }}>{messages.action_retry}</button>
+        <p role="alert">{messages.error_invalid_server_response}</p>
       </div>
     );
-  }
-  if (groups.length === 0) {
-    return <div className="empty-state"><p role="status">{messages.information_system_search_empty}</p></div>;
   }
   return (
     <div className="information-system-page">
@@ -62,19 +58,7 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
-            {links.map(({ name, url, opens, campusOnly }, index) => (
-              <li key={index}>
-                <button
-                  type="button"
-                  disabled={!opens}
-                  onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}
-                >
-                  <span>{name}</span>
-                  {campusOnly && <GraduationCap role="img" aria-label={messages.information_system_campus_network_only} size={16} />}
-                  <ArrowUpRight aria-hidden="true" size={16} />
-                </button>
-              </li>
-            ))}
+            {links.map(({ name }, index) => <li key={index}>{name}</li>)}
           </ul>
         </section>
       ))}

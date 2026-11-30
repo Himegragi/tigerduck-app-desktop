@@ -63,7 +63,6 @@ export const IPC_CHANNELS = {
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
   getInformationSystem: "school:get-information-system",
-  openInformationSystemLink: "school:open-information-system-link",
   schoolAccountChanged: "school:account-changed",
   getCachedAssignments: "assignments:cached-list",
   getAssignmentSemester: "assignments:get-semester",
@@ -201,7 +200,6 @@ export interface DesktopApi {
   signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
   getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemGroup[]>;
-  openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
   onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;

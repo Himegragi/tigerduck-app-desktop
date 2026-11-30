@@ -1,7 +1,7 @@
 import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
 import { schoolFetch } from "./school-fetch";
-import { findLoginForm, hasCredentialFields, readSchoolPage } from "./school-forms";
+import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
@@ -25,7 +25,7 @@ export class SchoolRequestError extends Error {
 
 export class SchoolSessionExpired extends Error {}
 
-interface SchoolPage {
+export interface SchoolPage {
   url: URL;
   html: string;
 }
@@ -58,7 +58,7 @@ export class SchoolHttp {
   // The in-memory store keeps the accepted Cookie object, including when another
   // origin replaces a cookie with the same domain, path and name.
   private readonly cookieOrigins = new WeakMap<Cookie, string>();
-  private readonly serviceReads = new Map<string, Promise<SchoolPage>>();
+  private readonly serviceReads = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly testOrigin: string | undefined,
@@ -110,32 +110,29 @@ export class SchoolHttp {
     return page;
   }
 
-  async readServicePage(url: URL, { signIn, checkSession, requireExactUrl, acceptsHtml }: {
+  async readServicePage<T>(url: URL, { signIn, checkSession, read }: {
     signIn: () => Promise<void>;
     checkSession: () => void;
-    requireExactUrl: boolean;
-    acceptsHtml?: (html: string) => boolean;
-  }): Promise<SchoolPage> {
-    const read = async () => {
+    read: (page: SchoolPage) => T | undefined;
+  }): Promise<T> {
+    const readOnce = async () => {
       const page = await this.visit(url, undefined, { serviceOrigin: url.origin, checkSession });
-      if ((requireExactUrl && page.url.href !== url.href) ||
-          findLoginForm(readSchoolPage(page.html).forms) || acceptsHtml?.(page.html) === false) {
-        throw new SchoolSessionExpired();
-      }
-      return page;
+      const data = read(page);
+      if (data === undefined) throw new SchoolSessionExpired();
+      return data;
     };
     // Cookie removal and sign-in modify the same service session for concurrent reads.
     const previous = this.serviceReads.get(url.origin);
     const result = Promise.resolve(previous).catch(() => {}).then(async () => {
       try {
-        return await read();
+        return await readOnce();
       } catch (error) {
         if (!(error instanceof SchoolSessionExpired)) throw error;
         checkSession();
       }
       await this.clearServiceCookies(url);
       await signIn();
-      return read();
+      return readOnce();
     });
     this.serviceReads.set(url.origin, result);
     try {

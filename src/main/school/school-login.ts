@@ -3,9 +3,9 @@ import type { SchoolLoginResult } from "../../shared/desktop-api";
 import type { InformationSystemLanguage } from "../../shared/information-system";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
-import { hasInformationSystem, informationSystemPage, parseInformationSystem } from "./information-system";
+import { informationSystemPage, parseInformationSystem } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 
 interface Credentials {
   studentId: string;
@@ -72,7 +72,11 @@ async function signInToService(http: SchoolHttp, credentials: Credentials, servi
       page = await http.visit(action, { fields: bridge.fields }, options);
       continue;
     }
-    if (service && page.url.origin === service.origin && !login) return;
+    if (service && page.url.origin === service.origin && !login) {
+      // The portal can serve a landing page even when the SSO session is absent.
+      if (service.origin === portalOrigin && !await http.hasSsoSession(checkSession)) break;
+      return;
+    }
     if (posted && await http.hasSsoSession(checkSession)) return;
     break;
   }
@@ -164,21 +168,17 @@ export class SchoolLogin {
   }
 
   transcript(session: SchoolSession) {
-    return this.readServicePage(session, scoreRoot, scoreDisplay, { requireExactUrl: true });
-  }
-
-  async informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
-    const page = informationSystemPage(language);
-    const html = await this.readServicePage(session, page, page, {
-      requireExactUrl: true,
-      acceptsHtml: hasInformationSystem,
+    return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
+      if (url.href === scoreDisplay.href && !findLoginForm(readSchoolPage(html).forms)) return html;
     });
-    return parseInformationSystem(html, page);
   }
 
-  async readServicePage(session: SchoolSession, service: URL, url: URL, {
-    requireExactUrl = false, acceptsHtml,
-  }: { requireExactUrl?: boolean; acceptsHtml?: (html: string) => boolean } = {}) {
+  informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
+    const page = informationSystemPage(language);
+    return this.readServicePage(session, page, page, parseInformationSystem);
+  }
+
+  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage) => T | undefined) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
@@ -187,10 +187,9 @@ export class SchoolLogin {
     checkSession();
     if (!connection) throw new SchoolSessionExpired();
     const http = connection.courseSelection;
-    const page = await http.readServicePage(url, {
+    const data = await http.readServicePage(url, {
       checkSession,
-      requireExactUrl,
-      acceptsHtml,
+      read,
       signIn: async () => {
         const saved = await this.credentials.read();
         checkSession();
@@ -199,7 +198,7 @@ export class SchoolLogin {
       },
     });
     checkSession();
-    return page.html;
+    return data;
   }
 
   async signOut(): Promise<void> {

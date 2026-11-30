@@ -46,7 +46,6 @@ import { moodleOrigin } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
-import { informationSystemLinkUrl } from "./school/information-system";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
@@ -452,11 +451,6 @@ export function registerDesktopIpc(
       throw new Error("Invalid school system request");
     }
     return school.informationSystem(session, language);
-  });
-  windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
-    const url = args.length === 1 && school.getSession() ? informationSystemLinkUrl(args[0]) : undefined;
-    if (!url) throw new Error("Invalid school system link request");
-    return shell.openExternal(url.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
