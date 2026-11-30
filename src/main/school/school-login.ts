@@ -43,12 +43,16 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
   return fields;
 }
 
-async function signInToService(http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void) {
+async function signInToService(
+  http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void, landing?: SchoolPage,
+) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
-  let page = await http.visit(destination, undefined, options);
-  if (destination.origin === portalOrigin && page.url.origin === ssoOrigin &&
-      findLoginForm(readSchoolPage(page.html).forms)) {
+  const isPortalLogin = (page: SchoolPage) => destination.origin === portalOrigin &&
+    page.url.origin === ssoOrigin && findLoginForm(readSchoolPage(page.html).forms);
+  const portalLogin = landing && isPortalLogin(landing) ? landing : undefined;
+  let page = portalLogin ?? await http.visit(destination, undefined, options);
+  if (portalLogin || isPortalLogin(page)) {
     // The first visit can return a login form tied to the previous SSO session.
     checkSession?.();
     await http.clearSsoCookies();
@@ -197,11 +201,11 @@ export class SchoolLogin {
     const data = await http.readServicePage(url, {
       checkSession,
       read,
-      signIn: async () => {
+      signIn: async (landing) => {
         const saved = await this.credentials.read();
         checkSession();
         if (saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
-        await signInToService(http, saved, service, checkSession);
+        await signInToService(http, saved, service, checkSession, landing);
       },
     });
     checkSession();

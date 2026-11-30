@@ -188,6 +188,50 @@ async function openHistoricalSemester(page: Page) {
   await page.getByRole("menuitem", { name: "1222", exact: true }).click();
 }
 
+for (const { name, service, path, courseNo } of [
+  { name: "roster", service: "https://courseselection.ntust.edu.tw", path: "/ChooseList/D01/D01", courseNo: "CS1234567" },
+  { name: "transcript", service: "https://stuinfosys.ntust.edu.tw", path: "/StuScoreQueryServ/StuScoreQuery/DisplayAll", courseNo: "CS7654321" },
+]) {
+  persistedSessionTest(`the ${name} follows a silent SSO return without signing in again`, async ({ page, schoolHandler }) => {
+    const sso = "https://ssoam2.ntust.edu.tw";
+    const school = fakeTimetable("Current", { historical: true });
+    const returned = fakeTimetable("Current", { historical: true, selectionCookie: "selection=returned" });
+    schoolHandler.respond = school;
+    await signIn(page);
+    await expect(page.getByRole("table", { name: "Class table" }).getByText("Current").first()).toBeVisible();
+
+    const visits: string[] = [];
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (origin === service && request.url === path) {
+        if (request.headers.cookie?.includes("selection=returned")) {
+          visits.push("landing");
+          return returned(request, response);
+        }
+        visits.push("read");
+        return response.writeHead(302, { location: sso + "/silent-return" }).end();
+      }
+      if (origin === sso && request.url === "/silent-return" && request.headers.cookie?.includes("sso-session=yes")) {
+        visits.push("SSO");
+        return response.writeHead(302, { location: service + "/service-callback" }).end();
+      }
+      if (origin === service && request.url === "/service-callback") {
+        visits.push("callback");
+        return response.writeHead(302, {
+          location: path, "Set-Cookie": "selection=returned; Path=/; Secure; HttpOnly",
+        }).end();
+      }
+      if (origin === sso && request.method === "POST") visits.push("credential POST");
+      return school(request, response);
+    };
+
+    const result = await page.evaluate((kind) => kind === "roster" ? window.tigerDuck.refreshTimetable()
+      : window.tigerDuck.historicalTimetable("1222"), name);
+    expect(result).toMatchObject({ status: "updated", snapshot: { data: { courses: [expect.objectContaining({ courseNo })] } } });
+    expect(visits).toEqual(["read", "SSO", "callback", "landing"]);
+  });
+}
+
 persistedSessionTest("historical timetable clears expired score cookies before signing in again", async ({
   page, schoolHandler,
 }) => {

@@ -34,8 +34,8 @@ function parseRoster(html: string) {
   return [...numbers];
 }
 
-export async function readEnrollment(http: SchoolHttp) {
-  const { url, html } = await http.readCourseRoster();
+export async function readEnrollment(http: SchoolHttp, checkSession: () => void) {
+  const { url, html } = await http.readCourseRoster(checkSession);
   if (url.pathname !== courseRosterPath) throw new Error("Unexpected school course roster URL");
   return parseRoster(html);
 }

@@ -251,14 +251,18 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
     portalPage: '<div id="service"><div id="service-1"><a href="javascript:void(0)">Invalid</a></div></div>',
   });
   let studentReads = 0;
+  let credentialPosts = 0;
   schoolHandler.respond = (request, response) => {
     if (request.url === "/student") studentReads += 1;
+    if (request.method === "POST" && request.url === "/account/login") credentialPosts += 1;
     return school(request, response);
   };
 
   await openSchoolSystem(page);
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(studentReads).toBe(5);
+  // The first read already found the stale SSO form. Fetch a fresh form, complete the callback, then retry the read.
+  expect(studentReads).toBe(4);
+  expect(credentialPosts).toBe(1);
   await expect(page.getByText("未搜尋到任何服務")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("button", { name: "重試" })).toHaveCount(0);
   expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
@@ -280,6 +284,40 @@ portalTest("accepts a redirected student page on the portal origin and resolves 
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
+});
+
+portalTest("the student directory follows a silent SSO return without submitting credentials", async ({ page, schoolHandler }) => {
+  const sso = "https://ssoam2.ntust.edu.tw";
+  const portal = "https://i.ntust.edu.tw";
+  const school = fakeSchoolLogin({ portalPage });
+  schoolHandler.respond = school;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  const visits: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const origin = request.headers["x-tigerduck-test-school-origin"];
+    if (origin === portal && request.url === "/student") {
+      visits.push("student");
+      return response.writeHead(302, { location: sso + "/silent-return" }).end();
+    }
+    if (origin === sso && request.url === "/silent-return" && request.headers.cookie?.includes("sso-session=yes")) {
+      visits.push("SSO");
+      return response.writeHead(302, { location: portal + "/current/student" }).end();
+    }
+    if (origin === portal && request.url === "/current/student") {
+      visits.push("directory");
+      return response.end(portalPage.replace("/student/record", "record"));
+    }
+    if (origin === sso && request.method === "POST") visits.push("credential POST");
+    return school(request, response);
+  };
+
+  const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  expect(groups).toHaveLength(6);
+  expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
+    { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
+  ]);
+  expect(visits).toEqual(["student", "SSO", "directory"]);
 });
 
 portalTest("an SSO bridge landing does not count as a login when the SSO probe fails", async ({ page, schoolHandler }) => {

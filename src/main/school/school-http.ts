@@ -36,7 +36,7 @@ interface FormPost {
 }
 
 interface VisitOptions {
-  serviceOrigin?: string;
+  enterSso?: () => Promise<void>;
   checkSession?: () => void;
 }
 
@@ -53,25 +53,33 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
   throw new SchoolRequestError();
 }
 
+function isSchoolAddress(url: URL) {
+  return schoolOrigins.has(url.origin) && !url.username && !url.password;
+}
+
 export class SchoolHttp {
   private readonly cookies = new CookieJar();
   // The in-memory store keeps the accepted Cookie object, including when another
   // origin replaces a cookie with the same domain, path and name.
   private readonly cookieOrigins = new WeakMap<Cookie, string>();
   private readonly serviceReads = new Map<string, Promise<unknown>>();
-  private serviceRecovery = Promise.resolve();
+  private ssoAccess = Promise.resolve();
 
   constructor(
     private readonly testOrigin: string | undefined,
     private readonly userAgent = schoolUserAgent,
   ) {}
 
-  async visit(start: URL, form?: FormPost, { serviceOrigin, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
+  async visit(start: URL, form?: FormPost, { enterSso, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
     let url = start;
     const signal = AbortSignal.timeout(20_000);
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
       if (!redirectStatuses.has(response.status)) {
+        if (enterSso && url.origin !== start.origin && (url.origin !== ssoOrigin || response.status !== 200)) {
+          await response.body?.cancel();
+          throw new SchoolSessionExpired();
+        }
         return this.readPage(url, response);
       }
 
@@ -80,9 +88,9 @@ export class SchoolHttp {
       // Never replay form data on a redirect, including on the same origin.
       if (!location || (form && (response.status === 307 || response.status === 308))) break;
       url = new URL(location, url);
-      // Following a protected read to SSO can rotate the cookies used by a recovery in flight.
-      if (serviceOrigin && url.origin !== serviceOrigin) {
-        throw new SchoolSessionExpired();
+      if (enterSso && url.origin !== start.origin) {
+        if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
+        await enterSso();
       }
       form = undefined;
     }
@@ -99,51 +107,65 @@ export class SchoolHttp {
       target.pathname.toLowerCase() === "/home/index";
   }
 
-  async readCourseRoster() {
-    const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin), undefined, {
-      serviceOrigin: courseSelectionOrigin,
+  async readCourseRoster(checkSession: () => void) {
+    return this.withSsoAccess(async (enterSso) => {
+      const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin), undefined, { enterSso, checkSession });
+      if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
+        throw new SchoolSessionExpired();
+      }
+      return page;
     });
-    if (readSchoolPage(page.html).forms.some(hasCredentialFields)) {
-      throw new SchoolSessionExpired();
-    }
-    return page;
   }
 
   async readServicePage<T>(url: URL, { signIn, checkSession, read }: {
-    signIn: () => Promise<void>;
+    signIn: (landing?: SchoolPage) => Promise<void>;
     checkSession: () => void;
     read: (page: SchoolPage) => T | undefined;
   }): Promise<T> {
-    const readOnce = async () => {
-      const page = await this.visit(url, undefined, { serviceOrigin: url.origin, checkSession });
-      const data = read(page);
-      if (data === undefined) throw new SchoolSessionExpired();
-      return data;
-    };
     // A service read must not overlap another read resetting that service's cookies.
     const previous = this.serviceReads.get(url.origin);
-    const result = Promise.resolve(previous).catch(() => {}).then(async () => {
+    const result = Promise.resolve(previous).catch(() => {}).then(() => this.withSsoAccess(async (enterSso) => {
+      let landing: SchoolPage | undefined;
+      const readOnce = async () => {
+        landing = await this.visit(url, undefined, { enterSso, checkSession });
+        const data = landing.url.origin === url.origin ? read(landing) : undefined;
+        if (data === undefined) throw new SchoolSessionExpired();
+        return data;
+      };
       try {
         return await readOnce();
       } catch (error) {
         if (!(error instanceof SchoolSessionExpired)) throw error;
         checkSession();
       }
-      // Different services share the SSO cookies and must recover one at a time.
-      const recovery = this.serviceRecovery.then(async () => {
-        checkSession();
-        await this.clearServiceCookies(url);
-        await signIn();
-        return readOnce();
-      });
-      this.serviceRecovery = recovery.then(() => {}, () => {});
-      return recovery;
-    });
+      await enterSso();
+      checkSession();
+      await this.clearServiceCookies(url);
+      await signIn(landing);
+      return readOnce();
+    }));
     this.serviceReads.set(url.origin, result);
     try {
       return await result;
     } finally {
       if (this.serviceReads.get(url.origin) === result) this.serviceReads.delete(url.origin);
+    }
+  }
+
+  private async withSsoAccess<T>(read: (enterSso: () => Promise<void>) => Promise<T>): Promise<T> {
+    let release: (() => void) | undefined;
+    try {
+      return await read(async () => {
+        if (release) return;
+        // Redirects through SSO can rotate the cookies used by a sign-in in flight.
+        const previous = this.ssoAccess;
+        const next = Promise.withResolvers<void>();
+        this.ssoAccess = next.promise;
+        release = next.resolve;
+        await previous;
+      });
+    } finally {
+      release?.();
     }
   }
 
@@ -164,7 +186,7 @@ export class SchoolHttp {
   }
 
   private async request(url: URL, signal: AbortSignal, form?: FormPost, checkSession?: () => void) {
-    if (!schoolOrigins.has(url.origin) || url.username || url.password) throw new SchoolRequestError();
+    if (!isSchoolAddress(url)) throw new SchoolRequestError();
     if (form?.loginPage && (url.origin !== ssoOrigin || form.loginPage.origin !== ssoOrigin)) {
       throw new SchoolRequestError();
     }
