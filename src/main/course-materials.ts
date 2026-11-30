@@ -17,11 +17,18 @@ function material(value: unknown): CourseMaterial[] {
     const url = syllabusWebsite(contents.find(content => content.type === "url")?.fileurl);
     return url ? [{ ...entry, url }] : [];
   }
-  const files = contents.flatMap(content => content.type === "file" && typeof content.filename === "string" &&
-    typeof content.fileurl === "string" ? [content.filename] : []);
+  const files = contents.flatMap(content => {
+    if (content.type !== "file" || typeof content.filename !== "string" || typeof content.fileurl !== "string") return [];
+    const url = URL.parse(content.fileurl);
+    if (!url || !["https:", "http:"].includes(url.protocol)) return [];
+    url.username = url.password = url.hash = "";
+    url.searchParams.delete("token");
+    url.searchParams.delete("wstoken");
+    return [{ name: content.filename, url: url.href }];
+  });
   if (!files.length) return [];
-  if (value.modname === "resource") return [{ ...entry, filename: files[0] }];
-  return value.modname === "folder" ? [{ ...entry, folderFiles: files }] : [];
+  if (value.modname === "resource") return [{ ...entry, files: files.slice(0, 1) }];
+  return value.modname === "folder" ? [{ ...entry, files, folderFiles: files.map(file => file.name) }] : [];
 }
 
 export async function courseMaterials(client: AssignmentMoodleClient, courseId: number): Promise<CourseMaterialSection[]> {

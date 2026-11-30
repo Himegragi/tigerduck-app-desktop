@@ -55,6 +55,7 @@ import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
+import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -89,6 +90,7 @@ export function registerDesktopIpc(
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
+  const downloads = new CourseDownloads(personalCaches, endpoints.school);
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
@@ -671,6 +673,18 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[key];
   }
+  windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+    const [semester, courseNo, url] = args;
+    const session = school.getSession();
+    const id = await moodleCourseId([semester, courseNo]);
+    if (!session || !id || args.length !== 3 || typeof url !== "string" || school.getSession() !== session)
+      throw new Error("Invalid material request");
+    await downloads.open(session.studentId, id, url, async () => {
+      const connection = session.connection ?? await school.renewSession(session);
+      if (!connection || school.getSession() !== session) throw new Error("Session expired");
+      return connection.moodleToken.wstoken;
+    }, () => school.getSession() === session);
+  });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
   function courseAssignmentCache(studentId: string, key: string) {
     const path = `moodle/${accountCacheKey(studentId)}/assignments/${key.toLowerCase()}.json`;
