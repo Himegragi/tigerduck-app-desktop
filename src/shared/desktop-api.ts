@@ -86,6 +86,8 @@ export const IPC_CHANNELS = {
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
   getAnnouncementSummary: "timetable:get-announcement-summary",
   getCourseAnnouncements: "timetable:get-course-announcements",
+  getCourseForums: "timetable:get-course-forums",
+  getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -198,6 +200,8 @@ export interface DesktopApi {
   getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   getAnnouncementSummary(semester: string, courseNo: string): Promise<AnnouncementSummary | undefined>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<CourseAnnouncement[]>;
+  getCourseForums(semester: string, courseNo: string): Promise<import("./course-forums").CourseForum[]>;
+  getForumDiscussions(forumId: number): Promise<import("./course-forums").ForumDiscussion[]>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   getCourseMaterials(semester: string, courseNo: string): Promise<{ sections: CourseMaterialSection[] } | { error: AssignmentError }>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;

@@ -109,6 +109,18 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setErrors(previous => ({ ...previous, [target]: error }));
     }
   }
+  async function refreshForums() {
+    if (refreshingForums.current) return;
+    refreshingForums.current = true;
+    try {
+      setForums(await window.tigerDuck.getCourseForums(semester, courseNo));
+      setForumRefreshFailed(false);
+    } catch {
+      setForumRefreshFailed(true);
+    } finally {
+      refreshingForums.current = false;
+    }
+  }
   function returnToDetails() {
     const origin = page === "materials" ? filesEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);

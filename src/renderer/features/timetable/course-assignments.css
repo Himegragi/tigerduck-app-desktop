@@ -38,6 +38,11 @@
 .course-assignments button > svg:first-child { color: var(--accent); }
 .course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
 .course-assignments small { display: block; }
+.forum-discussions { list-style: none; padding: 0; }
+.forum-discussions li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.forum-discussions small { margin-inline-start: 8px; color: var(--muted); }
+.forum-discussions p { margin-block: 6px; }
+.course-assignments button.forum-entry { grid-template-columns: auto 1fr auto auto; }
 .course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
 
 .course-material-list {
