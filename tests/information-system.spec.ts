@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
 
 const portalTest = test.extend({
   desktopOptions: async ({ desktopOptions }, use) => {
@@ -140,6 +141,109 @@ portalTest("portal sign-in fetches a fresh form when an old SSO session is prese
   expect(recovered).toHaveLength(6);
   expect(await readDirectory()).toEqual(recovered);
   expect(events).toHaveLength(4);
+});
+
+portalTest("expired portal and historical timetable recover in the same school session", async ({ page, schoolHandler }) => {
+  const sso = "https://ssoam2.ntust.edu.tw";
+  const portal = "https://i.ntust.edu.tw";
+  const score = "https://stuinfosys.ntust.edu.tw";
+  const scoreRoot = "/StuScoreQueryServ/";
+  const transcript = scoreRoot + "StuScoreQuery/DisplayAll";
+  const portalSchool = fakeSchoolLogin({ portalPage });
+  const timetableSchool = fakeTimetable("Current", { historical: true, language: "zh" });
+  const freshPortalForm = Promise.withResolvers<void>();
+  const releasePortalForm = Promise.withResolvers<void>();
+  const expiredTranscript = Promise.withResolvers<void>();
+  const scoreForm = Promise.withResolvers<void>();
+  const events: string[] = [];
+  let generation = 0;
+  const login = (service: string) => `/account/login?service=${service}`;
+
+  schoolHandler.respond = async (request, response) => {
+    const origin = request.headers["x-tigerduck-test-school-origin"];
+    const url = new URL(request.url ?? "/", sso);
+    const cookies = (request.headers.cookie ?? "").split("; ");
+    if (origin === portal && url.pathname === "/student" && !cookies.includes("portal-session=yes")) {
+      return response.writeHead(302, { location: sso + login("portal") }).end();
+    }
+    if (origin === score && url.pathname === transcript && !cookies.includes("score-session=yes")) {
+      expiredTranscript.resolve();
+      return response.writeHead(302, { location: sso + login("score") }).end();
+    }
+    if (origin === score && url.pathname === scoreRoot) {
+      return response.writeHead(302, { location: sso + login("score") }).end();
+    }
+    if (origin === score && url.pathname === scoreRoot + "callback") {
+      response.setHeader("Set-Cookie", "score-session=yes; Path=/; Secure; HttpOnly");
+      return response.end("Score home");
+    }
+    if (origin === portal && url.pathname === "/portal-recovery-callback") {
+      return response.writeHead(302, {
+        location: "/student", "Set-Cookie": "portal-session=yes; Path=/; Secure; HttpOnly",
+      }).end();
+    }
+    const service = url.searchParams.get("service");
+    if (origin === sso && url.pathname === "/account/login" && (service === "portal" || service === "score")) {
+      if (request.method === "GET") {
+        const issued = ++generation;
+        events.push(`form ${service} #${issued}`);
+        if (service === "score") scoreForm.resolve();
+        if (service === "portal" && !cookies.some((cookie) => cookie.startsWith("sso-session="))) {
+          freshPortalForm.resolve();
+          await releasePortalForm.promise;
+        }
+        response.setHeader("Set-Cookie", [
+          `antiforgery=flow-${issued}; Path=/account; Secure; HttpOnly`,
+          `sso-session=flow-${issued}; Path=/; Secure; HttpOnly`,
+        ]);
+        return response.end(`<form id="loginForm" action="${login(service)}">
+          <input name="__RequestVerificationToken" value="form-${issued}">
+          <input name="Username"><input name="Password" type="password">
+        </form>`);
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      const token = fields.get("__RequestVerificationToken");
+      const valid = token === `form-${generation}` && cookies.includes(`antiforgery=flow-${generation}`) &&
+        cookies.includes(`sso-session=flow-${generation}`) &&
+        fields.get("Username") === fakeStudentId && fields.get("Password") === fakePassword;
+      events.push(`post ${service} ${token}: ${valid ? "accepted" : `rejected (active #${generation})`}`);
+      if (!valid) return response.writeHead(400).end();
+      return response.writeHead(302, {
+        location: service === "portal" ? portal + "/portal-recovery-callback" : score + scoreRoot + "callback",
+        "Set-Cookie": "sso-session=yes; Path=/; Secure; HttpOnly",
+      }).end();
+    }
+    return (origin === portal ? portalSchool : timetableSchool)(request, response);
+  };
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const directory = page.evaluate(() => window.tigerDuck.getInformationSystem("zh")).catch(() => null);
+  try {
+    await freshPortalForm.promise;
+    const history = page.evaluate(() => window.tigerDuck.historicalTimetable("1222"));
+    await expiredTranscript.promise;
+    // The two reads have overlapped. Give a competing SSO request a chance to reach the
+    // server while the portal holds its form. A queued recovery cannot reach this gate.
+    const deadline = AbortSignal.timeout(1_000);
+    await Promise.race([scoreForm.promise, new Promise<void>((resolve) => deadline.addEventListener("abort", () => resolve(), { once: true }))]);
+    releasePortalForm.resolve();
+
+    const [groups, historical] = await Promise.all([directory, history]);
+    const detail = events.join("\n");
+    expect(groups?.length, detail).toBe(6);
+    expect(historical, detail).toMatchObject({
+      status: "updated",
+      snapshot: { data: { semester: "1222", courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
+    });
+    expect(events.filter((event) => event.startsWith("post ")), detail).toEqual([
+      expect.stringMatching(/^post portal form-\d+: accepted$/),
+      expect.stringMatching(/^post score form-\d+: accepted$/),
+    ]);
+  } finally {
+    releasePortalForm.resolve();
+  }
 });
 
 portalTest("an invalid directory still unreadable after school sign-in displays an error and keeps the account", async ({ page, schoolHandler }) => {
