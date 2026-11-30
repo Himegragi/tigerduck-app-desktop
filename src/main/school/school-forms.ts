@@ -50,6 +50,10 @@ export function hasCredentialFields({ fields }: SchoolForm) {
   return fields.has("Username") && fields.has("Password");
 }
 
+export function findLoginForm(forms: SchoolForm[]) {
+  return forms.find((form) => form.id === "loginForm") ?? forms.find(hasCredentialFields);
+}
+
 export function isOidcBridge({ fields }: SchoolForm) {
   return fields.has("code") && fields.has("state") && fields.has("iss");
 }
