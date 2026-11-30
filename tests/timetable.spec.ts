@@ -1,8 +1,8 @@
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { dirname } from "node:path";
-import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -1896,7 +1896,7 @@ test("deleting a course with a pending ignore preserves other overrides across s
   }, testInfo, options);
 });
 for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfirmed legacy hide",
-  "legacy roster snapshot", "legacy assignment-only revision", "acknowledged hide after readd", "pending hide after readd", "local-only hide after readd",
+  "ambiguous legacy hide after readd", "acknowledged hide after readd", "pending hide after readd", "local-only hide after readd",
   "older hide after names sync", "newer hide after names sync", "legacy mixed sync history"]) {
   test(`older manual course profile preserves ${scenario}`, async ({
     desktopOptions, schoolHandler, backendHandler,
@@ -1909,33 +1909,35 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
     const newer = scenario === "newer hide after names sync";
     const mixedHistory = scenario === "legacy mixed sync history";
     const restored = scenario === "acknowledged hide after readd";
-    const readded = mixedHistory || namesFirst || ["legacy roster snapshot", "legacy assignment-only revision", "acknowledged hide after readd", "pending hide after readd",
+    const readded = mixedHistory || namesFirst || ["ambiguous legacy hide after readd", "acknowledged hide after readd", "pending hide after readd",
       "local-only hide after readd"].includes(scenario);
     const progress = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/courses.json");
     const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/manually-added.json");
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ lastUpdatedAt: newer ? new Date().toISOString() : old, data: {
-      owner: createHash("sha256").update(fakeStudentId).digest("hex"),
-      terms: ageTest ? { [semester]: ["AC1013711", "AC1013712"].map(number =>
-        ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
-      hidden: { [semester]: { [courseNo]: { kind: "hide",
-        pendingAt: scenario === "pending hide after readd" ? old : undefined,
-        acknowledged: restored ? true : scenario === "local-only hide after readd" ? false : undefined } } },
-    } }));
-    if (scenario === "confirmed legacy hide" || readded) {
+    const legacyFixture = scenario === "confirmed legacy hide" || scenario === "ambiguous legacy hide after readd";
+    if (legacyFixture) {
+      const fixture = join(__dirname, "fixtures/legacy-course-hide");
       await mkdir(dirname(progress), { recursive: true });
-      const previous = {
+      await copyFile(join(fixture, "manually-added.json"), path);
+      await copyFile(join(fixture, "courses.json"), progress);
+    } else {
+      await writeFile(path, JSON.stringify({ lastUpdatedAt: newer ? new Date().toISOString() : old, data: {
         owner: createHash("sha256").update(fakeStudentId).digest("hex"),
-        revision: 0, courseIgnoresRead: true, manualDeletesReconciled: readded || undefined,
+        terms: ageTest ? { [semester]: ["AC1013711", "AC1013712"].map(number =>
+          ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
+        hidden: { [semester]: { [courseNo]: { kind: "hide",
+          pendingAt: scenario === "pending hide after readd" ? old : undefined,
+          acknowledged: restored ? true : scenario === "local-only hide after readd" ? false : undefined } } },
+      } }));
+    }
+    if (readded && !legacyFixture) {
+      await mkdir(dirname(progress), { recursive: true });
+      const data = {
+        owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+        revision: namesFirst ? undefined : 1, courseIgnoresRead: true, manualDeletesReconciled: true,
         synced: mixedHistory ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
         terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
       };
-      // Revision 1 can be a freshly observed hidden roster or an assignment-only
-      // advance from revision 0 that copied a roster observed before the local hide.
-      const revision = namesFirst ? undefined : 1;
-      const data = scenario === "legacy assignment-only revision"
-        ? { ...previous, revision } // pre-upgrade revision-only writer
-        : { ...previous, terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } }, revision };
       await writeFile(progress, JSON.stringify({ lastUpdatedAt: new Date(Date.parse(old) + 1000).toISOString(), data }));
     }
     if (namesFirst) {
@@ -1995,6 +1997,10 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
         await expect.poll(() => ages.length).toBe(2);
         expect(Math.min(...ages)).toBeGreaterThanOrEqual(24 * 60 * 60_000);
       } else {
+        if (scenario === "confirmed legacy hide") {
+          await expect.poll(async () => JSON.parse(await readFile(path, "utf8")).data.hidden[semester][courseNo])
+            .toEqual({ kind: "hide", acknowledged: true });
+        }
         if (readded) {
           await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.revision).toBe(2);
           const course = page.getByRole("table").getByRole("button", { name: /School course/ }).first();
