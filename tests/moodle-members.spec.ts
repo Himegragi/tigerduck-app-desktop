@@ -5,7 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./fixtures/network";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -153,6 +153,7 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
         await expect(cache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
       } else if (cleanup === "sign-out") {
         await signOutInSettings(desktop, page);
+        await expect(await loginScreen(page)).toBeVisible();
       } else {
         schoolHandler.respond = fakeTimetable("Networks", { selectionCookie: "selection=renewed", studentIds: [fakeStudentId, "OTHER-STUDENT"] });
         await page.keyboard.press("Escape");
