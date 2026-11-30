@@ -27,6 +27,7 @@ interface CourseProgress {
   revision?: number;
   courseIgnoresRead?: true;
   manualDeletesReconciled?: true;
+  rosterObservedAt?: string | null;
   terms: Record<string, RemoteTerm>;
   serverRosterFor?: string;
   synced?: TigerSyncCategory[];
@@ -34,6 +35,8 @@ interface CourseProgress {
 
 export function isCourseProgress(value: unknown): value is CourseProgress {
   return isRecord(value) && typeof value.owner === "string" && isRecord(value.terms) &&
+    (value.rosterObservedAt == null || (typeof value.rosterObservedAt === "string" &&
+      Number.isFinite(Date.parse(value.rosterObservedAt)))) &&
     (value.revision === undefined || isRevision(value.revision)) &&
     (value.courseIgnoresRead === undefined || value.courseIgnoresRead === true) &&
     (value.manualDeletesReconciled === undefined || value.manualDeletesReconciled === true) &&
@@ -311,9 +314,15 @@ export class CourseSync {
     const saved = cached?.data;
     checkSyncAccount(account);
     const previous = saved?.owner === owner ? saved : undefined;
+    // Only use the legacy file clock for a roster-only sync history. Mixed histories
+    // cannot tell us which category wrote the file last.
+    const previousRosterAt = previous?.rosterObservedAt !== undefined ? previous.rosterObservedAt
+      : previous?.synced?.length === 1 && previous.synced[0] === "sync_courses"
+        ? cached?.lastUpdatedAt ?? null : null;
     const checked = categories.filter((category) => reenabled.includes(category));
     const since = previous?.courseIgnoresRead && (!roster || previous.manualDeletesReconciled)
       ? previous.revision : undefined;
+    const observationStartedAt = new Date().toISOString();
     const { revision, snapshot } = await this.client.pullForConflict(account, since,
       (change) => change.entity_type === "course" || change.entity_type === "course_override", checked.length > 0);
     checkSyncAccount(account);
@@ -412,13 +421,14 @@ export class CourseSync {
           (term, number) => tombstones.has(courseOverrideKey(term, number)) ||
             (previous?.terms[term]?.courses.some(course => course.courseNo === number) ?? false),
           (term, number) => tombstones.get(courseOverrideKey(term, number)),
-          (term, number) => previous?.terms[term]?.hidden.includes(number) ? cached?.lastUpdatedAt : undefined);
+          (term, number) => previous?.terms[term]?.hidden.includes(number) ? previousRosterAt ?? undefined : undefined);
         checkSyncAccount(account);
       }
       const synced = [...new Set([...previous?.synced ?? [], ...categories])];
       await this.progress.write({
         owner, revision: answer?.keepLocal ? undefined : revision, courseIgnoresRead: true,
-        manualDeletesReconciled: roster || previous?.manualDeletesReconciled,
+        manualDeletesReconciled: roster || undefined,
+        rosterObservedAt: roster ? observationStartedAt : previousRosterAt,
         terms: roster ? terms : previous?.terms ?? {}, synced, serverRosterFor,
       });
       checkSyncAccount(account);
@@ -428,7 +438,7 @@ export class CourseSync {
       if (isCurrent()) changed();
     } else if (previous && revision !== previous.revision) {
       checkSyncAccount(account);
-      await this.progress.write({ ...previous, revision });
+      await this.progress.write({ ...previous, revision, rosterObservedAt: previousRosterAt });
       checkSyncAccount(account);
     }
 

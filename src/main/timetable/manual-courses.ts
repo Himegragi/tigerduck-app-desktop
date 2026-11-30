@@ -13,6 +13,7 @@ interface ManualCourse extends TimetableCourse {
 }
 
 interface CourseDeletion {
+  legacyEditedAt?: string;
   kind?: "hide" | "remove";
   pendingAt?: string;
   acknowledged?: boolean;
@@ -30,6 +31,7 @@ export function isSavedCourses(value: unknown): value is SavedCourses {
       Object.entries(value.hidden).every(([term, rows]) => isSemester(term) && isRecord(rows) &&
         Object.entries(rows).every(([number, edit]) => courseNumberPattern.test(number) && isRecord(edit) &&
           (edit.acknowledged === undefined || typeof edit.acknowledged === "boolean") &&
+          (edit.legacyEditedAt === undefined || (typeof edit.legacyEditedAt === "string" && Number.isFinite(Date.parse(edit.legacyEditedAt)))) &&
           (edit.kind === undefined || edit.kind === "hide" || edit.kind === "remove") &&
           (edit.pendingAt === undefined || (typeof edit.pendingAt === "string" && Number.isFinite(Date.parse(edit.pendingAt)))))))) &&
     Object.entries(value.terms).every(([term, rows]) => isSemester(term) && Array.isArray(rows) && rows.every(row =>
@@ -82,7 +84,7 @@ export class ManualCourses {
   constructor(private readonly cache: LocalCache<SavedCourses>, private readonly client: TigerSyncClient,
     private readonly session: () => SchoolSession | undefined) {}
 
-  private update(edit: (saved: SavedCourses | undefined, previousUpdatedAt?: string) => SavedCourses | undefined) {
+  private update(edit: (saved: SavedCourses | undefined) => SavedCourses | undefined) {
     return this.cache.update((saved, previousUpdatedAt) => {
       // Any write replaces the snapshot clock, including edits in another semester.
       if (saved) for (const courses of Object.values(saved.terms)) {
@@ -90,7 +92,14 @@ export class ManualCourses {
           if (course.addedAt === undefined) course.addedAt = previousUpdatedAt;
         }
       }
-      return edit(saved, previousUpdatedAt);
+      for (const rows of Object.values(saved?.hidden ?? {})) {
+        for (const deletion of Object.values(rows)) {
+          if (deletion.kind === "hide" && deletion.acknowledged === undefined && !deletion.pendingAt) {
+            deletion.legacyEditedAt ??= previousUpdatedAt;
+          }
+        }
+      }
+      return edit(saved);
     });
   }
 
@@ -232,7 +241,7 @@ export class ManualCourses {
     previouslyKnown: (semester: string, number: string) => boolean,
     tombstone: (semester: string, number: string) => unknown,
     previouslyHiddenAt: (semester: string, number: string) => string | undefined) {
-    await this.update((saved, manualUpdatedAt) => {
+    await this.update(saved => {
       if (!isCurrent() || saved?.owner !== accountCacheKey(session.studentId)) return;
       for (const [semester, courses] of Object.entries(saved.terms)) {
         saved.terms[semester] = courses.filter(course => {
@@ -253,8 +262,8 @@ export class ManualCourses {
             const hiddenAt = previouslyHiddenAt(semester, number);
             // Older profiles only recorded the manual cache write time. An earlier
             // roster cannot confirm a hide that may have been made afterwards.
-            const observedHide = deletion.kind === "hide" && hiddenAt && manualUpdatedAt &&
-              Date.parse(hiddenAt) >= Date.parse(manualUpdatedAt);
+            const observedHide = deletion.kind === "hide" && hiddenAt && deletion.legacyEditedAt &&
+              Date.parse(hiddenAt) >= Date.parse(deletion.legacyEditedAt);
             if (observedHide || ((kind === "hide" || kind === "remove") && (!deletion.kind || deletion.kind === kind))) {
               deletion.acknowledged = true;
             }

@@ -1896,7 +1896,8 @@ test("deleting a course with a pending ignore preserves other overrides across s
   }, testInfo, options);
 });
 for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfirmed legacy hide",
-  "readded legacy hide", "newer legacy hide", "pending hide after readd", "local-only hide after readd"]) {
+  "readded legacy hide", "newer legacy hide", "pending hide after readd", "local-only hide after readd",
+  "older hide after names sync", "newer hide after names sync", "legacy mixed sync history"]) {
   test(`older manual course profile preserves ${scenario}`, async ({
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
@@ -1904,12 +1905,16 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
     const old = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
     const key = `client:${semester}:${courseNo}`;
     const ageTest = scenario === "old pending add age";
-    const readded = ["readded legacy hide", "newer legacy hide", "pending hide after readd",
+    const namesFirst = scenario.endsWith("after names sync");
+    const newer = scenario === "newer legacy hide" || scenario === "newer hide after names sync";
+    const mixedHistory = scenario === "legacy mixed sync history";
+    const restored = scenario === "readded legacy hide" || scenario === "older hide after names sync";
+    const readded = mixedHistory || namesFirst || ["readded legacy hide", "newer legacy hide", "pending hide after readd",
       "local-only hide after readd"].includes(scenario);
     const progress = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/courses.json");
     const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/manually-added.json");
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ lastUpdatedAt: scenario === "newer legacy hide" ? new Date().toISOString() : old, data: {
+    await writeFile(path, JSON.stringify({ lastUpdatedAt: newer ? new Date().toISOString() : old, data: {
       owner: createHash("sha256").update(fakeStudentId).digest("hex"),
       terms: ageTest ? { [semester]: ["AC1013711", "AC1013712"].map(number =>
         ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
@@ -1921,9 +1926,16 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
       await mkdir(dirname(progress), { recursive: true });
       await writeFile(progress, JSON.stringify({ lastUpdatedAt: old, data: {
         owner: createHash("sha256").update(fakeStudentId).digest("hex"),
-        revision: 1, courseIgnoresRead: true, synced: ["sync_courses"],
+        revision: namesFirst ? undefined : 1, courseIgnoresRead: true,
+        synced: mixedHistory ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
         terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
       } }));
+    }
+    if (namesFirst) {
+      await writeFile(desktopProfilePath(testInfo, "feature-cache/personal/tigersync/preferences.json"),
+        JSON.stringify({ lastUpdatedAt: old, data: { owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+          value: { cloud_sync_enabled: true, sync_courses: false, sync_course_names: true,
+            sync_course_colors: false, sync_assignments: false }, reenabled: [] } }));
     }
     const ages: number[] = [];
     let pulls = 0;
@@ -1931,6 +1943,9 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
       const path = new URL(request.url!, "http://localhost").pathname;
       const reply = (body: unknown) => response.writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify(body));
+      if (path.startsWith("/v4/course-catalog/")) return reply({ courses: [
+        { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab", Node: "M2" },
+      ] });
       if (path === "/v4/sync/full") {
         pulls++;
         return reply({ current_revision: readded ? 2 : 1, courses: readded
@@ -1952,6 +1967,21 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
       const page = await app.firstWindow();
       await signIn(page);
       await expect.poll(() => pulls).toBeGreaterThan(0);
+      if (namesFirst) {
+        await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.synced)
+          .toContain("sync_course_names");
+        await page.evaluate(async ({ semester, editManual }) => {
+          const api = window.tigerDuck;
+          if (editManual) {
+            await api.getCourseCatalog(semester);
+            await api.setCatalogCourseAdded(semester, "CS5550001", true);
+            await api.setCatalogCourseAdded(semester, "CS5550001", false);
+          }
+          await api.setTigerSyncPreferences({ sync_courses: true });
+        }, { semester, editManual: !newer });
+        await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.terms[semester].courses)
+          .toHaveLength(1);
+      }
       if (ageTest) {
         await expect.poll(() => ages.length).toBe(2);
         expect(Math.min(...ages)).toBeGreaterThanOrEqual(24 * 60 * 60_000);
@@ -1959,11 +1989,11 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
         if (readded) {
           await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.revision).toBe(2);
           const course = page.getByRole("table").getByRole("button", { name: /School course/ }).first();
-          if (scenario === "readded legacy hide") await expect(course).toBeVisible();
+          if (restored) await expect(course).toBeVisible();
           else await expect(course).toBeHidden();
         }
         await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData()))
-          .toBe(scenario !== "confirmed legacy hide" && scenario !== "readded legacy hide");
+          .toBe(scenario !== "confirmed legacy hide" && !restored);
       }
     }, testInfo, desktopOptions);
   });
