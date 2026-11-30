@@ -18,6 +18,7 @@ export const translationKeys = [
   "action_continue",
   "action_done",
   "action_close",
+  "action_search",
   "add_course_result_meta",
   "course_search_conflicts_with",
   "course_search_filters",
