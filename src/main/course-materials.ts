@@ -20,7 +20,7 @@ function material(value: unknown): CourseMaterial[] {
   const files = contents.flatMap(content => content.type === "file" && typeof content.filename === "string" &&
     typeof content.fileurl === "string" ? [content.filename] : []);
   if (!files.length) return [];
-  if (value.modname === "resource") return [entry];
+  if (value.modname === "resource") return [{ ...entry, filename: files[0] }];
   return value.modname === "folder" ? [{ ...entry, folderFiles: files }] : [];
 }
 
