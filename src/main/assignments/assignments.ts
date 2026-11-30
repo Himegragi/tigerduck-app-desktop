@@ -1,5 +1,5 @@
 import { semesterCode, type TeachingTerms } from "../calendar/teaching-terms";
-import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot } from "../../shared/assignments";
+import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "../../shared/assignments";
 import type { LocalCache } from "../local-cache";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SchoolTimetable } from "../timetable/timetable";
@@ -29,14 +29,24 @@ function savedDate(value: unknown) {
   return value === null || (id(value) && value <= 8_640_000_000_000_000);
 }
 
+function validSubmission(value: unknown) {
+  return object(value) && (value.status === "submitted" || value.status === "unsubmitted") &&
+    savedDate(value.submittedAt) && savedDate(value.extensionDueAt);
+}
+
+export function isCourseAssignmentList(value: unknown): value is CourseMoodleAssignment[] {
+  return Array.isArray(value) && value.every(item => object(item) && id(item.cmid) &&
+    typeof item.title === "string" && savedDate(item.dueAt) &&
+    (item.submission === null || validSubmission(item.submission)));
+}
+
 function validAssignment(item: unknown): item is Assignment {
   if (!object(item)) return false;
   const { submission } = item;
   return id(item.id) && id(item.cmid) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
-    object(submission) && (submission.status === "submitted" || submission.status === "unsubmitted") &&
-    savedDate(submission.submittedAt) && savedDate(submission.extensionDueAt);
+    validSubmission(submission);
 }
 
 export function isSavedAssignments(value: unknown): value is SavedAssignments {

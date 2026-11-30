@@ -24,10 +24,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     let active = true;
     async function load() {
       const check = () => window.tigerDuck.hasMoodleCourse(semester, courseNo);
-      const cached = await check();
+      const [cached, items] = await Promise.all([
+        check(), window.tigerDuck.getCachedCourseMoodleAssignments(semester, courseNo),
+      ]);
       if (!active) return;
       setHasMoodleCourse(cached);
-      await refreshAssignments();
+      setAssignments(items);
+      const refreshed = await refreshAssignments();
       if (!active) return;
       const available = await check();
       if (!active) return;
@@ -35,7 +38,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (available) {
         const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if (active) setAssignments(items);
-      }
+      } else if (!("error" in refreshed)) setAssignments([]);
     }
     void load().catch(() => {});
     return () => { active = false; };
@@ -87,7 +90,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
+        {showsMoodle && assignments.length > 0 &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
             <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
