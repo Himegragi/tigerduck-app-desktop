@@ -55,6 +55,7 @@ test("signing out on the Account tab returns the main window to the sign-in scre
 
 test("signing in on the main window updates an open settings window", async ({ desktop, page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin();
+  await expect(await loginScreen(page)).toBeVisible();
   const settings = await openSettings(desktop, page, "account");
   await expect(settings.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await settings.getByRole("tab", { name: "TigerSync", exact: true }).click();

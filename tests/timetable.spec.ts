@@ -14,6 +14,12 @@ import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
+const persistedSessionTest = test.extend({
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
+
 const offlineMessage = "Unable to connect. Please check your network connection.";
 
 test.beforeEach(({ backendHandler }) => {
@@ -392,7 +398,7 @@ test("switching to a historical semester shows its courses and restricts editing
   await expect(manual).toBeVisible();
 });
 
-test("share All after offline relaunch includes every viewed historical course and manual addition", async ({
+persistedSessionTest("share All after offline relaunch includes every viewed historical course and manual addition", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const studentId = "B12201001";
@@ -1555,7 +1561,7 @@ test("catalog rejects a third course in one period and permits adjacent or doubl
   await expect(double).toHaveAttribute("aria-pressed", "true");
 });
 
-test("a catalog course keeps its palette fill through an offline relaunch", async ({
+persistedSessionTest("a catalog course keeps its palette fill through an offline relaunch", async ({
   page, desktop, desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   schoolHandler.respond = fakeTimetable("School course");

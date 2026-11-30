@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
@@ -11,6 +11,11 @@ export function HomeDisplaySettings() {
   const [saveFailed, setSaveFailed] = useState(false);
   const headingId = useId();
 
+  // The save reply and the settings broadcast can reach the renderer in either order.
+  useEffect(() => {
+    if (saving !== undefined && settings?.showAbsoluteAssignmentTime === saving) setSaving(undefined);
+  }, [saving, settings?.showAbsoluteAssignmentTime]);
+
   async function changeShowFullDueDate(show: boolean) {
     setSaving(show);
     setSaveFailed(false);
@@ -18,7 +23,6 @@ export function HomeDisplaySettings() {
       await window.tigerDuck.setDeviceSetting("showAbsoluteAssignmentTime", show);
     } catch {
       setSaveFailed(true);
-    } finally {
       setSaving(undefined);
     }
   }
