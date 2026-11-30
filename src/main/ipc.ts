@@ -838,7 +838,8 @@ export function registerDesktopIpc(
         return { data: saved?.data, error: assignmentError(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
       }
     }
-    function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined, snapshotAt?: string) {
+    function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,
+      snapshotAt: string | ((storedAt?: string) => string | undefined)) {
       const cache = cacheFor(student, key);
       return cache.update((previous, storedAt) => {
         const updated = change(previous, storedAt);
@@ -906,6 +907,8 @@ export function registerDesktopIpc(
     const [, , , snapshotAt, live] = args;
     if (key && (typeof snapshotAt !== "string" || typeof live !== "boolean")) throw new Error("Invalid announcement snapshot");
     const generation = moodleGeneration;
+    const displayed = key && (await newsPage.cacheFor(session.studentId, key).read());
+    const openedCurrent = displayed && displayed.lastUpdatedAt === snapshotAt && displayed.data.some(row => row.id === id);
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
       try {
@@ -913,11 +916,14 @@ export function registerDesktopIpc(
         if (key && typeof snapshotAt === "string" && school.getSession() === session && generation === moodleGeneration && !clearingMoodle) {
           let summary: AnnouncementSummary | undefined;
           await newsPage.update(session.studentId, key, (rows, storedAt) => {
-            if (storedAt !== snapshotAt || !rows?.some(row => row.id === id)) return;
+            // A list accepted while Moodle was marking this discussion viewed
+            // still precedes the acknowledgement. Keep its rows and observation time.
+            if (!storedAt || (storedAt !== snapshotAt && !(openedCurrent && storedAt > snapshotAt)) ||
+                !rows?.some(row => row.id === id)) return;
             const updated = rows.map(row => row.id === id ? { ...row, unread: 0 } : row);
             summary = announcementSummary(updated);
             return updated;
-          }, snapshotAt);
+          }, storedAt => storedAt);
           if (summary && live && school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
             await newsCount.update(session.studentId, key, (_, overviewAt) =>
               !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);

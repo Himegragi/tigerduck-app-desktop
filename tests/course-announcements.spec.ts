@@ -382,3 +382,67 @@ for (const openFirst of [true, false]) test("superseded refresh completes " +
     releaseView.resolve();
   }
 });
+
+test("an acknowledgement reconciles the refreshed list before an offline restart", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const viewStarted = Promise.withResolvers<void>();
+  const releaseView = Promise.withResolvers<void>();
+  let refreshed = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: refreshed ? 5 : 1, unreadpostscount: refreshed ? 3 : 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numunread: 1 },
+        ...(refreshed ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 2 }] : []),
+      ] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewStarted.resolve();
+      await releaseView.promise;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  let refreshedAt: string | undefined;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    try {
+      await page.getByRole("button", { name: /Lab/ }).click();
+      await viewStarted.promise;
+      refreshed = true;
+      const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+      expect(list.data?.map(row => row.unread)).toEqual([1, 2]);
+      refreshedAt = list.snapshotAt;
+      expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
+        .toMatchObject({ count: 5, unread: 3 });
+      schoolHandler.respond = backendHandler.respond = req => req.destroy();
+    } finally {
+      releaseView.resolve();
+    }
+    // Reopening the panel waits for the pending acknowledgement and cache writes.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /Announcements.*5/ }).click();
+    const cached = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", 0], ["Office hours", 2]]);
+    expect(cached.snapshotAt).toBe(refreshedAt);
+    expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
+      .toMatchObject({ count: 5, unread: 3 });
+  }, info, options);
+});
