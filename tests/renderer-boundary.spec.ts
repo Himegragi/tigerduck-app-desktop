@@ -80,6 +80,8 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "openAssignmentInMoodle",
       "openBulletinLink",
       "openBulletinSource",
+      "openCourseFile",
+      "openCourseMaterial",
       "openCourseMoodleAssignment",
       "openCourseWebsite",
       "openForumDiscussion",

@@ -77,11 +77,13 @@ test("course forums summarize discussions and unread posts and support back navi
   await desktop.evaluate(({ shell }) => {
     shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
   });
+  await search.fill("week");
   await dialog.getByText("Week one", { exact: true }).click({ button: "right" });
   await dialog.getByRole("menuitem", { name: "Open in Moodle" }).click({ timeout: 3000 });
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
     .toBe(`${schoolOrigin}/mod/forum/discuss.php?d=12`);
   await expect(dialog.getByText("Read discussions here. To reply, right-click a discussion and choose Open in Moodle.")).toBeVisible();
+  await search.clear();
   replies = 8;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 8");
@@ -98,6 +100,7 @@ test("course forums summarize discussions and unread posts and support back navi
   await page.keyboard.press("Escape");
   await expect(singleEntry).toBeFocused();
   await singleEntry.click();
+  await search.fill("notebook");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();
   const thread = page.getByRole("dialog", { name: "Lab rules" });
   const root = thread.getByRole("list").first().getByRole("listitem").filter({ has: page.getByText("Root post", { exact: true }) });
