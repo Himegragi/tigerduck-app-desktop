@@ -1,6 +1,6 @@
 import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -58,15 +58,16 @@ export class CourseDownloads {
     return { source, folder, path };
   }
 
-  async downloaded(student: string, course: number, file: MoodleFile, reveal: boolean, current: () => boolean) {
-    const { path } = this.location(student, course, file);
-    try { await access(path); } catch (error) {
+  private async completed(path: string) {
+    try { return (await stat(path)).isFile(); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     }
-    if (!current()) return false;
-    if (reveal) shell.showItemInFolder(path);
-    return true;
+  }
+
+  async completedPath(student: string, course: number, file: MoodleFile) {
+    const { path } = this.location(student, course, file);
+    return await this.completed(path) ? path : undefined;
   }
 
   async open(student: string, course: number, courseKey: string, file: MoodleFile, token: () => Promise<string>, current: () => boolean) {
@@ -107,9 +108,7 @@ export class CourseDownloads {
   }
 
   private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
-    try { await access(path); return; } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    if (await this.completed(path)) return;
     const response = await schoolFetch(source, {
       method: "POST",
       body: new URLSearchParams({ token: await token() }),

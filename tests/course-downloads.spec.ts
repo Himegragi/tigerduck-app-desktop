@@ -15,7 +15,7 @@ test.use({
   },
 });
 
-test("a slow download can be cancelled and retried, completed materials open offline, and sign-out clears them", async ({
+test("downloaded materials open and drag offline, scripts are revealed, and sign-out removes the files", { tag: "@mouse-drag" }, async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const otherId = "B00015991";
@@ -58,9 +58,10 @@ test("a slow download can be cancelled and retried, completed materials open off
     return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   };
   backendHandler.respond = fakeTeachingTerm;
-  await desktop.evaluate(({ shell }) => {
+  await desktop.evaluate(({ shell, BrowserWindow }) => {
     const actions: string[] = [];
     Reflect.set(shell, "materialActions", actions);
+    BrowserWindow.getAllWindows()[0].webContents.startDrag = ({ file }) => { actions.push("drag " + file); };
     shell.openPath = async path => { actions.push("open " + path); return ""; };
     shell.showItemInFolder = path => { actions.push("show " + path); };
   });
@@ -80,6 +81,10 @@ test("a slow download can be cancelled and retried, completed materials open off
   await page.getByRole("button", { name: /Cancel.*Handout/i }).click();
   await expect(progress).toHaveCount(0);
   await expect.poll(() => cancelled).toBe(true);
+  expect(await actions()).toEqual([]);
+  const dragHandout = () => page.evaluate(url =>
+    window.tigerDuck.dragCourseFile("1142", "CS200001", url), contents[0].fileurl);
+  await dragHandout();
   expect(await actions()).toEqual([]);
   const paths = [];
   for (const [index, label] of ["Handout", ...names.slice(1)].entries()) {
@@ -106,6 +111,15 @@ test("a slow download can be cancelled and retried, completed materials open off
   await page.getByRole("button", { name: "Handout" }).click();
   await expect.poll(actions).toHaveLength(4);
   expect((await actions())[3]).toBe("open " + paths[0]);
+  const handout = page.getByRole("button", { name: "Handout" });
+  await handout.hover();
+  const bounds = (await handout.boundingBox())!;
+  await page.mouse.down();
+  try {
+    await page.mouse.move(bounds.x + bounds.width / 2 + 24, bounds.y + bounds.height / 2, { steps: 8 });
+    await expect.poll(actions).toContain("drag " + paths[0]);
+  } finally { await page.mouse.up(); }
+  expect(await readFile(paths[0], "utf8")).toBe(payload);
   expect(downloads).toHaveLength(4);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -119,7 +133,7 @@ test("a slow download can be cancelled and retried, completed materials open off
     await page.keyboard.press("Escape");
     return (await actions())[count - 1].slice(5);
   }
-  const secondCourse = await openHandout(/^Algorithms/, 5);
+  const secondCourse = await openHandout(/^Algorithms/, 6);
   expect(secondCourse).not.toBe(paths[0]);
   paths.push(secondCourse);
   roster = fakeTimetable("Networks", { ...options, selectionCookie: "selection=renewed" });
@@ -133,7 +147,7 @@ test("a slow download can be cancelled and retried, completed materials open off
   await expect(size).toHaveText(/(?:bytes?|kB|B)$/);
   await expect(size).not.toHaveText(/MB$/);
   await settings.close();
-  const secondAccount = await openHandout(/^Networks/, 6);
+  const secondAccount = await openHandout(/^Networks/, 7);
   expect(secondAccount).not.toBe(paths[0]);
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   await page.getByRole("button", { name: "Materials 3" }).click();
@@ -149,7 +163,16 @@ test("a slow download can be cancelled and retried, completed materials open off
   await expect(updatedCache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
   await expect(stat(secondAccount)).rejects.toMatchObject({ code: "ENOENT" });
   await updated.close();
-  await openHandout(/^Networks/, 8);
+  // Reload the material listing after clearing its metadata and downloaded bytes.
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 3" }).click();
+  await expect(page.getByRole("button", { name: "Handout" })).toBeVisible();
+  await dragHandout();
+  expect(await actions()).toHaveLength(8);
+  await page.getByRole("button", { name: "Handout" }).click();
+  await expect.poll(actions).toHaveLength(9);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await signOutInSettings(desktop, page);
   await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");
 });

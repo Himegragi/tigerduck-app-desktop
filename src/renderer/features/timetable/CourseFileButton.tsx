@@ -1,5 +1,5 @@
 import type { CourseDownloadProgress } from "../../../shared/course-materials";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocalization } from "../../localization";
 
 export function useCourseDownloads() {
@@ -23,10 +23,19 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
 }) {
   const { messages } = useLocalization();
   const [failed, setFailed] = useState(false);
+  const dragged = useRef(false);
   const courseKey = semester.replaceAll(" ", "").toUpperCase() + courseNo;
   const transfer = downloads.find(d => d.url === url && d.courseKey === courseKey);
   return <>
-    <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} onClick={() => {
+    <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} draggable={source === "materials" && !transfer}
+      onPointerDown={() => { dragged.current = false; }}
+      onDragStart={event => {
+        event.preventDefault();
+        if (source !== "materials" || transfer) return;
+        dragged.current = true;
+        void window.tigerDuck.dragCourseFile(semester, courseNo, url).catch(() => setFailed(true));
+      }} onClick={event => {
+      if (event.detail && dragged.current) return;
       setFailed(false);
       void window.tigerDuck.openCourseFile(semester, courseNo, url, !!transfer, source).catch(() => setFailed(true));
     }}>{label}{transfer && <svg className="course-download-ring" viewBox="0 0 20 20"

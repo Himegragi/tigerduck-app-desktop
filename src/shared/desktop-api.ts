@@ -91,6 +91,7 @@ export const IPC_CHANNELS = {
   courseDownloadsChanged: "timetable:course-downloads-changed",
   getCourseDownloads: "timetable:get-course-downloads",
   downloadedCourseFile: "timetable:downloaded-course-file",
+  dragCourseFile: "timetable:drag-course-file",
   openCourseFile: "timetable:open-course-file",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
@@ -230,6 +231,7 @@ export interface DesktopApi {
   onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
   openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<void>;
+  dragCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
   openMoodleActivity(activity: MoodleActivity): Promise<void>;

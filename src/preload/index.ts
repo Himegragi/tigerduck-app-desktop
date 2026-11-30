@@ -117,6 +117,7 @@ const api: DesktopApi = {
   getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
   openCourseFile: (semester, courseNo, url, cancel = false, source = "materials") =>
     ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel, source),
+  dragCourseFile: (semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
   getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
   getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),
