@@ -21,6 +21,7 @@
     "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
+    "desktop_forum_reply_hint": "Read discussions here. To reply, right-click a discussion and choose %1$s.",
     "desktop_school_password_not_saved": "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
@@ -152,6 +153,7 @@
     "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
+    "desktop_forum_reply_hint": "桌面版可閱讀討論串。若要回覆，請在討論串上按右鍵，選擇「%1$s」。",
     "desktop_school_password_not_saved": "這台電腦無法安全保存你的學校密碼。學校登入過期時，你需要重新輸入密碼。",
     "desktop_sign_out_failed": "未能完成登出，請再試一次。"
   }

@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("course forums summarize discussions and unread posts and support back navigation", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolOrigin, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -51,6 +51,14 @@ test("course forums summarize discussions and unread posts and support back navi
   const pinned = dialog.getByRole("listitem").filter({ hasText: "Lab rules" });
   for (const label of ["Pinned", "Unread", "Reply 7"]) await expect(pinned).toContainText(label);
   await expect(dialog.getByRole("listitem").filter({ hasText: "Week one" })).not.toContainText(/Unread|Pinned/);
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await dialog.getByText("Week one", { exact: true }).click({ button: "right" });
+  await dialog.getByRole("menuitem", { name: "Open in Moodle" }).click({ timeout: 3000 });
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe(`${schoolOrigin}/mod/forum/discuss.php?d=12`);
+  await expect(dialog.getByText("Read discussions here. To reply, right-click a discussion and choose Open in Moodle.")).toBeVisible();
   replies = 8;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 8");

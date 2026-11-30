@@ -189,6 +189,7 @@ export const translationKeys = [
   "course_detail_assignments_label",
   "course_detail_forums_label",
   "course_forum_pinned",
+  "desktop_forum_reply_hint",
   "school_mail_reply",
   "course_detail_incomplete_assignments",
   "a11y_course_detail_open_moodle",
