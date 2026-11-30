@@ -145,7 +145,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       requestAnimationFrame(() => origin?.current?.focus());
     }
   }
-  useEffect(() => { if (page) back.current?.focus(); }, [page]);
+  useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);

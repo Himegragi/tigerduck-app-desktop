@@ -12,7 +12,12 @@ function named(v: unknown): v is Record<string, unknown> {
 }
 export function isMaterials(v: unknown): v is CourseMaterialSection[] {
   return Array.isArray(v) && v.every(section => named(section) && Array.isArray(section.materials) &&
-    section.materials.every(item => named(item) && (item.folderFiles === undefined ||
+    section.materials.every(item => named(item) &&
+      (item.url === undefined || typeof item.url === "string") &&
+      (item.module === undefined || ["url", "resource", "folder"].some(module => module === item.module)) &&
+      (item.files === undefined || Array.isArray(item.files) && item.files.every(file =>
+        row(file) && typeof file.name === "string" && typeof file.url === "string")) &&
+      (item.folderFiles === undefined ||
       Array.isArray(item.folderFiles) && item.folderFiles.every(name => typeof name === "string"))));
 }
 export function isMembers(v: unknown): v is CourseMember[] {

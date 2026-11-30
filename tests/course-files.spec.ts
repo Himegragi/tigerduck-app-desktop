@@ -65,11 +65,17 @@ test("course files count visible materials and preserve the school's section and
   await search.clear();
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B", "Week A"]);
   await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "Reading"]);
-  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "Reading"]);
   const examples = files.getByRole("button", { name: /^Examples/ });
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
   await examples.click();
   const folder = page.getByRole("dialog", { name: "Examples" });
   await expect(folder.getByRole("listitem")).toHaveText(["b.txt", "a.txt"]);
+  await folder.getByRole("button", { name: "b.txt" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Open in Moodle" }).click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe(`${schoolOrigin}/mod/folder/view.php?id=40`);
   await folder.getByRole("button", { name: "Back" }).click();
   await expect(examples).toBeFocused();
   await examples.click();
@@ -89,9 +95,6 @@ test("course files count visible materials and preserve the school's section and
   await page.keyboard.press("Escape");
   await expect(examples).toBeFocused();
   failure = undefined;
-  await desktop.evaluate(({ shell }) => {
-    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
-  });
   await files.getByText("Reading", { exact: true }).click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl"))).toBe("https://example.edu/");
   for (const [name, path] of [

@@ -53,8 +53,6 @@
 }
 .course-material-list li { padding: 10px 12px; overflow-wrap: anywhere; }
 .course-material-list li + li { border-top: 1px solid var(--border); }
-.course-material-list .folder-file { padding-inline-start: 32px; }
-.course-material-list small { margin-inline-start: 8px; color: var(--muted); }
 .course-unread {
   display: inline-block;
   width: 8px;
