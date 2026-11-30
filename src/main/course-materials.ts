@@ -2,7 +2,8 @@ import { parseFragment } from "parse5";
 import type { CourseMaterial, CourseMaterialSection } from "../shared/course-materials";
 import { syllabusWebsite } from "../shared/course-syllabus";
 import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
-import { isRecord, textContent } from "./timetable/course-selection";
+import { textContent } from "./school/school-forms";
+import { isRecord } from "./timetable/course-selection";
 
 export function moodleFile(value: unknown) {
   if (!isRecord(value) || typeof value.filename !== "string" || typeof value.fileurl !== "string") return [];

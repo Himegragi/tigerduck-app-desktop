@@ -2,17 +2,13 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { isWeekday, type ClassMeeting, type CourseEnrollment, type TimetableCourse } from "../../shared/timetable";
 import { syllabusWebsite, type CourseSyllabus } from "../../shared/course-syllabus";
 import { schoolFetch } from "../school/school-fetch";
+import { textContent } from "../school/school-forms";
 import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
 const queryCourseOrigin = "https://querycourse.ntust.edu.tw";
 export const courseNumberPattern = /^(?:3[A-Z]{2}|[A-Z]{2}|3[A-Z])[A-Z0-9]{6,7}$/;
 
 type Node = DefaultTreeAdapterTypes.Node;
-
-export function textContent(node: Node): string {
-  if ("value" in node) return node.value;
-  return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
-}
 
 function parseRoster(html: string) {
   const numbers = new Set<string>();

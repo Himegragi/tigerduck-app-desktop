@@ -1,4 +1,4 @@
-import { CalendarDays, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { SyncService } from "../shared/sync-status";
@@ -6,6 +6,7 @@ import type { SchoolPageProps } from "./components/LoginRequired";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HomePage } from "./features/home/HomePage";
+import { ScoreHistoryPage } from "./features/scores/ScoreHistoryPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 
 // The features the main window can show, as the Mac app's AppFeature lists them. The sidebar, the
@@ -45,6 +46,10 @@ export const features = [
   {
     id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage,
     syncServices: ["moodle", "courseSelection", "tigerSync"],
+  },
+  {
+    id: "gpa", label: "feature_score", Icon: ChartNoAxesColumn, category: "academic", Page: ScoreHistoryPage,
+    syncServices: null,
   },
   {
     id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage,

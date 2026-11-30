@@ -1,0 +1,50 @@
+.score-history {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+  padding: 18px clamp(16px, 3vw, 28px) 28px;
+}
+
+.score-semester {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.score-semester h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.score-semester table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.score-semester :is(th, td) {
+  padding: 8px 10px;
+  text-align: end;
+}
+
+.score-semester :is(th, td):first-child {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.score-semester thead {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.score-semester tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.score-semester td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+}
