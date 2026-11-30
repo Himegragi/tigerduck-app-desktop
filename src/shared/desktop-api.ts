@@ -1,3 +1,4 @@
+import type { CourseDownloadProgress } from "./course-materials";
 import type { CourseMaterialsPage } from "./course-materials";
 import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
 import type { MoodleGradeReport } from "./moodle-grades";
@@ -85,6 +86,8 @@ export const IPC_CHANNELS = {
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
   openCourseMaterial: "timetable:open-course-material",
+  courseDownloadsChanged: "timetable:course-downloads-changed",
+  getCourseDownloads: "timetable:get-course-downloads",
   openCourseFile: "timetable:open-course-file",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
@@ -212,7 +215,9 @@ export interface DesktopApi {
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
-  openCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
+  getCourseDownloads(): Promise<CourseDownloadProgress[]>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
