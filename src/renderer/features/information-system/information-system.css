@@ -19,10 +19,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--sidebar);
-  overflow: hidden;
 }
 
 .information-system-page li + li {
