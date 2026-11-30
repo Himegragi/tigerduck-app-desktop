@@ -64,6 +64,11 @@ export interface DeviceSettings {
   cloudSyncEnabled: boolean;
 }
 
+/** Main-process commit order for snapshots delivered by IPC replies and broadcasts. */
+export interface DeviceSettingsSnapshot extends DeviceSettings {
+  revision: number;
+}
+
 export type DeviceSettingKey = keyof DeviceSettings;
 
 /** The Mac app's default sidebar without Scores, which the desktop app does not have yet. */

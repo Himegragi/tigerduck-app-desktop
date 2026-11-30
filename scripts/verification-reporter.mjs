@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import process from "node:process";
 
@@ -7,12 +8,21 @@ export default class VerificationReporter {
   }
 
   onEnd(result) {
-    const report = { status: result.status, passed: 0, failed: [], skipped: [] };
-    for (const test of this.suite.allTests()) {
-      const title = test.titlePath().filter(Boolean).join(" > ");
+    if (!process.env.TIGERDUCK_SUITE_REPORT) throw new Error("Use this reporter through npm run verify:local.");
+    const tests = this.suite?.allTests() ?? [];
+    const titles = tests.map(test => test.titlePath().filter(Boolean).join(" > "));
+    const report = {
+      runId: process.env.TIGERDUCK_VERIFICATION_RUN,
+      status: this.suite ? result.status : "failed",
+      inventory: createHash("sha256").update(JSON.stringify([...titles].sort())).digest("hex"),
+      total: tests.length, passed: 0, failed: [], skipped: [],
+    };
+    for (const [index, test] of tests.entries()) {
+      const title = titles[index];
       switch (test.outcome()) {
         case "expected":
-          report.passed++;
+          if (test.results.at(-1)?.status === "passed") report.passed++;
+          else report.failed.push(title);
           break;
         case "skipped":
           report.skipped.push(title);

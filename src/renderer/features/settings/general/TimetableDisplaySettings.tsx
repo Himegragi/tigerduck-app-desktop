@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { defaultDeviceSettings } from "../../../../shared/device-settings";
-import { useDeviceSettings } from "../../../device-settings";
+import { setDeviceSetting, useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 
 type DisplaySetting = "showClassroomInClassTable" | "outlineRequiredCourses" | "alwaysShowAllPeriods";
@@ -16,7 +16,7 @@ function DisplaySwitch({ setting, label }: { setting: DisplaySetting; label: str
     setSaving(show);
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting(setting, show);
+      await setDeviceSetting(setting, show);
     } catch {
       setSaveFailed(true);
     } finally {

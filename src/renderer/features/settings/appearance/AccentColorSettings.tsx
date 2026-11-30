@@ -2,7 +2,7 @@ import { Check } from "lucide-react";
 import { useId, useState, type CSSProperties } from "react";
 import type { Accent } from "../../../../shared/device-settings";
 import { accentPresets, isPresetAccent, whiteReadsOn } from "../../../accent";
-import { useDeviceSettings } from "../../../device-settings";
+import { setDeviceSetting, useDeviceSettings } from "../../../device-settings";
 import { useMessages } from "../../../localization";
 import { AccentFill } from "./AccentFill";
 import { AccentGradientEditor } from "./AccentGradientEditor";
@@ -28,7 +28,7 @@ export function AccentColorSettings() {
   async function changeAccent(next: Accent) {
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting("accent", next);
+      await setDeviceSetting("accent", next);
     } catch {
       setSaveFailed(true);
     }
@@ -38,7 +38,7 @@ export function AccentColorSettings() {
     setSavingGradientOnWidgets(on);
     setSaveFailed(false);
     try {
-      await window.tigerDuck.setDeviceSetting("accentGradientOnWidgets", on);
+      await setDeviceSetting("accentGradientOnWidgets", on);
     } catch {
       setSaveFailed(true);
     } finally {
