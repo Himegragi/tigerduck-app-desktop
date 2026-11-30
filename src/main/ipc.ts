@@ -695,24 +695,35 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[key];
   }
-  windows.handle(IPC_CHANNELS.openCourseFile, async args => {
+  async function courseFileContext(args: unknown[]) {
     if (clearingMoodle) throw new Error("Clearing Moodle cache");
     const generation = moodleGeneration;
-    const [semester, courseNo, url, cancel] = args;
+    const [semester, courseNo, url] = args;
     const session = school.getSession();
     const courseKey = moodleCourseKey([semester, courseNo]);
-    if (!session || args.length !== 4 || typeof url !== "string" || typeof cancel !== "boolean")
+    if (!session || args.length !== 3 || typeof url !== "string")
       throw new Error("Invalid material request");
-    if (cancel) return downloads.cancel(session.studentId, courseKey, url);
     const id = await moodleCourseId([semester, courseNo]);
     if (!id || school.getSession() !== session)
       throw new Error("Invalid material request");
     const saved = await materials.cacheFor(session.studentId, moodleCourseKey([semester, courseNo]).toLowerCase()).read();
-    await downloads.open(session.studentId, id, courseKey, url, saved?.data ?? [], async () => {
+    return { session, courseKey, id, url, sections: saved?.data ?? [], current: () => school.getSession() === session && generation === moodleGeneration };
+  }
+  windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
+    if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
+    const { session, id, url, sections, current } = await courseFileContext(args);
+    return downloads.downloaded(session.studentId, id, url, sections, action === "reveal", current);
+  });
+  windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, ...extra]) => {
+    if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
+    const args = [semester, courseNo, urlArg];
+    const { session, courseKey, id, url, sections, current } = await courseFileContext(args);
+    if (cancel) return downloads.cancel(session.studentId, courseKey, url);
+    await downloads.open(session.studentId, id, courseKey, url, sections, async () => {
       const connection = session.connection ?? await school.renewSession(session);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
-    }, () => school.getSession() === session && generation === moodleGeneration);
+    }, current);
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
   function courseAssignmentCache(studentId: string, key: string) {

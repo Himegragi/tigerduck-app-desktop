@@ -131,6 +131,13 @@ test("a slow download can be cancelled and retried, completed materials open off
   await settings.close();
   const secondAccount = await openHandout(/^Networks/, 6);
   expect(secondAccount).not.toBe(paths[0]);
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 3" }).click();
+  await page.getByRole("button", { name: "Handout" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Show in folder" }).click({ timeout: 5000 });
+  await expect.poll(actions).toEqual(expect.arrayContaining(["show " + secondAccount]));
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   const updated = await openSettings(desktop, page, "other");
   const updatedCache = updated.getByRole("region", { name: "Moodle materials" });
   await expect(updatedCache.getByRole("status")).toHaveText(/^1(?:\.0)? MB$/);
@@ -138,7 +145,7 @@ test("a slow download can be cancelled and retried, completed materials open off
   await expect(updatedCache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
   await expect(stat(secondAccount)).rejects.toMatchObject({ code: "ENOENT" });
   await updated.close();
-  await openHandout(/^Networks/, 7);
+  await openHandout(/^Networks/, 8);
   await signOutInSettings(desktop, page);
   await expect.poll(() => stat(secondAccount).then(() => "present", error => error.code)).toBe("ENOENT");
 });

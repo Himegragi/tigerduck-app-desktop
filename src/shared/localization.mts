@@ -315,6 +315,7 @@ export const translationKeys = [
   "desktop_class_table_subtitle_value",
   "desktop_bulletins_no_body",
   "desktop_bulletins_no_matches",
+  "desktop_show_in_folder",
   "desktop_bulletins_select_one",
   "desktop_class_table_empty_title",
   "desktop_class_table_empty_hint",

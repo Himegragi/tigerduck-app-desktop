@@ -108,6 +108,7 @@ const api: DesktopApi = {
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
   onCourseDownloadsChanged: listener => {
     const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
     ipcRenderer.on(IPC_CHANNELS.courseDownloadsChanged, notify);
