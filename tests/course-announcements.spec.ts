@@ -63,3 +63,30 @@ test("read the selected course's news forum and return through both panel levels
   await panel.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
 });
+
+test("a damaged news count preserves the last announcements until Moodle confirms zero", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let count: unknown = 1;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [{ discussion: 7, name: "Room change", message: "Lab 2" }] }));
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await expect(page.getByRole("button", { name: /Assignments.*[0-9]/ })).toBeVisible();
+  const read = () => page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+  expect((await read()).data?.[0].title).toBe("Room change");
+  for (count of [undefined, "unknown", -1, 0.5]) {
+    expect(await read()).toMatchObject({ error: "unavailable", data: [{ title: "Room change" }] });
+  }
+  count = 0;
+  expect(await read()).toEqual({ data: [] });
+});

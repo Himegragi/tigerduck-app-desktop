@@ -43,6 +43,7 @@ export function isForums(v: unknown): v is CourseForum[] {
 }
 export function isDiscussions(v: unknown): v is ForumDiscussion[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
+    (item.author === undefined || typeof item.author === "string") &&
     typeof item.preview === "string" && typeof item.pinned === "boolean" && typeof item.unread === "boolean" && typeof item.replies === "number");
 }
 export function isNewsCount(v: unknown): v is AnnouncementSummary | null {

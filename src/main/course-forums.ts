@@ -1,6 +1,7 @@
 import { parseFragment } from "parse5";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-forums";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { moodlePersonName } from "./course-members";
 import { textContent } from "./timetable/course-selection";
 
 function plain(value: unknown) {
@@ -26,7 +27,7 @@ export async function forumDiscussions(client: AssignmentMoodleClient, forumId: 
   return result.discussions.map(item => {
     const row = record(item);
     if (typeof row.discussion !== "number") throw new AssignmentRequestError();
-    return { id: row.discussion, title: plain(row.name), preview: plain(row.message),
+    return { id: row.discussion, title: plain(row.name), preview: plain(row.message), author: moodlePersonName(plain(row.userfullname)).name,
       pinned: row.pinned === true, unread: Number(row.numunread) > 0, replies: Number(row.numreplies) || 0 };
   });
 }

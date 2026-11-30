@@ -16,7 +16,10 @@ export async function newsForum(client: AssignmentMoodleClient, courseId: number
   const forums = await client.call("mod_forum_get_forums_by_courses", { "courseids[0]": String(courseId) });
   if (!Array.isArray(forums)) throw new AssignmentRequestError();
   const news = forums.map(record).find(forum => forum.course === courseId && forum.type === "news");
-  if (!news || typeof news.numdiscussions !== "number" || news.numdiscussions <= 0) return;
+  if (!news) return;
+  if (typeof news.numdiscussions !== "number" || !Number.isSafeInteger(news.numdiscussions) || news.numdiscussions < 0)
+    throw new AssignmentRequestError();
+  if (news.numdiscussions === 0) return;
   if (typeof news.id !== "number" || !Number.isSafeInteger(news.id)) throw new AssignmentRequestError();
   return { id: news.id, count: news.numdiscussions, unread: Number(news.unreadpostscount) || 0 };
 }

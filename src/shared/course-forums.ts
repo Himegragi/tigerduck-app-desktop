@@ -10,6 +10,7 @@ export interface ForumDiscussion {
   id: number;
   title: string;
   preview: string;
+  author?: string;
   pinned: boolean;
   unread: boolean;
   replies: number;

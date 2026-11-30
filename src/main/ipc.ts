@@ -760,7 +760,7 @@ export function registerDesktopIpc(
     return school.getSession() === session ? saved?.data ?? [] : [];
   });
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number, memberId?: number) => Promise<T>, scope: "course" | "forum" | "member" = "course",
+    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
     afterRead?: (client: AssignmentMoodleClient, id: number) => Promise<void>) {
     const caches = new Map<string, LocalCache<T>>();
     function cacheFor(studentId: string, key: string) {
@@ -791,7 +791,8 @@ export function registerDesktopIpc(
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
             const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
-            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined);
+            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined,
+              async () => (await cache.read())?.data);
             if (school.getSession() !== session) break;
             if (generation !== moodleGeneration) return { error: "unavailable" };
             await cache.write(data);
@@ -848,6 +849,7 @@ export function registerDesktopIpc(
     const write = pictureWrite.then(async () => {
       if (!current()) return;
       await mkdir(folder, { recursive: true, mode: 0o700 });
+      if (!current()) return;
       await writeFile(path, Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"), { mode: 0o600 });
     });
     pictureWrite = write.catch(() => {});

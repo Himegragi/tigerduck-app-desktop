@@ -12,7 +12,7 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
   const [query, setQuery] = useState("");
   const keyword = query.trim().toLocaleLowerCase();
   const matches = rows?.filter(row => row.title.toLocaleLowerCase().includes(keyword) ||
-    row.preview.toLocaleLowerCase().includes(keyword));
+    row.preview.toLocaleLowerCase().includes(keyword) || row.author?.toLocaleLowerCase().includes(keyword));
   const [menu, setMenu] = useState<{
     row: ForumDiscussion; position: ContextMenuPosition; container?: HTMLDialogElement;
   }>();
@@ -24,6 +24,7 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
     {!failed && !rows && <p role="status">{messages.desktop_class_table_loading_value}</p>}
     {rows && <input type="search" aria-label={messages.action_search} placeholder={messages.action_search}
       value={query} onChange={event => setQuery(event.target.value)} />}
+    {keyword && matches?.length === 0 && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
     <ul className="forum-discussions">{matches?.map(row =>
     <li key={row.id}>
       <button type="button" onClick={() => open(row)} ref={selected === row.id ? origin : undefined} aria-haspopup="menu" onContextMenu={event => {

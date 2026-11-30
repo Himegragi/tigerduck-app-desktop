@@ -33,7 +33,7 @@ test("course forums summarize discussions and unread posts and support back navi
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "2") {
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 11, name: "Lab rules", message: "Bring a notebook", pinned: true, numunread: viewed ? 0 : 3, numreplies: replies },
+        { discussion: 11, name: "Lab rules", message: "Bring a notebook", userfullname: "B123@Professor Lin", pinned: true, numunread: viewed ? 0 : 3, numreplies: replies },
         { discussion: 12, name: "Week one", pinned: false, numunread: 0, numreplies: 0 },
       ] }));
     }
@@ -68,7 +68,13 @@ test("course forums summarize discussions and unread posts and support back navi
   await search.fill("WEEK", { timeout: 5000 });
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
   await expect(dialog.getByRole("listitem")).toContainText("Week one");
+  await search.fill("  PROFESSOR lin  ");
+  await expect(dialog.getByRole("listitem")).toHaveText([/Lab rules/]);
+  await search.fill("B123");
+  await expect(dialog.getByRole("listitem")).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText("No matches");
   await search.fill("notebook");
+  await expect(dialog.getByRole("status")).toHaveCount(0);
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
   await expect(pinned).toBeVisible();
   await search.clear();

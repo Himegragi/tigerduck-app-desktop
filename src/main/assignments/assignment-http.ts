@@ -72,16 +72,18 @@ export class AssignmentMoodleClient {
     const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (!response.ok || !mime || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) {
       await response.body?.cancel();
-      return;
+      if (response.status === 404 || response.status === 410) return;
+      throw new AssignmentRequestError();
     }
     const chunks: Uint8Array[] = [];
     let size = 0;
-    if (!response.body) return;
+    if (!response.body) throw new AssignmentRequestError();
     for await (const chunk of response.body) {
       size += chunk.byteLength;
-      if (size > 4 * 1024 * 1024) return;
+      if (size > 4 * 1024 * 1024) throw new AssignmentRequestError();
       chunks.push(chunk);
     }
+    if (!size) throw new AssignmentRequestError();
     return `data:${mime};base64,${Buffer.concat(chunks).toString("base64")}`;
   }
 

@@ -174,3 +174,65 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
     }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
+
+for (const scenario of ["photo refresh", "sign-out during picture export"]) {
+  test(scenario, async ({ desktop, page, schoolHandler, backendHandler }) => {
+    const moodle = fakeAssignmentSchool();
+    const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+    let status = 200;
+    let photoUrl: string | undefined = "https://moodle2.ntust.edu.tw/pluginfile.php/42/user/icon/moove/f1";
+    schoolHandler.respond = (req, res) => {
+      if (req.url?.includes("/user/icon/")) return res.writeHead(status, { "content-type": "image/png" }).end("picture");
+      if (req.url?.includes("core_enrol_get_enrolled_users"))
+        return res.end(JSON.stringify([{ id: 42, profileimageurl: photoUrl, email: status + "@example.edu" }]));
+      return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await signInToSchool(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await expect(page.getByRole("button", { name: /Assignments.*[0-9]/ })).toBeVisible();
+    const profile = () => page.evaluate(() => window.tigerDuck.getMemberProfile("1142", "CS200001", 42));
+    const picture = "data:image/png;base64,cGljdHVyZQ==";
+    expect((await profile()).data?.picture).toBe(picture);
+    if (scenario === "photo refresh") {
+      status = 503;
+      expect((await profile()).data).toMatchObject({ picture, email: "503@example.edu" });
+      photoUrl = undefined;
+      expect((await profile()).data?.picture).toBeUndefined();
+      photoUrl = "https://moodle2.ntust.edu.tw/pluginfile.php/42/user/icon/moove/f1";
+      expect((await profile()).data).toMatchObject({ email: "503@example.edu" });
+      expect((await profile()).data?.picture).toBeUndefined();
+      status = 200;
+      expect((await profile()).data?.picture).toBe(picture);
+      status = 404;
+      expect((await profile()).data?.picture).toBeUndefined();
+      return;
+    }
+    await desktop.evaluate(() => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const mkdir = fs.mkdir;
+      fs.mkdir = (async (...args: Parameters<typeof mkdir>) => {
+        const result = await mkdir(...args);
+        if (String(args[0]).includes("member-pictures"))
+          await new Promise<void>(resolve => Reflect.set(process, "resumePictureExport", resolve));
+        return result;
+      }) as typeof mkdir;
+      const write = fs.writeFile;
+      fs.writeFile = (...args) => {
+        if (String(args[0]).includes("member-pictures")) Reflect.set(process, "wrotePicture", true);
+        return write(...args);
+      };
+    });
+    const opening = page.evaluate(() => window.tigerDuck.openMemberPicture("1142", "CS200001", 42));
+    await expect.poll(() => desktop.evaluate(() => Reflect.has(process, "resumePictureExport"))).toBe(true);
+    const leaving = page.evaluate(() => window.tigerDuck.signOut());
+    try {
+      await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+    } finally {
+      await desktop.evaluate(() => Reflect.get(process, "resumePictureExport")());
+      await Promise.all([opening, leaving]);
+    }
+    expect(await desktop.evaluate(() => Reflect.has(process, "wrotePicture"))).toBe(false);
+  });
+}
