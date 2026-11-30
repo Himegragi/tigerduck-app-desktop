@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
-import type { CourseForum } from "../../../shared/course-forums";
-import { ForumDiscussions } from "./ForumDiscussions";
+import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
+import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
 import { MoodleMemberList } from "./MoodleMemberList";
 import { useMoodlePage } from "./useMoodlePage";
@@ -24,13 +24,15 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onLogin: () => void;
 }) {
   const { messages, locale } = useLocalization();
-  type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "announcements" | "article" | "forums" | "discussions";
+  type Page = "syllabus" | "assignments" | "materials" | "grades" | "members" | "announcements" | "article" | "forums" | "discussions" | "posts";
   const [page, setPage] = useState<Page>();
   const [available, setAvailable] = useState(false);
   const [ready, setReady] = useState(false);
   const [expired, setExpired] = useState(false);
   const [cached, setCached] = useState<CourseMoodleAssignment[]>([]);
   const [forum, setForum] = useState<CourseForum>();
+  const [discussion, setDiscussion] = useState<ForumDiscussion>();
+  const discussionOrigin = useRef<HTMLButtonElement>(null);
   const summaryDetails = useRef<HTMLDetailsElement>(null);
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
@@ -83,8 +85,20 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
   const newsCountPage = useMoodlePage(reads.newsCount, ready, overview);
   const summaryPage = useMoodlePage(reads.summary, ready, overview);
-  const readDiscussions = useCallback(() => forum ? api.getForumDiscussions(forum.id) : Promise.resolve({ data: [] }), [api, forum]);
+  const pendingView = useRef<Promise<void>>(Promise.resolve());
+  const readDiscussions = useCallback(async () => {
+    await pendingView.current;
+    return forum ? api.getForumDiscussions(forum.id) : { data: [] };
+  }, [api, forum]);
   const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions");
+  const readPosts = useCallback(() => {
+    if (!discussion) return Promise.resolve({ data: [] });
+    const result = api.getDiscussionPosts(discussion.id);
+    // Returning before Moodle acknowledges the view must still reload the updated badges.
+    pendingView.current = result.then(() => {}, () => {});
+    return result;
+  }, [api, discussion]);
+  const posts = useMoodlePage(readPosts, page === "posts", page === "posts");
   const assignments = assignmentsPage.data ?? cached;
   const sections = materialsPage.data?.sections ?? [];
   const [folderId, setFolderId] = useState<number>();
@@ -98,7 +112,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const newsCount = newsCountPage.data;
   const summary = summaryPage.data;
   const pages = { assignments: assignmentsPage, materials: materialsPage, members: membersPage,
-    forums: forumsPage, grades: gradesPage, discussions, announcements: newsPage, article: newsPage };
+    forums: forumsPage, grades: gradesPage, discussions, posts, announcements: newsPage, article: newsPage };
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
   const gradeCount = grades?.items.length ?? 0;
@@ -131,6 +145,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     if (page === "materials" && folder) {
       setFolderId(undefined);
       requestAnimationFrame(() => document.getElementById(`course-folder-${folder.id}`)?.focus());
+    } else if (page === "posts") {
+      void pendingView.current.then(() => forumsPage.refresh());
+      setPage("discussions");
+      requestAnimationFrame(() => discussionOrigin.current?.focus());
     } else if (page === "article") {
       setPage("announcements");
       requestAnimationFrame(() => articleOrigin.current?.focus());
@@ -156,6 +174,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   </p>;
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
+      if (event.key === "Escape" && page) {
+        event.preventDefault();
+        if (!event.repeat) returnToDetails();
+        return;
+      }
       const target = current ?? (overview && summaryDetails.current?.open ? summaryPage : undefined);
       if (!target || event.key.toLowerCase() !== "r" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
       event.preventDefault();
@@ -169,7 +192,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <h2 id="course-detail-title">{{ syllabus: messages.course_detail_syllabus, assignments: messages.course_detail_assignments_label,
           materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
           grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
-          forums: messages.course_detail_forums_label, discussions: forum?.name }[page]}</h2>
+          forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page]}</h2>
         {refreshError === "session-expired" && expiredNotice}
         {refreshError && refreshError !== "session-expired" && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
@@ -202,7 +225,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.name}{item.intro && <small>{item.intro}</small>}</span>
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
-        {page === "discussions" && <ForumDiscussions rows={discussions.data} failed={!!refreshError} retry={discussions.refresh} />}
+        {page === "discussions" && <ForumDiscussions rows={discussions.data} failed={!!refreshError} retry={discussions.refresh}
+          selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
+        {page === "posts" && (posts.data ? <DiscussionPosts posts={posts.data} /> : !refreshError && <progress aria-label={discussion?.title} />)}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>

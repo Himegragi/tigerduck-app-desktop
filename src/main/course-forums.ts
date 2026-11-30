@@ -1,5 +1,5 @@
 import { parseFragment } from "parse5";
-import type { CourseForum, ForumDiscussion } from "../shared/course-forums";
+import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-forums";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { textContent } from "./timetable/course-selection";
 
@@ -29,4 +29,27 @@ export async function forumDiscussions(client: AssignmentMoodleClient, forumId: 
     return { id: row.discussion, title: plain(row.name), preview: plain(row.message),
       pinned: row.pinned === true, unread: Number(row.numunread) > 0, replies: Number(row.numreplies) || 0 };
   });
+}
+
+export async function discussionPosts(client: AssignmentMoodleClient, discussionId: number): Promise<ForumPost[]> {
+  const result = record(await client.call("mod_forum_get_discussion_posts", {
+    discussionid: String(discussionId), sortby: "created", sortdirection: "ASC", moodlewssettingfilter: "true",
+  }));
+  if (!Array.isArray(result.posts)) throw new AssignmentRequestError();
+  return result.posts.map(value => {
+    const post = record(value);
+    if (typeof post.id !== "number") throw new AssignmentRequestError();
+    return {
+      id: post.id,
+      parentId: post.hasparent !== false && typeof post.parentid === "number" && post.parentid > 0 ? post.parentid : null,
+      subject: plain(post.subject),
+      author: post.author ? plain(record(post.author).fullname) : "",
+      body: plain(post.message),
+    };
+  });
+}
+
+export async function markDiscussionViewed(client: AssignmentMoodleClient, discussionId: number) {
+  const result = record(await client.call("mod_forum_view_forum_discussion", { discussionid: String(discussionId) }));
+  if (result.status !== true) throw new AssignmentRequestError();
 }

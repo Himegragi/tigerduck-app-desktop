@@ -14,6 +14,7 @@ const entries = [
   { page: "Members", path: [/Members 1/], text: "Student" },
   { page: "Forums", path: [/Forums 2/], text: "General" },
   { page: "Discussions", path: [/Forums 2/, /Lab forum/], text: "Discussion" },
+  { page: "Thread", path: [/Forums 2/, /Lab forum/, /Discussion/], text: "Reply body" },
   { page: "Announcements", path: [/Announcements 1/], text: "Bulletin" },
   { page: "Article", path: [/Announcements 1/, /Bulletin/], text: "Article" },
 ];
@@ -27,7 +28,8 @@ function schoolData() {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const state = { revision: 1, token: "fixture-webservice-token" };
   const resources = new Set(["core_course_get_courses_by_field", "core_course_get_contents", "gradereport_user_get_grade_items",
-    "core_enrol_get_enrolled_users", "mod_forum_get_forums_by_courses", "mod_forum_get_forum_discussions"]);
+    "core_enrol_get_enrolled_users", "mod_forum_get_forums_by_courses", "mod_forum_get_forum_discussions",
+    "mod_forum_get_discussion_posts", "mod_forum_view_forum_discussion"]);
   const respond: import("node:http").RequestListener = async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const op = url.searchParams.get("wsfunction") ?? "";
@@ -56,6 +58,10 @@ function schoolData() {
         return json([{ id: 1, course: 3, type: "news", numdiscussions: 1 },
           { id: 2, course: 3, name: "Lab forum", type: "general", numdiscussions: 1 },
           { id: 3, course: 3, name: `General ${n}`, type: "general", numdiscussions: 1 }]);
+      case "mod_forum_get_discussion_posts":
+        return json({ posts: [{ id: 1, subject: "Opening post", message: `Reply body ${n}` }] });
+      case "mod_forum_view_forum_discussion":
+        return json({ status: true });
       case "mod_forum_get_forum_discussions":
         return json({ discussions: [{ discussion: 9, name: fields.get("forumid") === "1" ? `Bulletin ${n}` : `Discussion ${n}`,
           message: `Article ${n}` }] });

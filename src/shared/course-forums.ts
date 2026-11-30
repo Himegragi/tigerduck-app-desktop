@@ -14,3 +14,11 @@ export interface ForumDiscussion {
   unread: boolean;
   replies: number;
 }
+
+export interface ForumPost {
+  id: number;
+  parentId: number | null;
+  subject: string;
+  author: string;
+  body: string;
+}
