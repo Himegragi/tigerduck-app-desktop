@@ -112,7 +112,7 @@ test("a historical semester stays visible when its roster cache cannot be saved"
 });
 
 function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies = false }: {
-  bounce?: "sso" | "other-host" | "same-origin" | "inline";
+  bounce?: "sso" | "loop" | "other-host" | "same-origin" | "inline";
   expiresAgain?: boolean;
   sharedCookies?: boolean;
 } = {}) {
@@ -146,11 +146,15 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
         "transcript=stale; Path=" + transcript + "; Secure",
         ...(sharedCookies ? ["score-shared=stale; Domain=ntust.edu.tw; Path=" + scoreRoot + "; Secure"] : []),
       ]);
+      if (bounce === "loop") return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw/score-return" }).end();
       if (bounce === "same-origin") return response.writeHead(302, { location: landing }).end();
       if (bounce === "inline" || signedIn) {
         return response.end('<form id="loginForm"><input name="Username"><input name="Password"></form>');
       }
       return response.writeHead(302, { location: bounce === "sso" ? ssoLogin : unlistedRedirect }).end();
+    }
+    if (request.url === "/score-return") {
+      return response.writeHead(302, { location: "https://stuinfosys.ntust.edu.tw" + transcript }).end();
     }
     if (request.url === landing) {
       requests.push(["score landing", cookie]);
@@ -231,6 +235,15 @@ for (const { name, service, path, courseNo } of [
     expect(visits).toEqual(["read", "SSO", "callback", "landing"]);
   });
 }
+
+persistedSessionTest("historical timetable recovers once from a score and SSO redirect loop", async ({ page, schoolHandler }) => {
+  const { respond, requests } = fakeScoreSession({ bounce: "loop" });
+  schoolHandler.respond = respond;
+  await openHistoricalSemester(page);
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+  expect(requests.filter(([name]) => name === "submit login")).toHaveLength(1);
+  expect(requests.filter(([name]) => name === "score login")[0]).toEqual(["score login", ""]);
+});
 
 persistedSessionTest("historical timetable clears expired score cookies before signing in again", async ({
   page, schoolHandler,

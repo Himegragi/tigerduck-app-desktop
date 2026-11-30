@@ -72,6 +72,7 @@ export class SchoolHttp {
 
   async visit(start: URL, form?: FormPost, { enterSso, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
     let url = start;
+    let crossedServiceOrigin = false;
     const signal = AbortSignal.timeout(20_000);
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
@@ -86,14 +87,16 @@ export class SchoolHttp {
       const location = response.headers.get("location");
       await response.body?.cancel();
       // Never replay form data on a redirect, including on the same origin.
-      if (!location || (form && (response.status === 307 || response.status === 308))) break;
+      if (!location || (form && (response.status === 307 || response.status === 308))) throw new SchoolRequestError();
       url = new URL(location, url);
       if (enterSso && url.origin !== start.origin) {
         if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
+        crossedServiceOrigin = true;
         await enterSso();
       }
       form = undefined;
     }
+    if (crossedServiceOrigin) throw new SchoolSessionExpired();
     throw new SchoolRequestError();
   }
 
