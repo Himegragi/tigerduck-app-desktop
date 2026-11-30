@@ -5,6 +5,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ConfirmAlert } from "../../components/ConfirmAlert";
 import { useDeviceSettings } from "../../device-settings";
 import { useMessages } from "../../localization";
+import { signOutMessage } from "../../school-account";
 import "./school-login.css";
 import { useScreenCaptureProtection } from "./screen-capture-protection";
 
@@ -32,7 +33,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<SchoolLoginError>();
   // The student ID a confirmed account change will sign in as, while the alert asks.
-  const [changingTo, setChangingTo] = useState<string>();
+  const [changingTo, setChangingTo] = useState<{ id: string; message: string }>();
   // Like MacLoginView's switch, it shows and changes this computer's TigerSync setting, which every
   // sign-out turns off. A choice made before that setting loads is kept for this screen.
   const storedTigerSync = useDeviceSettings()?.cloudSyncEnabled;
@@ -57,18 +58,16 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
     event.preventDefault();
     const id = studentId.current?.value.trim();
     if (pending || !id || !password.current?.value) return;
-    // Like MacLoginView, signing in as a student other than the signed-in one signs that account out
-    // first, so it asks before deleting data not synced with TigerSync. The desktop app has no
-    // imported class tables, so that is the alert's only line. Checks that fail ask first rather than
-    // risk deleting the data without warning.
     setPending(true);
     setError(undefined);
     const signedIn = await window.tigerDuck.getSchoolStudentId().catch(() => undefined);
-    if (signedIn !== null && signedIn !== id.toUpperCase() &&
-        await window.tigerDuck.deletesUnsyncedData().catch(() => true)) {
-      setPending(false);
-      setChangingTo(id);
-      return;
+    if (signedIn !== null && signedIn !== id.toUpperCase()) {
+      const message = await signOutMessage(messages);
+      if (message) {
+        setPending(false);
+        setChangingTo({ id, message });
+        return;
+      }
     }
     await signIn(id);
   }
@@ -155,11 +154,11 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
       {changingTo && (
         <ConfirmAlert
           title={messages.sign_in_change_account_title}
-          message={messages.settings_sign_out_unsynced_data}
+          message={changingTo.message}
           confirmLabel={messages.action_change}
           onConfirm={() => {
             setChangingTo(undefined);
-            void signIn(changingTo);
+            void signIn(changingTo.id);
           }}
           onCancel={() => setChangingTo(undefined)}
         />

@@ -28,11 +28,11 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Install Xvfb
+      - name: Install Linux display tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xauth xvfb
+          sudo apt-get install -y xauth xvfb openbox x11-utils
       - run: npm ci
       - name: Configure Electron sandbox
         if: runner.os == 'Linux'
@@ -45,4 +45,4 @@ jobs:
       - if: runner.os == 'Windows'
         run: npm test
       - if: runner.os == 'Linux'
-        run: xvfb-run -a npm test
+        run: bash scripts/verify-linux.sh npm test

@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BackendSignInError, SchoolLoginSuccess } from "../shared/desktop-api";
 import { defaultSidebarFeatures } from "../shared/device-settings";
 import type { TranslationKey } from "../shared/localization.mjs";
@@ -42,10 +42,11 @@ function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly 
 }
 
 export function App() {
+  const [subtitleHost, setSubtitleHost] = useState<HTMLDivElement | null>(null);
   const messages = useMessages();
   const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
   const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
-  const [chosenSelection, setSelection] = useState<SidebarSelection>();
+  const [chosenSelection, setSelection] = useState<SidebarSelection & { shareLink?: { id: string; code: string } }>();
   const [seededFor, setSeededFor] = useState<string>();
   const [studentId, setStudentId] = useState<string | null>();
   const [didSkipLogin, setDidSkipLogin] = useState(false);
@@ -55,6 +56,20 @@ export function App() {
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
   const backendError = schoolLogin?.backendError;
   useWindowReturn(syncTigerSyncOnReturn);
+
+  useEffect(() => {
+    if (!studentId || !sidebarFeatures) return;
+    const receive = async () => {
+      const code = await window.tigerDuck.takeTimetableLink();
+      if (code) setSelection({
+        ...selectionShowing("classTable", pinnedFeatureIds(sidebarFeatures)),
+        shareLink: { id: crypto.randomUUID(), code },
+      });
+    };
+    const unsubscribe = window.tigerDuck.onTimetableLinkAvailable(() => void receive());
+    void receive();
+    return unsubscribe;
+  }, [studentId, sidebarFeatures]);
 
   // Signing in or out in either window updates this one.
   useSchoolAccount((update) => {
@@ -102,6 +117,8 @@ export function App() {
   }
 
   const pageProps = {
+    subtitleHost,
+    shareLink: selection.shareLink,
     studentId,
     onLogin: () => setLoginOpen(true),
   };
@@ -144,7 +161,10 @@ export function App() {
                   <ChevronLeft size={20} aria-hidden="true" />
                 </button>
               )}
-              <h1 id="page-title">{messages[title]}</h1>
+              <div>
+                <h1 id="page-title">{messages[title]}</h1>
+                {shownFeature === "classTable" && <div ref={setSubtitleHost} />}
+              </div>
             </div>
             <div className="page-header-end">
               {studentId && (

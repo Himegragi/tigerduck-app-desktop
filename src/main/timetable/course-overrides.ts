@@ -1,6 +1,6 @@
 import { accountCacheKey } from "../account-cache-key";
 import {
-  courseDisplayNameLimit, courseOverrideKey,
+  courseDisplayNameLimit, courseNameLocale, courseOverrideKey,
   type CourseLanguage, type CourseOverride, type CourseOverrideEdit, type CourseOverrideField, type CourseOverrides,
 } from "../../shared/course-overrides";
 import type { LocalCache } from "../local-cache";
@@ -25,8 +25,9 @@ export function isCourseColor(value: unknown): value is string | null {
 }
 
 export function isCourseOverrideEdit(value: unknown): value is CourseOverrideEdit {
-  return isRecord(value) && (value.name !== undefined || value.color !== undefined) &&
-    Object.keys(value).every((key) => key === "name" || key === "color") &&
+  return isRecord(value) && (value.name !== undefined || value.color !== undefined || value.ignoreAssignments !== undefined) &&
+    Object.keys(value).every((key) => key === "name" || key === "color" || key === "ignoreAssignments") &&
+    (value.ignoreAssignments === undefined || typeof value.ignoreAssignments === "boolean") &&
     (value.name === undefined || isCourseDisplayName(value.name)) &&
     (value.color === undefined || isCourseColor(value.color));
 }
@@ -45,8 +46,12 @@ export function isOwnedCourseOverrides(value: unknown): value is OwnedCourseOver
     const [namespace, semester, courseNo] = key.split(":");
     return namespace === "client" && isSemester(semester) && courseNumberPattern.test(courseNo ?? "") &&
       key === courseOverrideKey(semester, courseNo) && isRecord(course) && isRecord(course.names) &&
+      (course.reassignedColor === undefined || (typeof course.reassignedColor === "string" && isCourseColor(course.reassignedColor))) &&
+      (course.nameLocale === undefined || course.nameLocale === "en" || course.nameLocale === "zh") &&
       (course.color === undefined || isField(course.color, isCourseColor)) &&
       (course.ignoreAssignments === undefined || typeof course.ignoreAssignments === "boolean") &&
+      (course.ignoreAssignmentsPendingAt === undefined || (typeof course.ignoreAssignments === "boolean" &&
+        typeof course.ignoreAssignmentsPendingAt === "string" && Number.isFinite(Date.parse(course.ignoreAssignmentsPendingAt)))) &&
       Object.entries(course.names).every(([locale, field]) =>
         (locale === "en" || locale === "zh") && isField(field, isCourseDisplayName));
   });
@@ -98,7 +103,18 @@ export class LocalCourseOverrides {
       const previous = courses[key];
       const editedAt = new Date().toISOString();
       saved = { ...previous, names: { ...previous?.names } };
-      if (edit.name !== undefined) saved.names[locale] = { value: edit.name, editedAt };
+      if (edit.ignoreAssignments !== undefined) {
+        saved.ignoreAssignments = edit.ignoreAssignments;
+        saved.ignoreAssignmentsPendingAt = editedAt;
+      }
+      if (edit.name !== undefined) {
+        saved.nameLocale = courseNameLocale(saved, locale);
+        if (edit.name === null) {
+          const other = saved.nameLocale === "en" ? "zh" : "en";
+          if (saved.names[other]?.value) saved.names[other] = { value: null, editedAt };
+        }
+        saved.names[saved.nameLocale] = { value: edit.name, editedAt };
+      }
       if (edit.color !== undefined) saved.color = { value: edit.color?.toLowerCase() ?? null, editedAt };
       return { owner, courses: { ...courses, [key]: saved } };
     });

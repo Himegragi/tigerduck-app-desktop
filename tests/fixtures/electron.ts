@@ -35,9 +35,12 @@ export async function withDesktop(
   use: (desktop: ElectronApplication) => Promise<void>,
   testInfo: TestInfo,
   {
-    systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
-    build = testEndpoints ? "test" : "production",
+    profileName = "user-data", launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
+    recordContentProtection = false, build = testEndpoints ? "test" : "production",
   }: {
+    recordContentProtection?: boolean;
+    profileName?: string;
+    launchArgs?: string[];
     systemLanguages?: string[] | null;
     testEndpoints?: { backend: string; school: string };
     testKeystore?: "available" | "unavailable";
@@ -48,7 +51,7 @@ export async function withDesktop(
     build?: "production" | "test";
   } = {},
 ) {
-  const profile = desktopProfilePath(testInfo);
+  const profile = desktopOutputPath(testInfo, profileName);
   const temp = desktopOutputPath(testInfo, "temp");
   await Promise.all([mkdir(profile, { recursive: true }), mkdir(temp, { recursive: true })]);
   const env: Record<string, string> = {};
@@ -70,6 +73,14 @@ export async function withDesktop(
     writeFile(resolve(launcher, "package.json"), JSON.stringify({ name, productName, version, main: "index.cjs" })),
     writeFile(resolve(launcher, "index.cjs"), [
       `require("electron").app.setPath("temp", ${JSON.stringify(temp)});`,
+      recordContentProtection && `require("electron").app.on("browser-window-created", (_, window) => {
+        const setContentProtection = window.setContentProtection;
+        window.contentProtectionRequests = [];
+        window.setContentProtection = function (enabled) {
+          this.contentProtectionRequests.push(enabled);
+          return setContentProtection.call(this, enabled);
+        };
+      });`,
       systemLanguages &&
         `require("electron").app.getPreferredSystemLanguages = () => ${JSON.stringify(systemLanguages)};`,
       // Launch production builds with their real endpoint selection, but block live traffic.
@@ -83,7 +94,7 @@ export async function withDesktop(
     ].filter(Boolean).join("\n")),
   ]);
   const desktop = await _electron.launch({
-    args: [launcher, `--user-data-dir=${profile}`],
+    args: [launcher, `--user-data-dir=${profile}`, ...launchArgs],
     chromiumSandbox: true,
     env: testEndpoints ? {
       ...env,

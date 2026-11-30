@@ -27,7 +27,36 @@ export interface ClassMeeting {
 export interface TimetableCourse {
   courseNo: string;
   schoolName: string;
+  instructor?: string;
   meetings: ClassMeeting[];
+  enrollment?: CourseEnrollment;
+}
+
+export interface CourseEnrollment {
+  dimension: string;
+  allYear: string;
+  requireOption: string;
+  credits: number;
+  enrolledCount?: number;
+  maxCount?: number;
+}
+
+export interface CatalogConflict {
+  weekday: Weekday;
+  period: string;
+  existing: string[];
+}
+
+export interface CatalogCourse extends TimetableCourse {
+  instructor: string;
+  credits: string;
+  department: string;
+  dimension: string;
+  intensive: boolean;
+  alliance: boolean;
+  englishTaught: boolean;
+  alternateName?: string;
+  alternateInstructor?: string;
 }
 
 export interface Timetable {
@@ -35,9 +64,17 @@ export interface Timetable {
   courses: TimetableCourse[];
 }
 
+export interface ImportedTimetable {
+  id: string;
+  studentId: string;
+  nickname: string;
+  terms: Timetable[];
+}
+
 export interface CachedTimetable {
   data: Timetable;
   lastUpdatedAt: string;
+  courseColors?: Record<string, string>;
 }
 
 export type TimetableRefresh =

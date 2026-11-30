@@ -1,14 +1,24 @@
+import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
+import { openCourseEditor, fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
+
+const persistedSessionTest = test.extend({
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
 
 const offlineMessage = "Unable to connect. Please check your network connection.";
 
@@ -32,6 +42,459 @@ async function expectOffline(page: Page) {
   await page.keyboard.press("Escape");
 }
 
+test("an empty timetable shows loading until the school answers each roster query", async ({ page, schoolHandler }) => {
+  const school = fakeTimetable("Distributed Systems");
+  let emptyRoster = true;
+  let gate = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") {
+      await gate.promise;
+      if (emptyRoster) return response.end("<table><tr><th>Course number</th></tr></table>");
+    }
+    return school(request, response);
+  };
+  const loading = page.getByRole("status").filter({ hasText: /Loading/ });
+  const empty = page.getByText("No courses in this semester", { exact: true });
+  try {
+    await signIn(page);
+    await expect(loading).toBeVisible();
+    await expect(empty).toBeHidden();
+    gate.resolve();
+    await expect(empty).toBeVisible();
+    await expect(loading).toBeHidden();
+
+    emptyRoster = false;
+    gate = Promise.withResolvers<void>();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(loading).toHaveText("Loading 123-2…");
+    await expect(empty).toBeHidden();
+    gate.resolve();
+    await expect(page.getByRole("table").getByText("Distributed Systems").first()).toBeVisible();
+    await expect(loading).toBeHidden();
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("a failed historical query replaces its loading state with the refresh error", async ({ page, schoolHandler }) => {
+  const school = fakeTimetable("Software Engineering", { historical: true });
+  const gate = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (request.url?.startsWith("/StuScoreQueryServ/StuScoreQuery/DisplayAll")) {
+      await gate.promise;
+      return response.writeHead(500).end();
+    }
+    return school(request, response);
+  };
+  try {
+    await signIn(page);
+    await page.getByRole("button", { name: "Semester 1232" }).click();
+    await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+    const loading = page.getByRole("status").filter({ hasText: "Loading 122-2…" });
+    await expect(loading).toBeVisible();
+    gate.resolve();
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toBeVisible();
+    await expect(loading).toBeHidden();
+    await expect(page.getByText("No courses in this semester")).toBeHidden();
+  } finally {
+    gate.resolve();
+  }
+});
+
+test("a historical semester stays visible when its roster cache cannot be saved", async ({ page, schoolHandler }, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Current", { historical: true });
+  await signIn(page);
+  // A directory at the cache file path prevents LocalCache from updating the roster.
+  await mkdir(desktopProfilePath(testInfo, "feature-cache/personal/timetable/historical-rosters.json"), { recursive: true });
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+});
+
+test("General switches English course abbreviations on the open timetable", async ({ page, desktop, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable(".NET Programming", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Special Topics 2040", node: "T1", room: "IB-102" },
+  ] });
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  const settings = await openSettings(desktop, page, "general");
+  const toggle = settings.getByRole("switch", { name: "Use English course abbreviations" });
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(table.getByText(".NET Programming", { exact: true }).first()).toBeVisible();
+  await toggle.check();
+  await expect(table.getByText(".NET Prog", { exact: true }).first()).toBeVisible();
+  await expect(table.getByText("Special Topics 2040", { exact: true })).toBeVisible();
+});
+
+test("English classroom abbreviations update the timetable and survive restart", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  const full = "Gongguan International Conference Room";
+  const short = "Gongguan Intl Conf Rm";
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: full },
+    { courseNo: "CS4456789", courseName: "Studio", node: "W1", room: "Studio Z" },
+  ] });
+  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const };
+  const room = (page: Page, name: string) => page.getByRole("table").getByText(name, { exact: true });
+  const toggle = (page: Page) => page.getByRole("switch", { name: "Use English classroom abbreviations" });
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(room(page, short)).toBeVisible();
+    await expect(room(page, "Studio Z")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).toBeChecked();
+    await toggle(settings).uncheck();
+    await expect(room(page, full)).toBeVisible();
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(room(page, full)).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(toggle(settings)).not.toBeChecked();
+    await toggle(settings).check();
+    await expect(room(page, short)).toBeVisible();
+  }, testInfo, options);
+});
+
+test("Mandarin classroom display follows the local choice across restarts and app languages", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  const courses = [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "115研討室" },
+    { courseNo: "CS4456789", courseName: "Studio", node: "W1", room: "Gongguan International Conference Room" },
+    { courseNo: "CS5456789", courseName: "History", node: "F1", room: "新教室" },
+  ];
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: courses });
+  const options = { systemLanguages, testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+    testKeystore: "available" as const };
+  const picker = (page: Page) => page.getByRole("combobox", { name: "When classroom name is in Mandarin" });
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table");
+    await expect(table.getByText("115研討室")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(picker(settings)).toHaveValue("original");
+    await picker(settings).selectOption({ label: "Display pinyin" });
+    await expect(table.getByText("115 Yan Tao Shi")).toBeVisible();
+    await expect(table.getByText("Gongguan Intl Conf Rm")).toBeVisible();
+    await expect(table.getByText("新教室")).toBeVisible();
+    await picker(settings).selectOption({ label: "Display original" });
+    await expect(table.getByText("115研討室")).toBeVisible();
+    await picker(settings).selectOption({ label: "Display translated" });
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    const table = page.getByRole("table");
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await expect(picker(settings)).toHaveValue("translated");
+    await settings.getByRole("switch", { name: "Use English classroom abbreviations" }).uncheck();
+    await expect(picker(settings)).toHaveCount(0);
+    schoolHandler.respond = fakeTimetable("幾何", { extraCourses: courses, language: "zh" });
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await expect(table.getByText("115 Seminar Room")).toBeVisible();
+    await settings.getByRole("switch", { name: "使用英文教室名縮寫" }).check();
+    await settings.getByRole("combobox", { name: "當教室名稱為中文時" }).selectOption({ label: "顯示拼音" });
+    await expect(table.getByText("115 Yan Tao Shi")).toBeVisible();
+  }, testInfo, options);
+});
+
+test("a long course name occupies three lines above the room", async ({ page, schoolHandler }) => {
+  const name = "Advanced Methods in Computational Science and Engineering ".repeat(5).trim();
+  schoolHandler.respond = fakeTimetable(name);
+  await signIn(page);
+  const tile = page.getByRole("button", { name: /^Advanced Methods/ }).first();
+  const title = tile.getByText(name, { exact: true });
+  await expect(title).toBeVisible();
+  const heightInLines = await title.evaluate(element => {
+    const range = document.createRange();
+    range.setStart(element.firstChild!, 0);
+    range.setEnd(element.firstChild!, 1);
+    return element.getBoundingClientRect().height / range.getBoundingClientRect().height;
+  });
+  expect(Math.round(heightInLines)).toBe(3);
+  await expect(tile.getByText("IB-301")).toBeVisible();
+});
+
+test("whole course tiles keep their palette fills when a colliding course joins the roster", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry");
+  await signIn(page);
+  const tiles = page.getByRole("button", { name: /^Geometry/ });
+  await expect(tiles).toHaveCount(3);
+  for (const tile of await tiles.all()) {
+    await expect(tile).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+  }
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS1234549", courseName: "Logic", node: "W1", room: "IB-102" },
+  ] });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Logic/ })).toHaveCSS("background-color", "rgba(78, 205, 196, 0.4)");
+  await expect(tiles.first()).toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+});
+
+for (const [allYear, duration, requireOption, courseType] of [
+  ["F", "Full year", "R", "Required"], ["h", "One semester", "e", "Elective"],
+]) {
+  test(`course details show the school's credits and enrollment for a ${courseType.toLowerCase()} course`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { allYear, requireOption });
+    await signIn(page);
+    await page.getByRole("button", { name: /^Software Eng/ }).first().click();
+    const panel = page.getByRole("dialog", { name: "Software Eng" });
+    for (const text of ["Dimension", "Humanities", "Duration", duration, "Course type", courseType,
+      "Credits", "2.5", "Enrollment", "17 / 32"]) {
+      await expect(panel.getByText(text, { exact: true })).toBeVisible();
+    }
+  });
+}
+
+test("course detail meeting cards describe the selected block or show missing values", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Practicum", node: "", room: "" },
+  ] });
+  await signIn(page);
+  for (const [tile, room, time] of [
+    [/^Geometry.*IB-301$/,  "IB-301", "08:10–10:00"],
+    [/^Geometry.*TR-202$/,  "TR-202", "09:10–10:00"],
+    ["Practicum", "—", "—"],
+  ] as const) {
+    await page.getByRole("button", { name: tile, exact: true }).first().click();
+    const panel = page.getByRole("dialog");
+    await expect(panel.getByRole("group", { name: "Location", exact: true })).toContainText(room);
+    await expect(panel.getByRole("group", { name: "Time", exact: true })).toContainText(time);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("course detail rows copy their displayed values and confirm each copy", async ({ page, desktop, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Geometry");
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: /^Geometry/ }).first().click();
+  const panel = page.getByRole("dialog", { name: "Geometry" });
+  for (const [label, value, hint, confirmation] of [
+    ["Instructor", "王明 / Ada Lin", "Copy instructor", "Instructor copied"],
+    ["Code", "CS1234567", "Copy code", "Code copied"],
+  ]) {
+    const row = panel.getByRole("button", { name: `${label} ${value}`, exact: true });
+    await expect(row).toHaveAttribute("title", hint);
+    await row.click();
+    await expect(panel.getByRole("status")).toHaveText(confirmation);
+    expect(await desktop.evaluate(({ clipboard }) => clipboard.readText())).toBe(value);
+  }
+  await expect(panel.getByRole("status")).toBeEmpty();
+});
+
+test("clicking a course shows its detail header over the timetable until dismissed", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+
+  const course = page.getByRole("button", { name: /^Software Eng/ }).first();
+  const color = await course.evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
+  await course.click();
+  const panel = page.getByRole("dialog", { name: "Software Eng" });
+  const heading = panel.getByRole("heading", { name: "Software Eng" });
+  await expect(heading).toBeVisible();
+  const stripe = panel.getByRole("separator");
+  await expect(stripe).toBeVisible();
+  await expect(stripe).toHaveCSS("background-color", color);
+  expect(await panel.evaluate((dialog) => getComputedStyle(dialog, "::backdrop").backgroundColor))
+    .toBe("rgba(0, 0, 0, 0.35)");
+  await heading.click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await course.click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(1, 1);
+  await expect(panel).toBeHidden();
+  await expect(course).toBeFocused();
+});
+
+test("switching to a historical semester shows its courses and restricts editing", async ({ page, desktop, schoolHandler, backendHandler }) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Software Engineering", { historical: true, studentIds: [studentId], extraCourses: [
+    { courseNo: "CS3456789", courseName: "Practicum", node: "", room: "", credits: 1 },
+  ] });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+
+  const current = page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true }).first();
+  await expect(current).toBeVisible();
+  const header = page.getByRole("main").locator("header");
+  await expect(header.getByText("123-2 · 2 courses · 3.5 credits", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await expect(page.getByRole("menuitem", { name: "1222", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "1212", exact: true })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  const historical = page.getByRole("button", { name: /Algorithms/ });
+  await expect(historical).toContainText("IB-201");
+  await expect(header.getByText("122-2 · 1 courses · 0 credits", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add course", exact: true })).toBeVisible();
+  await expect(current).toHaveCount(0);
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  await page.getByRole("button", { name: "Share class table" }).click();
+  const share = page.getByRole("dialog", { name: "Share class table" });
+  await share.getByRole("button", { name: "Copy link" }).click();
+  await expect(share.getByRole("status")).toHaveText("Link copied");
+  expect(decodeTimetableShare(await desktop.evaluate(({ clipboard }) => clipboard.readText()))).toMatchObject({
+    studentId, terms: [{ semester: "1222", courseNos: ["CS7654321"] }],
+  });
+  await share.getByRole("button", { name: "Done" }).click();
+  await historical.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: /ignor/i })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Edit color" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit color" });
+  await expect(editor.getByRole("textbox", { name: "Course name" })).toHaveCount(0);
+  await editor.locator('input[type="color"]').fill("#ba4321");
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(historical).toHaveCSS("border-inline-start-color", "rgb(186, 67, 33)");
+  await page.getByRole("button", { name: "Semester 1222" }).click();
+  await page.getByRole("menuitem", { name: "1232", exact: true }).click();
+  await expect(current).toBeVisible();
+  await expect(historical).toHaveCount(0);
+  await openCourseEditor(current);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Robotics", Node: "R1" },
+    ] }));
+  });
+  async function pick(from: string, to: string) {
+    await page.getByRole("button", { name: "Semester " + from }).click();
+    await page.getByRole("menuitem", { name: to, exact: true }).click();
+  }
+  await pick("1232", "1222");
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Robotics");
+  await page.getByRole("button", { name: /Robotics/ }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const manual = page.getByRole("table").getByRole("button", { name: /Robotics/ });
+  await expect(manual).toBeVisible();
+  await pick("1222", "1232");
+  await expect(current).toBeVisible();
+  await expect(manual).toHaveCount(0);
+  await pick("1232", "1222");
+  await expect(manual).toBeVisible();
+});
+
+persistedSessionTest("share All after offline relaunch includes every viewed historical course and manual addition", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true, studentIds: [studentId] });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Robotics", Node: "R1" },
+    ] }));
+  });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Current/ }).first()).toBeVisible();
+  await page.evaluate(async () => {
+    await window.tigerDuck.setTigerSyncPreferences({ sync_courses: false });
+    await window.tigerDuck.historicalTimetable("1222");
+    await window.tigerDuck.getCourseCatalog("1222");
+    await window.tigerDuck.setCatalogCourseAdded("1222", "CS5550001", true);
+  });
+  await desktop.close();
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async app => {
+    const next = await app.firstWindow();
+    await openClassTable(next);
+    await app.evaluate(({ clipboard }) => {
+      let copied = "";
+      clipboard.writeText = async text => { copied = text; };
+      clipboard.readText = async () => copied;
+    });
+    await next.getByRole("button", { name: "Share class table" }).click();
+    const share = next.getByRole("dialog", { name: "Share class table" });
+    await share.getByRole("combobox").selectOption("all");
+    await share.getByRole("button", { name: "Copy link" }).click();
+    await expect(share.getByRole("status")).toHaveText("Link copied");
+    const decoded = decodeTimetableShare(await app.evaluate(({ clipboard }) => clipboard.readText()));
+    expect(decoded.terms).toEqual([
+      { semester, courseNos: [courseNo] },
+      { semester: "1222", courseNos: ["CS5550001", "CS7654321", "CS7654322"] },
+    ]);
+  }, testInfo, desktopOptions);
+});
+
+test("a slow current catalog leaves a newer historical catalog usable", async ({ page, schoolHandler, backendHandler }) => {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  schoolHandler.respond = fakeTimetable("Current", { historical: true });
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    const term = request.url.split("/").at(-1)!.split("?")[0];
+    if (term === semester) {
+      started.resolve();
+      await finish.promise;
+    }
+    response.end(JSON.stringify({ courses: [
+      { Semester: term, CourseNo: "CS5550001", CourseName: "Robotics " + term, Node: "R1" },
+    ] }));
+  });
+  await signIn(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Current/ }).first()).toBeVisible();
+  const slow = page.evaluate(term => window.tigerDuck.getCourseCatalog(term), semester);
+  try {
+    await started.promise;
+    await page.evaluate(async () => {
+      await window.tigerDuck.historicalTimetable("1222");
+      await window.tigerDuck.getCourseCatalog("1222");
+    });
+  } finally {
+    finish.resolve();
+    await slow;
+  }
+  const restored = await page.evaluate(() => window.tigerDuck.setCatalogCourseAdded("1222", "CS5550001", true));
+  expect(restored).toMatchObject({ data: { courses: expect.arrayContaining([expect.objectContaining({ schoolName: "Robotics 1222" })]) } });
+});
+
+test("restoring a hidden school course checks its school meetings for triple bookings", async ({ page, schoolHandler, backendHandler }) => {
+  schoolHandler.respond = fakeTimetable("Physics", { overlap: true });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    response.end(JSON.stringify({ courses: [
+      { Semester: semester, CourseNo: courseNo, CourseName: "Physics catalog", Node: "M3" },
+      { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab", Node: "M2" },
+    ] }));
+  });
+  await signIn(page);
+  await expect(page.getByRole("table").getByRole("button", { name: /Physics/ }).first()).toBeVisible();
+  const result = await page.evaluate(async ({ semester, courseNo }) => {
+    const api = window.tigerDuck;
+    await api.setTigerSyncPreferences({ sync_courses: false });
+    await api.getCourseCatalog(semester);
+    await api.deleteCourse(semester, courseNo);
+    await api.setCatalogCourseAdded(semester, "CS5550001", true);
+    return api.setCatalogCourseAdded(semester, courseNo, true);
+  }, { semester, courseNo });
+  expect(result).toMatchObject({ period: "2", existing: expect.arrayContaining(["Networks", "Lab"]) });
+});
+
 test("the selected semester's school roster appears in the weekly timetable", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
@@ -39,12 +502,161 @@ test("the selected semester's school roster appears in the weekly timetable", as
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("columnheader")).toHaveText(["Time", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   const morning = table.getByRole("row").filter({ hasText: "08:10" });
-  await expect(morning.getByRole("cell").first()).toContainText("Software Engineering");
+  await expect(morning.getByRole("button", { name: /^Software Eng/ }).getByText("王明 / Ada Lin", { exact: true })).toBeVisible();
   await expect(morning.getByRole("cell").first()).toContainText("IB-301");
   const nextPeriod = table.getByRole("row").filter({ hasText: "09:10" });
+  await expect(nextPeriod.getByRole("cell").nth(4)).toContainText("TR-202");
   await expect(nextPeriod.getByRole("cell").nth(5)).toContainText("TR-202");
-  await expect(nextPeriod.getByRole("cell").nth(6)).toContainText("TR-202");
   await expect(table.getByText("Other semester")).toHaveCount(0);
+});
+
+test("overlapping courses stay side by side and can each be selected", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { overlap: true, extraCourses: [
+    { courseNo: "CS3456789", courseName: "Security", node: "M1, M2", room: "TR-101" },
+  ] });
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const boxes = [];
+  for (const name of ["Software Eng", "Security", "Networks"]) {
+    const button = table.getByRole("button", { name: new RegExp(name) }).first();
+    await button.click();
+    await expect(page.getByRole("dialog")).toContainText(name);
+    await page.keyboard.press("Escape");
+    boxes.push((await button.boundingBox())!);
+  }
+  const [software, security, networks] = boxes;
+  expect(software.y).toBe(security.y);
+  expect(networks.y).toBeGreaterThan(software.y);
+  expect(networks.y).toBeLessThan(software.y + software.height);
+  expect(networks.y).toBeLessThan(security.y + security.height);
+  boxes.sort((a, b) => a.x - b.x);
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width);
+  }
+});
+
+for (const { name, node, weekendHeaders } of [
+  { name: "weekday classes only", node: "F3", weekendHeaders: [] },
+  { name: "Saturday classes only on the weekend", node: "X3", weekendHeaders: ["Sat"] },
+  { name: "Sunday classes only on the weekend", node: "U3", weekendHeaders: ["Sun"] },
+]) {
+  test(`the timetable shows the scheduled columns for ${name}`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: node });
+    await signIn(page);
+
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("columnheader")).toHaveText([
+      "Time", "Mon", "Tue", "Wed", "Thu", "Fri", ...weekendHeaders,
+    ]);
+    const cells = table.getByRole("row").filter({ hasText: "10:20" }).getByRole("cell");
+    await expect(cells).toHaveCount(5 + weekendHeaders.length);
+    await expect(cells.last()).toContainText("TR-202");
+  });
+}
+
+for (const { name, node, periods } of [
+  { name: "daytime classes", node: "F3", periods: ["1", "2", "3", "4", "6", "7", "8", "9", "10"] },
+  { name: "lunch and evening classes", node: "F5, TC", periods: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "C"] },
+]) {
+  test(`the timetable shows default and occupied periods for ${name}`, async ({ page, schoolHandler }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering", { secondRoomNode: node, extraCourses: [
+      { courseNo: "CS3456789", courseName: "Internship", node: "", room: "" },
+    ] });
+    await signIn(page);
+
+    const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("rowheader").locator("span")).toHaveText(periods);
+    await expect(page.getByRole("listitem").getByRole("button", { name: "Internship" })).toBeVisible();
+  });
+}
+
+test("Timetable borders, classrooms and periods update independently and survive restart", async ({
+  backendOrigin, schoolOrigin, schoolHandler, systemLanguages,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { secondRoomNode: "TC", requireOption: "r", extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T2", room: "IB-101", requireOption: "E" },
+  ] });
+  const options = {
+    systemLanguages,
+    testEndpoints: { backend: backendOrigin, school: schoolOrigin },
+    testKeystore: "available" as const,
+  };
+  const labels = (page: Page) => page.getByRole("table", { name: "Class table" }).getByRole("rowheader").locator("span");
+  const toggle = (settings: Page) => settings.getByRole("region", { name: "Class table", exact: true })
+    .getByRole("switch", { name: "Show all periods" });
+  const rooms = (page: Page) => page.getByRole("table", { name: "Class table" }).getByText("IB-301", { exact: true });
+  const showRooms = (settings: Page) => settings.getByRole("switch", { name: "Show classrooms", exact: true });
+  const outline = (settings: Page) => settings.getByRole("switch", { name: "Outline required courses" });
+  let normalWidth: number;
+  async function expectBorders(page: Page, outlined: boolean) {
+    const table = page.getByRole("table", { name: "Class table" });
+    const width = (name: RegExp) => table.getByRole("button", { name }).first()
+      .evaluate(tile => parseFloat(getComputedStyle(tile).borderTopWidth));
+    normalWidth ??= await width(/^Logic/);
+    expect(await width(/^Logic/)).toBe(normalWidth);
+    const required = expect.poll(() => width(/^Geometry/));
+    if (outlined) await required.toBeGreaterThan(normalWidth);
+    else await required.toBe(normalWidth);
+  }
+  const all = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "A", "B", "C", "D"];
+  const compact = ["1", "2", "3", "4", "6", "7", "8", "9", "10", "C"];
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(labels(page)).toHaveText(compact);
+    const settings = await openSettings(desktop, page, "general");
+    await expect(rooms(page).first()).toBeVisible();
+    await expectBorders(page, false);
+    await expect(outline(settings)).not.toBeChecked();
+    await outline(settings).check();
+    await expectBorders(page, true);
+    await expect(showRooms(settings)).toBeChecked();
+    await showRooms(settings).uncheck();
+    await expect(rooms(page)).toHaveCount(0);
+    await expect(toggle(settings)).not.toBeChecked();
+    await toggle(settings).check();
+    await expect(labels(page)).toHaveText(all);
+  }, testInfo, options);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(labels(page)).toHaveText(all);
+    const settings = await openSettings(desktop, page, "general");
+    await expectBorders(page, true);
+    await expect(outline(settings)).toBeChecked();
+    await outline(settings).uncheck();
+    await expectBorders(page, false);
+    await expect(toggle(settings)).toBeChecked();
+    await expect(showRooms(settings)).not.toBeChecked();
+    await expect(rooms(page)).toHaveCount(0);
+    await showRooms(settings).check();
+    await expect(rooms(page).first()).toBeVisible();
+    await expect(labels(page)).toHaveText(all);
+    await toggle(settings).uncheck();
+    await expect(labels(page)).toHaveText(compact);
+  }, testInfo, options);
+});
+
+test("consecutive periods share a course tile and a free period separates tiles", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Graphics", node: "W2, W1, W4, W6", room: "TR-101" },
+  ] });
+  await signIn(page);
+
+  const table = page.getByRole("table", { name: "Class table" });
+  const tiles = table.getByRole("button", { name: /Graphics/ });
+  await expect(tiles).toHaveCount(3);
+  const secondPeriod = await table.getByRole("rowheader").filter({ hasText: "09:10" }).boundingBox();
+  const thirdPeriod = await table.getByRole("rowheader").filter({ hasText: "10:20" }).boundingBox();
+  const firstTile = await tiles.first().boundingBox();
+  const fourthPeriodTile = await tiles.nth(1).boundingBox();
+  expect(firstTile!.y).toBeLessThan(secondPeriod!.y);
+  expect(firstTile!.y + firstTile!.height).toBeGreaterThan(secondPeriod!.y + secondPeriod!.height / 2);
+  expect(firstTile!.y + firstTile!.height).toBeLessThanOrEqual(thirdPeriod!.y);
+  expect(fourthPeriodTile!.y).toBeGreaterThanOrEqual(thirdPeriod!.y + thirdPeriod!.height);
 });
 
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
@@ -55,7 +667,7 @@ test("refreshing the timetable after course selection expires signs in again and
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+    await expect(table.getByText("Software Eng").first()).toBeVisible();
 
     schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -77,7 +689,7 @@ test("an expired timetable prompts for the school password again when the keysto
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    const cachedCourse = table.getByText("Software Engineering").first();
+    const cachedCourse = table.getByText("Software Eng").first();
     await expect(cachedCourse).toBeVisible();
 
     schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
@@ -112,7 +724,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
   const table = page.getByRole("table", { name: "Class table" });
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  await expect(table.getByText("Software Eng").first()).toBeVisible();
   const status = page.getByRole("button", { name: "Sync status" });
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   const offline = page.getByText(offlineMessage, { exact: true });
@@ -131,7 +743,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   try {
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
-    await expect(table.getByText("Software Engineering").first()).toBeVisible();
+    await expect(table.getByText("Software Eng").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
     await expect(status).toHaveAccessibleDescription("Syncing…");
   } finally {
@@ -140,7 +752,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   await expect(status).toHaveAccessibleDescription("Failed");
   await status.click();
   await expect(offline).toBeVisible();
-  await expect(table.getByText("Software Engineering").first()).toBeVisible();
+  await expect(table.getByText("Software Eng").first()).toBeVisible();
   await page.keyboard.press("Escape");
 
   schoolHandler.respond = fakeTimetable("Distributed Systems", { closed: true });
@@ -182,7 +794,7 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   const live = fakeTimetable("Software Engineering");
   schoolHandler.respond = live;
   const getCourse = (page: Page) => page.getByRole("table", { name: "Class table" })
-    .getByText("Software Engineering").first();
+    .getByText("Software Eng").first();
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
@@ -203,11 +815,13 @@ test("a fresh app process restores the saved roster for the signed-in student wh
 });
 
 test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
-  const live = fakeTimetable("Software Engineering");
+  const live = fakeTimetable("Software Engineering", { historical: true });
   schoolHandler.respond = live;
   await signIn(page);
-  await expect(page.getByText("Software Engineering").first()).toBeVisible();
+  await expect(page.getByText("Software Eng").first()).toBeVisible();
 
+  const history = await page.evaluate(() => window.tigerDuck.historicalTimetable("1222"));
+  expect(history.status).toBe("updated");
   await signOutInSettings(desktop, page);
   schoolHandler.respond = (request, response) => {
     if (request.url === "/ChooseList/D01/D01") return request.destroy();
@@ -216,6 +830,7 @@ test("signing out clears the timetable", async ({ desktop, page, schoolHandler }
 
   await signIn(page);
   await expectOffline(page);
+  expect(await page.evaluate(() => window.tigerDuck.timetableShareTerms())).toEqual([]);
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
 });
 
@@ -238,9 +853,9 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
   const table = page.getByRole("table", { name: "Class table" });
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("Cancelled");
-  await expect(monday).toContainText("Software Engineering");
+  await expect(monday).toContainText("Software Eng");
   await expect(monday).not.toContainText("IB-301");
-  await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(6))
+  await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(5))
     .toContainText("TR-202");
 });
 
@@ -270,7 +885,7 @@ test("returning to the window shows a class cancelled in the meantime", async ({
 });
 
 test("the timetable resolves overlapping room, time, assessment, online and note changes for the next Taipei occurrence", async ({
-  page, schoolHandler, backendHandler,
+  page, desktop, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
@@ -305,28 +920,58 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("IB-502");
   await expect(monday).toContainText("08:30–09:45");
-  await expect(monday).toContainText("Assessment");
+  const assessedName = monday.getByText("Software Eng", { exact: true });
+  const movedRoom = monday.getByText("IB-502", { exact: true });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(assessedName).toHaveCSS("text-decoration-style", "dashed");
+  await expect(assessedName).toHaveCSS("text-decoration-color", "rgb(168, 71, 63)");
+  await expect(movedRoom).toHaveCSS("color", "rgb(124, 45, 18)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(assessedName).toHaveCSS("text-decoration-color", "rgb(239, 170, 162)");
+  await expect(movedRoom).toHaveCSS("color", "rgb(253, 186, 116)");
+  await expect(monday.getByRole("button", { name: /Software Eng.*Assessment/ })).toBeVisible();
   await expect(monday).not.toContainText(/Cancelled|IB-301|IB-401|IB-999/);
   await monday.getByText("Course changes", { exact: true }).click();
   await expect(monday.getByText("Bring a calculator")).toBeVisible();
   await expect(monday.getByText("Midterm exam")).toBeVisible();
   await expect(monday.getByText("Wrong exam")).toHaveCount(0);
+  await monday.getByRole("button").click();
+  const detail = page.getByRole("dialog", { name: "Software Eng" });
+  await page.emulateMedia({ colorScheme: "light" });
+  for (const value of ["IB-502", "08:30–09:45"]) {
+    await expect(detail.getByText(value, { exact: true })).toHaveCSS("color", "rgb(124, 45, 18)");
+  }
+  await expect(detail.getByText(/Bring a calculator/)).toBeVisible();
+  await expect(detail.getByText(/Midterm exam/)).toBeVisible();
+  await expect(detail.getByText("Online", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor).toBeHidden();
-  await monday.getByRole("button", { name: /Software Engineering/ }).click();
+  await openCourseEditor(monday.getByRole("button", { name: /Software Eng/ }));
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(monday.getByRole("button", { name: /Software Lab.*Assessment.*IB-502/ }))
     .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   await expect(monday.getByText("Midterm exam")).toBeVisible();
 
   const periodTwo = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell");
-  await expect(periodTwo.nth(5)).toContainText("Online");
-  await expect(periodTwo.nth(5)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
-  await expect(periodTwo.nth(6)).toContainText("TR-202");
-  await expect(periodTwo.nth(6)).not.toContainText("Cancelled");
+  await expect(periodTwo.nth(4)).toContainText("Online");
+  await expect(periodTwo.nth(4)).not.toContainText(/TR-303|TR-202|10:15|09:45/);
+  await expect(periodTwo.nth(5)).toContainText("TR-202");
+  await expect(periodTwo.nth(5)).not.toContainText("Cancelled");
+
+  const settings = await openSettings(desktop, page, "general");
+  const showRooms = settings.getByRole("switch", { name: "Show classrooms", exact: true });
+  await showRooms.uncheck();
+  await expect(movedRoom).toHaveCount(0);
+  await expect(monday.getByText("Software Lab", { exact: true })).toHaveCSS("text-decoration-style", "dashed");
+  await showRooms.check();
+  await expect(movedRoom).toHaveCSS("color", "rgb(124, 45, 18)");
 });
 
 test("saved course changes remain available offline and disappear when the current feed replaces them", async ({
@@ -414,31 +1059,100 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
   const overlap = table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").first();
   await expect(firstPeriod).toContainText("Assessment");
   await expect(firstPeriod).toContainText("IB-301");
-  await expect(overlap).toContainText("Assessment");
   await expect(overlap).toContainText("Networks");
   await expect(table.getByText("IB-502")).toHaveCount(0);
 });
 
+test("an old bilingual profile shows its latest nonempty course name across languages", async ({
+  backendOrigin, schoolOrigin, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [
+    { courseNo: "CS2222222", courseName: "Networks", node: "T3", room: "IB-100" },
+    { courseNo: "CS3333333", courseName: "Geometry", node: "W3", room: "IB-200" },
+  ] });
+  const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/course-overrides.json");
+  const editedAt = "2026-01-12T00:00:00Z";
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify({
+    lastUpdatedAt: editedAt,
+    data: {
+      owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+      courses: {
+        [`client:${semester}:${courseNo}`]: { names: {
+          en: { value: "Older alias", editedAt: "2026-01-10T00:00:00Z", synced: true },
+          zh: { value: "軟體設計", editedAt, synced: true },
+        } },
+        [`client:${semester}:CS2222222`]: { names: {
+          en: { value: "Surviving alias", editedAt: "2026-01-01T00:00:00Z" },
+          zh: { value: null, editedAt },
+        } },
+        [`client:${semester}:CS3333333`]: { names: {
+          en: { value: "English tie", editedAt }, zh: { value: "Chinese tie", editedAt },
+        } },
+      },
+    },
+  }));
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const tiles = page.getByRole("table").getByRole("button", { name: /^軟體設計/ });
+    await expect(tiles).toHaveCount(3);
+    const settings = await openSettings(desktop, page, "general");
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await expect(tiles).toHaveCount(3);
+    await expect(page.getByRole("button", { name: /^Surviving alias/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^English tie/ })).toBeVisible();
+  }, testInfo, { systemLanguages: ["en-US"], testEndpoints: { backend: backendOrigin, school: schoolOrigin } });
+});
+
 test("a course display name applies to every meeting and can be restored to its school name", async ({
-  page, schoolHandler,
+  page, desktop, schoolHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
-  await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
+  await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
+  await expect(editor.getByLabel("Course name")).toHaveValue("Software Engineering");
+  await expect(editor.getByLabel("Custom color")).toHaveCount(0);
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(editor).toBeHidden();
-  await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(4);
+  await expect(table.getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
 
-  await table.getByRole("button", { name: /^Software Lab/ }).first().click();
-  await expect(editor.getByText("Default: Software Engineering")).toBeVisible();
-  await editor.getByRole("button", { name: "Revert to default" }).click();
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(table.getByRole("button", { name: /^Software Engineering/ })).toHaveCount(4);
+  const settings = await openSettings(desktop, page, "general");
+  await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+  await expect(page.getByRole("table").getByRole("button", { name: /^Software Lab/ })).toHaveCount(3);
+  await page.getByRole("button", { name: /^Software Lab/ }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "重新命名" }).click();
+  const chineseEditor = page.getByRole("dialog", { name: "重新命名" });
+  await expect(chineseEditor.getByRole("textbox")).toHaveValue("Software Lab");
+  await chineseEditor.getByRole("button", { name: "回復預設" }).click();
+  await expect(page.getByRole("table").getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
+  await settings.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
+  await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
+});
+
+test("picking a palette swatch immediately recolors every course meeting", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  await signIn(page);
+  const tiles = page.getByRole("table").getByRole("button", { name: /^Software Eng/ });
+  await openCourseEditor(tiles.first(), "Edit color");
+  const picker = page.getByRole("dialog", { name: "Edit color" });
+  await expect(picker.getByRole("button", { name: /^Color [0-9]+$/ })).toHaveCount(20);
+  const teal = picker.getByRole("button", { name: "Color 2", exact: true });
+  await teal.click();
+  await expect(picker).toBeHidden();
+  for (const tile of await tiles.all()) {
+    await expect(tile).toHaveCSS("background-color", "rgba(78, 205, 196, 0.4)");
+  }
+  await openCourseEditor(tiles.first(), "Edit color");
+  await expect(teal).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByLabel("Custom color")).toHaveValue("#4ecdc4");
 });
 
 test("a course color applies to every meeting and restoring it keeps the display name", async ({
@@ -448,24 +1162,32 @@ test("a course color applies to every meeting and restoring it keeps the display
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
-  const course = table.getByRole("button", { name: /^Software Engineering/ });
+  const course = table.getByRole("button", { name: /^Software Eng/ });
   const defaultColor = await course.first().evaluate((tile) => getComputedStyle(tile).borderInlineStartColor);
-  await course.first().click();
+  await openCourseEditor(course.first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await expect(page.locator(".timetable-meeting").filter({ hasText: "Software Lab" }).first())
+    .toHaveCSS("background-color", "rgba(218, 85, 20, 0.4)");
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   const renamed = table.getByRole("button", { name: /^Software Lab/ });
-  await expect(renamed).toHaveCount(4);
+  await expect(renamed).toHaveCount(3);
   for (const tile of await renamed.all()) {
     await expect(tile).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }
   await renamed.first().click();
-  await editor.getByRole("button", { name: "Reset" }).click();
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(editor).toBeHidden();
+  const detail = page.getByRole("dialog", { name: "Software Lab" });
+  await expect(detail.getByRole("separator")).toHaveCSS("background-color", "rgb(218, 85, 20)");
+  await page.keyboard.press("Escape");
+  await openCourseEditor(renamed.first(), "Edit color");
+  await colorEditor.getByRole("button", { name: "Reset" }).click();
+  await expect(colorEditor).toBeHidden();
   await expect(renamed.first()).toHaveCSS("border-inline-start-color", defaultColor);
 });
 
@@ -484,11 +1206,14 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
-    await table.getByRole("button", { name: /^Software Engineering/ }).first().click();
+    await openCourseEditor(table.getByRole("button", { name: /^Software Eng/ }).first());
     const editor = page.getByRole("dialog", { name: "Rename" });
     await editor.getByLabel("Course name").fill("Software Lab");
-    await editor.getByLabel("Custom color").fill("#da5514");
-    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+    await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+    const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+    await colorEditor.getByLabel("Custom color").fill("#da5514");
+    await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
   }, testInfo, options);
@@ -499,6 +1224,8 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await openClassTable(page);
     await expectOffline(page);
     const table = page.getByRole("table", { name: "Class table" });
+    await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
+      .toHaveCSS("background-color", "rgba(218, 85, 20, 0.4)");
     await expect(table.getByRole("button", { name: /^Software Lab/ }).first())
       .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
 
@@ -511,13 +1238,15 @@ test("course customizations survive an offline relaunch and are cleared on sign-
       .rejects.toMatchObject({ code: "ENOENT" });
     schoolHandler.respond = live;
     await signIn(page);
-    const course = table.getByRole("button", { name: /^Software Engineering/ }).first();
+    const course = table.getByRole("button", { name: /^Software Eng/ }).first();
     await expect(course).toBeEnabled();
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
-    await course.click();
+    await openCourseEditor(course);
     const editor = page.getByRole("dialog", { name: "Rename" });
-    await expect(editor.getByRole("button", { name: "Reset" })).toBeDisabled();
-    await expect(editor.getByRole("button", { name: "Revert to default" })).toBeDisabled();
+    await expect(editor.getByRole("button", { name: "Revert to default" })).toHaveCount(0);
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await openCourseEditor(course, "Edit color");
+    await expect(page.getByRole("dialog").getByRole("button", { name: "Reset" })).toBeDisabled();
   }, testInfo, options);
 });
 
@@ -589,11 +1318,14 @@ test("TigerSync uploads school meetings and reconciles independent course edits"
     })],
   }));
 
-  await table.getByRole("button", { name: /^Phone Name/ }).first().click();
+  await openCourseEditor(table.getByRole("button", { name: /^Phone Name/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Desktop Name");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Desktop Name/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect.poll(() => payloads).toContainEqual({ custom_name: "Desktop Name", locale: "en", age_ms: expect.any(Number) });
   await expect.poll(() => payloads).toContainEqual({ color_hex: "#da5514", age_ms: expect.any(Number) });
   await expect(table.getByRole("button", { name: /^Desktop Name/ }).first())
@@ -666,10 +1398,10 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   phoneName = "New Phone Name";
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-  await table.getByRole("button", { name: /^Shared Name/ }).first().click();
+  await openCourseEditor(table.getByRole("button", { name: /^Shared Name/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Local While Off");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect(table.getByRole("button", { name: /^Local While Off/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
@@ -750,3 +1482,540 @@ test("Use Local resets the term and reuploads school courses without creating hi
     roster_terms: ["1232"], courses: [{ course_no: "CS1234567" }],
   });
 });
+
+test("sharing either semester after rollover preserves manual additions and hidden school courses", async ({ page, desktop, backendHandler, schoolHandler }) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Algorithms", { term: "1222", courseNo: "CS7654321", studentIds: [studentId] });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/1222?")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: "1222", CourseNo: "CS5550001", CourseName: "Field lab", Node: "R2" },
+    ] }));
+  });
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+  const hidden = page.getByRole("button", { name: /^Algorithms/ });
+  await hidden.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(hidden).toHaveCount(0);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Field lab");
+  await page.getByRole("button", { name: /Field lab/ }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const manual = page.getByRole("table").getByRole("button", { name: /Field lab/ });
+  await expect(manual).toBeVisible();
+  schoolHandler.respond = fakeTimetable("Next roster", { historical: true, studentIds: [studentId] });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Next roster/ }).first()).toBeVisible();
+  await expect(manual).toHaveCount(0);
+  await desktop.evaluate(({ clipboard }) => {
+    let copied = "";
+    clipboard.writeText = async text => { copied = text; };
+    clipboard.readText = async () => copied;
+  });
+  const terms = [
+    { semester: "1232", courseNos: [courseNo] },
+    { semester: "1222", courseNos: ["CS5550001"] },
+  ];
+  for (const term of terms) {
+    if (term.semester === "1222") {
+      await page.getByRole("button", { name: "Semester 1232" }).click();
+      await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+      await expect(manual).toBeVisible();
+      await expect(hidden).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: "Share class table" }).click();
+    const share = page.getByRole("dialog", { name: "Share class table" });
+    for (const selection of ["all", "1232", "1222"]) {
+      await share.getByRole("combobox").selectOption(selection);
+      await share.getByRole("button", { name: "Copy link" }).click();
+      await expect(share.getByRole("status")).toHaveText("Link copied");
+      const link = await desktop.evaluate(({ clipboard }) => clipboard.readText());
+      expect(decodeTimetableShare(link).terms).toEqual(
+        selection === "all" ? terms : terms.filter(row => row.semester === selection),
+      );
+    }
+    await share.getByRole("button", { name: "Done" }).click();
+  }
+});
+
+test("catalog rejects a third course in one period and permits adjacent or double bookings", async ({ page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Physics", { overlap: true });
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/course-catalog/")) return response.writeHead(404).end();
+    response.writeHead(200).end(JSON.stringify({ courses: [
+      { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab triple", Node: "M2" },
+      { Semester: semester, CourseNo: "CS5550002", CourseName: "Lab double", Node: "M1, M3" },
+    ] }));
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Lab");
+  const triple = page.getByRole("button", { name: /Lab triple/ });
+  await triple.click();
+  await expect(page.getByRole("alertdialog")).toContainText("triple conflicts");
+  await page.getByRole("alertdialog").getByRole("button").click();
+  await expect(triple).toHaveAttribute("aria-pressed", "false");
+  const double = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Lab double/ });
+  await double.click();
+  await expect(double).toHaveAttribute("aria-pressed", "true");
+});
+
+persistedSessionTest("a catalog course keeps its palette fill through an offline relaunch", async ({
+  page, desktop, desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("School course");
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url === `/v4/course-catalog/${semester}?language=en` && request.headers.authorization) {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        // Sorts before the school course and hashes to the same palette slot.
+        courses: [{ Semester: semester, CourseNo: "AC1013711", CourseName: "Calculus",
+          CourseTeacher: "John Wang", CreditPoint: "3", Node: "T3", ClassRoomNo: "IB-202" }],
+        colleges: [], dimensions: [],
+      }));
+    } else response.writeHead(404).end();
+  });
+  await signIn(page);
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add course" });
+  await dialog.getByRole("searchbox").fill("wang");
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await dialog.getByRole("checkbox", { name: "EMI courses" }).check();
+  await expect(dialog.getByText("No matching courses found")).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "false");
+  await dialog.getByRole("button", { name: /Calculus/ }).click();
+  await expect(dialog.getByRole("button", { name: /Calculus/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+  await expect(table.getByRole("button", { name: /Calculus/ }).getByText("John Wang")).toBeVisible();
+  const fill = "rgba(78, 205, 196, 0.4)";
+  await expect(table.getByRole("button", { name: /Calculus/ })).toHaveCSS("background-color", fill);
+  await desktop.close();
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async app => {
+    const next = await app.firstWindow();
+    await openClassTable(next);
+    const restored = next.getByRole("table", { name: "Class table" });
+    await expect(restored.getByRole("button", { name: /School course/ }).first())
+      .toHaveCSS("background-color", "rgba(255, 107, 107, 0.4)");
+    const calculus = restored.getByRole("button", { name: /Calculus/ });
+    await expect(calculus).toContainText("IB-202");
+    await expect(calculus).toHaveCSS("background-color", fill);
+  }, testInfo, desktopOptions);
+});
+
+test("Appearance reassigns every course color only after confirmation and keeps the colors offline", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS1234549", courseName: "Logic", node: "W1", room: "IB-102" },
+  ] });
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  const names = ["Geometry", "Logic"];
+  const custom = "rgb(218, 85, 20)";
+  const colors: string[] = [];
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const tiles = names.map(name => page.getByRole("button", { name: new RegExp("^" + name) }).first());
+    for (const tile of tiles) {
+      await openCourseEditor(tile, "Edit color");
+      const editor = page.getByRole("dialog", { name: "Edit color" });
+      await editor.getByLabel("Custom color").fill("#da5514");
+      await editor.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(tile).toHaveCSS("border-inline-start-color", custom);
+    }
+    const settings = await openSettings(desktop, page, "appearance");
+    const reset = settings.getByRole("button", { name: "Reassign course colors", exact: true });
+    const alert = settings.getByRole("alertdialog", { name: "Reassign course colors?" });
+    await reset.click();
+    await alert.getByRole("button", { name: "Cancel" }).click();
+    await expect(alert).toBeHidden();
+    for (const tile of tiles) await expect(tile).toHaveCSS("border-inline-start-color", custom);
+    await reset.click();
+    await alert.getByRole("button", { name: "Confirm" }).click();
+    for (const tile of tiles) {
+      await expect(tile).not.toHaveCSS("border-inline-start-color", custom);
+      colors.push(await tile.evaluate(el => getComputedStyle(el).borderInlineStartColor));
+    }
+    expect(colors[0]).not.toBe(colors[1]);
+  }, testInfo, options);
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    for (const [i, name] of names.entries()) {
+      await expect(page.getByRole("button", { name: new RegExp("^" + name) }).first())
+        .toHaveCSS("border-inline-start-color", colors[i]);
+    }
+  }, testInfo, options);
+});
+
+test("reassigning a known Moodle course restores its Moodle color offline", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const roster = fakeTimetable("Algorithms", { term: "1142", courseNo: "CS100001" });
+  const moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => request.url?.startsWith("/webservice/")
+    ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect(page.getByText("Graph traversal", { exact: true }).first()).toBeVisible();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^Algorithms/ }).first()).toBeVisible();
+  }, testInfo, options);
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    const settings = await openSettings(desktop, page, "appearance");
+    await settings.getByRole("button", { name: "Reassign course colors" }).click();
+    await settings.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    // Moodle course ID 1 uses the second color in Mac's readable Moodle palette.
+    await expect(page.getByRole("button", { name: /^Algorithms/ }).first())
+      .toHaveCSS("border-inline-start-color", "rgb(94, 150, 207)");
+  }, testInfo, options);
+});
+
+for (const scenario of ["round trip through TigerSync", "stay local with All courses off", "follow remote deletion", "toggle off after upload",
+  "survive a pull while the upload is pending"]) {
+  const enabled = scenario !== "stay local with All courses off";
+  test(`manually added courses ${scenario}`, async ({
+    page, desktop, schoolHandler, backendHandler, desktopOptions,
+  }, testInfo) => {
+    schoolHandler.respond = fakeTimetable("School course");
+    const number = "AC1013711";
+    const key = `client:${semester}:${number}`;
+    const uploads: Record<string, unknown>[] = [];
+    let serverCourses: unknown[] = [];
+    let revision = 1;
+    let rejectAdd = scenario === "survive a pull while the upload is pending";
+    const removes: string[] = [];
+    let revisions = 0;
+    let allCourses = true;
+    backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const reply = (value: unknown) =>
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+      if (path === `/v4/course-catalog/${semester}`) return reply({ courses: [
+        { Semester: semester, CourseNo: number, CourseName: "Calculus", Node: "T3", ClassRoomNo: "IB-202",
+          CourseTeacher: "John Wang", CreditPoint: "3" },
+      ] });
+      if (request.method === "DELETE") {
+        removes.push(new URL(request.url!, "http://localhost").searchParams.get("kind") ?? "");
+        serverCourses = [];
+        revision++;
+        return response.writeHead(204).end();
+      }
+      if (path === "/v4/sync") return reply({ returned_until_revision: revision, has_more: false,
+        changes: [{ entity_type: "course", operation: "delete" }] });
+      if (path === "/v4/sync/full") return reply({ current_revision: revision, courses: serverCourses,
+        course_overrides: [], assignments: [], assignment_overrides: [] });
+      if (path === "/v4/sync/revision") {
+        revisions++;
+        return reply({ revision });
+      }
+      if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (path.endsWith("/preferences")) {
+          allCourses = body.sync_courses;
+          return reply({});
+        }
+        uploads.push(body);
+        if (rejectAdd && body.adds?.[0]?.course_key === key) return response.writeHead(503).end();
+        if (body.adds?.[0]?.course_key === key) serverCourses = body.courses.map((row: object) =>
+          ({ ...row, source: "user_added", enrollment_status: "enrolled" }));
+        return reply({ accepted_keys: [key], adds: [{ course_key: key, applied: true }] });
+      }
+      response.writeHead(404).end();
+    });
+    await signIn(page);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => allCourses).toBe(false);
+      await settings.close();
+    }
+    await page.getByRole("button", { name: "Add course", exact: true }).click();
+    await page.getByRole("searchbox").fill("Calculus");
+    const course = page.getByRole("dialog", { name: "Add course" }).getByRole("button", { name: /Calculus/ });
+    await course.click();
+    await expect(course).toHaveAttribute("aria-pressed", "true");
+    if (scenario === "toggle off after upload") {
+      await expect.poll(() => serverCourses.length).toBe(1);
+      await course.click();
+      await expect(course).toHaveAttribute("aria-pressed", "false");
+      await expect.poll(() => removes).toEqual(["remove"]);
+      await page.keyboard.press("Escape");
+      const before = revisions;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => revisions).toBeGreaterThan(before);
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toHaveCount(0);
+      serverCourses = [{ course_key: key, course_name: "Calculus from phone", schedule_json: { "2": ["3"] } }];
+      revision++;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus from phone/ })).toBeVisible();
+      return;
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+    if (!enabled) {
+      const before = revisions;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => revisions).toBeGreaterThan(before);
+      expect(JSON.stringify(uploads)).not.toContain(number);
+      expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
+      return;
+    }
+    await expect.poll(() => uploads).toContainEqual({
+      courses: [expect.objectContaining({ semester, course_no: number, course_name: "Calculus",
+        schedule_json: { "2": ["3"] }, classroom_map: { "2-3": "IB-202" }, instructors: ["John Wang"], credits: 3 })],
+      adds: [{ course_key: key, age_ms: expect.any(Number) }],
+    });
+    if (rejectAdd) {
+      expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
+      revision++;
+      rejectAdd = false;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect.poll(() => serverCourses.length).toBe(1);
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
+      return;
+    }
+    if (scenario === "follow remote deletion") {
+      serverCourses = [];
+      revision++;
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toHaveCount(0);
+      return;
+    }
+    await desktop.close();
+    await withDesktop(async other => {
+      const next = await other.firstWindow();
+      await signIn(next);
+      await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
+      await expect(next.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("John Wang");
+      await expect(next.getByText("123-2 · 2 courses · 5.5 credits", { exact: true })).toBeVisible();
+    }, testInfo, { ...desktopOptions, profileName: "second-device" });
+  });
+}
+
+for (const enabled of [true, false]) {
+  test(`deleting a current course persists with All courses ${enabled ? "on" : "off"}`, async ({
+    page, desktop, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+      { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "IB-102" },
+    ] });
+    const deletes: string[] = [];
+    let revisions = 0;
+    let allCourses = true;
+    backendHandler.respond = withFakeTigerDuckLogin(async (req, res) => {
+      const url = new URL(req.url!, "http://localhost");
+      const reply = (value: unknown) => res.writeHead(200).end(JSON.stringify(value));
+      if (req.method === "DELETE") {
+        deletes.push(decodeURIComponent(url.pathname) + url.search);
+        return res.writeHead(204).end();
+      }
+      if (url.pathname.endsWith("/preferences")) {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk);
+        allCourses = JSON.parse(Buffer.concat(chunks).toString()).sync_courses;
+      }
+      if (url.pathname.endsWith("/revision")) {
+        revisions++;
+        return reply({ revision: 1 });
+      }
+      if (url.pathname.endsWith("/full")) return reply({ current_revision: 1, courses: [], course_overrides: [],
+        assignments: [], assignment_overrides: [] });
+      return reply({});
+    });
+    await signIn(page);
+    if (!enabled) {
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("switch", { name: "All courses" }).click();
+      await expect.poll(() => allCourses).toBe(false);
+      await settings.close();
+    }
+    const course = page.getByRole("button", { name: /^Geometry/ });
+    await course.first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click({ timeout: 5000 });
+    await expect(course).toHaveCount(0);
+    await page.reload();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
+    const before = revisions;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect.poll(() => revisions).toBeGreaterThan(before);
+    await expect(course).toHaveCount(0);
+    if (enabled) {
+      await expect.poll(() => deletes).toEqual([expect.stringMatching(
+        new RegExp(`^/v4/sync/courses/client:${semester}:${courseNo}\\?age_ms=\\d+&kind=hide$`))]);
+    } else {
+      expect(deletes).toEqual([]);
+      const settings = await signOutInSettings(desktop, page);
+      const alert = settings.getByRole("alertdialog", { name: "Sign out", exact: true });
+      await expect(alert).toHaveAccessibleDescription("Data not synced with TigerSync will be deleted.");
+      await alert.getByRole("button", { name: "Cancel" }).click();
+      await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
+      await expect(course).toHaveCount(0);
+    }
+  });
+}
+
+
+test("deleting a course with a pending ignore preserves other overrides across saves and relaunch", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
+    { courseNo: "CS3456789", courseName: "Logic", node: "T1", room: "IB-102" },
+    { courseNo: "CS4567890", courseName: "Algebra", node: "W1", room: "IB-103" },
+  ] });
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
+    await page.evaluate(async ({ semester, courseNo }) => {
+      const api = window.tigerDuck;
+      await api.saveCourseOverride(semester, "CS3456789", { name: "My Logic", color: "#da5514" });
+      await api.saveCourseOverride(semester, courseNo, { ignoreAssignments: true });
+      await api.deleteCourse(semester, courseNo);
+      await api.saveCourseOverride(semester, "CS4567890", { name: "My Algebra" });
+    }, { semester, courseNo });
+  }, testInfo, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openClassTable(page);
+    await expect(page.getByRole("button", { name: /^My Logic/ })).toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+  }, testInfo, options);
+});
+for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfirmed legacy hide",
+  "ambiguous legacy hide after readd", "acknowledged hide after readd", "pending hide after readd", "local-only hide after readd",
+  "older hide after names sync", "newer hide after names sync", "legacy mixed sync history"]) {
+  test(`older manual course profile preserves ${scenario}`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    schoolHandler.respond = fakeTimetable("School course");
+    const old = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+    const key = `client:${semester}:${courseNo}`;
+    const ageTest = scenario === "old pending add age";
+    const namesFirst = scenario.endsWith("after names sync");
+    const newer = scenario === "newer hide after names sync";
+    const mixedHistory = scenario === "legacy mixed sync history";
+    const restored = scenario === "acknowledged hide after readd";
+    const readded = mixedHistory || namesFirst || ["ambiguous legacy hide after readd", "acknowledged hide after readd", "pending hide after readd",
+      "local-only hide after readd"].includes(scenario);
+    const progress = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/courses.json");
+    const path = desktopProfilePath(testInfo, "feature-cache/personal/timetable/manually-added.json");
+    await mkdir(dirname(path), { recursive: true });
+    const legacyFixture = scenario === "confirmed legacy hide" || scenario === "ambiguous legacy hide after readd";
+    if (legacyFixture) {
+      const fixture = join(__dirname, "fixtures/legacy-course-hide");
+      await mkdir(dirname(progress), { recursive: true });
+      await copyFile(join(fixture, "manually-added.json"), path);
+      await copyFile(join(fixture, "courses.json"), progress);
+    } else {
+      await writeFile(path, JSON.stringify({ lastUpdatedAt: newer ? new Date().toISOString() : old, data: {
+        owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+        terms: ageTest ? { [semester]: ["AC1013711", "AC1013712"].map(number =>
+          ({ courseNo: number, schoolName: number, meetings: [] })) } : {},
+        hidden: { [semester]: { [courseNo]: { kind: "hide",
+          pendingAt: scenario === "pending hide after readd" ? old : undefined,
+          acknowledged: restored ? true : scenario === "local-only hide after readd" ? false : undefined } } },
+      } }));
+    }
+    if (readded && !legacyFixture) {
+      await mkdir(dirname(progress), { recursive: true });
+      const data = {
+        owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+        revision: namesFirst ? undefined : 1, courseIgnoresRead: true, manualDeletesReconciled: true,
+        synced: mixedHistory ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
+        terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
+      };
+      await writeFile(progress, JSON.stringify({ lastUpdatedAt: new Date(Date.parse(old) + 1000).toISOString(), data }));
+    }
+    if (namesFirst) {
+      await writeFile(desktopProfilePath(testInfo, "feature-cache/personal/tigersync/preferences.json"),
+        JSON.stringify({ lastUpdatedAt: old, data: { owner: createHash("sha256").update(fakeStudentId).digest("hex"),
+          value: { cloud_sync_enabled: true, sync_courses: false, sync_course_names: true,
+            sync_course_colors: false, sync_assignments: false }, reenabled: [] } }));
+    }
+    const ages: number[] = [];
+    let pulls = 0;
+    backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const reply = (body: unknown) => response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify(body));
+      if (path.startsWith("/v4/course-catalog/")) return reply({ courses: [
+        { Semester: semester, CourseNo: "CS5550001", CourseName: "Lab", Node: "M2" },
+      ] });
+      if (path === "/v4/sync/full") {
+        pulls++;
+        return reply({ current_revision: readded ? 2 : 1, courses: readded
+          ? [{ course_key: key, course_name: "School course", schedule_json: { "1": ["1"] } }] : [], course_overrides: [],
+          course_tombstones: scenario === "unconfirmed legacy hide" || readded ? [] : [{ course_key: key, kind: "hide" }],
+          assignments: [], assignment_overrides: [] });
+      }
+      if (path === "/v4/sync") return reply({ returned_until_revision: 2, has_more: false,
+        changes: [{ entity_type: "course", operation: "upsert" }] });
+      if (path === "/v4/sync/revision") return reply({ revision: readded ? 2 : 1 });
+      if (path === "/v4/sync/courses/upload") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const { adds = [] } = JSON.parse(Buffer.concat(chunks).toString());
+        for (const add of adds) ages.push(add.age_ms);
+        return reply({ adds: adds.map((add: { course_key: string }) => ({ ...add, applied: true })) });
+      }
+      return response.writeHead(404).end();
+    });
+    await withDesktop(async app => {
+      const page = await app.firstWindow();
+      await signIn(page);
+      await expect.poll(() => pulls).toBeGreaterThan(0);
+      if (namesFirst) {
+        await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.synced)
+          .toContain("sync_course_names");
+        await page.evaluate(async ({ semester, editManual }) => {
+          const api = window.tigerDuck;
+          if (editManual) {
+            await api.getCourseCatalog(semester);
+            await api.setCatalogCourseAdded(semester, "CS5550001", true);
+            await api.setCatalogCourseAdded(semester, "CS5550001", false);
+          }
+          await api.setTigerSyncPreferences({ sync_courses: true });
+        }, { semester, editManual: !newer });
+        await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.terms[semester].courses)
+          .toHaveLength(1);
+      }
+      if (ageTest) {
+        await expect.poll(() => ages.length).toBe(2);
+        expect(Math.min(...ages)).toBeGreaterThanOrEqual(24 * 60 * 60_000);
+      } else {
+        if (scenario === "confirmed legacy hide") {
+          await expect.poll(async () => JSON.parse(await readFile(path, "utf8")).data.hidden[semester][courseNo])
+            .toEqual({ kind: "hide", acknowledged: true });
+        }
+        if (readded) {
+          await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.revision).toBe(2);
+          const course = page.getByRole("table").getByRole("button", { name: /School course/ }).first();
+          if (restored) await expect(course).toBeVisible();
+          else await expect(course).toBeHidden();
+        }
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData()))
+          .toBe(scenario !== "confirmed legacy hide" && !restored);
+      }
+    }, testInfo, desktopOptions);
+  });
+}

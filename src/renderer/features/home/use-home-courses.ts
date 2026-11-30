@@ -1,3 +1,5 @@
+import { useClassroomDisplay } from "../timetable/classroom-display";
+import { useCourseDisplayName } from "../timetable/course-display-name";
 import { useEffect, useState } from "react";
 import type { CalendarEvent } from "../../../shared/calendar";
 import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
@@ -23,6 +25,8 @@ export interface HomeCourses {
 export function useHomeCourses(): HomeCourses {
   const { locale } = useLocalization();
   const language = courseLanguage(locale);
+  const displayRoom = useClassroomDisplay();
+  const displayName = useCourseDisplayName(language);
   const [timetable, setTimetable] = useState<Timetable>();
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const changes = useCourseChanges();
@@ -78,7 +82,10 @@ export function useHomeCourses(): HomeCourses {
         const course = timetable.courses.find((candidate) => candidate.courseNo === slot.courseNo);
         return {
           ...slot,
-          name: override?.names[language]?.value ?? course?.schoolName ?? slot.courseNo,
+          room: displayRoom(slot.room),
+          changedLocation: slot.changedLocation?.kind === "room"
+            ? { ...slot.changedLocation, room: displayRoom(slot.changedLocation.room) } : slot.changedLocation,
+          name: displayName(course?.schoolName ?? slot.courseNo, override),
           color: override?.color?.value ?? undefined,
         };
       });

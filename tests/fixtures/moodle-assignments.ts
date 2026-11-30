@@ -13,10 +13,12 @@ export function fakeAssignmentSchool({
   selectionTerm = "1142",
   enrollmentTerm = "1142",
   networkCourseTerm = "",
+  networkCourseNo = "CS200001",
   rosterCourse = "CS200001",
   webserviceToken = "fixture-webservice-token",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
+  extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
   const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
@@ -50,8 +52,8 @@ export function fakeAssignmentSchool({
         return json([
           course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
-          course(3, `${networksEnrollmentTerm}CS200001`, `${networksEnrollmentTerm} CS200001 Networks`, 1_755_000_000),
-          course(4, "1132CS200001", "1132 CS200001 Previous Networks", 1_740_000_000),
+          course(3, `${networksEnrollmentTerm}${networkCourseNo}`, `${networksEnrollmentTerm} ${networkCourseNo} Networks`, 1_755_000_000),
+          course(4, `1132${networkCourseNo}`, `1132 ${networkCourseNo} Previous Networks`, 1_740_000_000),
           course(5, "1141CS300001", "1141 CS300001 History"),
         ]);
       case "mod_assign_get_assignments": {
@@ -62,7 +64,7 @@ export function fakeAssignmentSchool({
             assignment(12, "Read-only instructions", 0, 1),
           ]],
           [2, [assignment(21, "Old algorithms homework")]],
-          [3, [assignment(31, reportTitle, reportDueAt)]],
+          [3, [assignment(31, reportTitle, reportDueAt), ...extraNetworkAssignments]],
           [4, [assignment(41, "Old networks homework")]],
           [5, [assignment(51, "Old history homework")]],
         ]);

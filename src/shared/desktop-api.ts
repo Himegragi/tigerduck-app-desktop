@@ -1,3 +1,5 @@
+import type { SharedTimetable } from "./timetable-share";
+import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
@@ -6,11 +8,11 @@ import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBullet
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
-import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
+import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
-import type { CachedTimetable, TimetableRefresh } from "./timetable";
+import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
 import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
@@ -33,6 +35,8 @@ export const IPC_CHANNELS = {
   resetBackendEndpoint: "app:reset-backend-endpoint",
   confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
   openTigerDuckWebsite: "app:open-website",
+  copyTimetableShareLink: "timetable:copy-share-link",
+  copyCourseDetail: "timetable:copy-course-detail",
   openAboutLink: "app:open-about-link",
   setScreenCaptureProtected: "app:set-screen-capture-protected",
   getTlsPinPrompt: "tls-pins:get-prompt",
@@ -69,11 +73,28 @@ export const IPC_CHANNELS = {
   getSyncStatus: "sync-status:get",
   syncStatusChanged: "sync-status:changed",
   coursesSynced: "tigersync:courses-synced",
+  getCourseCatalog: "timetable:catalog",
+  deleteCourse: "timetable:delete-course",
+  setCatalogCourseAdded: "timetable:set-course-added",
+  timetableShareTerms: "timetable:share-terms",
+  timetableSemesters: "timetable:semesters",
+  historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  hasMoodleCourse: "timetable:has-moodle-course",
+  openMoodleCourse: "timetable:open-moodle-course",
+  getCourseSyllabus: "timetable:syllabus",
+  openCourseWebsite: "timetable:open-website",
+  getImportedTimetables: "timetable:imported",
+  takeTimetableLink: "timetable:take-link",
+  timetableLinkAvailable: "timetable:link-available",
+  importTimetable: "timetable:import",
+  renameImportedTimetable: "timetable:rename-imported",
+  deleteImportedTimetable: "timetable:delete-imported",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
   getCourseOverrides: "timetable:course-overrides",
+  reassignCourseColors: "timetable:reassign-course-colors",
   saveCourseOverride: "timetable:save-course-override",
   getAssignmentPersonalMarks: "assignments:get-personal-marks",
   setAssignmentPersonalMark: "assignments:set-personal-mark",
@@ -110,9 +131,9 @@ export interface DesktopApi {
   getLicenses(): Promise<LicenseCatalog>;
   /** Opens the website of the listed package `identity`. */
   openLicenseWebsite(identity: string): Promise<void>;
-  getDeviceSettings(): Promise<DeviceSettings>;
-  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
-  onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
+  getDeviceSettings(): Promise<DeviceSettingsSnapshot>;
+  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettingsSnapshot>;
+  onDeviceSettingsChanged(listener: (settings: DeviceSettingsSnapshot) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;
@@ -123,6 +144,8 @@ export interface DesktopApi {
   /** Signs out if needed, then applies the change the last save or reset asked about. */
   confirmBackendEndpointChange(): Promise<BackendEndpointSaveResult>;
   openTigerDuckWebsite(): Promise<void>;
+  copyTimetableShareLink(link: string): Promise<void>;
+  copyCourseDetail(value: string): Promise<void>;
   openAboutLink(link: AboutLink): Promise<void>;
   setScreenCaptureProtected(isProtected: boolean): Promise<void>;
   getTlsPinPrompt(): Promise<TlsPinPrompt | null>;
@@ -156,11 +179,28 @@ export interface DesktopApi {
    * the Mac app, it answers yes or no, never which data.
    */
   deletesUnsyncedData(): Promise<boolean>;
+  getCourseCatalog(semester: string): Promise<CatalogCourse[]>;
+  deleteCourse(semester: string, courseNo: string): Promise<void>;
+  setCatalogCourseAdded(semester: string, courseNo: string, added: boolean): Promise<CachedTimetable | CatalogConflict>;
+  timetableShareTerms(): Promise<SharedTimetable["terms"]>;
+  timetableSemesters(): Promise<string[]>;
+  historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
+  openMoodleCourse(semester: string, courseNo: string): Promise<void>;
+  getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
+  openCourseWebsite(url: string): Promise<void>;
+  getImportedTimetables(): Promise<ImportedTimetable[]>;
+  takeTimetableLink(): Promise<string | undefined>;
+  onTimetableLinkAvailable(listener: () => void): () => void;
+  importTimetable(code: string, nickname: string, replaceId?: string): Promise<ImportedTimetable>;
+  renameImportedTimetable(id: string, nickname: string): Promise<string>;
+  deleteImportedTimetable(id: string): Promise<void>;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;
   getCourseOverrides(): Promise<CourseOverrides>;
+  reassignCourseColors(): Promise<void>;
   saveCourseOverride(semester: string, courseNo: string, edit: CourseOverrideEdit): Promise<CourseOverride>;
   getAssignmentPersonalMarks(): Promise<AssignmentPersonalMarks>;
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;

@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
-import type { DeviceSettings } from "../shared/device-settings";
+import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "../shared/device-settings";
 
-let current: DeviceSettings | undefined;
+let current: DeviceSettingsSnapshot | undefined;
 let started = false;
 const listeners = new Set<() => void>();
 
-function update(settings: DeviceSettings) {
+function update(settings: DeviceSettingsSnapshot) {
+  if (current && settings.revision <= current.revision) return;
   current = settings;
   listeners.forEach((listener) => listener());
 }
@@ -14,13 +15,16 @@ function subscribe(listener: () => void) {
   if (!started) {
     started = true;
     window.tigerDuck.onDeviceSettingsChanged(update);
-    // A reply that arrives after a change event was read after that change, so it is never older.
     void window.tigerDuck.getDeviceSettings().then(update, () => {});
   }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
   };
+}
+
+export async function setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]) {
+  update(await window.tigerDuck.setDeviceSetting(key, value));
 }
 
 /** This computer's settings, kept current across windows. Undefined until first read. */

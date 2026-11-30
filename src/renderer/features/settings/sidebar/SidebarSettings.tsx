@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, CircleMinus, CirclePlus, LayoutGrid, Pin, type LucideIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import type { TranslationKey } from "../../../../shared/localization.mjs";
-import { useDeviceSettings } from "../../../device-settings";
+import { setDeviceSetting, useDeviceSettings } from "../../../device-settings";
 import { featureById, features, isFeatureId, pinnedFeatureIds, type FeatureId } from "../../../feature-registry";
 import { useMessages } from "../../../localization";
 import "./sidebar-settings.css";
@@ -27,7 +27,7 @@ let saving: Promise<unknown> = Promise.resolve();
 function changeSidebar(edit: SidebarEdit) {
   const change = saving.then(async () => {
     const { sidebarFeatures } = await window.tigerDuck.getDeviceSettings();
-    await window.tigerDuck.setDeviceSetting("sidebarFeatures", edit(sidebarFeatures));
+    await setDeviceSetting("sidebarFeatures", edit(sidebarFeatures));
   });
   saving = change.catch(() => {});
   return change;

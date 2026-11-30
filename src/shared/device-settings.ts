@@ -4,6 +4,9 @@
 export const colorThemes = ["system", "light", "dark"] as const;
 export type ColorTheme = (typeof colorThemes)[number];
 
+export const classroomDisplayModes = ["original", "pinyin", "translated"] as const;
+export type ClassroomDisplayMode = (typeof classroomDisplayModes)[number];
+
 export const accentStyles = ["linear", "radial", "angular", "mesh"] as const;
 export type AccentStyle = (typeof accentStyles)[number];
 
@@ -33,8 +36,14 @@ export const accentStopLimit = 5;
 export interface DeviceSettings {
   /** The app's appearance in every window. Mac: `appAppearance`. */
   colorTheme: ColorTheme;
+  useEnglishCourseAbbreviation: boolean;
+  useEnglishClassroomAbbreviation: boolean;
+  classroomMandarinDisplay: ClassroomDisplayMode;
   /** Home assignment due times as full date and time instead of a countdown. Mac: `showAbsoluteAssignmentTime`. */
   showAbsoluteAssignmentTime: boolean;
+  showClassroomInClassTable: boolean;
+  outlineRequiredCourses: boolean;
+  alwaysShowAllPeriods: boolean;
   /** The accent of every window. Mac: `accentColorHex` with `accentGradient`. */
   accent: Accent;
   /**
@@ -55,6 +64,11 @@ export interface DeviceSettings {
   cloudSyncEnabled: boolean;
 }
 
+/** Main-process commit order for snapshots delivered by IPC replies and broadcasts. */
+export interface DeviceSettingsSnapshot extends DeviceSettings {
+  revision: number;
+}
+
 export type DeviceSettingKey = keyof DeviceSettings;
 
 /** The Mac app's default sidebar without Scores, which the desktop app does not have yet. */
@@ -62,7 +76,13 @@ export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", 
 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",
+  useEnglishCourseAbbreviation: true,
+  useEnglishClassroomAbbreviation: true,
+  classroomMandarinDisplay: "original",
   showAbsoluteAssignmentTime: false,
+  showClassroomInClassTable: true,
+  outlineRequiredCourses: false,
+  alwaysShowAllPeriods: false,
   accent: { stops: ["#007AFF"], style: "linear", direction: "topLeftToBottomRight" },
   accentGradientOnWidgets: false,
   sidebarFeatures: [...defaultSidebarFeatures],
@@ -83,7 +103,13 @@ function isAccent(value: unknown): value is Accent {
 export const deviceSettingValidators: { [Key in DeviceSettingKey]: (value: unknown) => value is DeviceSettings[Key] } = {
   colorTheme: (value): value is ColorTheme => colorThemes.includes(value as ColorTheme),
   showAbsoluteAssignmentTime: (value): value is boolean => typeof value === "boolean",
+  showClassroomInClassTable: (value): value is boolean => typeof value === "boolean",
+  outlineRequiredCourses: (value): value is boolean => typeof value === "boolean",
+  alwaysShowAllPeriods: (value): value is boolean => typeof value === "boolean",
   accent: isAccent,
+  useEnglishCourseAbbreviation: (value): value is boolean => typeof value === "boolean",
+  useEnglishClassroomAbbreviation: (value): value is boolean => typeof value === "boolean",
+  classroomMandarinDisplay: (value): value is ClassroomDisplayMode => classroomDisplayModes.includes(value as ClassroomDisplayMode),
   accentGradientOnWidgets: (value): value is boolean => typeof value === "boolean",
   sidebarFeatures: (value): value is string[] =>
     Array.isArray(value) && value.every((id) => typeof id === "string") && new Set(value).size === value.length,

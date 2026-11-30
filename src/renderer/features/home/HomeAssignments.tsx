@@ -2,7 +2,7 @@ import { CheckCircle2, Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
 import type { Assignment, AssignmentRefresh, AssignmentSnapshot } from "../../../shared/assignments";
-import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
+import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useDeviceSettings } from "../../device-settings";
@@ -208,8 +208,8 @@ export function HomeAssignments() {
   const { key: emptyKey, Icon: EmptyIcon } = emptyStates[filter];
 
   function courseLine({ courseNo, courseName }: Assignment) {
-    const name = (typeof semester === "string" && courseOverrides?.[courseOverrideKey(semester, courseNo)]
-      ?.names[language]?.value) || courseName;
+    const override = typeof semester === "string" ? courseOverrides?.[courseOverrideKey(semester, courseNo)] : undefined;
+    const name = customCourseName(override, language) ?? courseName;
     return !courseNo || !name || name === courseNo ? name : `${name} • ${courseNo}`;
   }
 

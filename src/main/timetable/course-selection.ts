@@ -1,5 +1,6 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import { isWeekday, type ClassMeeting, type TimetableCourse } from "../../shared/timetable";
+import { isWeekday, type ClassMeeting, type CourseEnrollment, type TimetableCourse } from "../../shared/timetable";
+import { syllabusWebsite, type CourseSyllabus } from "../../shared/course-syllabus";
 import { schoolFetch } from "../school/school-fetch";
 import { courseRosterPath, SchoolRequestError, type SchoolHttp } from "../school/school-http";
 
@@ -8,7 +9,7 @@ export const courseNumberPattern = /^(?:3[A-Z]{2}|[A-Z]{2}|3[A-Z])[A-Z0-9]{6,7}$
 
 type Node = DefaultTreeAdapterTypes.Node;
 
-function textContent(node: Node): string {
+export function textContent(node: Node): string {
   if ("value" in node) return node.value;
   return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
 }
@@ -46,16 +47,41 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export class CourseQuery {
   constructor(private readonly testOrigin?: string) {}
 
-  async openSemester() {
+  async syllabus(semester: string, courseNo: string, language: "zh" | "en"): Promise<CourseSyllabus | undefined> {
+    const params = new URLSearchParams({ semester, course_no: courseNo, language });
+    const [row] = await this.request(`/querycourse/api/coursedetials?${params}`);
+    if (!isRecord(row)) return undefined;
+    const text = (key: string) => typeof row[key] === "number" ? String(row[key]) : schoolText(row[key]);
+    const methods = [1, 2, 3, 4].map(index => {
+      const percent = Number(text(`Instruction_${index}`).replace(/[%％]$/, ""));
+      return Number.isFinite(percent) && percent > 0 ? percent : 0;
+    });
+    const syllabus = {
+      grading: text("CourseGrading"), outline: text("CourseObject"), content: text("CourseContent"),
+      references: [text("CourseTextbook"), text("CourseRefbook")].filter(Boolean).join("\n\n"),
+      notes: text("CourseNote"), objectives: text("CoreAbility"),
+      website: syllabusWebsite(text("CourseURL")), other: text("Instruction_other"),
+    };
+    return Object.values(syllabus).some(Boolean) || methods.some(Boolean) ? { ...syllabus, methods } : undefined;
+  }
+
+  async semesters() {
     const entries = await this.request("/QueryCourse/api/semestersinfo");
-    for (const entry of entries) {
-      if (isRecord(entry) && entry.LoginEnable === true && isSemester(entry.Semester)) {
-        return entry.Semester;
-      }
-    }
+    return entries.flatMap((entry) => isRecord(entry) && isSemester(entry.Semester)
+      ? [{ semester: entry.Semester, open: entry.LoginEnable === true }] : []);
+  }
+
+  async openSemester() {
+    return (await this.semesters()).find((entry) => entry.open)?.semester;
   }
 
   async lookup(semester: string, courseNo: string, language: "zh" | "en"): Promise<TimetableCourse> {
+    const course = await this.findCourse(semester, courseNo, language);
+    if (!course) throw new Error("Missing QueryCourse row for selected course");
+    return course;
+  }
+
+  async findCourse(semester: string, courseNo: string, language: "zh" | "en") {
     const rows = await this.request("/QueryCourse/api//courses", {
       Semester: semester,
       CourseNo: courseNo,
@@ -73,28 +99,7 @@ export class CourseQuery {
       OnlyIntensive: 0,
       Language: language,
     });
-    const meetings = new Map<string, ClassMeeting>();
-    let schoolName: string | undefined;
-    for (const row of rows) {
-      if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
-      if (typeof row.CourseName !== "string" || !row.CourseName.trim() ||
-          (row.Node != null && typeof row.Node !== "string") ||
-          (row.ClassRoomNo != null && typeof row.ClassRoomNo !== "string")) {
-        throw new Error("Invalid QueryCourse row");
-      }
-      schoolName ??= row.CourseName.trim();
-      const room = row.ClassRoomNo?.trim() ?? "";
-      for (const node of (row.Node ?? "").split(",")) {
-        const [code, ...periodCharacters] = node.trim();
-        const weekday = code === "X" ? "S" : code;
-        if (!isWeekday(weekday) || !periodCharacters.length) continue;
-        const period = periodCharacters.join("");
-        const key = `${weekday}-${period}`;
-        if (room || !meetings.has(key)) meetings.set(key, { weekday, period, room });
-      }
-    }
-    if (!schoolName) throw new Error("Missing QueryCourse row for selected course");
-    return { courseNo, schoolName, meetings: [...meetings.values()] };
+    return courseFromRows(rows, semester, courseNo);
   }
 
   private async request(path: string, body?: Record<string, string | number>): Promise<unknown[]> {
@@ -114,4 +119,50 @@ export class CourseQuery {
 
 export function isSemester(value: unknown): value is string {
   return typeof value === "string" && /^\d{1,3} *[12Hh]$/.test(value);
+}
+
+export function courseFromRows(rows: unknown[], semester: string, courseNo: string) {
+  const meetings = new Map<string, ClassMeeting>();
+  let schoolName: string | undefined;
+  let instructor: string | undefined;
+  let enrollment: CourseEnrollment | undefined;
+  for (const row of rows) {
+    if (!isRecord(row) || row.CourseNo !== courseNo || row.Semester !== semester) continue;
+    if (typeof row.CourseName !== "string" || !row.CourseName.trim() ||
+        (row.Node != null && typeof row.Node !== "string") ||
+        (row.ClassRoomNo != null && typeof row.ClassRoomNo !== "string")) {
+      throw new Error("Invalid QueryCourse row");
+    }
+    schoolName ??= row.CourseName.trim();
+    instructor ??= schoolText(row.CourseTeacher);
+    enrollment ??= {
+      dimension: "", allYear: "", requireOption: "",
+      credits: schoolNumber(row.CreditPoint),
+      enrolledCount: schoolNumber(row.ChooseStudent),
+      maxCount: schoolNumber(row.Restrict2),
+    };
+    enrollment.dimension ||= schoolText(row.Dimension);
+    enrollment.allYear ||= schoolText(row.AllYear);
+    enrollment.requireOption ||= schoolText(row.RequireOption);
+    const room = row.ClassRoomNo?.trim() ?? "";
+    for (const node of (row.Node ?? "").split(",")) {
+      const [code, ...periodCharacters] = node.trim();
+      const weekday = code === "X" ? "S" : code;
+      if (!isWeekday(weekday) || !periodCharacters.length) continue;
+      const period = periodCharacters.join("");
+      const key = `${weekday}-${period}`;
+      if (room || !meetings.has(key)) meetings.set(key, { weekday, period, room });
+    }
+  }
+  if (!schoolName) return undefined;
+  return { courseNo, schoolName, instructor, meetings: [...meetings.values()], enrollment };
+}
+
+function schoolText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function schoolNumber(value: unknown) {
+  const number = typeof value === "number" ? value : Number(schoolText(value));
+  return Number.isFinite(number) ? number : 0;
 }

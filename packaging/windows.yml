@@ -19,6 +19,7 @@ win:
         - x64
         - arm64
 nsis:
+  include: packaging/timetable-protocol.nsh
   artifactName: ${productName}-Setup-${version}-${arch}.${ext}
   buildUniversalInstaller: false
   perMachine: false

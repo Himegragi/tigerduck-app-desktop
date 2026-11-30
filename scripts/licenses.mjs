@@ -146,6 +146,10 @@ export async function generateLicenses() {
   const packages = await Promise.all([
     ...shipped.map(packageEntry),
     packageEntry(runtime),
+    packageEntry({
+      identity: "name-abbr", dir: "name-abbr", name: "name-abbr", license: "MIT",
+      url: "https://github.com/tigerduck-app/name-abbr", firstParty: true,
+    }),
     packageEntry({ ...translations, firstParty: true }),
   ]);
   packages.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })

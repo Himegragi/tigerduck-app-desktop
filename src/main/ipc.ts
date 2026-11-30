@@ -1,4 +1,4 @@
-import { app, net, shell } from "electron";
+import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
@@ -9,8 +9,8 @@ import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
-import { tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
-import type { TimetableRefresh } from "../shared/timetable";
+import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
+import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
@@ -23,7 +23,7 @@ import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bull
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
-import { TeachingTerms } from "./calendar/teaching-terms";
+import { semesterCode, TeachingTerms } from "./calendar/teaching-terms";
 import type { DesktopWindows } from "./desktop-windows";
 import type { DeviceSettingsStore } from "./device-settings";
 import { BackendEndpointChange } from "./endpoint-change";
@@ -39,10 +39,14 @@ import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
 import { CourseChangesFeed } from "./timetable/course-changes";
+import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
-import { courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
+import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
+import { syllabusWebsite } from "../shared/course-syllabus";
+import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
-import { isOwnedTimetable } from "./timetable/timetable-cache";
+import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -88,13 +92,19 @@ export function registerDesktopIpc(
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
   const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
+  const imports = new ImportedTimetables(school, endpoints.school,
+    personalCaches.register("timetable/imported.json", isSavedImports));
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
-  const timetable = new SchoolTimetable(school, timetableCache, cacheDirectory, endpoints.school, teachingTerms);
+  const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
+  const timetable = new SchoolTimetable(school, timetableCache,
+    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school, teachingTerms);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const syncClient = new TigerSyncClient(backend, backendHttp);
+  const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
+    syncClient, () => school.getSession());
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
-  const courseSync = new CourseSync(syncClient, timetable, courseOverrides,
+  const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
   const assignmentCaches = new Map<string, LocalCache<SavedAssignments>>();
   const assignments = new Assignments((studentId) => {
@@ -120,7 +130,7 @@ export function registerDesktopIpc(
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, assignmentMarkSync);
+    assignmentPersonalMarks, manualCourses, assignmentMarkSync);
   registerSignOutCheckIpc(windows, signOutCheck);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
@@ -257,6 +267,19 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.openTigerDuckWebsite, (args) => {
     if (args.length !== 0) throw new Error("Invalid website request");
     return shell.openExternal(tigerDuckWebsite);
+  });
+  windows.handle(IPC_CHANNELS.copyCourseDetail, (args) => {
+    const [value] = args;
+    if (args.length !== 1 || typeof value !== "string" || !value.trim()) throw new Error("Invalid course detail");
+    return clipboard.writeText(value);
+  });
+  windows.handle(IPC_CHANNELS.copyTimetableShareLink, (args) => {
+    const [link] = args;
+    if (args.length !== 1 || typeof link !== "string" || link.length > 32768 ||
+        !/^https:\/\/share\.tigerduck\.app\/CLASSTABLE\/1[0-9A-Z]+$/.test(link)) {
+      throw new Error("Invalid timetable share link");
+    }
+    return clipboard.writeText(link);
   });
   windows.handle(IPC_CHANNELS.openAboutLink, (args) => {
     if (args.length !== 1 || !isAboutLink(args[0])) throw new Error("Invalid about link request");
@@ -564,6 +587,36 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid sync status request");
     return readSyncStatus();
   });
+  windows.handle(IPC_CHANNELS.timetableShareTerms, (args) => {
+    const session = school.getSession();
+    if (args.length || !session) throw new Error("Invalid share terms request");
+    return courseSync.shareTerms(session, () => school.getSession() === session);
+  });
+  windows.handle(IPC_CHANNELS.timetableSemesters, (args) => {
+    if (args.length !== 0) throw new Error("Invalid semester catalog request");
+    return timetable.semesters();
+  });
+  async function withCourseColors(session: SchoolSession, snapshot: CachedTimetable) {
+    const isCurrent = () => school.getSession() === session;
+    if (!isCurrent()) return undefined;
+    try {
+      const overrides = await courseOverrides.read();
+      if (!isCurrent()) return undefined;
+      return await colorTimetable(snapshot, accountCacheKey(session.studentId), isCurrent, colorCache, overrides);
+    } catch {
+      // Keep the timetable available if personal colors cannot be read. Retry on the next load.
+      return isCurrent() ? snapshot : undefined;
+    }
+  }
+  windows.handle(IPC_CHANNELS.historicalTimetable, async (args) => {
+    if (args.length !== 1 || !isSemester(args[0])) throw new Error("Invalid historical semester");
+    const session = school.getSession();
+    const result = await timetable.historical(args[0], courseLanguage(localization.getCurrent().locale));
+    if (!session || result.status !== "updated") return result;
+    const included = await manualCourses.include(session, result.snapshot);
+    const snapshot = included && await withCourseColors(session, included);
+    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
+  });
   windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (!school.getSession()) return refreshTimetable();
@@ -578,10 +631,12 @@ export function registerDesktopIpc(
     const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
-    const cached = session && result.status === "updated" ? await courseSync.readTimetable(session, () => school.getSession() === session) : undefined;
+    const cached = session && result.status === "updated" ? await readOwnTimetable(session) : undefined;
     if (school.getSession() !== session) return { status: "unavailable" } as const;
     void tigerSync.request();
-    return cached ? { status: "updated", snapshot: cached } as const : result;
+    if (!session || result.status !== "updated") return result;
+    const snapshot = await withCourseColors(session, cached ?? result.snapshot);
+    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
   }
   windows.handle(IPC_CHANNELS.getCachedCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
@@ -591,16 +646,146 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
   });
+  async function moodleCourseId(args: unknown[]) {
+    const [semester, courseNo] = args;
+    if (args.length !== 2 || !isSemester(semester) || typeof courseNo !== "string" || !courseNumberPattern.test(courseNo)) {
+      throw new Error("Invalid Moodle course request");
+    }
+    const session = school.getSession();
+    if (!session) return;
+    const ids = await assignments.courseIds(session);
+    if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
+  }
+  windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
+  windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {
+    const id = await moodleCourseId(args);
+    if (!id) throw new Error("Moodle course unavailable");
+    const url = new URL("/course/view.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("id", String(id));
+    await shell.openExternal(url.href);
+  });
+  const courseQuery = new CourseQuery(endpoints.school);
+  windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
+    if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
+      throw new Error("Invalid course syllabus request");
+    }
+    return courseQuery.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+  });
+  windows.handle(IPC_CHANNELS.openCourseWebsite, ([href]) => {
+    const url = syllabusWebsite(href);
+    if (!url) throw new Error("Invalid course website");
+    return shell.openExternal(url);
+  });
+  windows.handle(IPC_CHANNELS.getImportedTimetables, (args) => {
+    if (args.length) throw new Error("Invalid imported class tables request");
+    return imports.read();
+  });
+  windows.handle(IPC_CHANNELS.importTimetable, (args) => {
+    const [code, nickname, replaceId] = args;
+    if (args.length > 3 || (replaceId !== undefined && typeof replaceId !== "string") || typeof code !== "string" || code.length > 32768 ||
+        typeof nickname !== "string" || !nickname.trim()) throw new Error("Invalid class table import");
+    return imports.save(code, nickname.trim(), courseLanguage(localization.getCurrent().locale), replaceId);
+  });
+  windows.handle(IPC_CHANNELS.deleteImportedTimetable, (args) => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
+    return imports.delete(id);
+  });
+  windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
+    const [id, nickname] = args;
+    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string" || !nickname.trim())
+      throw new Error("Invalid imported classmate nickname");
+    return imports.rename(id, nickname.trim());
+  });
+  async function readOwnTimetable(session: SchoolSession) {
+    const snapshot = await courseSync.readTimetable(session, () => school.getSession() === session);
+    return manualCourses.include(session, snapshot);
+  }
+  async function catalogBase(session: SchoolSession, semester: string) {
+    const current = await courseSync.readTimetable(session, () => school.getSession() === session);
+    if (!current || school.getSession() !== session) return;
+    if (current.data.semester === semester) return { snapshot: current, historical: false };
+    const historical = timetable.historicalSnapshot(session, semester);
+    if (historical) return { snapshot: historical, historical: true };
+  }
+  windows.handle(IPC_CHANNELS.getCourseCatalog, async ([semester]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || !await catalogBase(session, semester)) throw new Error("Invalid catalog term");
+    return manualCourses.searchCatalog(session, semester, courseLanguage(localization.getCurrent().locale));
+  });
+  windows.handle(IPC_CHANNELS.deleteCourse, async ([semester, number]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
+      throw new Error("Invalid course deletion");
+    }
+    const schoolTable = await timetable.readCached();
+    const current = await readOwnTimetable(session);
+    if (schoolTable?.data.semester !== semester || current?.data.semester !== semester || !current.data.courses.some(course => course.courseNo === number)) {
+      throw new Error("Course is not on the current timetable");
+    }
+    const isCurrent = () => school.getSession() === session;
+    const preferences = await syncSettings.read(session.studentId, isCurrent);
+    const sync = syncEnabled(preferences.value, "sync_courses");
+    const listedBySchool = schoolTable.data.courses.some(course => course.courseNo === number);
+    await courseOverrides.update(session, isCurrent, courses => {
+      const course = courses[courseOverrideKey(semester, number)];
+      if (course) {
+        delete course.ignoreAssignments;
+        delete course.ignoreAssignmentsPendingAt;
+      }
+    });
+    await manualCourses.hide(session, semester, number, listedBySchool, sync);
+    if (!isCurrent()) throw new Error("School session changed");
+    windows.broadcast(IPC_CHANNELS.coursesSynced);
+    if (sync) void tigerSync.request();
+  });
+  windows.handle(IPC_CHANNELS.setCatalogCourseAdded, async ([semester, number, added]) => {
+    const session = school.getSession();
+    if (!session || !isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number) ||
+        typeof added !== "boolean") throw new Error("Invalid catalog addition");
+    const preferences = await syncSettings.read(session.studentId, () => school.getSession() === session);
+    const sync = syncEnabled(preferences.value, "sync_courses");
+    const base = await catalogBase(session, semester);
+    if (!base || (base.historical && !added)) throw new Error("Invalid catalog term");
+    const conflict = await manualCourses.setAdded(session, semester, number, added, sync, base.snapshot.data.courses);
+    if (conflict) return conflict;
+    if (sync) void tigerSync.request();
+    const snapshot = await manualCourses.include(session, base.snapshot);
+    if (!snapshot || snapshot.data.semester !== semester) throw new Error("Timetable changed");
+    const colored = await withCourseColors(session, snapshot);
+    if (!colored) throw new Error("Timetable changed");
+    return colored;
+  });
   windows.handle(IPC_CHANNELS.getCachedTimetable, async (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable cache request");
     const session = school.getSession();
     if (!session) return undefined;
-    const result = await courseSync.readTimetable(session, () => school.getSession() === session);
-    return school.getSession() === session ? result : undefined;
+    const result = await readOwnTimetable(session);
+    return result && withCourseColors(session, result);
   });
   windows.handle(IPC_CHANNELS.getCourseOverrides, (args) => {
     if (args.length !== 0) throw new Error("Invalid course overrides request");
     return courseOverrides.read();
+  });
+  windows.handle(IPC_CHANNELS.reassignCourseColors, async (args) => {
+    if (args.length) throw new Error("Invalid color reassignment request");
+    const session = school.getSession();
+    if (!session) return;
+    const snapshot = await readOwnTimetable(session);
+    if (!snapshot || school.getSession() !== session) return;
+    const { semester } = snapshot.data;
+    const colors = resetCourseColors(snapshot.data, await assignments.courseIds(session));
+    await courseOverrides.update(session, () => school.getSession() === session, overrides => {
+      const editedAt = new Date().toISOString();
+      for (const [courseNo, value] of Object.entries(colors)) {
+        const course = overrides[courseOverrideKey(semester, courseNo)] ??= { names: {} };
+        course.reassignedColor = value;
+        course.color = { value, editedAt };
+      }
+    });
+    if (school.getSession() !== session) return;
+    windows.broadcast(IPC_CHANNELS.coursesSynced);
+    void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.saveCourseOverride, async (args) => {
     const [semester, courseNo, edit] = args;
@@ -610,7 +795,12 @@ export function registerDesktopIpc(
       throw new Error("Invalid course override request");
     }
     const saved = await courseOverrides.save(semester, courseNo, courseLanguage(localization.getCurrent().locale), edit,
-      () => courseSync.readTimetable(session, () => school.getSession() === session));
+      async () => {
+        const current = await readOwnTimetable(session);
+        if (current?.data.semester === semester) return current;
+        return edit.name === undefined && edit.ignoreAssignments === undefined
+          ? manualCourses.include(session, timetable.historicalSnapshot(session, semester)) : undefined;
+      });
     if (school.getSession() !== session) throw new Error("School session changed");
     void tigerSync.request();
     return saved;

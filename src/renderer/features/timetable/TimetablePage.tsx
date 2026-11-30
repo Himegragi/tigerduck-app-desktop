@@ -1,31 +1,79 @@
-import { useCallback, useEffect, useState } from "react";
-import { courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
-import type { CachedTimetable, TimetableRefresh } from "../../../shared/timetable";
+import { useCourseDisplayName } from "./course-display-name";
+import { createPortal } from "react-dom";
+import { LoaderCircle } from "lucide-react";
+import { formatMessage } from "../../components/SyncConflictAlert";
+import { assignCourseColors } from "../../../shared/course-palette";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
+import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
+import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
-import { TimetableGrid } from "./TimetableGrid";
+import { CourseDetailPanel } from "./CourseDetailPanel";
+import { CourseEnrollmentRows } from "./CourseEnrollmentRows";
+import { CourseCopyRows } from "./CourseCopyRows";
+import { AddCourse } from "./AddCourse";
+import { TimetableShare } from "./TimetableShare";
+import { CourseAssignments } from "./CourseAssignments";
+import { TimetableImageImport } from "./TimetableImageImport";
+import { PersonActions } from "./PersonActions";
+import { CourseMeetingCards } from "./CourseMeetingCards";
+import { TimetableGrid, type SelectedMeeting } from "./TimetableGrid";
 import { useCourseChanges } from "./useCourseChanges";
 import "./timetable.css";
 
-export function TimetablePage({ studentId, onLogin }: SchoolPageProps) {
-  if (studentId) return <SignedInTimetable key={studentId} onLogin={onLogin} />;
+type TimetablePageProps = { shareLink?: { id: string; code: string }; subtitleHost?: HTMLDivElement | null };
+
+const directPersonLimit = 3;
+
+export function TimetablePage({ studentId, ...props }: SchoolPageProps & TimetablePageProps) {
+  const { onLogin } = props;
+  if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} {...props} />;
   return <LoginRequired messageKey="class_table_sign_in_required_message" onLogin={onLogin} />;
 }
 
-function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: TimetablePageProps & Pick<SchoolPageProps, "onLogin"> & { studentId: string }) {
   const { locale, messages } = useLocalization();
   const language = courseLanguage(locale);
-  const [snapshot, setSnapshot] = useState<CachedTimetable>();
-  const [problem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
+  const displayName = useCourseDisplayName(language);
+  const [people, setPeople] = useState<ImportedTimetable[]>([]);
+  const [personId, setPersonId] = useState("");
+  const [personMenu, setPersonMenu] = useState<ContextMenuPosition>();
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const [termIndex, setTermIndex] = useState(0);
+  const person = people.find(entry => entry.id === personId);
+  const imported = person?.terms[termIndex];
+  const [current, setSnapshot] = useState<CachedTimetable>();
+  const [picked, setPicked] = useState<string>();
+  const [history, setHistory] = useState<TimetableRefresh>();
+  const [menu, setMenu] = useState<ContextMenuPosition>();
+  const [options, setOptions] = useState<string[]>([]);
+  const isHistorical = !!picked && picked !== current?.data.semester;
+  const snapshot = isHistorical
+    ? history?.status === "updated" && history.snapshot.data.semester === picked ? history.snapshot : undefined
+    : current;
+  const [currentProblem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
+  const [currentLoading, setCurrentLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const displayed = imported ?? snapshot?.data;
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
   const changes = useCourseChanges();
+  const displayedChanges = !person && changes && changes.term === displayed?.semester ? changes.changes : undefined;
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
-  const [selection, setSelection] = useState<{ semester: string; courseNo: string }>();
+  const [selection, setSelection] = useState<{ semester: string; courseNo: string; meeting?: SelectedMeeting; mode: "detail" | "rename" | "color" }>();
+
+  useEffect(() => {
+    let active = true;
+    void window.tigerDuck.getImportedTimetables().then(saved => {
+      if (active) setPeople(current => [...saved, ...current.filter(entry => !saved.some(p => p.id === entry.id))]);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [refresh]);
 
   useEffect(() => {
     let active = true;
@@ -60,43 +108,144 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
       if (!active) return;
       if (result.status === "updated") setSnapshot(result.snapshot);
       else setProblem(result.status);
+      setCurrentLoading(false);
     }
     void loadTimetable();
     return () => { active = false; };
   }, [refresh]);
 
   useGlobalRefresh(useCallback(({ timetable }) => {
+    setCurrentLoading(true);
     setProblem(undefined);
     setRefresh({ timetable });
   }, []));
 
-  const semester = snapshot?.data.semester;
+  useEffect(() => {
+    if (!menu) return;
+    let active = true;
+    void window.tigerDuck.timetableSemesters().then((terms) => {
+      if (active) setOptions(terms);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!picked || !isHistorical) return;
+    let active = true;
+    setHistoryLoading(true);
+    void window.tigerDuck.historicalTimetable(picked).catch((): TimetableRefresh => ({ status: "unavailable" }))
+      .then((result) => {
+        if (active) {
+          setHistory(result);
+          setHistoryLoading(false);
+        }
+      });
+    return () => { active = false; };
+  }, [picked, isHistorical, refresh, language]);
+
+  const loading = !person && (isHistorical ? !history || historyLoading : currentLoading);
+  const problem = isHistorical ? history?.status : currentProblem;
+  const showLoading = loading && !displayed?.courses.length;
+  const showGrid = displayed && !showLoading &&
+    (displayed.courses.length > 0 || person || !problem || problem === "updated");
+  const semester = displayed?.semester;
+  const loadingSemester = picked ?? semester;
   const selectedCourse = semester === selection?.semester
-    ? snapshot?.data.courses.find((course) => course.courseNo === selection?.courseNo)
+    ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
-  const selectedOverride = selection && overrides?.[courseOverrideKey(selection.semester, selection.courseNo)];
+  const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
+  const colors = assignCourseColors(displayed?.courses ?? [], person ? undefined : snapshot?.courseColors);
+
+  function personEntry(id: string, label: string) {
+    return { label, checked: id === personId, onSelect: () => {
+      setPersonId(id);
+      setTermIndex(0);
+      setSelection(undefined);
+    } };
+  }
 
   return (
     <div className="timetable">
-      {snapshot && (
-        <div className="timetable-toolbar">
+      {displayed && subtitleHost && createPortal(
+        <p className="timetable-subtitle">{formatMessage(messages.desktop_class_table_subtitle_value,
+          displayed.semester.replace(/^(.{3})(.)$/, "$1-$2"),
+          String(displayed.courses.length),
+          displayed.courses.reduce((sum, course) => sum + (course.enrollment?.credits ?? 0), 0)
+            .toLocaleString(locale, { maximumFractionDigits: 2 }),
+        )}</p>, subtitleHost)}
+      <div className="timetable-toolbar">
+        {people.length > 0 && <button type="button" aria-label={messages.a11y_class_table_switch}
+          aria-description={person?.nickname ?? studentId} aria-haspopup="menu" aria-expanded={!!personMenu}
+          onClick={event => {
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setPersonMenu({ x: left, y: bottom });
+          }}>{person?.nickname ?? studentId}</button>}
+        {personMenu && <ContextMenu label={messages.a11y_class_table_switch} position={personMenu}
+          onClose={() => setPersonMenu(undefined)} entries={[
+            { label: messages.class_table_import, onSelect: () => imagePicker.current?.click() },
+            "separator", personEntry("", studentId),
+            ...people.slice(0, directPersonLimit).map(p => personEntry(p.id, p.nickname)),
+            ...(people.length > directPersonLimit ? [{
+              label: messages.class_table_list_section_other,
+              children: people.slice(directPersonLimit).map(p => personEntry(p.id, p.nickname)),
+            }] : []),
+          ]} />}
+        {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
+          value={termIndex} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
+          {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
+        </select> : person ? (
+          <span>{messages.class_table_semester_picker_label} {imported?.semester}</span>
+        ) : current && (
           <div className="timetable-metadata">
-            <span>{messages.class_table_semester_picker_label} {snapshot.data.semester}</span>
+            <button type="button" aria-haspopup="menu" aria-expanded={!!menu} onClick={(event) => {
+              const { left, bottom } = event.currentTarget.getBoundingClientRect();
+              setMenu({ x: left, y: bottom });
+            }}>{messages.class_table_semester_picker_label} {picked ?? current.data.semester}</button>
+            {menu && <ContextMenu label={messages.class_table_semester_picker_label} position={menu}
+              entries={[...new Set([...options, current.data.semester])].map((term) => ({
+                label: term,
+                onSelect: () => {
+                  if (term === (picked ?? current.data.semester)) return;
+                  setSelection(undefined);
+                  setHistory(undefined);
+                  setPicked(term === current.data.semester ? undefined : term);
+                },
+              }))} onClose={() => setMenu(undefined)} />}
           </div>
-        </div>
-      )}
-      {problem === "unavailable" && (
+        )}
+        {!person && snapshot && <AddCourse key={snapshot.data.semester} timetable={snapshot.data} allowUndo={!isHistorical}
+          onAdd={updated => isHistorical ? setHistory({ status: "updated", snapshot: updated }) : setSnapshot(updated)} />}
+        {!person && snapshot && <TimetableShare studentId={studentId} timetable={snapshot.data} />}
+        <TimetableImageImport key={shareLink?.id} picker={imagePicker} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
+          setPeople(current => current.some(person => person.id === entry.id)
+            ? current.map(person => person.id === entry.id ? entry : person) : [...current, entry]);
+          setPersonId(entry.id);
+          setTermIndex(0);
+          setSelection(undefined);
+        }}>
+          {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
+            openPicker={openPicker} busy={busy} onDelete={async () => {
+              await window.tigerDuck.deleteImportedTimetable(person.id);
+              setPeople(current => current.filter(entry => entry.id !== person.id));
+              setPersonId(current => current === person.id ? "" : current);
+            }} onRename={async draft => {
+              const nickname = await window.tigerDuck.renameImportedTimetable(person.id, draft);
+              setPeople(current => current.map(entry => entry.id === person.id ? { ...entry, nickname } : entry));
+            }} />}
+        </TimetableImageImport>
+      </div>
+      {!person && !loading && problem === "unavailable" && (
         <p className="timetable-message" role="alert">
           {messages.course_moodle_refresh_failed}
         </p>
       )}
-      {problem === "session-expired" && (
+      {!person && !loading && problem === "session-expired" && (
         <p className="timetable-message" role="alert">
           {messages.error_session_expired}{" "}
           <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
         </p>
       )}
-      {overridesFailed && (
+      {!person && overridesFailed && (
         <div className="timetable-message">
           <span role="alert">{messages.bulletin_rules_load_failed}</span>{" "}
           <button type="button" onClick={() => {
@@ -105,27 +254,67 @@ function SignedInTimetable({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
           }}>{messages.action_retry}</button>
         </div>
       )}
-      {snapshot && (
+      {showLoading && (
+        <div className="timetable-placeholder" role="status">
+          <LoaderCircle className="timetable-spinner" aria-hidden="true" />
+          {formatMessage(messages.desktop_class_table_loading_value,
+            loadingSemester?.replace(/^(.{3})(.)$/, "$1-$2") ?? messages.feature_class_table)}
+        </div>
+      )}
+      {showGrid && (
         <TimetableGrid
-          courses={snapshot.data.courses}
-          changes={changes?.term === snapshot.data.semester ? changes.changes : undefined}
-          courseOverride={(courseNo) => overrides?.[courseOverrideKey(snapshot.data.semester, courseNo)]}
+          courses={displayed.courses}
+          colors={colors}
+          changes={displayedChanges}
+          courseOverride={(courseNo) => person ? undefined : overrides?.[courseOverrideKey(displayed.semester, courseNo)]}
           language={language}
-          onSelect={overrides && ((courseNo) => setSelection({ semester: snapshot.data.semester, courseNo }))}
+          colorOnly={isHistorical}
+          onIgnore={!person && !isHistorical && overrides ? async (courseNo, ignoreAssignments) => {
+            try {
+              const semester = displayed.semester;
+              const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, { ignoreAssignments });
+              setOverrides(current => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
+            } catch {
+              setOverridesFailed(true);
+            }
+          } : undefined}
+          onSelect={(courseNo, meeting) => setSelection({ semester: displayed.semester, courseNo, meeting, mode: "detail" })}
+          onEdit={!person && overrides ? ((courseNo, mode) => {
+            if (mode === "delete") {
+              void window.tigerDuck.deleteCourse(displayed.semester, courseNo).catch(() => setProblem("unavailable"));
+            } else setSelection({ semester: displayed.semester, courseNo, mode });
+          }) : undefined}
         />
       )}
-      {selection && selectedCourse && (
+      {selection?.mode === "detail" && selectedCourse && (
+        <CourseDetailPanel showsMoodle={!person}
+          key={courseOverrideKey(selection.semester, selectedCourse.courseNo) + language}
+          semester={selection.semester} courseNo={selectedCourse.courseNo}
+          name={displayName(selectedCourse.schoolName, selectedOverride)}
+          color={selectedOverride?.color?.value ?? colors[selectedCourse.courseNo]}
+          onClose={() => setSelection(undefined)}
+        >
+          <CourseMeetingCards course={selectedCourse} meeting={selection.meeting} changes={displayedChanges} />
+          <CourseCopyRows course={selectedCourse} />
+          {selectedCourse.enrollment && <CourseEnrollmentRows enrollment={selectedCourse.enrollment} />}
+          {!person && overrides && !selectedOverride?.ignoreAssignments && (
+            <CourseAssignments semester={selection.semester} courseNo={selectedCourse.courseNo} />
+          )}
+        </CourseDetailPanel>
+      )}
+      {selection && selection.mode !== "detail" && !person && selectedCourse && (
         <CourseOverrideDialog
           key={courseOverrideKey(selection.semester, selectedCourse.courseNo)}
+          assignedColor={colors[selectedCourse.courseNo]}
+          colorOnly={selection.mode === "color"}
           course={selectedCourse}
-          name={selectedOverride?.names[language]?.value ?? null}
+          name={customCourseName(selectedOverride, language)}
           color={selectedOverride?.color?.value ?? null}
           onClose={() => setSelection(undefined)}
           onSave={async (edit) => {
             const { semester, courseNo } = selection;
             const saved = await window.tigerDuck.saveCourseOverride(semester, courseNo, edit);
             setOverrides((current) => ({ ...current, [courseOverrideKey(semester, courseNo)]: saved }));
-            setSelection(undefined);
           }}
         />
       )}

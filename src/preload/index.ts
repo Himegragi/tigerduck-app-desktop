@@ -1,11 +1,17 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
-import type { DeviceSettings } from "../shared/device-settings";
+import type { DeviceSettingsSnapshot } from "../shared/device-settings";
 import type { Localization } from "../shared/localization.mjs";
 import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
 
 const api: DesktopApi = {
+  takeTimetableLink: () => ipcRenderer.invoke(IPC_CHANNELS.takeTimetableLink),
+  onTimetableLinkAvailable: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.timetableLinkAvailable, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.timetableLinkAvailable, notify);
+  },
   getAppVersion: () => ipcRenderer.invoke(IPC_CHANNELS.getAppVersion),
   getLocalization: () => ipcRenderer.invoke(IPC_CHANNELS.getLocalization),
   setAppLanguage: (language) => ipcRenderer.invoke(IPC_CHANNELS.setAppLanguage, language),
@@ -21,7 +27,7 @@ const api: DesktopApi = {
   getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
   setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
   onDeviceSettingsChanged: (listener) => {
-    const notify = (_event: unknown, settings: DeviceSettings) => listener(settings);
+    const notify = (_event: unknown, settings: DeviceSettingsSnapshot) => listener(settings);
     ipcRenderer.on(IPC_CHANNELS.deviceSettingsChanged, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.deviceSettingsChanged, notify);
   },
@@ -36,6 +42,8 @@ const api: DesktopApi = {
   resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
   confirmBackendEndpointChange: () => ipcRenderer.invoke(IPC_CHANNELS.confirmBackendEndpointChange),
   openTigerDuckWebsite: () => ipcRenderer.invoke(IPC_CHANNELS.openTigerDuckWebsite),
+  copyTimetableShareLink: (link) => ipcRenderer.invoke(IPC_CHANNELS.copyTimetableShareLink, link),
+  copyCourseDetail: (value) => ipcRenderer.invoke(IPC_CHANNELS.copyCourseDetail, value),
   openAboutLink: (link) => ipcRenderer.invoke(IPC_CHANNELS.openAboutLink, link),
   setScreenCaptureProtected: (isProtected) => ipcRenderer.invoke(IPC_CHANNELS.setScreenCaptureProtected, isProtected),
   getTlsPinPrompt: () => ipcRenderer.invoke(IPC_CHANNELS.getTlsPinPrompt),
@@ -90,11 +98,26 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.coursesSynced, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.coursesSynced, notify);
   },
+  getCourseCatalog: (semester) => ipcRenderer.invoke(IPC_CHANNELS.getCourseCatalog, semester),
+  deleteCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.deleteCourse, semester, courseNo),
+  setCatalogCourseAdded: (semester, courseNo, added) => ipcRenderer.invoke(IPC_CHANNELS.setCatalogCourseAdded, semester, courseNo, added),
+  timetableShareTerms: () => ipcRenderer.invoke(IPC_CHANNELS.timetableShareTerms),
+  timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
+  historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  hasMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.hasMoodleCourse, semester, courseNo),
+  openMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.openMoodleCourse, semester, courseNo),
+  getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
+  openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
+  getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
+  importTimetable: (code, nickname, replaceId) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname, replaceId),
+  renameImportedTimetable: (id, nickname) => ipcRenderer.invoke(IPC_CHANNELS.renameImportedTimetable, id, nickname),
+  deleteImportedTimetable: id => ipcRenderer.invoke(IPC_CHANNELS.deleteImportedTimetable, id),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
   refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),
   getCourseOverrides: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseOverrides),
+  reassignCourseColors: () => ipcRenderer.invoke(IPC_CHANNELS.reassignCourseColors),
   saveCourseOverride: (semester, courseNo, edit) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
   getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),

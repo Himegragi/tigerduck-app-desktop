@@ -4,7 +4,7 @@ import "./sync-conflict-alert.css";
 
 /** Fills `%1$s`, `%2$s`, … the way the Apple app's format strings expect. */
 export function formatMessage(template: string, ...values: string[]) {
-  return template.replace(/%(\d)\$s/g, (match, position: string) => values[Number(position) - 1] ?? match);
+  return template.replace(/%(\d)\$[sd]/g, (match, position: string) => values[Number(position) - 1] ?? match);
 }
 
 /**

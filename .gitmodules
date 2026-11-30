@@ -1,3 +1,6 @@
 [submodule "app-translation"]
 	path = app-translation
 	url = https://github.com/tigerduck-app/app-translation.git
+[submodule "name-abbr"]
+	path = name-abbr
+	url = https://github.com/tigerduck-app/name-abbr.git

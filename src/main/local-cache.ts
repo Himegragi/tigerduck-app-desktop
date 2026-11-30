@@ -49,9 +49,10 @@ export class LocalCache<T> {
     return this.enqueue(() => this.writeSnapshot(data));
   }
 
-  update(next: (previous: T | undefined) => T | undefined, lastUpdatedAt?: string): Promise<void> {
+  update(next: (previous: T | undefined, previousUpdatedAt?: string) => T | undefined, lastUpdatedAt?: string): Promise<void> {
     return this.enqueue(async () => {
-      const data = next((await this.read())?.data);
+      const previous = await this.read();
+      const data = next(previous?.data, previous?.lastUpdatedAt);
       if (data !== undefined) await this.writeSnapshot(data, lastUpdatedAt);
     });
   }

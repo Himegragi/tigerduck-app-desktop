@@ -34,3 +34,10 @@ Use the Linux AppImage workflow and the Windows installers workflow on the same 
 To verify updates with two local AppImages, run `npm run build` followed by `xvfb-run -a node tests/packaged-updates.mjs`. The test verifies the newer version launches from the original AppImage path.
 
 To package against another HTTPS feed, run `npm run package:linux -- --config.publish.url=https://updates.example.org/desktop/`.
+
+### Timetable share links
+
+The AppImage desktop entry advertises `x-scheme-handler/tigerduck` and passes the URL to TigerDuck.
+Opening a `tigerduck://share/...` link requires a desktop integration tool to install that entry
+and associate the scheme with it. Running the standalone AppImage alone leaves registration
+up to the user's desktop environment.

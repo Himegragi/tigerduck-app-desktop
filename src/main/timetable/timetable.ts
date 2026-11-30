@@ -5,12 +5,24 @@ import type { LocalCache } from "../local-cache";
 import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
 import { CourseQuery, readEnrollment } from "./course-selection";
+import { transcriptRoster } from "./transcript-roster";
 import { SelectionTerm } from "./selection-term";
-import { type OwnedTimetable } from "./timetable-cache";
+import type { HistoricalRosters, OwnedTimetable } from "./timetable-cache";
 
 type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
 export class SchoolTimetable {
+  private readonly historicalTables = new WeakMap<SchoolSession, Map<string, CachedTimetable>>();
+
+  async historicalRosters(session: SchoolSession) {
+    const saved = (await this.history.read())?.data;
+    return session === this.school.getSession() && saved?.owner === accountCacheKey(session.studentId) ? saved.terms : {};
+  }
+
+  historicalSnapshot(session: SchoolSession, semester: string) {
+    return this.historicalTables.get(session)?.get(semester);
+  }
+
   private readonly query: CourseQuery;
   private readonly selectionTerm: SelectionTerm;
   private pending?: { session: SchoolSession; result: Promise<TimetableRefresh> };
@@ -18,6 +30,7 @@ export class SchoolTimetable {
   constructor(
     private readonly school: SchoolLogin,
     private readonly cache: LocalCache<OwnedTimetable>,
+    private readonly history: LocalCache<HistoricalRosters>,
     cacheDirectory: string,
     schoolOrigin: string | undefined,
     teachingTerms: TeachingTerms,
@@ -34,6 +47,44 @@ export class SchoolTimetable {
       return undefined;
     }
     return { data: snapshot.data.timetable, lastUpdatedAt: snapshot.lastUpdatedAt };
+  }
+
+  async semesters() {
+    const session = this.school.getSession();
+    if (!session) return [];
+    const catalog = [...new Set((await this.query.semesters()).map((entry) => entry.semester))];
+    if (session !== this.school.getSession()) return [];
+    const admission = /^.([0-9]{3})/.exec(session.studentId);
+    return admission ? catalog.filter((term) => Number(term.slice(0, -1).trim()) >= Number(admission[1]))
+      : catalog.slice(0, 6);
+  }
+
+  async historical(semester: string, language: "zh" | "en"): Promise<TimetableRefresh> {
+    const session = this.school.getSession();
+    if (!session) return { status: "unavailable" };
+    try {
+      const codes = transcriptRoster(await this.school.transcript(session), semester);
+      const courses = await Promise.all(codes.map((code) => this.query.lookup(semester, code, language)));
+      if (session !== this.school.getSession()) return { status: "unavailable" };
+      const snapshot = { lastUpdatedAt: new Date().toISOString(),
+        data: { semester, courses: courses.filter((course) => course.meetings.length > 0) } };
+      const owner = accountCacheKey(session.studentId);
+      await this.history.update(previous => {
+        if (session !== this.school.getSession()) return;
+        const saved = previous?.owner === owner ? previous : { owner, terms: {} };
+        saved.terms[semester] = snapshot.data.courses.map(course => course.courseNo);
+        return saved;
+      }).catch(() => {
+        // The live timetable is still usable when the offline roster cannot be saved.
+      });
+      if (session !== this.school.getSession()) return { status: "unavailable" };
+      const tables = this.historicalTables.get(session) ?? new Map<string, CachedTimetable>();
+      tables.set(semester, snapshot);
+      this.historicalTables.set(session, tables);
+      return { status: "updated", snapshot };
+    } catch (error) {
+      return { status: error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
+    }
   }
 
   async refresh(language: "zh" | "en"): Promise<TimetableRefresh> {

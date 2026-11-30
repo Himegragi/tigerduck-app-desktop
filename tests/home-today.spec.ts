@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures/network";
 import { withSchoolCalendar } from "./fixtures/school-calendar";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
-import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
+import { openCourseEditor, fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -39,13 +39,13 @@ test("today's classes show their start times, mark the running class and fade th
 
   await expect(page.getByRole("heading", { name: "Today's courses", exact: true })).toBeVisible();
   const rows = todayCard(page).getByRole("listitem");
-  await expect(rows).toHaveText([/^08:10\s*Software Engineering$/, /^10:20\s*Linear Algebra$/]);
+  await expect(rows).toHaveText([/^08:10\s*Software Eng$/, /^10:20\s*Linear Algebra$/]);
   const [software, algebra] = [rows.nth(0), rows.nth(1)];
   await expect(software).toHaveCSS("opacity", "1");
   await expect(algebra).toHaveCSS("opacity", "1");
 
   await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
-  await expect(software).toHaveText(/^08:10\s*Software Engineering\s*NOW$/);
+  await expect(software).toHaveText(/^08:10\s*Software Eng\s*NOW$/);
   await expect(algebra).not.toContainText("NOW");
 
   await reopenHomeAt(page, `${monday}T10:30:00+08:00`);
@@ -64,15 +64,17 @@ test("today's classes use the student's course display name and colour", async (
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await page.clock.setFixedTime(`${monday}T08:30:00+08:00`);
   await signIn(page);
-  await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Engineering/]);
+  await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Eng/]);
 
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Engineering/ })
-    .first().click();
+  await openCourseEditor(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /^Software Eng/ }).first());
   const editor = page.getByRole("dialog", { name: "Rename" });
   await editor.getByLabel("Course name").fill("Software Lab");
-  await editor.getByLabel("Custom color").fill("#da5514");
-  await editor.getByRole("button", { name: "Save", exact: true }).click();
+  await editor.getByRole("button", { name: "Confirm", exact: true }).click();
+  await openCourseEditor(page.getByRole("table").getByRole("button", { name: /^Software Lab/ }).first(), "Edit color");
+  const colorEditor = page.getByRole("dialog", { name: "Edit color" });
+  await colorEditor.getByLabel("Custom color").fill("#da5514");
+  await colorEditor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
 
@@ -91,7 +93,7 @@ test("the Today card lists at most six classes and counts the rest", async ({ pa
 
   const card = todayCard(page);
   await expect(card.getByRole("listitem")).toHaveText([
-    /^08:10\s*Software Engineering$/, /^10:20\s*Elective 3$/, /^11:20\s*Elective 4$/,
+    /^08:10\s*Software Eng$/, /^10:20\s*Elective 3$/, /^11:20\s*Elective 4$/,
     /^12:20\s*Elective 5$/, /^13:20\s*Elective 6$/, /^14:20\s*Elective 7$/,
   ]);
   await expect(card.getByText("+1 more", { exact: true })).toBeVisible();
@@ -120,10 +122,10 @@ test("the Today card applies today's cancellations, room changes and time change
   await signIn(page);
 
   const rows = todayCard(page).getByRole("listitem");
-  await expect(rows).toHaveText([/^08:30\s*Software Engineering\s*IB-502$/, /^14:20\s*Elective 6$/]);
+  await expect(rows).toHaveText([/^08:30\s*Software Eng\s*IB-502$/, /^14:20\s*Elective 6$/]);
 
   await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
-  await expect(rows.first()).toHaveText(/^08:30\s*Software Engineering\s*IB-502\s*NOW$/);
+  await expect(rows.first()).toHaveText(/^08:30\s*Software Eng\s*IB-502\s*NOW$/);
 });
 
 test("the Today card says there are no classes on a holiday, outside the term and on a day without classes", async ({
@@ -150,7 +152,7 @@ test("the Today card says there are no classes on a holiday, outside the term an
   await expect(card.getByRole("listitem")).toHaveCount(0);
 
   await reopenHomeAt(page, "2026-03-09T07:00:00+08:00");
-  await expect(card.getByRole("listitem")).toHaveText([/^08:10\s*Software Engineering$/]);
+  await expect(card.getByRole("listitem")).toHaveText([/^08:10\s*Software Eng$/]);
   await expect(noClasses).toHaveCount(0);
 
   await reopenHomeAt(page, "2026-03-11T07:00:00+08:00");
@@ -168,9 +170,9 @@ test("the Today card updates by itself when the next minute starts", async ({ pa
   await signIn(page);
 
   const row = todayCard(page).getByRole("listitem");
-  await expect(row).toHaveText(/^08:10\s*Software Engineering$/);
+  await expect(row).toHaveText(/^08:10\s*Software Eng$/);
   await page.clock.fastForward(60_000);
-  await expect(row).toHaveText(/^08:10\s*Software Engineering\s*NOW$/, { timeout: 1500 });
+  await expect(row).toHaveText(/^08:10\s*Software Eng\s*NOW$/, { timeout: 1500 });
 });
 
 test("without a network the Today card shows the saved timetable after a relaunch", async ({
@@ -186,14 +188,14 @@ test("without a network the Today card shows the saved timetable after a relaunc
     const page = await desktop.firstWindow();
     await page.clock.setFixedTime(`${monday}T07:00:00+08:00`);
     await signIn(page);
-    await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Engineering/]);
+    await expect(todayCard(page).getByRole("listitem")).toHaveText([/Software Eng/]);
   }, testInfo, options);
 
   schoolHandler.respond = (request) => request.destroy();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await reopenHomeAt(page, `${monday}T08:30:00+08:00`);
-    await expect(todayCard(page).getByRole("listitem")).toHaveText([/^08:10\s*Software Engineering\s*NOW$/]);
+    await expect(todayCard(page).getByRole("listitem")).toHaveText([/^08:10\s*Software Eng\s*NOW$/]);
   }, testInfo, options);
 });
 
