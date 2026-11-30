@@ -53,6 +53,7 @@ export function isNewsCount(v: unknown): v is AnnouncementSummary | null {
 export function isNews(v: unknown): v is CourseAnnouncement[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     typeof item.body === "string" && typeof item.author === "string" && typeof item.unread === "number" &&
+    (item.replies === undefined || typeof item.replies === "number" && Number.isSafeInteger(item.replies) && item.replies >= 0) &&
     (item.parts === undefined || Array.isArray(item.parts) && item.parts.every(part => row(part) &&
       typeof part.text === "string" && (part.url === undefined || !!bulletinLinkUrl(part.url)))) &&
     (item.attachments === undefined || Array.isArray(item.attachments) && item.attachments.every(file =>

@@ -1,4 +1,5 @@
-import { withDesktop } from "./fixtures/electron";
+import { glob, mkdir, rename, rmdir } from "node:fs/promises";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -383,7 +384,8 @@ for (const openFirst of [true, false]) test("superseded refresh completes " +
   }
 });
 
-test("an acknowledgement reconciles the refreshed list before an offline restart", async ({
+for (const ordering of ["no reply", "reply before mark", "reply after mark"] as const)
+  test("an acknowledgement reconciles the refreshed list before an offline restart: " + ordering, async ({
   desktopOptions, schoolHandler, backendHandler,
 }, info) => {
   const moodle = fakeAssignmentSchool();
@@ -391,17 +393,21 @@ test("an acknowledgement reconciles the refreshed list before an offline restart
   const viewStarted = Promise.withResolvers<void>();
   const releaseView = Promise.withResolvers<void>();
   let refreshed = false;
+  let unread = 1;
   schoolHandler.respond = async (req, res) => {
     if (req.url?.includes("mod_forum_get_forums_by_courses"))
       return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: refreshed ? 5 : 1, unreadpostscount: refreshed ? 3 : 1 }]));
     if (req.url?.includes("mod_forum_get_forum_discussions"))
       return res.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numunread: 1 },
+        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numreplies: Number(refreshed && ordering !== "no reply"),
+          numunread: unread },
         ...(refreshed ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 2 }] : []),
       ] }));
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      if (ordering === "reply after mark") unread = 0;
       viewStarted.resolve();
       await releaseView.promise;
+      if (ordering !== "reply after mark") unread = 0;
       return res.end(JSON.stringify({ status: true }));
     }
     return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
@@ -415,19 +421,31 @@ test("an acknowledgement reconciles the refreshed list before an offline restart
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    await desktop.evaluate(({ ipcMain }) => {
+      const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+      const channel = "timetable:mark-discussion-viewed";
+      const mark = handlers.get(channel);
+      handlers.set(channel, async (...args: unknown[]) => {
+        await mark(...args);
+        Reflect.set(ipcMain, "viewCompleted", true);
+      });
+    });
     try {
       await page.getByRole("button", { name: /Lab/ }).click();
       await viewStarted.promise;
       refreshed = true;
+      if (ordering !== "no reply") unread++;
       const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
-      expect(list.data?.map(row => row.unread)).toEqual([1, 2]);
+      expect(list.data?.map(row => row.unread)).toEqual([unread, 2]);
       refreshedAt = list.snapshotAt;
       expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
         .toMatchObject({ count: 5, unread: 3 });
-      schoolHandler.respond = backendHandler.respond = req => req.destroy();
+      if (ordering === "no reply") schoolHandler.respond = backendHandler.respond = req => req.destroy();
     } finally {
       releaseView.resolve();
     }
+    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
+    schoolHandler.respond = backendHandler.respond = req => req.destroy();
     // Reopening the panel waits for the pending acknowledgement and cache writes.
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -440,9 +458,48 @@ test("an acknowledgement reconciles the refreshed list before an offline restart
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await page.getByRole("button", { name: /Announcements.*5/ }).click();
     const cached = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
-    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", 0], ["Office hours", 2]]);
+    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", Number(ordering === "reply after mark")], ["Office hours", 2]]);
     expect(cached.snapshotAt).toBe(refreshedAt);
     expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
       .toMatchObject({ count: 5, unread: 3 });
   }, info, options);
+});
+
+test("opening an announcement reaches Moodle when the list cache cannot be read", async ({
+  page, schoolHandler, backendHandler,
+}, info) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  let viewed = false;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 1, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [{ discussion: 14, name: "Lab", message: "Room 102", numunread: 1 }] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /Announcements.*1/ }).click();
+  const lab = page.getByRole("button", { name: /Lab/ });
+  await expect(lab).toBeVisible();
+  const files = [];
+  for await (const file of glob("feature-cache/personal/moodle/*/news/*.json", { cwd: desktopProfilePath(info) })) files.push(file);
+  expect(files).toHaveLength(1);
+  const file = desktopProfilePath(info, files[0]);
+  await rename(file, file + ".saved");
+  await mkdir(file);
+  try {
+    await lab.click();
+    await expect.poll(() => viewed).toBe(true);
+  } finally {
+    await rmdir(file);
+    await rename(file + ".saved", file);
+  }
 });

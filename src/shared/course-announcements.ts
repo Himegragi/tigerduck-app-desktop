@@ -8,6 +8,7 @@ export interface CourseAnnouncement {
   body: string;
   author: string;
   created: number | null;
+  replies?: number;
   unread: number;
 }
 

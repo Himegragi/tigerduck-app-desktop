@@ -907,42 +907,66 @@ export function registerDesktopIpc(
     const [, , , snapshotAt, live] = args;
     if (key && (typeof snapshotAt !== "string" || typeof live !== "boolean")) throw new Error("Invalid announcement snapshot");
     const generation = moodleGeneration;
-    const displayed = key && (await newsPage.cacheFor(session.studentId, key).read());
-    const openedCurrent = displayed && displayed.lastUpdatedAt === snapshotAt && displayed.data.some(row => row.id === id);
+    const displayed = key ? await newsPage.cacheFor(session.studentId, key).read().catch(() => undefined) : undefined;
+    const opened = displayed?.lastUpdatedAt === snapshotAt ? displayed?.data.find(row => row.id === id) : undefined;
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
+      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
       try {
-        await markDiscussionViewed(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
-        if (key && typeof snapshotAt === "string" && school.getSession() === session && generation === moodleGeneration && !clearingMoodle) {
-          let summary: AnnouncementSummary | undefined;
-          await newsPage.update(session.studentId, key, (rows, storedAt) => {
-            // A list accepted while Moodle was marking this discussion viewed
-            // still precedes the acknowledgement. Keep its rows and observation time.
-            if (!storedAt || (storedAt !== snapshotAt && !(openedCurrent && storedAt > snapshotAt)) ||
-                !rows?.some(row => row.id === id)) return;
-            const updated = rows.map(row => row.id === id ? { ...row, unread: 0 } : row);
-            summary = announcementSummary(updated);
-            return updated;
-          }, storedAt => storedAt);
-          if (summary && live && school.getSession() === session && generation === moodleGeneration && !clearingMoodle)
-            await newsCount.update(session.studentId, key, (_, overviewAt) =>
-              !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
-        }
-        return;
+        await markDiscussionViewed(client, id);
       } catch (error) {
         if (attempt || assignmentError(error) !== "session-expired") throw error;
         connection = await school.renewSession(session, connection);
+        continue;
       }
+      const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
+      if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
+      let summary: AnnouncementSummary | undefined;
+      let ambiguous: { snapshotAt: string; unread: number } | undefined;
+      await newsPage.update(session.studentId, key, (rows, storedAt) => {
+        const row = rows?.find(item => item.id === id);
+        if (!current() || !rows || !row || !storedAt) return;
+        if (storedAt !== snapshotAt) {
+          if (!opened || storedAt < snapshotAt) return;
+          // With no replies in either list, only the opened root post can be unread.
+          if (opened.replies !== 0 || row.replies !== 0) {
+            ambiguous = { snapshotAt: storedAt, unread: row.unread };
+            return;
+          }
+        }
+        const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
+        summary = announcementSummary(updated);
+        return updated;
+      }, storedAt => storedAt);
+      if (ambiguous && current()) {
+        // A reply may have arrived on either side of Moodle processing the view.
+        // Offline, retain the observed count until the next successful refresh.
+        const courseId = await moodleCourseId(args.slice(1, 3)).catch(() => undefined);
+        const authoritative = courseId && current() && (await fetchCourseAnnouncements(client, courseId)
+          .catch(() => undefined))?.find(item => item.id === id);
+        if (authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
+          if (!current() || storedAt !== ambiguous?.snapshotAt || !rows ||
+              rows.find(item => item.id === id)?.unread !== ambiguous?.unread) return;
+          const updated = rows.map(item => item.id === id ? { ...item, unread: authoritative.unread } : item);
+          summary = announcementSummary(updated);
+          return updated;
+        }, storedAt => storedAt);
+      }
+      if (summary && live && current())
+        await newsCount.update(session.studentId, key, (_, overviewAt) =>
+          !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
+      return;
     }
     throw new AssignmentRequestError("session-expired");
   });
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null, "course", "overview");
   windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
-  const newsPage = cachedMoodlePage("news", isNews, async (client, id) => {
+  async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
-  }, "course", "list");
+  }
+  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list");
   windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {

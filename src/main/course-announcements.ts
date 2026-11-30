@@ -37,7 +37,7 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
   }));
   if (!Array.isArray(discussions)) throw new AssignmentRequestError();
   return discussions.map(value => {
-    const { discussion, name, message, userfullname, created, numunread, attachments } = record(value);
+    const { discussion, name, message, userfullname, created, numreplies, numunread, attachments } = record(value);
     if (typeof discussion !== "number" || typeof name !== "string" || typeof message !== "string") {
       throw new AssignmentRequestError();
     }
@@ -46,6 +46,7 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
       id: discussion, title: bodyParts(parseFragment(name)).map(part => part.text).join("").trim(),
       body: parts.map(part => part.text).join("").trim(), parts,
       attachments: Array.isArray(attachments) ? attachments.flatMap(moodleFile) : [],
+      replies: typeof numreplies === "number" && Number.isSafeInteger(numreplies) && numreplies >= 0 ? numreplies : undefined,
       author: typeof userfullname === "string" ? userfullname : "",
       created: typeof created === "number" ? created * 1000 : null, unread: Number(numunread) || 0,
     };
