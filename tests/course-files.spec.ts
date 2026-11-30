@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 test.use({ systemLanguages: ["en-US"] });
 
 test("course files count visible materials and preserve the school's section and item order", async ({
-  page, schoolHandler, backendHandler,
+  desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -89,6 +89,11 @@ test("course files count visible materials and preserve the school's section and
   await page.keyboard.press("Escape");
   await expect(examples).toBeFocused();
   failure = undefined;
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await files.getByText("Reading", { exact: true }).click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl"))).toBe("https://example.edu");
   sections[0].name = "Updated section";
   requests.length = 0;
   await page.keyboard.press("Control+r");

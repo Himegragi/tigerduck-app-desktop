@@ -2,6 +2,7 @@ export interface CourseMaterial {
   id: number;
   name: string;
   filename?: string;
+  url?: string;
   folderFiles?: string[];
 }
 
