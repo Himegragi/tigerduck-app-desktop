@@ -44,6 +44,7 @@ async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string |
 }
 
 type MoodleFunction = "core_webservice_get_site_info" | "core_enrol_get_users_courses" |
+  "mod_forum_get_forums_by_courses" | "mod_forum_get_forum_discussions" |
   "mod_assign_get_assignments" | "mod_assign_get_submission_status";
 
 export class AssignmentMoodleClient {

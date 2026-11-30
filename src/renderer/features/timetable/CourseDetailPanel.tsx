@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, FileText } from "lucide-react";
+import { ExternalLink, FileText, Megaphone } from "lucide-react";
+import type { AnnouncementSummary, CourseAnnouncement } from "../../../shared/course-announcements";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -16,8 +17,15 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   color?: string;
   onClose: () => void;
 }) {
-  const { messages } = useLocalization();
+  const { messages, locale } = useLocalization();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  const [summary, setSummary] = useState<AnnouncementSummary>();
+  const [announcements, setAnnouncements] = useState<CourseAnnouncement[]>();
+  const [announcement, setAnnouncement] = useState<CourseAnnouncement>();
+  const [newsFailed, setNewsFailed] = useState(false);
+  const announcementsEntry = useRef<HTMLButtonElement>(null);
+  const articleOrigin = useRef<HTMLButtonElement>(null);
+  const returningToList = useRef(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -40,8 +48,16 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     void load().catch(() => {});
     return () => { active = false; };
   }, [semester, courseNo, showsMoodle]);
+  useEffect(() => {
+    if (!showsMoodle || !hasMoodleCourse) return;
+    let active = true;
+    void window.tigerDuck.getAnnouncementSummary(semester, courseNo).then(result => {
+      if (active) setSummary(result);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [semester, courseNo, showsMoodle, hasMoodleCourse]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
-  const [page, setPage] = useState<"syllabus" | "assignments">();
+  const [page, setPage] = useState<"syllabus" | "assignments" | "announcements" | "article">();
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -53,12 +69,31 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
+  useEffect(() => {
+    if (page !== "announcements") return;
+    let active = true;
+    setNewsFailed(false);
+    void window.tigerDuck.getCourseAnnouncements(semester, courseNo).then(items => {
+      if (active) setAnnouncements(items);
+    }).catch(() => { if (active) setNewsFailed(true); });
+    return () => { active = false; };
+  }, [page, semester, courseNo]);
   function returnToDetails() {
-    const origin = page === "assignments" ? assignmentsEntry : entry;
+    if (page === "article") {
+      returningToList.current = true;
+      setPage("announcements");
+      return;
+    }
+    const origin = page === "announcements" ? announcementsEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
   }
-  useEffect(() => { if (page) back.current?.focus(); }, [page]);
+  useEffect(() => {
+    if (returningToList.current) {
+      returningToList.current = false;
+      articleOrigin.current?.focus();
+    } else if (page) back.current?.focus();
+  }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -70,8 +105,27 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
-        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus :
+          page === "assignments" ? messages.course_detail_assignments_label :
+          page === "article" ? announcement?.title : messages.feature_announcements}</h2>
+        {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "assignments" && <MoodleAssignmentList items={assignments} />}
+        {page === "announcements" && <div className="course-assignments">
+          {newsFailed && <p role="alert">{messages.course_moodle_refresh_failed}</p>}
+          {!newsFailed && !announcements && <progress aria-label={messages.feature_announcements} />}
+          {announcements?.map(item => <button key={item.id} type="button"
+            ref={item.id === announcement?.id ? articleOrigin : undefined}
+            onClick={() => { setAnnouncement(item); setPage("article"); }}>
+            <Megaphone size={18} aria-hidden="true" />
+            <span>{item.title}<small>{item.author}</small></span>
+            {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
+          </button>)}
+        </div>}
+        {page === "article" && announcement && <article className="course-announcement">
+          <p>{announcement.author}</p>
+          {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
+          <p>{announcement.body}</p>
+        </article>}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
@@ -87,14 +141,20 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
+        {showsMoodle && hasMoodleCourse && (summary || assignments.length > 0) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
-            <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
+            {summary && <button type="button" ref={announcementsEntry} onClick={() => setPage("announcements")}>
+              <Megaphone size={18} aria-hidden="true" />
+              <span>{messages.feature_announcements} {summary.unread > 0 &&
+                <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}</span>
+              <span>{summary.count}</span>
+            </button>}
+            {assignments.length > 0 && <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
               <FileText size={18} aria-hidden="true" />
               <span>{messages.course_detail_assignments_label}</span>
               <span>{assignments.length}</span>
-            </button>
+            </button>}
           </section>}
       </>}
     </dialog>

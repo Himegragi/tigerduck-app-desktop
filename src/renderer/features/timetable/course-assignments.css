@@ -28,3 +28,13 @@
 .course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
 .course-assignments small { display: block; }
 .course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
+
+.course-unread {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.course-announcement p { white-space: pre-wrap; overflow-wrap: anywhere; }
