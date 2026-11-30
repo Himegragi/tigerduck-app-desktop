@@ -74,6 +74,8 @@ export class SchoolTimetable {
         const saved = previous?.owner === owner ? previous : { owner, terms: {} };
         saved.terms[semester] = snapshot.data.courses.map(course => course.courseNo);
         return saved;
+      }).catch(() => {
+        // The live timetable is still usable when the offline roster cannot be saved.
       });
       if (session !== this.school.getSession()) return { status: "unavailable" };
       const tables = this.historicalTables.get(session) ?? new Map<string, CachedTimetable>();
