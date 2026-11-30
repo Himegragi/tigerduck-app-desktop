@@ -75,6 +75,10 @@ test("pinning, moving and removing in Settings update the main sidebar at once a
       "Home", "Calendar", "Announcements", "Class table", "More", "Settings",
     ]);
 
+    await availableList(settings).getByRole("button", { name: "Pin to sidebar" }).click();
+    await expect(settings.getByText("Every feature is already pinned.")).toBeVisible();
+    await pinned.filter({ hasText: "Information System" }).getByRole("button", { name: "Remove from sidebar" }).click();
+
     await pinned.filter({ hasText: "Calendar" }).getByRole("button", { name: "Move up" }).click();
     await expect(pinned).toHaveText(["Calendar", "Home", "Announcements", "Class table"]);
     await pinned.filter({ hasText: "Home" }).getByRole("button", { name: "Move down" }).click();
