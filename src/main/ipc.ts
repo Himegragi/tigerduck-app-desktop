@@ -1,5 +1,7 @@
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
+import { courseForums, forumDiscussions } from "./course-forums";
+import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
@@ -659,6 +661,26 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
   }
+  async function withForumClient<T>(session: SchoolSession | undefined, read: (client: AssignmentMoodleClient) => Promise<T>) {
+    if (!session || school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const connection = session.connection ?? await school.renewSession(session);
+    if (!connection || school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const value = await read(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school));
+    if (school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    return value;
+  }
+  windows.handle(IPC_CHANNELS.getCourseForums, async args => {
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    return id ? withForumClient(session, client => courseForums(client, id)) : [];
+  });
+  windows.handle(IPC_CHANNELS.getForumDiscussions, async args => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+      throw new Error("Invalid Moodle forum request");
+    }
+    return withForumClient(school.getSession(), client => forumDiscussions(client, id));
+  });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);

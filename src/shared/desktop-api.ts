@@ -80,6 +80,8 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  getCourseForums: "timetable:get-course-forums",
+  getForumDiscussions: "timetable:get-forum-discussions",
   getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
   openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
@@ -188,6 +190,8 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  getCourseForums(semester: string, courseNo: string): Promise<import("./course-forums").CourseForum[]>;
+  getForumDiscussions(forumId: number): Promise<import("./course-forums").ForumDiscussion[]>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;

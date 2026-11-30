@@ -1,0 +1,56 @@
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({ systemLanguages: ["en-US"] });
+
+test("course forums summarize discussions and unread posts and support back navigation", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const operation = url.searchParams.get("wsfunction");
+    if (!operation?.startsWith("mod_forum_")) {
+      return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+    }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const fields = new URLSearchParams(Buffer.concat(chunks).toString());
+    if (fields.get("wstoken") !== "fixture-webservice-token") return response.writeHead(403).end();
+    if (operation === "mod_forum_get_forums_by_courses" && fields.get("courseids[0]") === "3") {
+      return response.end(JSON.stringify([
+        { id: 1, course: 3, type: "news", name: "Announcements", numdiscussions: 8 },
+        { id: 2, course: 3, type: "general", name: "Labs", numdiscussions: 2, unreadpostscount: 3 },
+        { id: 3, course: 3, type: "general", name: "Questions", numdiscussions: 1 },
+        { id: 4, course: 3, type: "general", name: "Empty forum", numdiscussions: 0 },
+      ]));
+    }
+    if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "2") {
+      return response.end(JSON.stringify({ discussions: [
+        { discussion: 11, name: "Lab rules", pinned: true, numunread: 3, numreplies: 7 },
+        { discussion: 12, name: "Week one", pinned: false, numunread: 0, numreplies: 0 },
+      ] }));
+    }
+    return response.writeHead(400).end();
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const entry = page.getByRole("button", { name: /Forums.*3.*Unread/ });
+  await entry.click({ timeout: 8000 });
+  const labs = page.getByRole("button", { name: /Labs.*2.*Unread/ });
+  await expect(page.getByRole("button", { name: "Questions 1" })).toBeVisible();
+  await labs.click();
+  const dialog = page.getByRole("dialog", { name: "Labs" });
+  const pinned = dialog.getByRole("listitem").filter({ hasText: "Lab rules" });
+  for (const label of ["Pinned", "Unread", "Reply 7"]) await expect(pinned).toContainText(label);
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Week one" })).not.toContainText(/Unread|Pinned/);
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(labs).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
+});
