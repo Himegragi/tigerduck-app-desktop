@@ -8,7 +8,7 @@ import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBullet
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
-import type { DeviceSettingKey, DeviceSettings } from "./device-settings";
+import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { SyncStatus } from "./sync-status";
@@ -131,9 +131,9 @@ export interface DesktopApi {
   getLicenses(): Promise<LicenseCatalog>;
   /** Opens the website of the listed package `identity`. */
   openLicenseWebsite(identity: string): Promise<void>;
-  getDeviceSettings(): Promise<DeviceSettings>;
-  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettings>;
-  onDeviceSettingsChanged(listener: (settings: DeviceSettings) => void): () => void;
+  getDeviceSettings(): Promise<DeviceSettingsSnapshot>;
+  setDeviceSetting<Key extends DeviceSettingKey>(key: Key, value: DeviceSettings[Key]): Promise<DeviceSettingsSnapshot>;
+  onDeviceSettingsChanged(listener: (settings: DeviceSettingsSnapshot) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;

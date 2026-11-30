@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
-import type { DeviceSettings } from "../shared/device-settings";
+import type { DeviceSettingsSnapshot } from "../shared/device-settings";
 import type { Localization } from "../shared/localization.mjs";
 import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
@@ -27,7 +27,7 @@ const api: DesktopApi = {
   getDeviceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.getDeviceSettings),
   setDeviceSetting: (key, value) => ipcRenderer.invoke(IPC_CHANNELS.setDeviceSetting, key, value),
   onDeviceSettingsChanged: (listener) => {
-    const notify = (_event: unknown, settings: DeviceSettings) => listener(settings);
+    const notify = (_event: unknown, settings: DeviceSettingsSnapshot) => listener(settings);
     ipcRenderer.on(IPC_CHANNELS.deviceSettingsChanged, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.deviceSettingsChanged, notify);
   },
