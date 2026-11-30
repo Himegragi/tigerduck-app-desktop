@@ -16,13 +16,16 @@ export function fakeAssignmentSchool({
   networkCourseNo = "CS200001",
   rosterCourse = "CS200001",
   webserviceToken = "fixture-webservice-token",
+  replacementCourseToken = "",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
   extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
-  const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
-  const signIn = fakeSchoolLogin({ mobileToken });
+  let validToken = webserviceToken;
+  const signIn = () => fakeSchoolLogin({
+    mobileToken: Buffer.from(`fixture-signature:::${validToken}:::`).toString("base64url"),
+  });
   return async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const json = (value: unknown) =>
@@ -33,7 +36,7 @@ export function fakeAssignmentSchool({
     if (url.pathname === "/ChooseList/D01/D01") {
       return response.end(`<table><tr><td>${rosterCourse}</td></tr></table>`);
     }
-    if (url.pathname !== "/webservice/rest/server.php") return signIn(request, response);
+    if (url.pathname !== "/webservice/rest/server.php") return signIn()(request, response);
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
@@ -41,7 +44,10 @@ export function fakeAssignmentSchool({
         url.searchParams.get("moodlewsrestformat") !== "json") {
       return response.writeHead(400).end();
     }
-    if (fields.get("wstoken") !== webserviceToken) {
+    const singleCourse = url.searchParams.get("wsfunction") === "mod_assign_get_assignments" &&
+      fields.has("courseids[0]") && !fields.has("courseids[1]");
+    if (singleCourse && replacementCourseToken) validToken = replacementCourseToken;
+    if (fields.get("wstoken") !== validToken) {
       return json({ exception: "moodle_exception", errorcode: "invalidtoken" });
     }
     switch (url.searchParams.get("wsfunction")) {
