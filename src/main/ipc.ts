@@ -48,6 +48,7 @@ import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetab
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
+import { courseMaterials } from "./course-materials";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -660,6 +661,20 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
   }
+  windows.handle(IPC_CHANNELS.getCourseMaterials, async args => {
+    const session = school.getSession();
+    try {
+      const id = await moodleCourseId(args);
+      if (!session || school.getSession() !== session) return { error: "session-expired" };
+      if (!id) return { error: "unavailable" };
+      const connection = session.connection ?? await school.renewSession(session);
+      if (!connection || school.getSession() !== session) return { error: "session-expired" };
+      const sections = await courseMaterials(id, connection.moodleToken.wstoken, endpoints.school);
+      return school.getSession() === session ? { sections } : { error: "session-expired" };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
+  });
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const id = await moodleCourseId(args);

@@ -28,3 +28,14 @@
 .course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
 .course-assignments small { display: block; }
 .course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
+
+.course-material-list {
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.course-material-list li { padding: 10px 12px; overflow-wrap: anywhere; }
+.course-material-list li + li { border-top: 1px solid var(--border); }
+.course-material-list .folder-file { padding-inline-start: 32px; }
+.course-material-list small { margin-inline-start: 8px; color: var(--muted); }

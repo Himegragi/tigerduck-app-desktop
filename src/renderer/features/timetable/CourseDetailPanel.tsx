@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, FileText } from "lucide-react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
+import { ExternalLink, FileText, Folder } from "lucide-react";
+import type { CourseMaterialSection } from "../../../shared/course-materials";
+import { CourseMaterials } from "./CourseMaterials";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -17,8 +19,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   onClose: () => void;
 }) {
   const { messages } = useLocalization();
-  const [refreshError, setRefreshError] = useState<AssignmentError>();
+  type ListPage = "assignments" | "materials";
+  const [errors, setErrors] = useState<Partial<Record<ListPage, AssignmentError>>>({});
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  const [sections, setSections] = useState<CourseMaterialSection[]>([]);
+  const fileCount = sections.reduce((count, section) =>
+    section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -34,6 +40,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
+        void window.tigerDuck.getCourseMaterials(semester, courseNo).then(result => {
+          if (active && "sections" in result) setSections(result.sections);
+        }).catch(() => {});
         const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
         if (active && "items" in result) setAssignments(result.items);
       }
@@ -42,7 +51,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return () => { active = false; };
   }, [semester, courseNo, showsMoodle]);
   const [syllabus, setSyllabus] = useState<CourseSyllabus>();
-  const [page, setPage] = useState<"syllabus" | "assignments">();
+  const [page, setPage] = useState<"syllabus" | "assignments" | "materials">();
+  const filesEntry = useRef<HTMLButtonElement>(null);
   const assignmentsEntry = useRef<HTMLButtonElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -54,26 +64,31 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }).catch(() => {});
     return () => { active = false; };
   }, [courseNo, semester]);
-  const refreshingAssignments = useRef(false);
-  async function refreshAssignmentList() {
-    if (refreshingAssignments.current) return;
-    refreshingAssignments.current = true;
+  const refreshing = useRef(new Set<ListPage>());
+  const refreshError = page && page !== "syllabus" ? errors[page] : undefined;
+  async function refreshList(target: ListPage) {
+    if (refreshing.current.has(target)) return;
+    refreshing.current.add(target);
+    let error: AssignmentError | undefined;
     try {
-      const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-      if ("error" in result) {
-        setRefreshError(result.error);
+      if (target === "materials") {
+        const result = await window.tigerDuck.getCourseMaterials(semester, courseNo);
+        if ("sections" in result) setSections(result.sections);
+        else error = result.error;
       } else {
-        setAssignments(result.items);
-        setRefreshError(undefined);
+        const result = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
+        if ("items" in result) setAssignments(result.items);
+        else error = result.error;
       }
     } catch {
-      setRefreshError("unavailable");
+      error = "unavailable";
     } finally {
-      refreshingAssignments.current = false;
+      refreshing.current.delete(target);
+      setErrors(previous => ({ ...previous, [target]: error }));
     }
   }
   function returnToDetails() {
-    const origin = page === "assignments" ? assignmentsEntry : entry;
+    const origin = page === "materials" ? filesEntry : page === "assignments" ? assignmentsEntry : entry;
     setPage(undefined);
     requestAnimationFrame(() => origin.current?.focus());
   }
@@ -84,23 +99,23 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
 
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
-      if (page !== "assignments" || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
+      if ((page !== "assignments" && page !== "materials") || event.key.toLowerCase() !== "r" || !event.ctrlKey ||
           event.shiftKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (!event.repeat) void refreshAssignmentList();
+      if (!event.repeat) void refreshList(page);
     }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
       className="course-detail-panel" aria-labelledby="course-detail-title">
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
-        <h2 id="course-detail-title">{page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
-        {page === "assignments" && refreshError && <p role="alert">{{
+        <h2 id="course-detail-title">{page === "materials" ? messages.course_detail_files_label : page === "syllabus" ? messages.course_detail_syllabus : messages.course_detail_assignments_label}</h2>
+        {refreshError && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
           "session-expired": messages.error_session_expired,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
-        {page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
+        {page === "materials" ? <CourseMaterials sections={sections} /> : page === "assignments" ? <MoodleAssignmentList items={assignments} /> : syllabus && <CourseSyllabusView syllabus={syllabus} />}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
@@ -116,14 +131,19 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
+        {showsMoodle && hasMoodleCourse && (fileCount > 0 || assignments.length > 0) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
-            <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
+            {fileCount > 0 && <button type="button" ref={filesEntry} onClick={() => setPage("materials")}>
+              <Folder size={18} aria-hidden="true" />
+              <span>{messages.course_detail_files_label}</span>
+              <span>{fileCount}</span>
+            </button>}
+            {assignments.length > 0 && <button type="button" ref={assignmentsEntry} onClick={() => setPage("assignments")}>
               <FileText size={18} aria-hidden="true" />
               <span>{messages.course_detail_assignments_label}</span>
               <span>{assignments.length}</span>
-            </button>
+            </button>}
           </section>}
       </>}
     </dialog>
