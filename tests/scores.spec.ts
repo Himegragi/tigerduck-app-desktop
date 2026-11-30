@@ -1,10 +1,125 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
-test("More opens score history and shows the newest semester first once the transcript arrives", async ({
+const courseHeaderOnly = `
+  <div class="box">
+    <div class="box-header"><h2>歷年學業成績列表</h2></div>
+    <table><tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
+      <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr></table>
+  </div>`;
+
+async function openScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
+  const main = page.getByRole("main");
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: more, exact: true }).click();
+  await main.getByRole("region", { name: academic, exact: true })
+    .getByRole("button", { name: scores, exact: true }).click();
+  return main;
+}
+
+for (const { language, more, academic, scores, title } of [
+  { language: "zh-TW", more: "更多", academic: "學業", scores: "歷年成績", title: "學業紀錄" },
+  { language: "en-US", more: "More", academic: "Academic", scores: "Scores", title: "Academic Record" },
+]) {
+  test.describe(language, () => {
+    test.use({ systemLanguages: [language] });
+
+    test("keeps the score navigation label and shows the academic record heading", async ({
+      page, backendHandler, schoolHandler,
+    }) => {
+      backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+      const school = fakeSchoolLogin();
+      schoolHandler.respond = (request, response) => {
+        if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(courseHeaderOnly);
+      };
+
+      const main = await openScores(page, more, academic, scores);
+      await expect(main.getByRole("heading", { level: 1 })).toHaveText(title);
+    });
+  });
+}
+
+for (const { description, body, parseError } of [
+  { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
+  {
+    description: "a ranking-only transcript",
+    body: `<div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
+          <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+        <tr><td>1142</td><td>2</td><td>5</td><td>4.12</td><td>3</td><td>7</td><td>3.98</td></tr>
+      </table>
+    </div>`,
+    parseError: false,
+  },
+  {
+    description: "a student name alone",
+    body: '<ul class="navbar-right"><li><a class="nav-link">Test Student</a></li></ul>',
+    parseError: false,
+  },
+  {
+    description: "a current term alone",
+    body: '<div class="alert-info">期末評量時間 1142</div>',
+    parseError: false,
+  },
+  {
+    description: "a nonzero credit summary alone",
+    body: `<section id="DataTables_Table_0_info"><table>
+      <tr><th></th><th>實體</th><th>遠距</th><th>學分</th></tr>
+      <tr><td>已實得學分數</td><td>3.5</td><td>0</td><td>3.5</td></tr>
+    </table></section>`,
+    parseError: false,
+  },
+  {
+    description: "navigation links, incomplete rankings, and a zero credit summary",
+    body: `
+      <ul class="navbar-right"><li><a class="nav-link">登出</a><a class="nav-link">English</a></li></ul>
+      <div class="box">
+        <div class="box-header"><h2>排名資料</h2></div>
+        <table>
+          <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
+            <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+          <tr><td>1142</td><td>2</td></tr>
+        </table>
+      </div>
+      <div id="DataTables_Table_0_info"><table>
+        <tr><th></th><th>實體</th><th>遠距</th><th>學分</th></tr>
+        <tr><td>合計</td><td>0</td><td>—</td><td>0.0</td></tr>
+      </table></div>`,
+    parseError: true,
+  },
+]) {
+  test(`score transcript validity for ${description}`, async ({ page, backendHandler, schoolHandler }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const school = fakeSchoolLogin();
+    let requests = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+      requests += 1;
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
+    };
+
+    const main = await openScores(page);
+    const alert = main.getByRole("alert");
+    if (parseError) {
+      await expect(alert).toHaveText("無法解析成績資料。");
+    } else {
+      await expect(main.getByText("尚無成績資料", { exact: true })).toBeVisible();
+      await expect(alert).toHaveCount(0);
+    }
+    await expect(main.getByRole("progressbar")).toHaveCount(0);
+    await expect(main.getByRole("table")).toHaveCount(0);
+    expect(requests).toBe(1);
+  });
+}
+
+test("shows course codes and nonempty remarks beneath course names in newest semester order", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -30,9 +145,9 @@ test("More opens score history and shows the newest semester first once the tran
             <tr><td>1</td><td>1131</td><td>CS3001301</td><td>演算法</td><td>3.0</td>
               <td>B+</td><td></td><td></td><td>否</td></tr>
             <tr><td>2</td><td>1142</td><td>GE3001301</td><td><a>藝術與人生</a></td><td>[0.5]</td>
-              <td>A</td><td></td><td>C</td><td>否</td></tr>
+              <td>A</td><td>跨校選修</td><td>C</td><td>否</td></tr>
             <tr><td>3</td><td>1142</td><td>CC1011301</td><td>校定英文能力檢測</td><td>&nbsp;</td>
-              <td>通過</td><td></td><td></td><td>否</td></tr>
+              <td>通過</td><td>&nbsp;</td><td></td><td>否</td></tr>
           </tbody>
         </table>
       </div>`);
@@ -42,9 +157,7 @@ test("More opens score history and shows the newest semester first once the tran
   const loading = main.getByRole("progressbar");
   const tables = main.getByRole("table");
   try {
-    await expect(await signInToSchool(page)).toHaveCount(0);
-    await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
-    await main.getByRole("region", { name: "學業" }).getByRole("button", { name: "歷年成績" }).click();
+    await openScores(page);
     await expect.poll(() => transcriptRequested).toBe(true);
     await expect(loading).toBeVisible();
     await expect(tables).toHaveCount(0);
@@ -55,11 +168,11 @@ test("More opens score history and shows the newest semester first once the tran
     ]);
     await expect(tables.nth(0).getByRole("columnheader")).toHaveText(["課程", "學分", "成績"]);
     await expect(tables.nth(0).getByRole("row", { name: /藝術與人生/ }).getByRole("cell"))
-      .toHaveText(["藝術與人生", "0.5", "A"]);
+      .toHaveText([/^藝術與人生\nGE3001301[ \n]跨校選修$/, "0.5", "A"], { useInnerText: true });
     await expect(tables.nth(0).getByRole("row", { name: /校定英文能力檢測/ }).getByRole("cell"))
-      .toHaveText(["校定英文能力檢測", "—", "通過"]);
+      .toHaveText([/^校定英文能力檢測\nCC1011301$/, "—", "通過"], { useInnerText: true });
     await expect(tables.nth(1).getByRole("row", { name: /演算法/ }).getByRole("cell"))
-      .toHaveText(["演算法", "3", "B+"]);
+      .toHaveText([/^演算法\nCS3001301$/, "3", "B+"], { useInnerText: true });
     await expect(loading).toBeHidden();
   } finally {
     releaseTranscript.resolve();
@@ -94,13 +207,10 @@ for (const { title, headerCell, indexCell, term, heading } of [
         </div>`);
     };
 
-    const main = page.getByRole("main");
-    await expect(await signInToSchool(page)).toHaveCount(0);
-    await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
-    await main.getByRole("region", { name: "學業" }).getByRole("button", { name: "歷年成績" }).click();
+    const main = await openScores(page);
 
     await expect(main.getByRole("heading", { level: 2 })).toHaveText([heading]);
     await expect(main.getByRole("table", { name: heading }).getByRole("cell"))
-      .toHaveText(["藝術與人生", "0.5", "A"]);
+      .toHaveText([/^藝術與人生\nGE3001301[ \n]跨校選修$/, "0.5", "A"], { useInnerText: true });
   });
 }

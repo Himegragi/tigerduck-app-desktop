@@ -1,7 +1,9 @@
 export interface ScoreCourse {
+  code: string;
   name: string;
   credits: number | null;
   grade: string;
+  remark: string;
 }
 
 export interface ScoreSemester {
@@ -9,4 +11,4 @@ export interface ScoreSemester {
   courses: ScoreCourse[];
 }
 
-export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "failed" };
+export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "parse-failed" | "failed" };

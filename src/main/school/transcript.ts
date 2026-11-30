@@ -1,26 +1,85 @@
-import { parse } from "parse5";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
 
-export function transcriptCourseRows(html: string): string[][] {
-  for (const box of elements(parse(html))) {
-    if (box.tagName !== "div" || !box.attrs.some(({ name, value }) =>
-      name === "class" && value.split(/\s+/).includes("box"))) continue;
+type Element = DefaultTreeAdapterTypes.Element;
+type Node = DefaultTreeAdapterTypes.Node;
+
+function hasClass(element: Element, className: string): boolean {
+  return element.attrs.some(({ name, value }) => name === "class" && value.split(/\s+/).includes(className));
+}
+
+function boxTable(root: Node, title: string): Element | undefined {
+  for (const box of elements(root)) {
+    if (box.tagName !== "div" || !hasClass(box, "box")) continue;
     const children = [...elements(box)];
-    if (!children.some((child) => child.tagName === "h2" && textContent(child).includes("歷年學業成績列表"))) continue;
-    const table = children.find((child) => child.tagName === "table");
-    if (!table) break;
-    return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
-      const parent = row.parentNode;
-      if (parent && "tagName" in parent && parent.tagName === "thead") return [];
-      const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
-        ? [textContent(cell).trim()] : []);
-      // The portal can put its column labels in the table body. A headerless table starts with a course.
-      if (cells[1] === "學期" && cells[2] === "課號") return [];
-      return cells.length >= 9 ? [cells] : [];
-    });
+    if (children.some((child) => child.tagName === "h2" && textContent(child).includes(title))) {
+      return children.find((child) => child.tagName === "table");
+    }
   }
-  throw new Error("Unrecognized school transcript");
+}
+
+function tableRows(table: Element, skipTableHead = false): string[][] {
+  return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
+    const parent = row.parentNode;
+    if (skipTableHead && parent && "tagName" in parent && parent.tagName === "thead") return [];
+    const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
+      ? [textContent(cell).trim()] : []);
+    return cells.length ? [cells] : [];
+  });
+}
+
+const courseTableTitle = "歷年學業成績列表";
+
+function courseRows(table: Element): string[][] {
+  // The portal can put its column labels in the table body. A headerless table starts with a course.
+  return tableRows(table, true).filter((cells) => cells.length >= 9 &&
+    !(cells[1] === "學期" && cells[2] === "課號"));
+}
+
+export function transcriptCourseRows(html: string): string[][] {
+  const table = boxTable(parse(html), courseTableTitle);
+  if (!table) throw new Error("Unrecognized school transcript");
+  return courseRows(table);
+}
+
+const nonStudentLinks = new Set([
+  "登出", "登出系統", "Logout", "Log out", "Sign out",
+  "English", "中文", "繁體中文", "簡體中文", "繁體", "簡體",
+]);
+const creditSummaryLabels = new Set(["已實得學分數", "修習中學分數", "合計"]);
+
+function hasCreditSummary(table: Element): boolean {
+  const breakdowns = new Map<string, boolean>();
+  for (const [label, ...values] of tableRows(table).slice(1)) {
+    if (values.length < 3 || !creditSummaryLabels.has(label)) continue;
+    // The last row for each label supplies its three totals, as in the Mac parser.
+    breakdowns.set(label, values.slice(0, 3).map(Number).some((value) => Number.isFinite(value) && value !== 0));
+  }
+  return [...breakdowns.values()].some(Boolean);
+}
+
+function hasOtherTranscriptPart(root: Node): boolean {
+  // The Mac service accepts any parsed part of the transcript, including parts the score cards do not display.
+  const rankings = boxTable(root, "排名資料");
+  if (rankings && tableRows(rankings).slice(1).some((cells) => cells.length >= 7)) return true;
+
+  for (const element of elements(root)) {
+    if (element.tagName === "ul" && hasClass(element, "navbar-right")) {
+      for (const link of elements(element)) {
+        if (link.tagName !== "a" || !hasClass(link, "nav-link")) continue;
+        const name = textContent(link).trim().replace(/\s+/g, " ");
+        if (name && !nonStudentLinks.has(name)) return true;
+      }
+    }
+    if (element.tagName === "div" && hasClass(element, "alert-info") &&
+        /期末評量時間\s*\d{4}/.test(textContent(element))) return true;
+    if (element.attrs.some(({ name, value }) => name === "id" && value === "DataTables_Table_0_info")) {
+      const summary = [...elements(element)].find(({ tagName }) => tagName === "table");
+      if (summary && hasCreditSummary(summary)) return true;
+    }
+  }
+  return false;
 }
 
 // NTUST wraps credit values to indicate how they count, including fractional credits.
@@ -39,14 +98,25 @@ function termOrder(code: string): number {
   return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
 }
 
-export function parseScoreHistory(html: string): ScoreSemester[] {
+export function parseScoreHistory(html: string): ScoreSemester[] | null {
+  const root = parse(html);
+  const table = boxTable(root, courseTableTitle);
+  const rows = table ? courseRows(table) : [];
+  if (rows.length === 0 && !hasOtherTranscriptPart(root)) return null;
+
   const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
-  for (const [index, term, , name, credits, grade] of transcriptCourseRows(html)) {
+  for (const [index, term, code, name, credits, grade, remark] of rows) {
     if (!term || !name) continue;
     const courses = groups.get(term) ?? [];
     courses.push({
       index: Number(index) || 0,
-      course: { name: name.replace(/\s+/g, " "), credits: parseCredits(credits), grade: grade.replace(/\s+/g, " ") },
+      course: {
+        code: code.replace(/\s+/g, " "),
+        name: name.replace(/\s+/g, " "),
+        credits: parseCredits(credits),
+        grade: grade.replace(/\s+/g, " "),
+        remark: remark.replace(/\s+/g, " "),
+      },
     });
     groups.set(term, courses);
   }

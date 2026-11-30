@@ -123,7 +123,9 @@ export function App() {
     onLogin: () => setLoginOpen(true),
   };
   const shownFeature = selection.kind === "feature" ? selection.id : selection.opened;
-  const title: TranslationKey = shownFeature ? featureById(shownFeature).label : "feature_more";
+  const title: TranslationKey = shownFeature === "gpa"
+    ? "desktop_score_title"
+    : shownFeature ? featureById(shownFeature).label : "feature_more";
   // More's own list has no toolbar on the Mac app; the pages it opens do.
   const syncServices = shownFeature ? featureById(shownFeature).syncServices : null;
   // A key per place keeps a feature opened inside More separate from the same feature pinned in the sidebar.

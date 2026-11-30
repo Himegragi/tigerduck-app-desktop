@@ -41,6 +41,12 @@
   font-size: .875rem;
 }
 
+.score-course-details {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
 .score-semester tbody tr {
   border-top: 1px solid var(--border);
 }

@@ -26,9 +26,11 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
     return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
   }
   if ("error" in result) {
-    return result.error === "session-expired"
-      ? <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />
-      : <p className="empty-state" role="alert">{messages.score_error_load_failed}</p>;
+    if (result.error === "session-expired") {
+      return <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />;
+    }
+    const errorMessage = result.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
+    return <p className="empty-state" role="alert">{errorMessage}</p>;
   }
   if (result.semesters.length === 0) {
     return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
@@ -55,9 +57,18 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                 </tr>
               </thead>
               <tbody>
-                {courses.map(({ name, credits, grade }, index) => (
+                {courses.map(({ code, name, credits, grade, remark }, index) => (
                   <tr key={index}>
-                    <td>{name}</td>
+                    <td>
+                      {name}
+                      {(code || remark) && (
+                        <div className="score-course-details">
+                          {code && <code>{code}</code>}
+                          {code && remark && " "}
+                          {remark}
+                        </div>
+                      )}
+                    </td>
                     <td>{credits === null ? "—" : creditFormat.format(credits)}</td>
                     <td>{grade || "—"}</td>
                   </tr>

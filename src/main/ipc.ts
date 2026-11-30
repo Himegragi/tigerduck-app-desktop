@@ -451,7 +451,8 @@ export function registerDesktopIpc(
     if (!session) return { error: "session-expired" };
     try {
       const semesters = await school.getScoreHistory(session);
-      return session === school.getSession() ? { semesters } : { error: "session-expired" };
+      if (session !== school.getSession()) return { error: "session-expired" };
+      return semesters === null ? { error: "parse-failed" } : { semesters };
     } catch (error) {
       return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
     }

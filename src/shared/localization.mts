@@ -387,6 +387,7 @@ export const translationKeys = [
   "push_server_status_device_registration",
   "push_server_status_done",
   "score_error_load_failed",
+  "score_error_parse_failed",
   "score_error_sign_in_expired",
   "score_sign_in_required_message",
   "settings_api_endpoint",
