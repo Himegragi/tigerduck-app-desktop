@@ -1,8 +1,8 @@
-import { isMaterials, isMembers, isGrades, isForums, isDiscussions, isNewsCount, isNews } from "./moodle/page-cache";
+import { isMaterials, isMembers, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
 import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
-import { courseForums, forumDiscussions } from "./course-forums";
+import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
@@ -689,7 +689,8 @@ export function registerDesktopIpc(
     return school.getSession() === session ? saved?.data ?? [] : [];
   });
   function moodlePage<T>(channel: string, name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number) => Promise<T>, discussion = false) {
+    fetch: (client: AssignmentMoodleClient, id: number) => Promise<T>, discussion = false,
+    afterRead?: (client: AssignmentMoodleClient, id: number) => Promise<void>) {
     const caches = new Map<string, LocalCache<T>>();
     windows.handle(channel, async args => {
       const session = school.getSession();
@@ -707,9 +708,11 @@ export function registerDesktopIpc(
         let connection = session.connection ?? await school.renewSession(session);
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
-            const data = await fetch(new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school), id);
+            const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+            const data = await fetch(client, id);
             if (school.getSession() !== session) break;
             await cache.write(data);
+            if (school.getSession() === session) await afterRead?.(client, id);
             return school.getSession() === session ? { data } : { error: "session-expired" };
           } catch (error) {
             if (attempt || assignmentError(error) !== "session-expired") throw error;
@@ -728,6 +731,7 @@ export function registerDesktopIpc(
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
   moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, true);
+  moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, true, markDiscussionViewed);
   moodlePage(IPC_CHANNELS.getAnnouncementSummary, "news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null);
   moodlePage(IPC_CHANNELS.getCourseAnnouncements, "news", isNews, async (client, id) => {

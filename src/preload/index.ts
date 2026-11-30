@@ -110,6 +110,7 @@ const api: DesktopApi = {
   getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),
   getCourseAnnouncements: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseAnnouncements, semester, courseNo),
   getCourseForums: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseForums, semester, courseNo),
+  getDiscussionPosts: id => ipcRenderer.invoke(IPC_CHANNELS.getDiscussionPosts, id),
   getForumDiscussions: forumId => ipcRenderer.invoke(IPC_CHANNELS.getForumDiscussions, forumId),
   getCourseMoodleGrades: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleGrades, semester, courseNo),
   getCourseMembers: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMembers, semester, courseNo),

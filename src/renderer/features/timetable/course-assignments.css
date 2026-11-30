@@ -41,7 +41,8 @@
 .forum-discussions { list-style: none; padding: 0; }
 .forum-discussions li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .forum-discussions small { margin-inline-start: 8px; color: var(--muted); }
-.forum-discussions p { margin-block: 6px; }
+.forum-discussions button { width: 100%; text-align: start; }
+.forum-preview { display: block; margin-block: 6px; }
 .course-assignments button.forum-entry { grid-template-columns: auto 1fr auto auto; }
 .course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
 
@@ -77,3 +78,9 @@
 
 .course-member-list strong { color: var(--accent); }
 .course-member-list small { display: block; color: var(--muted); }
+
+.discussion-posts ul { list-style: none; padding-inline-start: 1rem; }
+.discussion-posts > ul { padding-inline-start: 0; }
+.discussion-posts li { border-inline-start: 2px solid var(--border); padding: 0.5rem; overflow-wrap: anywhere; }
+.discussion-posts small { display: block; color: var(--muted); }
+.discussion-posts p { white-space: pre-wrap; }

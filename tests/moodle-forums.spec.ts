@@ -10,6 +10,7 @@ test("course forums summarize discussions and unread posts and support back navi
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
+  let viewed = false;
   let single = false;
   let replies = 7;
   schoolHandler.respond = async (request, response) => {
@@ -25,16 +26,28 @@ test("course forums summarize discussions and unread posts and support back navi
     if (operation === "mod_forum_get_forums_by_courses" && fields.get("courseids[0]") === "3") {
       return response.end(JSON.stringify([
         { id: 1, course: 3, type: "news", name: "Announcements", numdiscussions: 8 },
-        { id: 2, course: 3, type: "general", name: "Labs", numdiscussions: 2, unreadpostscount: 3 },
+        { id: 2, course: 3, type: "general", name: "Labs", numdiscussions: 2, unreadpostscount: viewed ? 0 : 3 },
         { id: 3, course: 3, type: "general", name: "Questions", numdiscussions: single ? 0 : 1 },
         { id: 4, course: 3, type: "general", name: "Empty forum", numdiscussions: 0 },
       ]));
     }
     if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "2") {
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 11, name: "Lab rules", pinned: true, numunread: 3, numreplies: replies },
+        { discussion: 11, name: "Lab rules", pinned: true, numunread: viewed ? 0 : 3, numreplies: replies },
         { discussion: 12, name: "Week one", pinned: false, numunread: 0, numreplies: 0 },
       ] }));
+    }
+    if (fields.get("discussionid") === "11") {
+      if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
+        { id: 17, subject: "Root post", message: "<p>Lab instructions</p>" },
+        { id: 21, parentid: 17, subject: "First reply", message: "A question" },
+        { id: 22, parentid: 17, subject: "Sibling reply" },
+        { id: 23, parentid: 21, subject: "Nested reply", author: { fullname: "Professor Lin" }, message: "An answer" },
+      ] }));
+      if (operation === "mod_forum_view_forum_discussion") {
+        viewed = true;
+        return response.end(JSON.stringify({ status: true }));
+      }
     }
     return response.writeHead(400).end();
   };
@@ -66,4 +79,20 @@ test("course forums summarize discussions and unread posts and support back navi
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(singleEntry).toBeFocused();
+  await singleEntry.click();
+  await pinned.getByRole("button", { name: /Lab rules/ }).click();
+  const thread = page.getByRole("dialog", { name: "Lab rules" });
+  const root = thread.getByRole("list").first().getByRole("listitem").filter({ has: page.getByText("Root post", { exact: true }) });
+  const children = root.locator(":scope > ul > li");
+  await expect(children).toHaveCount(2);
+  await expect(children.first()).toContainText("First reply");
+  await expect(children.first().getByRole("listitem")).toContainText("Nested reply");
+  await expect(children.first().getByRole("listitem")).toContainText("Professor Lin");
+  await expect(children.first().getByRole("listitem")).toContainText("An answer");
+  await expect(children.last()).toContainText("Sibling reply");
+  await page.keyboard.press("Escape");
+  await expect(pinned.getByRole("button")).toBeFocused();
+  await expect(pinned).not.toContainText("Unread");
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("button", { name: "Forums 2", exact: true })).toBeFocused();
 });

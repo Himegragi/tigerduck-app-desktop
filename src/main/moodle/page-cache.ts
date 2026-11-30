@@ -1,6 +1,6 @@
 import type { CourseMaterialSection } from "../../shared/course-materials";
 import type { CourseMember } from "../../shared/course-members";
-import type { CourseForum, ForumDiscussion } from "../../shared/course-forums";
+import type { CourseForum, ForumDiscussion, ForumPost } from "../../shared/course-forums";
 import type { AnnouncementSummary, CourseAnnouncement } from "../../shared/course-announcements";
 import type { MoodleGradeReport } from "../../shared/moodle-grades";
 
@@ -41,4 +41,10 @@ export function isNews(v: unknown): v is CourseAnnouncement[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     typeof item.body === "string" && typeof item.author === "string" && typeof item.unread === "number" &&
     (item.created === null || typeof item.created === "number"));
+}
+
+export function isPosts(v: unknown): v is ForumPost[] {
+  return Array.isArray(v) && v.every(post => row(post) && typeof post.id === "number" &&
+    (post.parentId === null || typeof post.parentId === "number") && typeof post.subject === "string" &&
+    typeof post.author === "string" && typeof post.body === "string");
 }

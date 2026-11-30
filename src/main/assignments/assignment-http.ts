@@ -51,6 +51,8 @@ type MoodleFunction = "core_course_get_contents" |
   "core_course_get_courses_by_field" |
   "mod_forum_get_forums_by_courses" |
   "mod_forum_get_forum_discussions" |
+  "mod_forum_get_discussion_posts" |
+  "mod_forum_view_forum_discussion" |
   "gradereport_user_get_grade_items" |
   "core_enrol_get_enrolled_users";
 
