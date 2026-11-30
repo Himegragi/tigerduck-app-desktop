@@ -7,7 +7,7 @@ import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 
-export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, children }: {
+export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;
   semester: string;
   courseNo: string;
@@ -15,9 +15,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   name: string;
   color?: string;
   onClose: () => void;
+  onLogin: () => void;
 }) {
   const { messages } = useLocalization();
   const [hasMoodleCourse, setHasMoodleCourse] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [assignments, setAssignments] = useState<CourseMoodleAssignment[]>([]);
   useEffect(() => {
     if (!showsMoodle) return;
@@ -27,14 +29,18 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       const cached = await check();
       if (!active) return;
       setHasMoodleCourse(cached);
-      await refreshAssignments();
+      const refresh = await refreshAssignments();
       if (!active) return;
       const available = await check();
       if (!active) return;
       setHasMoodleCourse(available);
       if (available) {
         const items = await window.tigerDuck.getCourseMoodleAssignments(semester, courseNo);
-        if (active) setAssignments(items);
+        if (!active) return;
+        if ("error" in items) setSessionExpired(items.error === "session-expired");
+        else setAssignments(items);
+      } else if ("error" in refresh && refresh.error === "session-expired") {
+        setSessionExpired(true);
       }
     }
     void load().catch(() => {});
@@ -87,6 +93,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
+        {showsMoodle && sessionExpired && <p role="alert">
+          {messages.error_session_expired}{" "}
+          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+        </p>}
         {showsMoodle && hasMoodleCourse && assignments.length > 0 &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>

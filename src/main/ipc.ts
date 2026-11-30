@@ -1,3 +1,4 @@
+import { assignmentError } from "./assignments/assignment-http";
 import { app, clipboard, net, shell } from "electron";
 import { join } from "node:path";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
@@ -663,7 +664,11 @@ export function registerDesktopIpc(
     const session = school.getSession();
     const id = await moodleCourseId(args);
     if (!id || !session || school.getSession() !== session) return [];
-    return assignments.forCourse(id, session);
+    try {
+      return await assignments.forCourse(id, session);
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
   });
   windows.handle(IPC_CHANNELS.openCourseMoodleAssignment, async args => {
     const [cmid] = args;

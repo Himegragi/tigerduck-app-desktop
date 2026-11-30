@@ -139,10 +139,18 @@ export class Assignments {
   async forCourse(courseId: number, session: SchoolSession) {
     const connection = session.connection ?? await this.school.renewSession(session);
     if (!connection || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
-    const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.schoolOrigin);
-    const { courses } = record(await client.call("mod_assign_get_assignments", {
-      "courseids[0]": String(courseId), "capabilities[0]": "mod/assign:submit",
-    }));
+    const read = (current: NonNullable<SchoolSession["connection"]>) =>
+      new AssignmentMoodleClient(current.moodleToken.wstoken, this.schoolOrigin).call("mod_assign_get_assignments", {
+        "courseids[0]": String(courseId), "capabilities[0]": "mod/assign:submit",
+      });
+    const result = await read(connection).catch(async error => {
+      if (assignmentError(error) !== "session-expired") throw error;
+      const renewed = await this.school.renewSession(session, connection);
+      if (!renewed || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+      return read(renewed);
+    });
+    if (this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const { courses } = record(result);
     if (!Array.isArray(courses)) throw new AssignmentRequestError();
     const course = courses.map(record).find(entry => entry.id === courseId);
     if (!course) return [];

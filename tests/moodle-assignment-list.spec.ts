@@ -1,3 +1,4 @@
+import { withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -35,3 +36,32 @@ test("Moodle lists all assignments for the selected course and returns to its de
   await page.keyboard.press("Escape");
   await expect(entry).toBeFocused();
 });
+
+for (const testKeystore of ["available", "unavailable"] as const) {
+  test(`an expired course read with credential storage ${testKeystore}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    const token = "renewed-course-token";
+    const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+    const moodle = fakeAssignmentSchool({ replacementCourseToken: token });
+    schoolHandler.respond = (request, response) =>
+      request.url?.startsWith("/webservice/") || request.url === "/mobile-result"
+        ? moodle(request, response) : roster(request, response);
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const course = page.getByRole("dialog", { name: "Networks" });
+      if (testKeystore === "unavailable") {
+        await expect(course.getByRole("alert")).toContainText("Session expired");
+        await course.getByRole("button", { name: "Sign in again" }).click();
+        await expect(page.getByRole("textbox", { name: "Student ID" })).toBeVisible();
+        return;
+      }
+      await course.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
+      await expect(page.getByRole("dialog", { name: "Assignments" }).getByRole("button", { name: /Group network report/ })).toBeVisible();
+    }, testInfo, { ...desktopOptions, testKeystore });
+  });
+}
