@@ -13,7 +13,7 @@
     "start": "node scripts/start.mjs",
     "test": "npm run build && npm run build:test && playwright test",
     "test:affected": "node scripts/test-affected.mjs",
-    "test:verifier": "node --test scripts/verification.test.mjs",
+    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs",
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && node scripts/check-utf8.mjs",
