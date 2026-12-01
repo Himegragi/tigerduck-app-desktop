@@ -5,6 +5,7 @@ import { developmentLocale, systemFallbackLocale, translationKeys } from "../src
 const minimumLocales = 60;
 const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "live_activity_status_assignment_short", "settings_sync_toggle_label"]);
 const pendingDesktopKeys = new Set(["desktop_show_in_folder", "desktop_forum_reply_hint", "desktop_school_password_not_saved", "desktop_sign_out_failed"]);
+const pendingSource = new URL("./pending-desktop-translations.json", import.meta.url);
 
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -14,13 +15,31 @@ function normalizeTranslation(value) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+export async function loadCatalogLabels() {
+  const pending = await readJson(pendingSource);
+  const catalogs = await Promise.all([developmentLocale, systemFallbackLocale].map(async (locale) => {
+    const source = new URL(`../app-translation/source/${locale}.json`, import.meta.url);
+    const { shared = {}, apple = {} } = await readJson(source).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      throw new Error("Translation source is missing. Run git submodule update --init --recursive.");
+    });
+    const desktop = Object.fromEntries([...pendingDesktopKeys].flatMap((key) => {
+      const shipped = appleKeys.has(key) ? apple[key] : shared[key];
+      const value = pending[locale]?.[key] ?? pending.en?.[key];
+      return shipped == null && typeof value === "string" ? [[key, value]] : [];
+    }));
+    return [shared, apple, desktop];
+  }));
+  return catalogs.flat();
+}
+
 export async function generateLocalizations() {
   const source = "app-translation/source";
   const files = await readdir(source).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     throw new Error("Translation source is missing. Run git submodule update --init --recursive.");
   });
-  const pending = await readJson(new URL("./pending-desktop-translations.json", import.meta.url));
+  const pending = await readJson(pendingSource);
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
