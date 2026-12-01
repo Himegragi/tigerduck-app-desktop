@@ -4,10 +4,6 @@ import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequi
 import { useLocalization } from "../../localization";
 import "./score-history.css";
 
-const failedGradeMarkers = new Set(["不通過", "未通過", "FAIL", "FAILED"]);
-// Foundation's whitespacesAndNewlines also includes U+200B.
-const gradeStatusPadding = /^[\p{White_Space}\u200b]+|[\p{White_Space}\u200b]+$/gu;
-
 export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
   if (!studentId) return <LoginRequired messageKey="score_sign_in_required_message" onLogin={onLogin} />;
   return <ScoreHistory key={studentId} onLogin={onLogin} />;
@@ -61,7 +57,7 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                 </tr>
               </thead>
               <tbody>
-                {courses.map(({ code, name, credits, grade, remark }, index) => (
+                {courses.map(({ code, name, credits, grade, passed, remark }, index) => (
                   <tr key={index}>
                     <td>
                       {name}
@@ -74,9 +70,7 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                       )}
                     </td>
                     <td>{credits === null ? "—" : creditFormat.format(credits)}</td>
-                    <td className={failedGradeMarkers.has(grade.replace(gradeStatusPadding, "").toUpperCase())
-                      ? "score-grade-failed"
-                      : undefined}>
+                    <td className={passed ? undefined : "score-grade-failed"}>
                       {grade || "—"}
                     </td>
                   </tr>

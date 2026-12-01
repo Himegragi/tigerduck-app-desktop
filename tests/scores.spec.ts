@@ -6,6 +6,8 @@ import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
+const lightFailedGradeColor = "rgb(255, 56, 60)";
+
 const courseHeaderOnly = `
   <div class="box">
     <div class="box-header"><h2>歷年學業成績列表</h2></div>
@@ -212,7 +214,7 @@ function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogi
 }
 
 for (const { colorScheme, red } of [
-  { colorScheme: "light", red: "rgb(255, 56, 60)" },
+  { colorScheme: "light", red: lightFailedGradeColor },
   { colorScheme: "dark", red: "rgb(255, 66, 69)" },
 ] as const) {
   test(`shows failed score grades in Mac system red in ${colorScheme} appearance`, async ({
@@ -270,7 +272,6 @@ test("shows grade text and classifies padded markers using Mac whitespace rules"
     await expect(rows).toHaveCount(grades.length + 1);
     const normalColor = await rows.nth(1).getByRole("cell").first().evaluate((cell) => getComputedStyle(cell).color);
     const gradeCell = (index: number) => rows.nth(index + 1).getByRole("cell").last();
-    const red = "rgb(255, 56, 60)";
 
     // Read the text exactly. Playwright's string text matchers normalize whitespace.
     for (const [index, label, text] of [
@@ -283,9 +284,9 @@ test("shows grade text and classifies padded markers using Mac whitespace rules"
     ] as const) {
       expect.soft(await gradeCell(index).textContent(), label).toBe(text);
     }
-    await expect.soft(gradeCell(0), "U+0085 padding uses red").toHaveCSS("color", red);
+    await expect.soft(gradeCell(0), "U+0085 padding uses red").toHaveCSS("color", lightFailedGradeColor);
     await expect.soft(gradeCell(1), "U+FEFF padding uses normal text color").toHaveCSS("color", normalColor);
-    await expect.soft(gradeCell(5), "U+200B padding uses red").toHaveCSS("color", red);
+    await expect.soft(gradeCell(5), "U+200B padding uses red").toHaveCSS("color", lightFailedGradeColor);
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
@@ -296,6 +297,42 @@ for (const { label, markup, text, failed } of [
   { label: "<pre> with a leading newline", markup: "A<pre>\n\u0301B</pre>", text: "A \u0301B" },
   { label: "<textarea> with a leading newline", markup: "A<textarea>&NewLine;\u0301B</textarea>", text: "A \u0301B" },
   { label: "<noscript>", markup: "<noscript><b>FAIL</b></noscript>", text: "FAIL", failed: true },
+  {
+    label: "interleaved noscript and textarea",
+    markup: "<noscript><textarea>FAIL</noscript></textarea></noscript>",
+    text: "FAIL</noscript>",
+    failed: false,
+  },
+  {
+    label: "markup inside an SVG title",
+    markup: "<svg><title>FA<b>IL</b></title></svg>",
+    text: "FA<b>IL</b>",
+    failed: false,
+  },
+  {
+    label: "a noscript comment containing an end tag",
+    markup: "<noscript><!-- </noscript> -->FAIL</noscript>",
+    text: "FAIL",
+    failed: true,
+  },
+  {
+    label: "markup inside a MathML title",
+    markup: "<math><title>FA<b>IL</b></title></math>",
+    text: "FA<b>IL</b>",
+    failed: false,
+  },
+  {
+    label: "markup inside an SVG textarea",
+    markup: "<svg><textarea>FA<i>IL</i></textarea></svg>",
+    text: "FA<i>IL</i>",
+    failed: false,
+  },
+  {
+    label: "interleaved noscript and style",
+    markup: "<noscript><style>FAIL</noscript>FAILED</style>FAIL</noscript>",
+    text: "FAIL",
+    failed: true,
+  },
 ]) {
   test(`shows a score grade containing ${label}`, async ({
     desktopOptions, backendHandler, schoolHandler,
@@ -313,7 +350,7 @@ for (const { label, markup, text, failed } of [
       expect.soft(await grade.textContent(), "exact grade text").toBe(text);
       if (failed !== undefined) {
         const color = failed
-          ? "rgb(255, 56, 60)"
+          ? lightFailedGradeColor
           : await cells.first().evaluate((cell) => getComputedStyle(cell).color);
         await expect.soft(grade, "grade text color").toHaveCSS("color", color);
       }

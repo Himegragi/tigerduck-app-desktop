@@ -3,6 +3,7 @@ export interface ScoreCourse {
   name: string;
   credits: number | null;
   grade: string;
+  passed: boolean;
   remark: string;
 }
 

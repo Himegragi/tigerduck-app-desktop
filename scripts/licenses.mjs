@@ -147,6 +147,14 @@ export async function generateLicenses() {
     ...shipped.map(packageEntry),
     packageEntry(runtime),
     packageEntry({
+      identity: "swift-soup",
+      dir: "native/score-grades",
+      name: "SwiftSoup 2.14.4",
+      license: "MIT",
+      url: "https://github.com/scinfu/SwiftSoup",
+      note: "The WebAssembly score grade parser. See the included notices for its linked runtimes.",
+    }),
+    packageEntry({
       identity: "name-abbr", dir: "name-abbr", name: "name-abbr", license: "MIT",
       url: "https://github.com/tigerduck-app/name-abbr", firstParty: true,
     }),

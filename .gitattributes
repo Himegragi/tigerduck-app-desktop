@@ -1,1 +1,3 @@
 .githooks/* text eol=lf
+native/score-grades/score-grades.wasm.gz binary
+scripts/rebuild-score-grades.sh text eol=lf

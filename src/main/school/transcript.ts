@@ -1,6 +1,7 @@
-import { html as parse5Html, parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
+import { readScoreGradeRows } from "./score-grades";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
@@ -107,100 +108,56 @@ function termOrder(code: string): number {
   return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
 }
 
-// SwiftSoup Element.text() inserts a space before block elements and line breaks.
-const gradeTextBreaks = new Set((
-  "html head body frameset script noscript style meta link title frame noframes noembed section nav aside " +
-  "hgroup header footer p h1 h2 h3 h4 h5 h6 ul ol pre listing div blockquote hr address figure figcaption " +
-  "form fieldset center dir applet marquee ins del s dl dt dd li table caption thead tfoot tbody colgroup " +
-  "col tr th td video audio canvas details menu plaintext template article main svg math br"
-).split(" "));
-
-const gradePreservesWhitespace = new Set(["pre", "plaintext", "title", "textarea"]);
-const tagsThatSkipInitialLineFeed = new Set(["pre", "listing", "textarea"]);
-const initialLineFeed = /^(?:[\r\n]|&(?:NewLine;|#(?:0*10(?!\d)|[xX]0*[aA](?![\da-fA-F]))))/;
-
-function gradeElementText(cell: Element, source: string): string {
-  let text = "";
-  function visit(node: Node, preserveWhitespace: boolean, source: string, scriptingEnabled: boolean) {
-    if ("value" in node) {
-      let value = node.value;
-      if (!preserveWhitespace) {
-        value = value.replace(/[ \t\n\f\r\u00a0]+/g, " ");
-        if (!text || text.endsWith(" ")) value = value.replace(/^ /, "");
-      }
-      text += value;
-      return;
-    }
-    if (!("tagName" in node)) return;
-    if (gradeTextBreaks.has(node.tagName) && text && !text.endsWith(" ")) text += " ";
-    // SwiftSoup stores script and style contents as DataNodes, which Element.text() skips.
-    if (node.tagName === "script" || node.tagName === "style") return;
-    preserveWhitespace ||= gradePreservesWhitespace.has(node.tagName);
-    // SwiftSoup keeps template contents as children. parse5 stores them in a fragment.
-    let children = "content" in node ? node.content.childNodes : node.childNodes;
-    if (node.namespaceURI === parse5Html.NS.HTML) {
-      // parse5 drops the first line feed after these start tags. SwiftSoup keeps it.
-      const start = node.sourceCodeLocation?.startTag?.endOffset;
-      if (preserveWhitespace && start !== undefined && tagsThatSkipInitialLineFeed.has(node.tagName) &&
-          initialLineFeed.test(source.slice(start))) {
-        text += "\n";
-      }
-      // SwiftSoup treats noscript contents as markup. Reparse only inside the grade being read.
-      if (scriptingEnabled && node.tagName === "noscript") {
-        source = textContent(node);
-        scriptingEnabled = false;
-        children = parseFragment(cell, source, { scriptingEnabled, sourceCodeLocationInfo: true }).childNodes;
-      }
-    }
-    for (const child of children) visit(child, preserveWhitespace, source, scriptingEnabled);
+// SwiftSoup ranges use UTF-8 bytes, while parse5 uses JavaScript string offsets.
+function desktopRowsByOffset(html: string, rows: Element[][]): Map<number, Element[]> {
+  const locations = rows.flatMap((row) => {
+    const offset = row[0].sourceCodeLocation?.startTag?.startOffset;
+    return offset === undefined ? [] : [{ offset, row }];
+  }).sort((a, b) => a.offset - b.offset);
+  const byOffset = new Map<number, Element[]>();
+  let cursor = 0;
+  let bytes = 0;
+  for (const { offset, row } of locations) {
+    bytes += Buffer.byteLength(html.slice(cursor, offset));
+    byOffset.set(bytes, row);
+    cursor = offset;
   }
-  visit(cell, false, source, true);
-  return text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, "");
+  return byOffset;
 }
 
-const graphemeSegmenter = new Intl.Segmenter();
-
-function cleanGradeText(cell: Element, source: string): string {
-  const raw = gradeElementText(cell, source);
-  // Swift Character.isWhitespace uses the first scalar of a grapheme, including U+0085 and excluding U+FEFF.
-  const words: string[] = [];
-  let word = "";
-  for (const { segment } of graphemeSegmenter.segment(raw)) {
-    if (/^\p{White_Space}/u.test(segment)) {
-      if (word) words.push(word);
-      word = "";
-    } else {
-      word += segment;
-    }
-  }
-  if (word) words.push(word);
-  return words.join(" ");
-}
-
-export function parseScoreHistory(html: string): ScoreSemester[] | null {
+export async function parseScoreHistory(html: string): Promise<ScoreSemester[] | null> {
   const root = parse(html, { sourceCodeLocationInfo: true });
   const table = boxTable(root, courseTableTitle);
-  const rows = table ? courseRows(table) : [];
-  if (rows.length === 0 && !hasOtherTranscriptPart(root)) return null;
-
+  const desktopRows = desktopRowsByOffset(html, table ? courseRows(table) : []);
   const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
-  for (const [indexCell, termCell, codeCell, nameCell, creditsCell, gradeCell, remarkCell] of rows) {
-    const term = readCell(termCell);
-    const name = readCell(nameCell);
+
+  let hasCourseRows = false;
+  for (const { sourceOffset, firstRow, details, grade, passed } of await readScoreGradeRows(html)) {
+    const desktopRow = sourceOffset === undefined ? undefined : desktopRows.get(sourceOffset);
+    // The Mac skips the first table row. Keep the desktop's headerless-table support.
+    if (firstRow && !desktopRow) continue;
+    hasCourseRows = true;
+    const [indexCell, termCell, codeCell, nameCell, creditsCell, , remarkCell] = desktopRow ?? [];
+    const [index, term, code, name, credits, remark] = desktopRow
+      ? [indexCell, termCell, codeCell, nameCell, creditsCell, remarkCell].map(readCell)
+      : details;
     if (!term || !name) continue;
     const courses = groups.get(term) ?? [];
     courses.push({
-      index: Number(readCell(indexCell)) || 0,
+      index: Number(index) || 0,
       course: {
-        code: readCell(codeCell).replace(/\s+/g, " "),
+        code: code.replace(/\s+/g, " "),
         name: name.replace(/\s+/g, " "),
-        credits: parseCredits(readCell(creditsCell)),
-        grade: cleanGradeText(gradeCell, html),
-        remark: readCell(remarkCell).replace(/\s+/g, " "),
+        credits: parseCredits(credits),
+        grade,
+        passed,
+        remark: remark.replace(/\s+/g, " "),
       },
     });
     groups.set(term, courses);
   }
+  if (!hasCourseRows && !hasOtherTranscriptPart(root)) return null;
+
   return [...groups]
     .sort(([a], [b]) => termOrder(b) - termOrder(a) || b.localeCompare(a))
     .map(([term, entries]) => ({
