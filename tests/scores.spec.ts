@@ -256,11 +256,31 @@ for (const { behavior, terms, check } of [
   });
 }
 
-function schoolWithCourseRows(courses: { term: string; grade: string }[]): ReturnType<typeof fakeSchoolLogin> {
-  const rows = courses.map(({ term, grade }, index) => `
-    <tr><td>${index + 1}</td><td>${term}</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
-      <td>3</td><td>${grade}</td><td></td><td></td><td>否</td></tr>`).join("");
+function schoolWithTranscriptRows(courses: {
+  index: string;
+  term: string;
+  code: string;
+  name: string;
+  credits: string;
+  grade: string;
+  remote: string;
+}[]) {
+  const rows = courses.map(({ index, term, code, name, credits, grade, remote }) => `
+    <tr><td>${index}</td><td>${term}</td><td>${code}</td><td>${name}</td>
+      <td>${credits}</td><td>${grade}</td><td></td><td></td><td>${remote}</td></tr>`).join("");
   return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+}
+
+function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
+  return schoolWithTranscriptRows(courses.map(({ term, grade }, index) => ({
+    index: String(index + 1),
+    term,
+    code: `CS1000${index}`,
+    name: `Course ${index + 1}`,
+    credits: "3",
+    grade,
+    remote: "否",
+  })));
 }
 
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
@@ -330,10 +350,15 @@ test("a failed score request recovers on reopening without a refresh action", as
 });
 
 function schoolWithCreditRows(courses: [index: string, code: string, credits: string][]) {
-  const rows = courses.map(([index, code, credits]) => `
-    <tr><td>${index}</td><td>1142</td><td>${code}</td><td>Course</td>
-      <td>${credits}</td><td>A</td><td></td><td></td><td>No</td></tr>`).join("");
-  return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+  return schoolWithTranscriptRows(courses.map(([index, code, credits]) => ({
+    index,
+    term: "1142",
+    code,
+    name: "Course",
+    credits,
+    grade: "A",
+    remote: "No",
+  })));
 }
 
 test("uses Mac credit values and sorts by the padded course index", async ({
