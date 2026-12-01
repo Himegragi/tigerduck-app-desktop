@@ -2,13 +2,12 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
+import type { ScoreCourse } from "../../shared/score-history";
 
-interface ScoreGradeRow {
-  sourceOffset?: number;
-  firstRow: boolean;
-  details: [index: string, term: string, code: string, name: string, credits: string, remark: string];
-  grade: string;
-  passed: boolean;
+interface TranscriptCourse extends Omit<ScoreCourse, "credits"> {
+  index?: string;
+  term: string;
+  credits?: number;
 }
 
 interface ScoreParserExports extends WebAssembly.Exports {
@@ -26,17 +25,24 @@ async function loadScoreModule(): Promise<WebAssembly.Module> {
   return WebAssembly.compile(await decompress(asset));
 }
 
-export async function readScoreGradeRows(html: string): Promise<ScoreGradeRow[]> {
-  scoreModule ??= loadScoreModule().catch((error) => {
-    scoreModule = undefined;
+export async function readTranscriptCourses(html: string): Promise<TranscriptCourse[]> {
+  const loading = scoreModule ??= loadScoreModule();
+  let parser: ScoreParserExports;
+  try {
+    const [module, { WASI }] = await Promise.all([loading, import("node:wasi")]);
+    // Each read gets its own linear memory. The reactor needs no host directories or environment.
+    const wasi = new WASI({ version: "preview1" });
+    const instance = await WebAssembly.instantiate(module, wasi.getImportObject() as WebAssembly.Imports);
+    wasi.initialize(instance);
+    parser = instance.exports as ScoreParserExports;
+    if (!(parser.memory instanceof WebAssembly.Memory) || typeof parser.score_alloc !== "function" ||
+        typeof parser.score_free !== "function" || typeof parser.score_rows !== "function") {
+      throw new Error("Invalid SwiftSoup score parser exports");
+    }
+  } catch (error) {
+    if (scoreModule === loading) scoreModule = undefined;
     throw error;
-  });
-  const [module, { WASI }] = await Promise.all([scoreModule, import("node:wasi")]);
-  // Each read gets its own linear memory. The reactor needs no host directories or environment.
-  const wasi = new WASI({ version: "preview1" });
-  const instance = await WebAssembly.instantiate(module, wasi.getImportObject() as WebAssembly.Imports);
-  wasi.initialize(instance);
-  const parser = instance.exports as ScoreParserExports;
+  }
   const htmlBytes = Buffer.from(html, "utf8");
   const lengthSize = Uint32Array.BYTES_PER_ELEMENT;
   const resultLength = parser.score_alloc(lengthSize + htmlBytes.length);
@@ -48,7 +54,7 @@ export async function readScoreGradeRows(html: string): Promise<ScoreGradeRow[]>
     if (!output) throw new Error("Unable to read SwiftSoup score rows");
     const length = new DataView(parser.memory.buffer).getUint32(resultLength, true);
     const json = Buffer.from(parser.memory.buffer, output, length).toString("utf8");
-    return JSON.parse(json) as ScoreGradeRow[];
+    return JSON.parse(json) as TranscriptCourse[];
   } finally {
     if (output) parser.score_free(output);
     parser.score_free(resultLength);

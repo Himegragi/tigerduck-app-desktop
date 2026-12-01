@@ -36,6 +36,41 @@ const translations = {
   note: "TigerDuck's interface text, shipped as localizations.json. Published separately from the app, "
     + "so there is no released version to name.",
 };
+const swiftLicense = "Apache-2.0 WITH Swift-exception";
+const scoreParserPackages = [
+  {
+    identity: "swift-soup", dir: "native/score-grades", name: "SwiftSoup 2.14.4",
+    license: "MIT", url: "https://github.com/scinfu/SwiftSoup",
+    note: "Parses the school transcript in the WebAssembly score parser.",
+  },
+  {
+    identity: "swift", dir: "native/score-grades/licenses/swift", name: "Swift 6.4.3",
+    license: swiftLicense, url: "https://github.com/swiftlang/swift",
+  },
+  {
+    identity: "swift-foundation", dir: "native/score-grades/licenses/foundation", name: "Swift Foundation",
+    license: swiftLicense, url: "https://github.com/swiftlang/swift-foundation",
+  },
+  {
+    identity: "swift-collections", dir: "native/score-grades/licenses/swift-collections", name: "Swift Collections",
+    license: swiftLicense, url: "https://github.com/apple/swift-collections",
+    note: "Linked into the WebAssembly score parser as Foundation Collections.",
+  },
+  {
+    identity: "icu", dir: "native/score-grades/licenses/icu", name: "ICU 76.1",
+    license: "Unicode-3.0", url: "https://icu.unicode.org/",
+  },
+  {
+    identity: "llvm-runtime", dir: "native/score-grades/licenses/llvm", name: "LLVM runtime libraries",
+    license: "Apache-2.0 WITH LLVM-exception", url: "https://github.com/llvm/llvm-project",
+    note: "The module links libc++, libc++abi and compiler-rt. Their legacy licence terms are included.",
+  },
+  {
+    identity: "wasi-libc", dir: "native/score-grades/licenses/wasi-libc", name: "WASI libc",
+    license: "(Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0",
+    url: "https://github.com/WebAssembly/wasi-libc",
+  },
+];
 
 const licenseFile = /^(licen[cs]e|copying)(\.(md|txt))?$/i;
 const noticeFile = /^(notice|third_party_notices)(\.(md|txt))?$/i;
@@ -146,14 +181,7 @@ export async function generateLicenses() {
   const packages = await Promise.all([
     ...shipped.map(packageEntry),
     packageEntry(runtime),
-    packageEntry({
-      identity: "swift-soup",
-      dir: "native/score-grades",
-      name: "SwiftSoup 2.14.4",
-      license: "MIT",
-      url: "https://github.com/scinfu/SwiftSoup",
-      note: "The WebAssembly score grade parser. See the included notices for its linked runtimes.",
-    }),
+    ...scoreParserPackages.map(packageEntry),
     packageEntry({
       identity: "name-abbr", dir: "name-abbr", name: "name-abbr", license: "MIT",
       url: "https://github.com/tigerduck-app/name-abbr", firstParty: true,

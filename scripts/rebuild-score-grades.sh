@@ -22,7 +22,6 @@ git init -q "$upstream"
 git -C "$upstream" fetch --depth 1 https://github.com/scinfu/SwiftSoup.git "$revision"
 git -C "$upstream" checkout --detach "$revision"
 git -C "$upstream" apply --unidiff-zero "$source_dir/wasi-mutex.patch"
-cp -- "$source_dir/TranscriptSourceOffset.swift" "$upstream/Sources/"
 
 args=(
   --package-path "$scratch/package"
@@ -35,6 +34,7 @@ args=(
   -c release
   -Xswiftc -Osize
   -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor
+  -Xswiftc -Xlinker -Xswiftc "-Map=$scratch/score-grades.map"
 )
 swift build "${args[@]}"
 bin_dir=$(swift build "${args[@]}" --show-bin-path)

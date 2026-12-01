@@ -167,7 +167,8 @@ export class SchoolLogin {
   }
 
   async getScoreHistory(session: SchoolSession) {
-    return parseScoreHistory(await this.transcript(session));
+    const html = await this.transcript(session);
+    return parseScoreHistory(html).catch(() => null);
   }
 
   async readServicePage(session: SchoolSession, service: URL, url: URL, { requireExactUrl = false } = {}) {

@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
-import { withDesktop } from "./fixtures/electron";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -8,11 +10,13 @@ test.use({ systemLanguages: ["zh-TW"] });
 
 const lightFailedGradeColor = "rgb(255, 56, 60)";
 
+const chineseCourseHeader = `<tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
+  <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr>`;
+
 const courseHeaderOnly = `
   <div class="box">
     <div class="box-header"><h2>歷年學業成績列表</h2></div>
-    <table><tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
-      <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr></table>
+    <table>${chineseCourseHeader}</table>
   </div>`;
 
 const rankingBox = `<div class="box">
@@ -25,8 +29,12 @@ const rankingBox = `<div class="box">
     </div>`;
 
 async function openScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
-  const main = page.getByRole("main");
   await expect(await signInToSchool(page)).toHaveCount(0);
+  return visitScores(page, more, academic, scores);
+}
+
+async function visitScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
+  const main = page.getByRole("main");
   await page.getByRole("navigation").getByRole("button", { name: more, exact: true }).click();
   await main.getByRole("region", { name: academic, exact: true })
     .getByRole("button", { name: scores, exact: true }).click();
@@ -201,17 +209,94 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
-function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
+function schoolWithTranscript(html: string): ReturnType<typeof fakeSchoolLogin> {
   const school = fakeSchoolLogin();
+  return (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+  };
+}
+
+function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   const rows = grades.map((grade, index) => `
     <tr><td>${index + 1}</td><td>1142</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
       <td>3</td><td>${grade}</td><td></td><td></td><td>否</td></tr>`).join("");
-  return (request, response) => {
-    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
-      .end(courseHeaderOnly.replace("</table>", `${rows}</table>`));
-  };
+  return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
 }
+
+test("an open score page recovers after its incompatible parser asset is replaced", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["FAIL"]);
+  await mkdir(testInfo.outputDir, { recursive: true });
+  const asset = testInfo.outputPath("score-grades.wasm.gz");
+  // A valid WebAssembly module with no reactor exports.
+  await writeFile(asset, gzipSync(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0])));
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const storedFiles = ["school-account.json", "school-credentials.json"]
+      .map((filename) => desktopProfilePath(testInfo, filename));
+    const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
+    const saved = await readStoredFiles();
+    const main = await visitScores(page);
+    await expect.soft(main.getByRole("alert")).toHaveText("無法解析成績資料。", { timeout: 1500 });
+    expect.soft(await readStoredFiles()).toEqual(saved);
+
+    await copyFile("dist-test/main/score-grades.wasm.gz", asset);
+
+    const nextRead = await page.evaluate(() => window.tigerDuck.getScoreHistory());
+    expect.soft(nextRead).toMatchObject({ semesters: [{ courses: [{ grade: "FAIL", passed: false }] }] });
+    await expect.soft(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible({ timeout: 8000 });
+    expect(await readStoredFiles()).toEqual(saved);
+  }, testInfo, { ...desktopOptions, scoreParserAsset: asset, testKeystore: "available" });
+});
+
+test("score history reads every field of a course with a nested table from SwiftSoup", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `
+    <tr><td>1</td><td>1142</td><td>CS100</td>
+      <td>Outer<table><tr><td>[2.5]</td><td>FAILED</td><td>Inner note</td></tr></table></td>
+      <td>3</td><td>FAIL</td><td>Note</td><td>C</td><td>No</td></tr>
+    </table>`));
+  const main = await openScores(page);
+  await expect(main.getByRole("table").getByRole("cell")).toHaveText([
+    /^Outer \[2\.5\] FAILED Inner note\nCS100[ \n]Inner note$/, "2.5", "FAILED",
+  ], { useInnerText: true });
+});
+
+test("score history keeps a nameless course selected from a nested table", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `
+    <tr><td>1</td><td>1142</td><td>CS100</td><td>Outer</td><td>3</td><td>
+      <table><tr><td>2</td><td>1142</td><td>CS199</td><td></td>
+      <td>3</td><td>FAIL</td><td>Note</td><td>C</td><td>No</td></tr></table>
+    </td><td>Note</td><td>C</td><td>No</td></tr>
+    </table>`));
+  const main = await openScores(page);
+  await expect(main.getByRole("row", { name: /CS199 Note/ }).getByRole("cell"))
+    .toHaveText(["CS199 Note", "3", "FAIL"]);
+});
+
+test("score history ignores repeated Chinese and English column headers", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("<table>", "<table><tbody>").replace("</table>", `
+    ${chineseCourseHeader}
+    <tr><th>#</th><th>Term</th><th>Course Code</th><th>Course Name</th><th>Credits</th>
+      <th>Grade</th><th>Remark</th><th>Dimension</th><th>Distance</th></tr>
+    <tr><td>1</td><td>1142</td><td>CS100</td><td>Outer</td>
+      <td>3</td><td>A</td><td>Note</td><td>C</td><td>No</td></tr>
+    </tbody></table>`));
+  const main = await openScores(page);
+  await expect(main.getByRole("heading", { level: 2 })).toHaveText(["114 學年度 · 第 2 學期"]);
+});
 
 for (const { colorScheme, red } of [
   { colorScheme: "light", red: lightFailedGradeColor },

@@ -36,7 +36,7 @@ export async function withDesktop(
   testInfo: TestInfo,
   {
     profileName = "user-data", launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
-    recordContentProtection = false, build = testEndpoints ? "test" : "production",
+    recordContentProtection = false, build = testEndpoints ? "test" : "production", scoreParserAsset,
   }: {
     recordContentProtection?: boolean;
     profileName?: string;
@@ -49,6 +49,7 @@ export async function withDesktop(
     /** Base64 Ed25519 public key a test build accepts as a signer of the TLS pin document. */
     testPinKey?: string;
     build?: "production" | "test";
+    scoreParserAsset?: string;
   } = {},
 ) {
   const profile = desktopOutputPath(testInfo, profileName);
@@ -73,6 +74,15 @@ export async function withDesktop(
     writeFile(resolve(launcher, "package.json"), JSON.stringify({ name, productName, version, main: "index.cjs" })),
     writeFile(resolve(launcher, "index.cjs"), [
       `require("electron").app.setPath("temp", ${JSON.stringify(temp)});`,
+      scoreParserAsset && `{
+        const fs = require("node:fs/promises");
+        const readFile = fs.readFile;
+        fs.readFile = (path, ...args) => readFile(
+          path === ${JSON.stringify(resolve(project, "main/score-grades.wasm.gz"))}
+            ? ${JSON.stringify(scoreParserAsset)}
+            : path, ...args
+        );
+      }`,
       recordContentProtection && `require("electron").app.on("browser-window-created", (_, window) => {
         const setContentProtection = window.setContentProtection;
         window.contentProtectionRequests = [];

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type TestInfo } from "@playwright/test";
 
@@ -10,17 +10,18 @@ import { expect, test, type TestInfo } from "@playwright/test";
 async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean; licenseFile: boolean }) {
   const project = testInfo.outputPath("project");
   const electron = resolve(project, "node_modules/electron");
-  const scoreParser = "native/score-grades";
   await Promise.all([
     mkdir(electron, { recursive: true }),
     mkdir(resolve(project, "app-translation"), { recursive: true }),
-    mkdir(resolve(project, scoreParser), { recursive: true }),
   ]);
   await Promise.all([
     cp("app-translation/source", resolve(project, "app-translation/source"), { recursive: true }),
     cp("app-translation/config", resolve(project, "app-translation/config"), { recursive: true }),
     copyFile("app-translation/LICENSE", resolve(project, "app-translation/LICENSE")),
-    copyFile(resolve(scoreParser, "LICENSE"), resolve(project, scoreParser, "LICENSE")),
+    cp("native/score-grades", resolve(project, "native/score-grades"), {
+      recursive: true,
+      filter: (path) => !path.endsWith(".wasm.gz"),
+    }),
     cp("name-abbr/LICENSE", resolve(project, "name-abbr/LICENSE")),
     cp("name-abbr/class-name-abbr.json", resolve(project, "name-abbr/class-name-abbr.json")),
     cp("name-abbr/classroom-name-abbr.json", resolve(project, "name-abbr/classroom-name-abbr.json")),
@@ -70,4 +71,12 @@ test("the build fails when the app bundles a package the licence list does not n
   const result = build(await projectShipping(testInfo, { installed: true, licenseFile: true }));
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/The app bundles \S*node_modules[/\\]\S+, which is not in the licence list/);
+});
+
+// eslint-disable-next-line no-empty-pattern
+test("the build requires a licence for the Swift runtime linked into the score parser", async ({}, testInfo) => {
+  const project = await projectShipping(testInfo, { installed: true, licenseFile: true });
+  await rm(resolve(project, "native/score-grades/licenses/swift/LICENSE.txt"), { force: true });
+  const result = build(project);
+  expect(result.stderr).toContain("Swift 6.4.3 ships with the app but has no LICENSE or COPYING file");
 });

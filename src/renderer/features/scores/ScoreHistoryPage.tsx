@@ -15,11 +15,23 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
 
   useEffect(() => {
     let active = true;
-    void window.tigerDuck.getScoreHistory().then(
-      (history) => { if (active) setResult(history); },
-      () => { if (active) setResult({ error: "failed" }); },
-    );
-    return () => { active = false; };
+    let timer: number | undefined;
+    let retryDelay = 1500;
+    async function read() {
+      const history = await window.tigerDuck.getScoreHistory()
+        .catch((): ScoreHistoryResult => ({ error: "failed" }));
+      if (!active) return;
+      setResult(history);
+      if ("error" in history && history.error === "parse-failed") {
+        timer = window.setTimeout(() => { void read(); }, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+      }
+    }
+    void read();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   if (!result) {

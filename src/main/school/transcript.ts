@@ -1,7 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
-import { readScoreGradeRows } from "./score-grades";
+import { readTranscriptCourses } from "./score-grades";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
@@ -92,76 +92,28 @@ function hasOtherTranscriptPart(root: Node): boolean {
   return false;
 }
 
-// NTUST wraps credit values to indicate how they count, including fractional credits.
-const creditWrappers = new Set(["", "[]", "<>", "#", "()"]);
-
-function parseCredits(raw: string): number | null {
-  const match = /^([[<#(]?)\s*(\d+(?:\.\d+)?)\s*([\]>)]?)$/.exec(raw);
-  if (!match || !creditWrappers.has(match[1] + match[3])) return null;
-  const credits = Number(match[2]);
-  return Number.isFinite(credits) ? credits : null;
-}
-
 function termOrder(code: string): number {
   const match = /^(\d+)\s*([12H])$/i.exec(code);
   if (!match) return -1;
   return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
 }
 
-// SwiftSoup ranges use UTF-8 bytes, while parse5 uses JavaScript string offsets.
-function desktopRowsByOffset(html: string, rows: Element[][]): Map<number, Element[]> {
-  const locations = rows.flatMap((row) => {
-    const offset = row[0].sourceCodeLocation?.startTag?.startOffset;
-    return offset === undefined ? [] : [{ offset, row }];
-  }).sort((a, b) => a.offset - b.offset);
-  const byOffset = new Map<number, Element[]>();
-  let cursor = 0;
-  let bytes = 0;
-  for (const { offset, row } of locations) {
-    bytes += Buffer.byteLength(html.slice(cursor, offset));
-    byOffset.set(bytes, row);
-    cursor = offset;
-  }
-  return byOffset;
-}
-
 export async function parseScoreHistory(html: string): Promise<ScoreSemester[] | null> {
-  const root = parse(html, { sourceCodeLocationInfo: true });
-  const table = boxTable(root, courseTableTitle);
-  const desktopRows = desktopRowsByOffset(html, table ? courseRows(table) : []);
-  const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
+  const rows = await readTranscriptCourses(html);
+  if (!rows.length && !hasOtherTranscriptPart(parse(html))) return null;
 
-  let hasCourseRows = false;
-  for (const { sourceOffset, firstRow, details, grade, passed } of await readScoreGradeRows(html)) {
-    const desktopRow = sourceOffset === undefined ? undefined : desktopRows.get(sourceOffset);
-    // The Mac skips the first table row. Keep the desktop's headerless-table support.
-    if (firstRow && !desktopRow) continue;
-    hasCourseRows = true;
-    const [indexCell, termCell, codeCell, nameCell, creditsCell, , remarkCell] = desktopRow ?? [];
-    const [index, term, code, name, credits, remark] = desktopRow
-      ? [indexCell, termCell, codeCell, nameCell, creditsCell, remarkCell].map(readCell)
-      : details;
-    if (!term || !name) continue;
+  const groups = new Map<string, { index: bigint; course: ScoreCourse }[]>();
+  for (const { index, term, credits, ...course } of rows) {
     const courses = groups.get(term) ?? [];
-    courses.push({
-      index: Number(index) || 0,
-      course: {
-        code: code.replace(/\s+/g, " "),
-        name: name.replace(/\s+/g, " "),
-        credits: parseCredits(credits),
-        grade,
-        passed,
-        remark: remark.replace(/\s+/g, " "),
-      },
-    });
+    courses.push({ index: BigInt(index ?? 0), course: { ...course, credits: credits ?? null } });
     groups.set(term, courses);
   }
-  if (!hasCourseRows && !hasOtherTranscriptPart(root)) return null;
 
   return [...groups]
     .sort(([a], [b]) => termOrder(b) - termOrder(a) || b.localeCompare(a))
     .map(([term, entries]) => ({
       term,
-      courses: entries.sort((a, b) => a.index - b.index).map(({ course }) => course),
+      courses: entries.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
+        .map(({ course }) => course),
     }));
 }
