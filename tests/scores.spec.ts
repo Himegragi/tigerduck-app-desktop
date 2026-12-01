@@ -251,26 +251,27 @@ for (const { behavior, terms, check } of [
 ]) {
   test(`semester cards ${behavior}`, async ({ page, backendHandler, schoolHandler }) => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-    const rows = terms.map((term, index) => `
-      <tr><td>${index + 1}</td><td>${term}</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
-        <td>3</td><td>A</td><td></td><td></td><td>否</td></tr>`).join("");
-    schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+    schoolHandler.respond = schoolWithCourseRows(terms.map((term) => ({ term, grade: "A" })));
 
     await check(await openScores(page));
   });
 }
 
-function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
-  const rows = grades.map((grade, index) => `
-    <tr><td>${index + 1}</td><td>1142</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
+function schoolWithCourseRows(courses: { term: string; grade: string }[]): ReturnType<typeof fakeSchoolLogin> {
+  const rows = courses.map(({ term, grade }, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
       <td>3</td><td>${grade}</td><td></td><td></td><td>否</td></tr>`).join("");
   return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
 }
 
+function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
+  return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
+}
+
 for (const [description, bytes] of [
   ["an incompatible parser", "AGFzbQEAAAA="],
-  // A valid reactor exporting alloc/free/memory and score_rows. score_rows returns null.
-  ["a parser that returns null", "AGFzbQEAAAABEQNgAX8Bf2ABfwBgA39/fwF/AwQDAAECBQMBAAEHMgQGbWVtb3J5AgALc2NvcmVfYWxsb2MAAApzY29yZV9mcmVlAAEKc2NvcmVfcm93cwACCg4DBABBAAsCAAsEAEEACw=="],
+  // A valid reactor exporting alloc/free/memory and score_semesters. score_semesters returns null.
+  ["a parser that returns null", "AGFzbQEAAAABEQNgAX8Bf2ABfwBgA39/fwF/AwQDAAECBQMBAAEHNwQGbWVtb3J5AgALc2NvcmVfYWxsb2MAAApzY29yZV9mcmVlAAEPc2NvcmVfc2VtZXN0ZXJzAAIKDgMEAEEACwIACwQAQQAL"],
 ] as const) {
   test(`reopening scores recovers after replacing ${description}`, async ({
     desktopOptions, backendHandler, schoolHandler,

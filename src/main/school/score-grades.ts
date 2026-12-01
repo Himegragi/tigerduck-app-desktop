@@ -18,7 +18,7 @@ interface ScoreParserExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   score_alloc(size: number): number;
   score_free(pointer: number): void;
-  score_rows(input: number, size: number, resultSize: number): number;
+  score_semesters(input: number, size: number, resultSize: number): number;
 }
 
 const decompress = promisify(gunzip);
@@ -39,7 +39,7 @@ export async function readTranscriptSemesters(html: string): Promise<TranscriptS
     wasi.initialize(instance);
     const parser = instance.exports as ScoreParserExports;
     if (!(parser.memory instanceof WebAssembly.Memory) || typeof parser.score_alloc !== "function" ||
-        typeof parser.score_free !== "function" || typeof parser.score_rows !== "function") {
+        typeof parser.score_free !== "function" || typeof parser.score_semesters !== "function") {
       throw new Error("Invalid SwiftSoup score parser exports");
     }
     return readSemesters(parser, html);
@@ -58,7 +58,7 @@ function readSemesters(parser: ScoreParserExports, html: string): TranscriptSeme
   let output = 0;
   try {
     new Uint8Array(parser.memory.buffer, input, htmlBytes.length).set(htmlBytes);
-    output = parser.score_rows(input, htmlBytes.length, resultLength);
+    output = parser.score_semesters(input, htmlBytes.length, resultLength);
     if (!output) throw new Error("Unable to read SwiftSoup score rows");
     const length = new DataView(parser.memory.buffer).getUint32(resultLength, true);
     const json = Buffer.from(parser.memory.buffer, output, length).toString("utf8");

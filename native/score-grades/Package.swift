@@ -12,7 +12,7 @@ let package = Package(
                 "-Xlinker", "--strip-all",
                 "-Xlinker", "--export=score_alloc",
                 "-Xlinker", "--export=score_free",
-                "-Xlinker", "--export=score_rows"
+                "-Xlinker", "--export=score_semesters"
             ])]
         )
     ]

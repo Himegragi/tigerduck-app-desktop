@@ -171,8 +171,8 @@ func scoreFree(_ pointer: UnsafeMutablePointer<UInt8>) {
     pointer.deallocate()
 }
 
-@_cdecl("score_rows")
-func parseScoreRows(
+@_cdecl("score_semesters")
+func parseScoreSemesters(
     _ input: UnsafePointer<UInt8>, _ count: Int, _ resultLength: UnsafeMutablePointer<UInt32>
 ) -> UnsafeMutablePointer<UInt8>? {
     do {
