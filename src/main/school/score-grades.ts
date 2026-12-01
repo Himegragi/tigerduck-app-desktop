@@ -27,22 +27,26 @@ async function loadScoreModule(): Promise<WebAssembly.Module> {
 
 export async function readTranscriptCourses(html: string): Promise<TranscriptCourse[]> {
   const loading = scoreModule ??= loadScoreModule();
-  let parser: ScoreParserExports;
   try {
     const [module, { WASI }] = await Promise.all([loading, import("node:wasi")]);
     // Each read gets its own linear memory. The reactor needs no host directories or environment.
     const wasi = new WASI({ version: "preview1" });
     const instance = await WebAssembly.instantiate(module, wasi.getImportObject() as WebAssembly.Imports);
     wasi.initialize(instance);
-    parser = instance.exports as ScoreParserExports;
+    const parser = instance.exports as ScoreParserExports;
     if (!(parser.memory instanceof WebAssembly.Memory) || typeof parser.score_alloc !== "function" ||
         typeof parser.score_free !== "function" || typeof parser.score_rows !== "function") {
       throw new Error("Invalid SwiftSoup score parser exports");
     }
+    return readRows(parser, html);
   } catch (error) {
+    // Reopen the asset on the next read, including after a reactor returns no result.
     if (scoreModule === loading) scoreModule = undefined;
     throw error;
   }
+}
+
+function readRows(parser: ScoreParserExports, html: string): TranscriptCourse[] {
   const htmlBytes = Buffer.from(html, "utf8");
   const lengthSize = Uint32Array.BYTES_PER_ELEMENT;
   const resultLength = parser.score_alloc(lengthSize + htmlBytes.length);
@@ -54,7 +58,9 @@ export async function readTranscriptCourses(html: string): Promise<TranscriptCou
     if (!output) throw new Error("Unable to read SwiftSoup score rows");
     const length = new DataView(parser.memory.buffer).getUint32(resultLength, true);
     const json = Buffer.from(parser.memory.buffer, output, length).toString("utf8");
-    return JSON.parse(json) as TranscriptCourse[];
+    // A syntactically valid credit can overflow Double. JSON carries that value as a string.
+    return JSON.parse(json, (key, value: unknown) =>
+      key === "credits" && value === "Infinity" ? Infinity : value) as TranscriptCourse[];
   } finally {
     if (output) parser.score_free(output);
     parser.score_free(resultLength);

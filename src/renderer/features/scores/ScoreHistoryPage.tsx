@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import type { ScoreHistoryResult } from "../../../shared/score-history";
+import { useCallback, useEffect, useState } from "react";
+import type { ScoreHistoryResult, ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { RefreshButton } from "../../components/RefreshButton";
+import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
 
@@ -10,48 +12,64 @@ export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
 }
 
 function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
-  const { locale, messages } = useLocalization();
-  const [result, setResult] = useState<ScoreHistoryResult>();
+  const { messages } = useLocalization();
+  const [readId, setReadId] = useState(0);
+  const [response, setResponse] = useState<{
+    readId: number;
+    error?: Extract<ScoreHistoryResult, { error: string }>["error"];
+    semesters?: ScoreSemester[];
+  }>();
+  const refreshing = response?.readId !== readId;
 
   useEffect(() => {
     let active = true;
-    let timer: number | undefined;
-    let retryDelay = 1500;
     async function read() {
       const history = await window.tigerDuck.getScoreHistory()
         .catch((): ScoreHistoryResult => ({ error: "failed" }));
       if (!active) return;
-      setResult(history);
-      if ("error" in history && history.error === "parse-failed") {
-        timer = window.setTimeout(() => { void read(); }, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, 30_000);
-      }
+      setResponse((previous) => ({
+        readId,
+        error: "error" in history ? history.error : undefined,
+        semesters: "semesters" in history ? history.semesters : previous?.semesters,
+      }));
     }
     void read();
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, []);
+    return () => { active = false; };
+  }, [readId]);
 
-  if (!result) {
-    return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
-  }
-  if ("error" in result) {
-    if (result.error === "session-expired") {
-      return <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />;
-    }
-    const errorMessage = result.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
-    return <p className="empty-state" role="alert">{errorMessage}</p>;
-  }
-  if (result.semesters.length === 0) {
-    return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
-  }
+  const refresh = useCallback(() => {
+    if (!refreshing) setReadId(readId + 1);
+  }, [readId, refreshing]);
+  useGlobalRefresh(refresh);
 
+  const { error, semesters } = response ?? {};
+  const errorMessage = error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
+  return (
+    <>
+      <div className="score-refresh">
+        <RefreshButton disabled={refreshing} onRefresh={refresh} />
+      </div>
+      {error === "session-expired" ? (
+        <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />
+      ) : (
+        <>
+          {error && <p className="score-error" role="alert">{errorMessage}</p>}
+          {!response &&
+            <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>}
+          {!!semesters?.length && <ScoreSemesters semesters={semesters} />}
+          {semesters?.length === 0 && !error && <p className="empty-state">{messages.desktop_score_empty_title}</p>}
+        </>
+      )}
+    </>
+  );
+}
+
+function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
+  const { locale, messages } = useLocalization();
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   return (
     <div className="score-history">
-      {result.semesters.map(({ term, courses }, semesterIndex) => {
+      {semesters.map(({ term, courses }, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
         const heading = term.length === 4
           ? messages.desktop_score_term_value.replace(/%([12])\$s/g, (_, part) =>

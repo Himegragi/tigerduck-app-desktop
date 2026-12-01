@@ -37,8 +37,12 @@ private func fails(_ grade: String) -> Bool {
     }
 }
 
-private func credits(from label: String) -> Double? {
-    var digits = label[...]
+private func numericText(_ element: Element) throws -> String {
+    try element.text().trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func credits(from text: String) -> Double? {
+    var digits = text[...]
     let wrappers: [Character: Character] = ["[": "]", "<": ">", "(": ")"]
     if let opener = digits.first {
         if let closer = wrappers[opener] {
@@ -48,29 +52,18 @@ private func credits(from label: String) -> Double? {
             digits = digits.dropFirst()
         }
     }
-    let value = digits.trimmingCharacters(in: CharacterSet(charactersIn: " "))
+    let leading = digits.drop(while: \.isWhitespace)
+    let trailing = leading.reversed().prefix(while: \.isWhitespace).count
+    let value = leading.dropLast(trailing)
     let parts = value.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count <= 2, parts.allSatisfy({ part in
         !part.isEmpty && part.utf8.allSatisfy { (48...57).contains($0) }
-    }), let number = Double(value), number.isFinite else { return nil }
-    return number
+    }) else { return nil }
+    return Double(value)
 }
 
-private func isColumnHeader(_ row: Element) throws -> Bool {
-    // A nested table may supply course fields, but its headers describe only its own rows.
-    let ownCells = row.children().array().filter { ["td", "th"].contains($0.tagName()) }
-    guard ownCells.count >= 3 else { return false }
-    if try ownCells.allSatisfy({ try $0.tagName() == "th" && $0.attr("scope").lowercased() != "row" }) {
-        return true
-    }
-    let term = try label(ownCells[1]).lowercased()
-    let code = try label(ownCells[2]).lowercased()
-    switch (term, code) {
-    case ("學期", "課號"), ("学期", "课号"): return true
-    default:
-        return ["term", "semester"].contains(term) &&
-            ["course code", "course no", "course no.", "course number"].contains(code)
-    }
+private enum CourseColumn: Int {
+    case index, term, code, name, credits, grade, remark
 }
 
 private func readCourses(_ html: String) throws -> [TranscriptCourse] {
@@ -83,21 +76,29 @@ private func readCourses(_ html: String) throws -> [TranscriptCourse] {
     guard let table = try transcript?.select("table").first() else { return [] }
 
     var courses: [TranscriptCourse] = []
+    var awaitingColumnLabels = true
     for row in try table.select("tr") {
         // Descendant cells are intentional. NTUST markup can contain nested tables.
         let cells = try row.select("td, th").array()
-        guard cells.count >= 9, try !isColumnHeader(row) else { continue }
-        let grade = try label(cells[5])
+        guard !cells.isEmpty else { continue }
+        // The first row with cells occupies the column-label position.
+        // Later rows can supply course fields regardless of their tags or text.
+        if awaitingColumnLabels {
+            awaitingColumnLabels = false
+            continue
+        }
+        guard cells.count >= 9 else { continue }
+        let grade = try label(cells[CourseColumn.grade.rawValue])
         courses.append(try TranscriptCourse(
             // Preserve the full signed 64-bit index across wasm32 and JavaScript.
-            index: Int64(label(cells[0])).map(String.init),
-            term: label(cells[1]),
-            code: label(cells[2]),
-            name: label(cells[3]),
-            credits: credits(from: label(cells[4])),
+            index: Int64(numericText(cells[CourseColumn.index.rawValue])).map(String.init),
+            term: label(cells[CourseColumn.term.rawValue]),
+            code: label(cells[CourseColumn.code.rawValue]),
+            name: label(cells[CourseColumn.name.rawValue]),
+            credits: credits(from: numericText(cells[CourseColumn.credits.rawValue])),
             grade: grade,
             passed: !fails(grade),
-            remark: label(cells[6])
+            remark: label(cells[CourseColumn.remark.rawValue])
         ))
     }
     return courses
@@ -119,7 +120,11 @@ func parseScoreRows(
 ) -> UnsafeMutablePointer<UInt8>? {
     do {
         let html = String(decoding: UnsafeBufferPointer(start: input, count: count), as: UTF8.self)
-        let result = try JSONEncoder().encode(readCourses(html))
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
+        )
+        let result = try encoder.encode(readCourses(html))
         let output = scoreAlloc(result.count)
         result.copyBytes(to: output, count: result.count)
         resultLength.pointee = UInt32(result.count)
