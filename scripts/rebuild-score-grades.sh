@@ -22,6 +22,7 @@ git init -q "$upstream"
 git -C "$upstream" fetch --depth 1 https://github.com/scinfu/SwiftSoup.git "$revision"
 git -C "$upstream" checkout --detach "$revision"
 git -C "$upstream" apply --unidiff-zero "$source_dir/wasi-mutex.patch"
+git -C "$upstream" apply "$source_dir/wasi-whitespace.patch"
 
 args=(
   --package-path "$scratch/package"

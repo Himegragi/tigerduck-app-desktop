@@ -1,0 +1,22 @@
+--- a/Sources/StringUtil.swift
++++ b/Sources/StringUtil.swift
+@@ -11,2 +11,4 @@
+ import Glibc
++#elseif canImport(WASILibc)
++import WASILibc
+ #endif
+@@ -643,3 +645,3 @@
+             }
+-            #if canImport(Darwin) || canImport(Glibc)
++            #if canImport(Darwin) || canImport(Glibc) || canImport(WASILibc)
+             if !skipProbe {
+@@ -878,3 +880,3 @@
+             }
+-            #if canImport(Darwin) || canImport(Glibc)
++            #if canImport(Darwin) || canImport(Glibc) || canImport(WASILibc)
+             if !skipProbe {
+@@ -1081,3 +1083,3 @@
+         }
+-        #if canImport(Darwin) || canImport(Glibc)
++        #if canImport(Darwin) || canImport(Glibc) || canImport(WASILibc)
+         if !skipProbe {

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
@@ -210,6 +210,12 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
+async function reopenScores(main: Locator) {
+  await main.getByRole("button", { name: "返回", exact: true }).click();
+  await main.getByRole("region", { name: "學業", exact: true })
+    .getByRole("button", { name: "歷年成績", exact: true }).click();
+}
+
 function schoolWithTranscript(html: string): ReturnType<typeof fakeSchoolLogin> {
   const school = fakeSchoolLogin();
   return (request, response) => {
@@ -230,7 +236,7 @@ for (const [description, bytes] of [
   // A valid reactor exporting alloc/free/memory and score_rows. score_rows returns null.
   ["a parser that returns null", "AGFzbQEAAAABEQNgAX8Bf2ABfwBgA39/fwF/AwQDAAECBQMBAAEHMgQGbWVtb3J5AgALc2NvcmVfYWxsb2MAAApzY29yZV9mcmVlAAEKc2NvcmVfcm93cwACCg4DBABBAAsCAAsEAEEACw=="],
 ] as const) {
-  test(`refresh recovers after replacing ${description}`, async ({
+  test(`reopening scores recovers after replacing ${description}`, async ({
     desktopOptions, backendHandler, schoolHandler,
   }, testInfo) => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -250,9 +256,7 @@ for (const [description, bytes] of [
       expect(await readStoredFiles()).toEqual(saved);
 
       await copyFile("dist-test/main/score-grades.wasm.gz", asset);
-      const nextRead = await page.evaluate(() => window.tigerDuck.getScoreHistory());
-      expect.soft(nextRead).toMatchObject({ semesters: [{ courses: [{ grade: "FAIL", passed: false }] }] });
-      await main.getByRole("button", { name: "重新整理", exact: true }).click({ timeout: 3000 });
+      await reopenScores(main);
       await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
       expect(await readStoredFiles()).toEqual(saved);
     }, testInfo, { ...desktopOptions, scoreParserAsset: asset, testKeystore: "available" });
@@ -276,29 +280,31 @@ test("a malformed score response shows an error without polling", async ({
   expect(reads).toBe(1);
 });
 
-test("the open score page refreshes again after a failed request", async ({
+test("a failed score request recovers on reopening without a refresh action", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const valid = schoolWithGradeRows(["FAIL"]);
-  const malformed = schoolWithTranscript("<html><div>garbled response</div></html>");
   let reads = 0;
   schoolHandler.respond = (request, response) => {
     if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
-    switch (++reads) {
-      case 1: return malformed(request, response);
-      case 2: return response.writeHead(503).end();
-      default: return valid(request, response);
-    }
+    if (++reads === 1) return response.writeHead(503).end();
+    return valid(request, response);
   };
+
   const main = await openScores(page);
-  const refresh = main.getByRole("button", { name: "重新整理", exact: true });
-  await expect(main.getByRole("alert")).toHaveText("無法解析成績資料。");
-  await refresh.click({ timeout: 3000 });
-  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  const alert = main.getByRole("alert");
+  await expect(alert).toHaveText("載入成績資料失敗。");
+  await expect.soft(main.getByRole("button", { name: "重新整理", exact: true })).toHaveCount(0, { timeout: 1000 });
+  await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
+  // Let the shortcut reach the page before reopening it.
   await page.keyboard.press("Control+r");
+  await delay(500);
+  expect.soft(reads).toBe(1);
+
+  await reopenScores(main);
   await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
-  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(alert).toHaveCount(0);
 });
 
 test("score history reads every field of a course with a nested table from SwiftSoup", async ({
@@ -401,6 +407,56 @@ test("uses Mac credit values and sorts by the padded course index", async ({
     await expect.soft(table.getByRole("row", { name: new RegExp(code) }).getByRole("cell").nth(1))
       .toHaveText(credits);
   }
+});
+
+test("normalizes whitespace graphemes before reading score indices and credits", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `
+    <tr><td>2&#160;&#769;</td><td>1142</td><td>CS102</td><td>Second</td>
+      <td>2&#160;&#769;</td><td>A</td><td></td><td></td><td>No</td></tr>
+    <tr><td>&#8203; &#769;3</td><td>1142</td><td>CS103</td><td>Third</td>
+      <td>&#8203; &#769;3</td><td>A</td><td></td><td></td><td>No</td></tr>
+    <tr><td>1</td><td>1142</td><td>CS101</td><td>First</td>
+      <td>1</td><td>A</td><td></td><td></td><td>No</td></tr>
+    </table>`));
+
+  const main = await openScores(page);
+  const table = main.getByRole("table");
+  await expect.soft(table.locator("tbody code")).toHaveText(["CS101", "CS102", "CS103"]);
+  await expect.soft(table.getByRole("row", { name: /CS103/ }).getByRole("cell").nth(1)).toHaveText("3");
+});
+
+test("preserves combining marks left by score cell markup", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `
+    <tr><td>1</td><td>1142</td><td>CS101</td><td>First</td>
+      <td>&#160;&#769;2.5</td><td>A</td><td></td><td></td><td>No</td></tr>
+    <tr><td>&#160;&#769;2</td><td>1142</td><td>CS102</td><td>Second</td>
+      <td><pre>1.25&#9;&#769;</pre></td><td>A</td><td></td><td></td><td>No</td></tr>
+    </table>`));
+
+  const main = await openScores(page);
+  const table = main.getByRole("table");
+  await expect.soft(table.locator("tbody code")).toHaveText(["CS102", "CS101"]);
+  await expect.soft(table.locator("tbody td:nth-child(2)")).toHaveText(["—", "—"]);
+});
+
+test("formats fractional course credits with Mac tie rounding", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const rows = ["1.125", "1.375", "1.145", "2.675", "1.005"].map((credits, index) => `
+    <tr><td>${index + 1}</td><td>1142</td><td>CS10${index}</td><td>Course</td>
+      <td>${credits}</td><td>A</td><td></td><td></td><td>No</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+
+  const main = await openScores(page);
+  await expect(main.getByRole("table").locator("tbody td:nth-child(2)"))
+    .toHaveText(["1.12", "1.38", "1.14", "2.68", "1"]);
 });
 
 for (const { colorScheme, red } of [

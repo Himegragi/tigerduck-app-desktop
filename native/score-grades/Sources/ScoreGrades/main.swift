@@ -38,7 +38,9 @@ private func fails(_ grade: String) -> Bool {
 }
 
 private func numericText(_ element: Element) throws -> String {
-    try element.text().trimmingCharacters(in: .whitespacesAndNewlines)
+    // Normalize whitespace graphemes before Foundation trims boundary scalars
+    // such as U+200B. Trimming first can strand a combining mark.
+    try label(element).trimmingCharacters(in: .whitespaces)
 }
 
 private func credits(from text: String) -> Double? {
@@ -51,15 +53,17 @@ private func credits(from text: String) -> Double? {
         } else if opener == "#" {
             digits = digits.dropFirst()
         }
+        // Only credit markers allow padding after the transcript text has been normalized.
+        if wrappers[opener] != nil || opener == "#" {
+            digits = digits.drop(while: \.isWhitespace)
+            digits = digits.dropLast(digits.reversed().prefix(while: \.isWhitespace).count)
+        }
     }
-    let leading = digits.drop(while: \.isWhitespace)
-    let trailing = leading.reversed().prefix(while: \.isWhitespace).count
-    let value = leading.dropLast(trailing)
-    let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+    let parts = digits.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count <= 2, parts.allSatisfy({ part in
         !part.isEmpty && part.utf8.allSatisfy { (48...57).contains($0) }
     }) else { return nil }
-    return Double(value)
+    return Double(digits)
 }
 
 private enum CourseColumn: Int {

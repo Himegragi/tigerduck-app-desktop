@@ -4,9 +4,11 @@ The desktop score page runs SwiftSoup 2.14.4 (commit
 `8397a860c6955924b584c50c5265c6aac0970015`) in WebAssembly. The Swift wrapper
 selects course rows, normalizes their text and exports named fields for the
 score page. It was implemented from the observed results of the Mac transcript
-parser. The desktop ignores repeated column headers and keeps the first course
-when the table starts directly with course data. The WASI mutex patch supports
-the single-threaded reactor.
+parser. The first table row with cells occupies the column-header position,
+including in a headerless table. Subsequent rows with at least nine descendant
+cells can supply courses, including repeated column headers. The WASI mutex
+patch supports the single-threaded reactor. The WASI whitespace patch enables
+the same SwiftSoup whitespace scan used by its Darwin and Linux builds.
 
 The app build copies the checked-in compressed module into the main-process
 assets for both Windows and Linux. It runs with Electron's Node.js WASI host

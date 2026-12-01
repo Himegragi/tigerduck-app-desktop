@@ -1,15 +1,11 @@
-.score-refresh {
-  display: flex;
-  justify-content: flex-end;
-  align-self: center;
-  width: 100%;
-  max-width: 960px;
-  padding: 4px clamp(16px, 3vw, 28px) 0;
+.score-error,
+.score-history {
+  --score-page-inset: clamp(16px, 3vw, 28px);
 }
 
 .score-error {
   align-self: center;
-  width: calc(100% - 2 * clamp(16px, 3vw, 28px));
+  width: calc(100% - 2 * var(--score-page-inset));
   max-width: 904px;
   margin: 8px 0 0;
   padding: 8px 12px;
@@ -24,7 +20,7 @@
   width: 100%;
   max-width: 960px;
   margin-inline: auto;
-  padding: 18px clamp(16px, 3vw, 28px) 28px;
+  padding: 18px var(--score-page-inset) 28px;
 }
 
 .score-semester {
