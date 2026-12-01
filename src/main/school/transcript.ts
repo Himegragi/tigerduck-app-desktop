@@ -1,7 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
+import type { ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
-import { readTranscriptCourses } from "./score-grades";
+import { readTranscriptSemesters } from "./score-grades";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
@@ -92,28 +92,17 @@ function hasOtherTranscriptPart(root: Node): boolean {
   return false;
 }
 
-function termOrder(code: string): number {
-  const match = /^(\d+)\s*([12H])$/i.exec(code);
-  if (!match) return -1;
-  return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
-}
-
 export async function parseScoreHistory(html: string): Promise<ScoreSemester[] | null> {
-  const rows = await readTranscriptCourses(html);
-  if (!rows.length && !hasOtherTranscriptPart(parse(html))) return null;
+  const semesters = await readTranscriptSemesters(html);
+  if (!semesters.length && !hasOtherTranscriptPart(parse(html))) return null;
 
-  const groups = new Map<string, { index: bigint; course: ScoreCourse }[]>();
-  for (const { index, term, credits, ...course } of rows) {
-    const courses = groups.get(term) ?? [];
-    courses.push({ index: BigInt(index ?? 0), course: { ...course, credits: credits ?? null } });
-    groups.set(term, courses);
-  }
-
-  return [...groups]
-    .sort(([a], [b]) => termOrder(b) - termOrder(a) || b.localeCompare(a))
-    .map(([term, entries]) => ({
-      term,
-      courses: entries.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
-        .map(({ course }) => course),
-    }));
+  return semesters.map(({ courses, ...semester }) => ({
+    ...semester,
+    courses: courses.map(({ index, code, name, credits, grade, passed, remark }) => ({
+      index: BigInt(index ?? 0),
+      course: { code, name, credits: credits ?? null, grade, passed, remark },
+    }))
+      .sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
+      .map(({ course }) => course),
+  }));
 }

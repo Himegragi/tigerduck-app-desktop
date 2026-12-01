@@ -46,18 +46,19 @@ private func numericText(_ element: Element) throws -> String {
 private func credits(from text: String) -> Double? {
     var digits = text[...]
     let wrappers: [Character: Character] = ["[": "]", "<": ">", "(": ")"]
-    if let opener = digits.first {
-        if let closer = wrappers[opener] {
-            guard digits.count >= 2, digits.last == closer else { return nil }
-            digits = digits.dropFirst().dropLast()
-        } else if opener == "#" {
-            digits = digits.dropFirst()
-        }
-        // Only credit markers allow padding after the transcript text has been normalized.
-        if wrappers[opener] != nil || opener == "#" {
-            digits = digits.drop(while: \.isWhitespace)
-            digits = digits.dropLast(digits.reversed().prefix(while: \.isWhitespace).count)
-        }
+    let marked: Substring?
+    if let opener = digits.first, let closer = wrappers[opener] {
+        guard digits.last == closer else { return nil }
+        marked = digits.dropFirst().dropLast()
+    } else if digits.first == "#" {
+        marked = digits.dropFirst()
+    } else {
+        marked = nil
+    }
+    // Only credit markers allow padding after the transcript text has been normalized.
+    if let marked {
+        digits = marked.drop(while: \.isWhitespace)
+        digits = digits.dropLast(digits.reversed().prefix(while: \.isWhitespace).count)
     }
     let parts = digits.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count <= 2, parts.allSatisfy({ part in
@@ -108,6 +109,58 @@ private func readCourses(_ html: String) throws -> [TranscriptCourse] {
     return courses
 }
 
+private struct TranscriptSemester: Encodable {
+    struct HeadingParts: Encodable {
+        let year: String
+        let season: String
+    }
+
+    let term: String
+    let headingParts: HeadingParts?
+    let courses: [TranscriptCourse]
+
+    init(term: String, courses: [TranscriptCourse]) {
+        self.term = term
+        self.courses = courses
+        let characters = Array(term)
+        headingParts = characters.count == 4
+            ? HeadingParts(year: String(characters[0..<3]), season: String(characters[3]))
+            : nil
+    }
+}
+
+private func termPosition(_ term: String) -> (Int64, Int)? {
+    let season: Int
+    switch term.last {
+    case "1": season = 0
+    case "2": season = 1
+    case "H", "h": season = 2
+    default: return nil
+    }
+    // Use a 64-bit year on wasm32 to match the desktop Swift runtime's range.
+    let yearText = term.dropLast().trimmingCharacters(in: .whitespaces)
+    return Int64(yearText).map { ($0, season) }
+}
+
+private func readSemesters(_ html: String) throws -> [TranscriptSemester] {
+    // Swift String keys group canonical Unicode equivalents and retain the first spelling.
+    var coursesByTerm: [String: [TranscriptCourse]] = [:]
+    for course in try readCourses(html) {
+        coursesByTerm[course.term, default: []].append(course)
+    }
+    return coursesByTerm.keys
+        .map { (term: $0, position: termPosition($0)) }
+        .sorted { left, right in
+            switch (left.position, right.position) {
+            case let (left?, right?) where left != right: return left > right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return left.term > right.term
+            }
+        }
+        .map { TranscriptSemester(term: $0.term, courses: coursesByTerm[$0.term, default: []]) }
+}
+
 @_cdecl("score_alloc")
 func scoreAlloc(_ byteCount: Int) -> UnsafeMutablePointer<UInt8> {
     .allocate(capacity: byteCount)
@@ -128,7 +181,7 @@ func parseScoreRows(
         encoder.nonConformingFloatEncodingStrategy = .convertToString(
             positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
         )
-        let result = try encoder.encode(readCourses(html))
+        let result = try encoder.encode(readSemesters(html))
         let output = scoreAlloc(result.count)
         result.copyBytes(to: output, count: result.count)
         resultLength.pointee = UInt32(result.count)

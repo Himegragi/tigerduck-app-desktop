@@ -2,9 +2,9 @@
 
 The desktop score page runs SwiftSoup 2.14.4 (commit
 `8397a860c6955924b584c50c5265c6aac0970015`) in WebAssembly. The Swift wrapper
-selects course rows, normalizes their text and exports named fields for the
-score page. It was implemented from the observed results of the Mac transcript
-parser. The first table row with cells occupies the column-header position,
+selects course rows and normalizes their text. It also groups and orders
+the semesters and splits four-grapheme term codes for localized card headings.
+The wrapper was implemented from the behavior of the Mac score page. The first table row with cells occupies the column-header position,
 including in a headerless table. Subsequent rows with at least nine descendant
 cells can supply courses, including repeated column headers. The WASI mutex
 patch supports the single-threaded reactor. The WASI whitespace patch enables

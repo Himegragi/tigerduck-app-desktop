@@ -2,12 +2,16 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
-import type { ScoreCourse } from "../../shared/score-history";
+import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
 
 interface TranscriptCourse extends Omit<ScoreCourse, "credits"> {
   index?: string;
   term: string;
   credits?: number;
+}
+
+interface TranscriptSemester extends Omit<ScoreSemester, "courses"> {
+  courses: TranscriptCourse[];
 }
 
 interface ScoreParserExports extends WebAssembly.Exports {
@@ -25,7 +29,7 @@ async function loadScoreModule(): Promise<WebAssembly.Module> {
   return WebAssembly.compile(await decompress(asset));
 }
 
-export async function readTranscriptCourses(html: string): Promise<TranscriptCourse[]> {
+export async function readTranscriptSemesters(html: string): Promise<TranscriptSemester[]> {
   const loading = scoreModule ??= loadScoreModule();
   try {
     const [module, { WASI }] = await Promise.all([loading, import("node:wasi")]);
@@ -38,7 +42,7 @@ export async function readTranscriptCourses(html: string): Promise<TranscriptCou
         typeof parser.score_free !== "function" || typeof parser.score_rows !== "function") {
       throw new Error("Invalid SwiftSoup score parser exports");
     }
-    return readRows(parser, html);
+    return readSemesters(parser, html);
   } catch (error) {
     // Reopen the asset on the next read, including after a reactor returns no result.
     if (scoreModule === loading) scoreModule = undefined;
@@ -46,7 +50,7 @@ export async function readTranscriptCourses(html: string): Promise<TranscriptCou
   }
 }
 
-function readRows(parser: ScoreParserExports, html: string): TranscriptCourse[] {
+function readSemesters(parser: ScoreParserExports, html: string): TranscriptSemester[] {
   const htmlBytes = Buffer.from(html, "utf8");
   const lengthSize = Uint32Array.BYTES_PER_ELEMENT;
   const resultLength = parser.score_alloc(lengthSize + htmlBytes.length);
@@ -60,7 +64,7 @@ function readRows(parser: ScoreParserExports, html: string): TranscriptCourse[] 
     const json = Buffer.from(parser.memory.buffer, output, length).toString("utf8");
     // A syntactically valid credit can overflow Double. JSON carries that value as a string.
     return JSON.parse(json, (key, value: unknown) =>
-      key === "credits" && value === "Infinity" ? Infinity : value) as TranscriptCourse[];
+      key === "credits" && value === "Infinity" ? Infinity : value) as TranscriptSemester[];
   } finally {
     if (output) parser.score_free(output);
     parser.score_free(resultLength);

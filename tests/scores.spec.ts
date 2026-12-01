@@ -224,6 +224,42 @@ function schoolWithTranscript(html: string): ReturnType<typeof fakeSchoolLogin> 
   };
 }
 
+for (const { behavior, terms, check } of [
+  {
+    behavior: "combine canonically equivalent terms",
+    terms: ["11e\u03012", "11é2"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("table")).toHaveText([/Course 1.*Course 2/s]);
+    },
+  },
+  {
+    behavior: "order summer term spellings by case",
+    terms: ["114H", "114h"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+        "114 學年度 · 第 h 學期", "114 學年度 · 第 H 學期",
+      ]);
+    },
+  },
+  {
+    behavior: "format a term heading with four graphemes",
+    terms: ["11🙂2"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText("11🙂 學年度 · 第 2 學期");
+    },
+  },
+]) {
+  test(`semester cards ${behavior}`, async ({ page, backendHandler, schoolHandler }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const rows = terms.map((term, index) => `
+      <tr><td>${index + 1}</td><td>${term}</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
+        <td>3</td><td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+    schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+
+    await check(await openScores(page));
+  });
+}
+
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   const rows = grades.map((grade, index) => `
     <tr><td>${index + 1}</td><td>1142</td><td>CS1000${index}</td><td>Course ${index + 1}</td>

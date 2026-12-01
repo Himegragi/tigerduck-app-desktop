@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ScoreHistoryResult, ScoreSemester } from "../../../shared/score-history";
+import { scoreSemesterHeading, type ScoreHistoryResult, type ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
@@ -42,12 +42,10 @@ function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   return (
     <div className="score-history">
-      {semesters.map(({ term, courses }, semesterIndex) => {
+      {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
-        const heading = term.length === 4
-          ? messages.desktop_score_term_value.replace(/%([12])\$s/g, (_, part) =>
-            part === "1" ? term.slice(0, 3) : term.slice(3))
-          : term;
+        const { term, courses } = semester;
+        const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
             <h2 id={headingId}>{heading}</h2>
