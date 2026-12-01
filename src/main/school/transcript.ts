@@ -23,32 +23,28 @@ function boxTable(root: Node, title: string): Element | undefined {
   }
 }
 
-function tableRows(table: Element, skipTableHead = false): Element[][] {
+function tableRows(table: Element, skipTableHead = false): string[][] {
   return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
     const parent = row.parentNode;
     if (skipTableHead && parent && "tagName" in parent && parent.tagName === "thead") return [];
     const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
-      ? [cell] : []);
+      ? [textContent(cell).trim()] : []);
     return cells.length ? [cells] : [];
   });
 }
 
-function readCell(cell: Element): string {
-  return textContent(cell).trim();
-}
-
 const courseTableTitle = "歷年學業成績列表";
 
-function courseRows(table: Element): Element[][] {
+function courseRows(table: Element): string[][] {
   // The portal can put its column labels in the table body. A headerless table starts with a course.
   return tableRows(table, true).filter((cells) => cells.length >= 9 &&
-    !(readCell(cells[1]) === "學期" && readCell(cells[2]) === "課號"));
+    !(cells[1] === "學期" && cells[2] === "課號"));
 }
 
 export function transcriptCourseRows(html: string): string[][] {
   const table = boxTable(parse(html), courseTableTitle);
   if (!table) throw new Error("Unrecognized school transcript");
-  return courseRows(table).map((row) => row.map(readCell));
+  return courseRows(table);
 }
 
 const nonStudentLinks = new Set([
@@ -59,8 +55,7 @@ const creditSummaryLabels = new Set(["已實得學分數", "修習中學分數",
 
 function hasCreditSummary(table: Element): boolean {
   const breakdowns = new Map<string, boolean>();
-  for (const row of tableRows(table).slice(1)) {
-    const [label, ...values] = row.map(readCell);
+  for (const [label, ...values] of tableRows(table).slice(1)) {
     if (values.length < 3 || !creditSummaryLabels.has(label)) continue;
     // The last row for each label supplies its three totals, as in the Mac parser.
     breakdowns.set(label, values.slice(0, 3).map(Number).some((value) => Number.isFinite(value) && value !== 0));
@@ -135,8 +130,7 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
   if (!rows.length && !hasOtherTranscriptPart(root)) return null;
 
   const groups = new Map<string, { term: string; courses: { index: bigint; course: ScoreCourse }[] }>();
-  for (const row of rows) {
-    const [index, rawTerm, code, name, credits, rawGrade, remark] = row.map(readCell);
+  for (const [index, rawTerm, code, name, credits, rawGrade, remark] of rows) {
     const term = scoreText(rawTerm);
     const key = term.normalize();
     const group = groups.get(key) ?? { term, courses: [] };

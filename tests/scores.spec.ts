@@ -329,17 +329,22 @@ test("a failed score request recovers on reopening without a refresh action", as
   await expect(alert).toHaveCount(0);
 });
 
+function schoolWithCreditRows(courses: [index: string, code: string, credits: string][]) {
+  const rows = courses.map(([index, code, credits]) => `
+    <tr><td>${index}</td><td>1142</td><td>${code}</td><td>Course</td>
+      <td>${credits}</td><td>A</td><td></td><td></td><td>No</td></tr>`).join("");
+  return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+}
+
 test("uses Mac credit values and sorts by the padded course index", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const rows = [
+  schoolHandler.respond = schoolWithCreditRows([
     [" 2 ", "CS102", " 3 "],
     ["1", "CS101", " [ 2.5 ] "],
     ["3", "CS103", "1".repeat(620)],
-  ].map(([index, code, credits]) => `<tr><td>${index}</td><td>1142</td><td>${code}</td>
-    <td>Course</td><td>${credits}</td><td>A</td><td></td><td></td><td>No</td></tr>`).join("");
-  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+  ]);
   const main = await openScores(page);
   const table = main.getByRole("table");
   await expect.soft(table.locator("tbody code")).toHaveText(["CS101", "CS102", "CS103"]);
@@ -353,10 +358,11 @@ test("formats fractional course credits with Mac tie rounding", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const rows = ["1.125", "1.375", "1.145", "2.675", "1.005"].map((credits, index) => `
-    <tr><td>${index + 1}</td><td>1142</td><td>CS10${index}</td><td>Course</td>
-      <td>${credits}</td><td>A</td><td></td><td></td><td>No</td></tr>`).join("");
-  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+  schoolHandler.respond = schoolWithCreditRows(
+    ["1.125", "1.375", "1.145", "2.675", "1.005"].map((credits, index) => [
+      String(index + 1), `CS10${index}`, credits,
+    ]),
+  );
 
   const main = await openScores(page);
   await expect(main.getByRole("table").locator("tbody td:nth-child(2)"))
