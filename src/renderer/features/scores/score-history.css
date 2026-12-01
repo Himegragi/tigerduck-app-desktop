@@ -54,3 +54,7 @@
 .score-semester td:not(:first-child) {
   font-variant-numeric: tabular-nums;
 }
+
+.score-grade-failed {
+  color: light-dark(#d70015, #ff6961);
+}
