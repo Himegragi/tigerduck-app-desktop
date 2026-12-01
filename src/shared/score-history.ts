@@ -9,6 +9,8 @@ export interface ScoreCourse {
 export interface ScoreSemester {
   term: string;
   courses: ScoreCourse[];
+  gpa: number | null;
+  classRank: number | null;
 }
 
 export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "parse-failed" | "failed" };

@@ -39,7 +39,7 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   return (
     <div className="score-history">
-      {result.semesters.map(({ term, courses }, semesterIndex) => {
+      {result.semesters.map(({ term, courses, gpa, classRank }, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
         const heading = term.length === 4
           ? messages.desktop_score_term_value.replace(/%([12])\$s/g, (_, part) =>
@@ -47,7 +47,15 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
           : term;
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
-            <h2 id={headingId}>{heading}</h2>
+            <header className="score-semester-header">
+              <h2 id={headingId}>{heading}</h2>
+              {(gpa !== null || classRank !== null) && (
+                <div className="score-semester-stats">
+                  {gpa !== null && <span>GPA {gpa.toFixed(2)}</span>}
+                  {classRank !== null && <span>#{classRank}</span>}
+                </div>
+              )}
+            </header>
             <table aria-labelledby={headingId}>
               <thead>
                 <tr>
