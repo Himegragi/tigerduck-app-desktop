@@ -51,7 +51,7 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
               <h2 id={headingId}>{heading}</h2>
               {(gpa !== null || classRank !== null) && (
                 <div className="score-semester-stats">
-                  {gpa !== null && <span>GPA {gpa.toFixed(2)}</span>}
+                  {gpa !== null && <span>{messages.desktop_score_gpa_label} {gpa.toFixed(2)}</span>}
                   {classRank !== null && <span>#{classRank}</span>}
                 </div>
               )}

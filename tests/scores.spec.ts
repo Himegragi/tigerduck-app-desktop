@@ -1,3 +1,4 @@
+import type { RequestListener } from "node:http";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -12,14 +13,24 @@ const courseHeaderOnly = `
       <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr></table>
   </div>`;
 
+const rankingColumns = `<tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
+          <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>`;
+
 const rankingBox = `<div class="box">
       <div class="box-header"><h2>排名資料</h2></div>
       <table>
-        <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
-          <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+        ${rankingColumns}
         <tr><td>1142</td><td>2</td><td>5</td><td>4.1</td><td>3</td><td>7</td><td>3.98</td></tr>
       </table>
     </div>`;
+
+function schoolWithTranscript(html: string): RequestListener {
+  const school = fakeSchoolLogin();
+  return (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+  };
+}
 
 async function openScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
   const main = page.getByRole("main");
@@ -34,10 +45,7 @@ test("shows the school GPA and class rank in the matching semester card", async 
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const school = fakeSchoolLogin();
-  schoolHandler.respond = (request, response) => {
-    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
+  schoolHandler.respond = schoolWithTranscript(`
       ${rankingBox}
       <div class="box">
         <div class="box-header"><h2>歷年學業成績列表</h2></div>
@@ -48,7 +56,6 @@ test("shows the school GPA and class rank in the matching semester card", async 
             <td>A</td><td></td><td></td><td>否</td></tr>
         </table>
       </div>`);
-  };
 
   const main = await openScores(page);
   const latest = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
@@ -63,18 +70,14 @@ test("shows each semester statistic only when the school supplies a valid value"
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const school = fakeSchoolLogin();
-  schoolHandler.respond = (request, response) => {
-    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
-    const courseRows = ["1142", "1141", "1132"].map((term, index) => `
+  const courseRows = ["1142", "1141", "1132"].map((term, index) => `
       <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
         <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
+  schoolHandler.respond = schoolWithTranscript(`
       <div class="box">
         <div class="box-header"><h2>排名資料</h2></div>
         <table>
-          <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
-            <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+          ${rankingColumns}
           <tr><td>1142</td><td></td><td>8</td><td>0</td><td>3</td><td>7</td><td>3.98</td></tr>
           <tr><td>1141</td><td>4</td><td>8</td><td>&nbsp;</td><td>3</td><td>7</td><td>3.98</td></tr>
           <tr><td>1132</td><td>—</td><td>8</td><td>0x4</td><td>3</td><td>7</td><td>3.98</td></tr>
@@ -84,7 +87,6 @@ test("shows each semester statistic only when the school supplies a valid value"
         <div class="box-header"><h2>歷年學業成績列表</h2></div>
         <table>${courseRows}</table>
       </div>`);
-  };
 
   const main = await openScores(page);
   const gpaOnly = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
@@ -167,8 +169,7 @@ for (const { description, body, parseError } of [
       <div class="box">
         <div class="box-header"><h2>排名資料</h2></div>
         <table>
-          <tr><td>學期</td><td>班排</td><td>系排</td><td>GPA</td>
-            <td>累計班排</td><td>累計系排</td><td>累計 GPA</td></tr>
+          ${rankingColumns}
           <tr><td>1142</td><td>2</td></tr>
         </table>
       </div>
