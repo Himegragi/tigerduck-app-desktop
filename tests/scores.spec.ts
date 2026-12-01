@@ -199,46 +199,93 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
-test("shows failed score grades in red and other grades in the normal text color", async ({
-  desktopOptions, backendHandler, schoolHandler,
-}, testInfo) => {
-  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   const school = fakeSchoolLogin();
-  const failedGrades = ["不通過", "未通過", " fAiL ", "Failed"];
-  const otherGrades = ["通過", "A", "F", ""];
-  const rows = [...failedGrades, ...otherGrades].map((grade, index) => `
+  const rows = grades.map((grade, index) => `
     <tr><td>${index + 1}</td><td>1142</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
       <td>3</td><td>${grade}</td><td></td><td></td><td>否</td></tr>`).join("");
-  schoolHandler.respond = (request, response) => {
+  return (request, response) => {
     if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
       .end(courseHeaderOnly.replace("</table>", `${rows}</table>`));
   };
+}
+
+for (const { colorScheme, red } of [
+  { colorScheme: "light", red: "rgb(255, 56, 60)" },
+  { colorScheme: "dark", red: "rgb(255, 66, 69)" },
+] as const) {
+  test(`shows failed score grades in Mac system red in ${colorScheme} appearance`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const failedGrades = ["不通過", "未通過", " fAiL ", "Failed"];
+    const otherGrades = ["通過", "A", "F", ""];
+    schoolHandler.respond = schoolWithGradeRows([...failedGrades, ...otherGrades]);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.emulateMedia({ colorScheme });
+      const table = await test.step("Sign in and load the semester score table", async () => {
+        const main = await openScores(page);
+        const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+        await expect(semester.getByRole("row")).toHaveCount(9);
+        return semester;
+      });
+      const gradeCell = (grade: string) => table.getByRole("cell", { name: grade, exact: true });
+      await test.step("Passing grades, F, and the missing grade use the normal text color", async () => {
+        const normalColor = await table.getByRole("cell", { name: "Course 1", exact: false })
+          .evaluate((cell) => getComputedStyle(cell).color);
+        for (const grade of otherGrades) {
+          await expect(gradeCell(grade || "—")).toHaveCSS("color", normalColor);
+        }
+      });
+      await test.step("Mac failure markers use red text", async () => {
+        for (const grade of failedGrades) {
+          const cell = gradeCell(grade.trim());
+          await expect(cell).toBeVisible();
+          await expect.soft(cell, `red for ${grade.trim()} in ${colorScheme} appearance`).toHaveCSS("color", red);
+        }
+      });
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
+
+test("shows grade text and classifies padded markers using Mac whitespace rules", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const grades = [
+    "\u0085fAiL\u0085", "\uFEFFFAIL\uFEFF", "\u0085 \u00A0", "A\u0085\u00A0B",
+    "A \u0301B", "\u200BFAILED\u200B", "FA<br>IL",
+  ];
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(grades);
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await page.emulateMedia({ colorScheme: "light" });
-    const table = await test.step("Sign in and load the semester score table", async () => {
-      const main = await openScores(page);
-      const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
-      await expect(semester.getByRole("row")).toHaveCount(9);
-      return semester;
-    });
-    const gradeCell = (grade: string) => table.getByRole("cell", { name: grade, exact: true });
-    await test.step("Passing grades, F, and the missing grade use the normal text color", async () => {
-      const normalColor = await table.getByRole("cell", { name: "Course 1", exact: false })
-        .evaluate((cell) => getComputedStyle(cell).color);
-      for (const grade of otherGrades) {
-        await expect(gradeCell(grade || "—")).toHaveCSS("color", normalColor);
-      }
-    });
-    await test.step("Mac failure markers use red text", async () => {
-      for (const grade of failedGrades) {
-        const cell = gradeCell(grade.trim());
-        await expect(cell).toBeVisible();
-        await expect(cell).toHaveCSS("color", "rgb(215, 0, 21)");
-      }
-    });
+    const main = await openScores(page);
+    const table = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+    const rows = table.getByRole("row");
+    await expect(rows).toHaveCount(grades.length + 1);
+    const normalColor = await rows.nth(1).getByRole("cell").first().evaluate((cell) => getComputedStyle(cell).color);
+    const gradeCell = (index: number) => rows.nth(index + 1).getByRole("cell").last();
+    const red = "rgb(255, 56, 60)";
+
+    // Read the text exactly. Playwright's string text matchers normalize whitespace.
+    for (const [index, label, text] of [
+      [0, "U+0085 padding", "fAiL"],
+      [1, "U+FEFF padding", "\uFEFFFAIL\uFEFF"],
+      [2, "whitespace only", "—"],
+      [3, "interior whitespace", "A B"],
+      [4, "whitespace grapheme", "A B"],
+      [6, "HTML line break", "FA IL"],
+    ] as const) {
+      expect.soft(await gradeCell(index).textContent(), label).toBe(text);
+    }
+    await expect.soft(gradeCell(0), "U+0085 padding uses red").toHaveCSS("color", red);
+    await expect.soft(gradeCell(1), "U+FEFF padding uses normal text color").toHaveCSS("color", normalColor);
+    await expect.soft(gradeCell(5), "U+200B padding uses red").toHaveCSS("color", red);
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 

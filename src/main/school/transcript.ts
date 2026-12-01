@@ -4,6 +4,7 @@ import { elements, textContent } from "./school-forms";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
+type ReadCell = (cell: Element, index: number) => string;
 
 function hasClass(element: Element, className: string): boolean {
   return element.attrs.some(({ name, value }) => name === "class" && value.split(/\s+/).includes(className));
@@ -23,21 +24,25 @@ function boxTable(root: Node, title: string): Element | undefined {
   }
 }
 
-function tableRows(table: Element, skipTableHead = false): string[][] {
+function tableRows(
+  table: Element,
+  skipTableHead = false,
+  readCell: ReadCell = (cell) => textContent(cell).trim(),
+): string[][] {
   return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
     const parent = row.parentNode;
     if (skipTableHead && parent && "tagName" in parent && parent.tagName === "thead") return [];
     const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
-      ? [textContent(cell).trim()] : []);
-    return cells.length ? [cells] : [];
+      ? [cell] : []);
+    return cells.length ? [cells.map(readCell)] : [];
   });
 }
 
 const courseTableTitle = "歷年學業成績列表";
 
-function courseRows(table: Element): string[][] {
+function courseRows(table: Element, readCell?: ReadCell): string[][] {
   // The portal can put its column labels in the table body. A headerless table starts with a course.
-  return tableRows(table, true).filter((cells) => cells.length >= 9 &&
+  return tableRows(table, true, readCell).filter((cells) => cells.length >= 9 &&
     !(cells[1] === "學期" && cells[2] === "課號"));
 }
 
@@ -102,10 +107,46 @@ function termOrder(code: string): number {
   return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
 }
 
+// SwiftSoup Element.text() inserts a space before block elements and line breaks.
+const gradeTextBreaks = new Set((
+  "html head body frameset script noscript style meta link title frame noframes noembed section nav aside " +
+  "hgroup header footer p h1 h2 h3 h4 h5 h6 ul ol pre listing div blockquote hr address figure figcaption " +
+  "form fieldset center dir applet marquee ins del s dl dt dd li table caption thead tfoot tbody colgroup " +
+  "col tr th td video audio canvas details menu plaintext template article main svg math br"
+).split(" "));
+
+function gradeElementText(node: Node): string {
+  if ("tagName" in node && (node.tagName === "script" || node.tagName === "style")) return " ";
+  if (!("childNodes" in node)) return textContent(node);
+  const prefix = "tagName" in node && gradeTextBreaks.has(node.tagName) ? " " : "";
+  return prefix + node.childNodes.map(gradeElementText).join("");
+}
+
+const gradeCharacters = new Intl.Segmenter();
+
+function cleanGradeText(cell: Element): string {
+  const raw = gradeElementText(cell).replace(/[ \t\n\f\r\u00a0]+/g, " ").replace(/^ | $/g, "");
+  // Swift Character.isWhitespace uses the first scalar of a grapheme, including U+0085 and excluding U+FEFF.
+  const words: string[] = [];
+  let word = "";
+  for (const { segment } of gradeCharacters.segment(raw)) {
+    if (/^\p{White_Space}/u.test(segment)) {
+      if (word) words.push(word);
+      word = "";
+    } else {
+      word += segment;
+    }
+  }
+  if (word) words.push(word);
+  return words.join(" ");
+}
+
 export function parseScoreHistory(html: string): ScoreSemester[] | null {
   const root = parse(html);
   const table = boxTable(root, courseTableTitle);
-  const rows = table ? courseRows(table) : [];
+  const rows = table
+    ? courseRows(table, (cell, index) => index === 5 ? cleanGradeText(cell) : textContent(cell).trim())
+    : [];
   if (rows.length === 0 && !hasOtherTranscriptPart(root)) return null;
 
   const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
@@ -118,7 +159,7 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
         code: code.replace(/\s+/g, " "),
         name: name.replace(/\s+/g, " "),
         credits: parseCredits(credits),
-        grade: grade.replace(/\s+/g, " "),
+        grade,
         remark: remark.replace(/\s+/g, " "),
       },
     });

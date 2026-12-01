@@ -5,6 +5,8 @@ import { useLocalization } from "../../localization";
 import "./score-history.css";
 
 const failedGradeMarkers = new Set(["不通過", "未通過", "FAIL", "FAILED"]);
+// Foundation's whitespacesAndNewlines also includes U+200B.
+const gradeStatusPadding = /^[\p{White_Space}\u200b]+|[\p{White_Space}\u200b]+$/gu;
 
 export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
   if (!studentId) return <LoginRequired messageKey="score_sign_in_required_message" onLogin={onLogin} />;
@@ -72,7 +74,9 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                       )}
                     </td>
                     <td>{credits === null ? "—" : creditFormat.format(credits)}</td>
-                    <td className={failedGradeMarkers.has(grade.trim().toUpperCase()) ? "score-grade-failed" : undefined}>
+                    <td className={failedGradeMarkers.has(grade.replace(gradeStatusPadding, "").toUpperCase())
+                      ? "score-grade-failed"
+                      : undefined}>
                       {grade || "—"}
                     </td>
                   </tr>
