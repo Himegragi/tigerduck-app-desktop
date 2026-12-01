@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -196,6 +197,49 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   } finally {
     releaseTranscript.resolve();
   }
+});
+
+test("shows failed score grades in red and other grades in the normal text color", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchoolLogin();
+  const failedGrades = ["不通過", "未通過", " fAiL ", "Failed"];
+  const otherGrades = ["通過", "A", "F", ""];
+  const rows = [...failedGrades, ...otherGrades].map((grade, index) => `
+    <tr><td>${index + 1}</td><td>1142</td><td>CS1000${index}</td><td>Course ${index + 1}</td>
+      <td>3</td><td>${grade}</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.emulateMedia({ colorScheme: "light" });
+    const table = await test.step("Sign in and load the semester score table", async () => {
+      const main = await openScores(page);
+      const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+      await expect(semester.getByRole("row")).toHaveCount(9);
+      return semester;
+    });
+    const gradeCell = (grade: string) => table.getByRole("cell", { name: grade, exact: true });
+    await test.step("Passing grades, F, and the missing grade use the normal text color", async () => {
+      const normalColor = await table.getByRole("cell", { name: "Course 1", exact: false })
+        .evaluate((cell) => getComputedStyle(cell).color);
+      for (const grade of otherGrades) {
+        await expect(gradeCell(grade || "—")).toHaveCSS("color", normalColor);
+      }
+    });
+    await test.step("Mac failure markers use red text", async () => {
+      for (const grade of failedGrades) {
+        const cell = gradeCell(grade.trim());
+        await expect(cell).toBeVisible();
+        await expect(cell).toHaveCSS("color", "rgb(215, 0, 21)");
+      }
+    });
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
 for (const { title, headerCell, indexCell, term, heading } of [
