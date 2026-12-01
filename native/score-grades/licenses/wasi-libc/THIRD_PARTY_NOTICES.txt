@@ -1,0 +1,304 @@
+Source file notices from WASI libc wasi-sdk-31 (2fc32bc81b9f07f8d9525edea59bfbaf760c06d6).
+
+fts/musl-fts/fts.c
+/*-
+ * Copyright (c) 1990, 1993, 1994
+ *	The Regents of the University of California.  All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ * 3. Neither the name of the University nor the names of its contributors
+ *    may be used to endorse or promote products derived from this software
+ *    without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+libc-bottom-half/cloudlibc/src/libc/dirent/closedir.c, libc-bottom-half/cloudlibc/src/libc/dirent/dirfd.c, libc-bottom-half/cloudlibc/src/libc/dirent/fdclosedir.c, libc-bottom-half/cloudlibc/src/libc/dirent/opendirat.c, libc-bottom-half/cloudlibc/src/libc/time/nanosleep.c
+// Copyright (c) 2015 Nuxi, https://nuxi.nl/
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+libc-bottom-half/cloudlibc/src/libc/dirent/fdopendir.c, libc-bottom-half/cloudlibc/src/libc/errno/errno.c, libc-bottom-half/cloudlibc/src/libc/fcntl/fcntl.c, libc-bottom-half/cloudlibc/src/libc/fcntl/openat.c, libc-bottom-half/cloudlibc/src/libc/stdio/renameat.c, libc-bottom-half/cloudlibc/src/libc/stdlib/_Exit.c, libc-bottom-half/cloudlibc/src/libc/sys/ioctl/ioctl.c, libc-bottom-half/cloudlibc/src/libc/sys/stat/fstat.c, libc-bottom-half/cloudlibc/src/libc/sys/stat/fstatat.c, libc-bottom-half/cloudlibc/src/libc/sys/stat/futimens.c, libc-bottom-half/cloudlibc/src/libc/sys/stat/mkdirat.c, libc-bottom-half/cloudlibc/src/libc/sys/stat/utimensat.c, libc-bottom-half/cloudlibc/src/libc/sys/time/gettimeofday.c, libc-bottom-half/cloudlibc/src/libc/sys/uio/readv.c, libc-bottom-half/cloudlibc/src/libc/sys/uio/writev.c, libc-bottom-half/cloudlibc/src/libc/time/clock_getres.c, libc-bottom-half/cloudlibc/src/libc/time/clock_gettime.c, libc-bottom-half/cloudlibc/src/libc/time/clock_nanosleep.c, libc-bottom-half/cloudlibc/src/libc/time/time.c, libc-bottom-half/cloudlibc/src/libc/unistd/fsync.c, libc-bottom-half/cloudlibc/src/libc/unistd/ftruncate.c, libc-bottom-half/cloudlibc/src/libc/unistd/linkat.c, libc-bottom-half/cloudlibc/src/libc/unistd/lseek.c, libc-bottom-half/cloudlibc/src/libc/unistd/pread.c, libc-bottom-half/cloudlibc/src/libc/unistd/read.c, libc-bottom-half/cloudlibc/src/libc/unistd/readlinkat.c, libc-bottom-half/cloudlibc/src/libc/unistd/symlinkat.c, libc-bottom-half/cloudlibc/src/libc/unistd/write.c
+// Copyright (c) 2015-2016 Nuxi, https://nuxi.nl/
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+libc-bottom-half/cloudlibc/src/libc/dirent/readdir.c
+// Copyright (c) 2015-2017 Nuxi, https://nuxi.nl/
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+libc-bottom-half/cloudlibc/src/libc/time/CLOCK_MONOTONIC.c, libc-bottom-half/cloudlibc/src/libc/time/CLOCK_REALTIME.c, libc-bottom-half/cloudlibc/src/libc/unistd/faccessat.c
+// Copyright (c) 2016 Nuxi, https://nuxi.nl/
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+libc-top-half/musl/src/math/__cos.c, libc-top-half/musl/src/math/__rem_pio2_large.c, libc-top-half/musl/src/math/__sin.c, libc-top-half/musl/src/math/asin.c, libc-top-half/musl/src/math/j0.c, libc-top-half/musl/src/math/j1.c, libc-top-half/musl/src/math/jn.c, libc-top-half/musl/src/math/log10.c
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ */
+
+libc-top-half/musl/src/math/__cosdf.c, libc-top-half/musl/src/math/__rem_pio2f.c, libc-top-half/musl/src/math/__sindf.c, libc-top-half/musl/src/math/acosf.c, libc-top-half/musl/src/math/asinf.c, libc-top-half/musl/src/math/atan.c, libc-top-half/musl/src/math/atan2f.c, libc-top-half/musl/src/math/atanf.c, libc-top-half/musl/src/math/cbrtf.c, libc-top-half/musl/src/math/cos.c, libc-top-half/musl/src/math/cosf.c, libc-top-half/musl/src/math/erff.c, libc-top-half/musl/src/math/expm1f.c, libc-top-half/musl/src/math/lgammaf_r.c, libc-top-half/musl/src/math/log10f.c, libc-top-half/musl/src/math/log1pf.c, libc-top-half/musl/src/math/sin.c, libc-top-half/musl/src/math/sinf.c, libc-top-half/musl/src/math/tan.c, libc-top-half/musl/src/math/tanf.c
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunPro, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ */
+
+libc-top-half/musl/src/math/__rem_pio2.c
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ *
+ * Optimized by Bruce D. Evans.
+ */
+
+libc-top-half/musl/src/math/__tan.c, libc-top-half/musl/src/math/__tandf.c
+/*
+ * ====================================================
+ * Copyright 2004 Sun Microsystems, Inc.  All Rights Reserved.
+ *
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ */
+
+libc-top-half/musl/src/math/atan2.c, libc-top-half/musl/src/math/lgamma_r.c
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================
+ *
+ */
+
+libc-top-half/musl/src/math/exp.c
+/*
+ * Double-precision e^x function.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/exp2.c
+/*
+ * Double-precision 2^x function.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/exp2f.c
+/*
+ * Single-precision 2^x function.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/exp2f_data.c
+/*
+ * Shared data between expf, exp2f and powf.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/exp_data.c
+/*
+ * Shared data between exp, exp2 and pow.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/expf.c
+/*
+ * Single-precision e^x function.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/fmaf.c
+/*-
+ * Copyright (c) 2005-2011 David Schultz <das@FreeBSD.ORG>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+libc-top-half/musl/src/math/log.c
+/*
+ * Double-precision log(x) function.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/log2.c
+/*
+ * Double-precision log2(x) function.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/log2_data.c
+/*
+ * Data for log2.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/log2f.c
+/*
+ * Single-precision log2 function.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/log2f_data.c
+/*
+ * Data definition for log2f.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/log_data.c
+/*
+ * Data for log.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/logf.c
+/*
+ * Single-precision log function.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/logf_data.c
+/*
+ * Data definition for logf.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/pow.c
+/*
+ * Double-precision x^y function.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/pow_data.c
+/*
+ * Data for the log part of pow.
+ *
+ * Copyright (c) 2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/powf.c
+/*
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/math/powf_data.c
+/*
+ * Data definition for powf.
+ *
+ * Copyright (c) 2017-2018, Arm Limited.
+ * SPDX-License-Identifier: MIT
+ */
+
+libc-top-half/musl/src/stdlib/qsort.c
+/* Copyright (C) 2011 by Valentin Ochs
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ */

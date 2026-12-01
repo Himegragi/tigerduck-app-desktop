@@ -67,7 +67,7 @@ const scoreParserPackages = [
   },
   {
     identity: "wasi-libc", dir: "native/score-grades/licenses/wasi-libc", name: "WASI libc",
-    license: "(Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0",
+    license: "(Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND SunPro",
     url: "https://github.com/WebAssembly/wasi-libc",
   },
 ];

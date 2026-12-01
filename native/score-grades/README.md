@@ -32,3 +32,6 @@ and `lib_FoundationCShims.a`), Swift Collections (`lib_FoundationCollections.a`)
 ICU (`lib_FoundationICU.a`), LLVM runtimes (`libc++.a`, `libc++abi.a` and
 `libclang_rt.builtins-wasm32.a`) and WASI libc (`crt1-reactor.o`, `libc.a`
 and the getpid and mman emulation archives).
+The Swift 6.4.3 build configuration pins Swift Collections 1.1.6 and WASI libc
+at the `wasi-sdk-31` tag. The WASI libc notices include copyright and
+permission headers from the source files corresponding to linked libc members.

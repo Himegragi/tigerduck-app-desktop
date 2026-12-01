@@ -572,7 +572,6 @@ Kylie McClain
 Leah Neukirchen
 Luca Barbato
 Luka Perkov
-Lynn Ochs
 M Farkas-Dyck (Strake)
 Mahesh Bodapati
 Markus Wichmann
@@ -602,6 +601,7 @@ Stefan O'Rear
 Szabolcs Nagy
 Timo Teräs
 Trutz Behn
+Valentin Ochs
 Will Dietz
 William Haddon
 William Pitcock
@@ -641,7 +641,7 @@ domain. The code also comes with a fallback permissive license for use
 in jurisdictions that may not recognize the public domain.
 
 The smoothsort implementation (src/stdlib/qsort.c) is Copyright © 2011
-Lynn Ochs and is licensed under an MIT-style license.
+Valentin Ochs and is licensed under an MIT-style license.
 
 The x86_64 port was written by Nicholas J. Kain and is licensed under
 the standard MIT terms.
@@ -689,6 +689,7 @@ to be subject to copyright, resulting in confusion over whether it
 negated the permissions granted in the license. In the spirit of
 permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
+
 
 fts-musl-fts-COPYING.txt
 
