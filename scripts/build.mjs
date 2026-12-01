@@ -36,7 +36,6 @@ const bundles = await Promise.all([
 checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile));
 
 await Promise.all([
-  copyFile("native/score-grades/score-grades.wasm.gz", `${outdir}/main/score-grades.wasm.gz`),
   copyFile("src/renderer/index.html", `${outdir}/renderer/index.html`),
   writeFile(`${outdir}/main/localizations.json`, JSON.stringify(localizations)),
   writeFile(`${outdir}/main/licenses.json`, JSON.stringify(licenses)),

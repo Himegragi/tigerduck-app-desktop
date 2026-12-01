@@ -7,7 +7,6 @@ on:
       - .github/workflows/windows-installers.yml
       - .gitmodules
       - app-translation
-      - native/**
       - package*.json
       - packaging/windows.yml
       - scripts/**

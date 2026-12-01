@@ -1,9 +1,0 @@
-diff --git a/Sources/Mutex.swift b/Sources/Mutex.swift
-index 1350c64..e6de6f7 100644
---- a/Sources/Mutex.swift
-+++ b/Sources/Mutex.swift
-@@ -39,0 +40,4 @@ final class Mutex: NSLocking, @unchecked Sendable {
-+#elseif os(WASI)
-+    // This reactor runs one synchronous call at a time without WASI threads.
-+    func lock() {}
-+    func unlock() {}

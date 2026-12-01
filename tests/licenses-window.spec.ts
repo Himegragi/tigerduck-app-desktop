@@ -63,7 +63,10 @@ test("授權清單列出隨 App 附上的套件，包含間接依賴與 Electron
   ]) {
     await expect(thirdParty.getByRole("button", { name: new RegExp(`^${name} `) }).first(), name).toBeVisible();
   }
-  for (const name of ["typescript", "esbuild", "eslint", "@playwright/test", "electron-builder"]) {
+  for (const name of [
+    "typescript", "esbuild", "eslint", "@playwright/test", "electron-builder",
+    "SwiftSoup", "Swift", "ICU", "LLVM runtime libraries", "WASI libc",
+  ]) {
     await expect(thirdParty.getByRole("button", { name: new RegExp(`^${name} `) }), name).toHaveCount(0);
   }
   // TigerDuck's own published material sits above the third-party section, as on Mac.
@@ -91,18 +94,4 @@ test("選一個套件顯示版本、授權、著作權聲明與授權全文，�
   await detail.getByRole("button", { name: "網站", exact: true }).click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls") as string[]))
     .toEqual(["https://github.com/remarkjs/react-markdown"]);
-});
-
-test("the licence catalog lists SwiftSoup and the linked WebAssembly runtimes", async ({ desktop, page }) => {
-  const { licenses } = await openLicenses(desktop, page);
-  const buttons = licenses.getByRole("list", { name: "第三方函式庫" }).getByRole("button");
-  await expect.poll(() => buttons.allTextContents()).toEqual(expect.arrayContaining([
-    expect.stringMatching(/^SwiftSoup 2\.14\.4/),
-    expect.stringMatching(/^Swift 6\.4\.3/),
-    expect.stringMatching(/^Swift Foundation/),
-    expect.stringMatching(/^Swift Collections/),
-    expect.stringMatching(/^ICU 76\.1/),
-    expect.stringMatching(/^LLVM runtime libraries/),
-    expect.stringMatching(/^WASI libc/),
-  ]));
 });

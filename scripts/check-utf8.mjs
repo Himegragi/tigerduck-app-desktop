@@ -7,10 +7,8 @@ const index = execFileSync("git", ["ls-files", "--stage", "-z"], { encoding: "ut
 const files = [];
 for (const entry of index.split("\0")) {
   const match = /^(100644|100755) ([0-9a-f]+) 0\t(.*)$/s.exec(entry);
-  // Check tracked regular files, except the bundled SwiftSoup WASM artifact.
-  if (match && match[3] !== "native/score-grades/score-grades.wasm.gz") {
-    files.push({ oid: match[2], path: match[3] });
-  }
+  // All tracked regular files are text. Symlinks and submodules have distinct modes.
+  if (match) files.push({ oid: match[2], path: match[3] });
 }
 
 const batch = execFileSync("git", ["cat-file", "--batch"], {
