@@ -289,6 +289,38 @@ test("shows grade text and classifies padded markers using Mac whitespace rules"
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
+for (const { label, markup, text, failed } of [
+  { label: "<template>", markup: "<template>FAIL</template>", text: "FAIL", failed: true },
+  { label: "<pre> with a newline", markup: "<pre>A \n\u0301B</pre>", text: "A \u0301B" },
+  { label: "<pre> with a tab", markup: "<pre>FAIL&#9;&#769;</pre>", text: "FAIL \u0301", failed: false },
+  { label: "<pre> with a leading newline", markup: "A<pre>\n\u0301B</pre>", text: "A \u0301B" },
+  { label: "<textarea> with a leading newline", markup: "A<textarea>&NewLine;\u0301B</textarea>", text: "A \u0301B" },
+  { label: "<noscript>", markup: "<noscript><b>FAIL</b></noscript>", text: "FAIL", failed: true },
+]) {
+  test(`shows a score grade containing ${label}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    schoolHandler.respond = schoolWithGradeRows([markup]);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.emulateMedia({ colorScheme: "light" });
+      const main = await openScores(page);
+      const cells = main.getByRole("table", { name: "114 學年度 · 第 2 學期" })
+        .getByRole("row", { name: /Course 1/ }).getByRole("cell");
+      const grade = cells.last();
+      expect.soft(await grade.textContent(), "exact grade text").toBe(text);
+      if (failed !== undefined) {
+        const color = failed
+          ? "rgb(255, 56, 60)"
+          : await cells.first().evaluate((cell) => getComputedStyle(cell).color);
+        await expect.soft(grade, "grade text color").toHaveCSS("color", color);
+      }
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
+
 for (const { title, headerCell, indexCell, term, heading } of [
   {
     title: "score history skips a transcript header made of data cells",

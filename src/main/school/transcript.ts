@@ -1,10 +1,9 @@
-import { parse, type DefaultTreeAdapterTypes } from "parse5";
+import { html as parse5Html, parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Node = DefaultTreeAdapterTypes.Node;
-type ReadCell = (cell: Element, index: number) => string;
 
 function hasClass(element: Element, className: string): boolean {
   return element.attrs.some(({ name, value }) => name === "class" && value.split(/\s+/).includes(className));
@@ -24,32 +23,32 @@ function boxTable(root: Node, title: string): Element | undefined {
   }
 }
 
-function tableRows(
-  table: Element,
-  skipTableHead = false,
-  readCell: ReadCell = (cell) => textContent(cell).trim(),
-): string[][] {
+function tableRows(table: Element, skipTableHead = false): Element[][] {
   return [...elements(table)].filter(({ tagName }) => tagName === "tr").flatMap((row) => {
     const parent = row.parentNode;
     if (skipTableHead && parent && "tagName" in parent && parent.tagName === "thead") return [];
     const cells = row.childNodes.flatMap((cell) => "tagName" in cell && (cell.tagName === "td" || cell.tagName === "th")
       ? [cell] : []);
-    return cells.length ? [cells.map(readCell)] : [];
+    return cells.length ? [cells] : [];
   });
+}
+
+function readCell(cell: Element): string {
+  return textContent(cell).trim();
 }
 
 const courseTableTitle = "歷年學業成績列表";
 
-function courseRows(table: Element, readCell?: ReadCell): string[][] {
+function courseRows(table: Element): Element[][] {
   // The portal can put its column labels in the table body. A headerless table starts with a course.
-  return tableRows(table, true, readCell).filter((cells) => cells.length >= 9 &&
-    !(cells[1] === "學期" && cells[2] === "課號"));
+  return tableRows(table, true).filter((cells) => cells.length >= 9 &&
+    !(readCell(cells[1]) === "學期" && readCell(cells[2]) === "課號"));
 }
 
 export function transcriptCourseRows(html: string): string[][] {
   const table = boxTable(parse(html), courseTableTitle);
   if (!table) throw new Error("Unrecognized school transcript");
-  return courseRows(table);
+  return courseRows(table).map((row) => row.map(readCell));
 }
 
 const nonStudentLinks = new Set([
@@ -60,7 +59,8 @@ const creditSummaryLabels = new Set(["已實得學分數", "修習中學分數",
 
 function hasCreditSummary(table: Element): boolean {
   const breakdowns = new Map<string, boolean>();
-  for (const [label, ...values] of tableRows(table).slice(1)) {
+  for (const row of tableRows(table).slice(1)) {
+    const [label, ...values] = row.map(readCell);
     if (values.length < 3 || !creditSummaryLabels.has(label)) continue;
     // The last row for each label supplies its three totals, as in the Mac parser.
     breakdowns.set(label, values.slice(0, 3).map(Number).some((value) => Number.isFinite(value) && value !== 0));
@@ -115,21 +115,57 @@ const gradeTextBreaks = new Set((
   "col tr th td video audio canvas details menu plaintext template article main svg math br"
 ).split(" "));
 
-function gradeElementText(node: Node): string {
-  if ("tagName" in node && (node.tagName === "script" || node.tagName === "style")) return " ";
-  if (!("childNodes" in node)) return textContent(node);
-  const prefix = "tagName" in node && gradeTextBreaks.has(node.tagName) ? " " : "";
-  return prefix + node.childNodes.map(gradeElementText).join("");
+const gradePreservesWhitespace = new Set(["pre", "plaintext", "title", "textarea"]);
+const tagsThatSkipInitialLineFeed = new Set(["pre", "listing", "textarea"]);
+const initialLineFeed = /^(?:[\r\n]|&(?:NewLine;|#(?:0*10(?!\d)|[xX]0*[aA](?![\da-fA-F]))))/;
+
+function gradeElementText(cell: Element, source: string): string {
+  let text = "";
+  function visit(node: Node, preserveWhitespace: boolean, source: string, scriptingEnabled: boolean) {
+    if ("value" in node) {
+      let value = node.value;
+      if (!preserveWhitespace) {
+        value = value.replace(/[ \t\n\f\r\u00a0]+/g, " ");
+        if (!text || text.endsWith(" ")) value = value.replace(/^ /, "");
+      }
+      text += value;
+      return;
+    }
+    if (!("tagName" in node)) return;
+    if (gradeTextBreaks.has(node.tagName) && text && !text.endsWith(" ")) text += " ";
+    // SwiftSoup stores script and style contents as DataNodes, which Element.text() skips.
+    if (node.tagName === "script" || node.tagName === "style") return;
+    preserveWhitespace ||= gradePreservesWhitespace.has(node.tagName);
+    // SwiftSoup keeps template contents as children. parse5 stores them in a fragment.
+    let children = "content" in node ? node.content.childNodes : node.childNodes;
+    if (node.namespaceURI === parse5Html.NS.HTML) {
+      // parse5 drops the first line feed after these start tags. SwiftSoup keeps it.
+      const start = node.sourceCodeLocation?.startTag?.endOffset;
+      if (preserveWhitespace && start !== undefined && tagsThatSkipInitialLineFeed.has(node.tagName) &&
+          initialLineFeed.test(source.slice(start))) {
+        text += "\n";
+      }
+      // SwiftSoup treats noscript contents as markup. Reparse only inside the grade being read.
+      if (scriptingEnabled && node.tagName === "noscript") {
+        source = textContent(node);
+        scriptingEnabled = false;
+        children = parseFragment(cell, source, { scriptingEnabled, sourceCodeLocationInfo: true }).childNodes;
+      }
+    }
+    for (const child of children) visit(child, preserveWhitespace, source, scriptingEnabled);
+  }
+  visit(cell, false, source, true);
+  return text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, "");
 }
 
-const gradeCharacters = new Intl.Segmenter();
+const graphemeSegmenter = new Intl.Segmenter();
 
-function cleanGradeText(cell: Element): string {
-  const raw = gradeElementText(cell).replace(/[ \t\n\f\r\u00a0]+/g, " ").replace(/^ | $/g, "");
+function cleanGradeText(cell: Element, source: string): string {
+  const raw = gradeElementText(cell, source);
   // Swift Character.isWhitespace uses the first scalar of a grapheme, including U+0085 and excluding U+FEFF.
   const words: string[] = [];
   let word = "";
-  for (const { segment } of gradeCharacters.segment(raw)) {
+  for (const { segment } of graphemeSegmenter.segment(raw)) {
     if (/^\p{White_Space}/u.test(segment)) {
       if (word) words.push(word);
       word = "";
@@ -142,25 +178,25 @@ function cleanGradeText(cell: Element): string {
 }
 
 export function parseScoreHistory(html: string): ScoreSemester[] | null {
-  const root = parse(html);
+  const root = parse(html, { sourceCodeLocationInfo: true });
   const table = boxTable(root, courseTableTitle);
-  const rows = table
-    ? courseRows(table, (cell, index) => index === 5 ? cleanGradeText(cell) : textContent(cell).trim())
-    : [];
+  const rows = table ? courseRows(table) : [];
   if (rows.length === 0 && !hasOtherTranscriptPart(root)) return null;
 
   const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
-  for (const [index, term, code, name, credits, grade, remark] of rows) {
+  for (const [indexCell, termCell, codeCell, nameCell, creditsCell, gradeCell, remarkCell] of rows) {
+    const term = readCell(termCell);
+    const name = readCell(nameCell);
     if (!term || !name) continue;
     const courses = groups.get(term) ?? [];
     courses.push({
-      index: Number(index) || 0,
+      index: Number(readCell(indexCell)) || 0,
       course: {
-        code: code.replace(/\s+/g, " "),
+        code: readCell(codeCell).replace(/\s+/g, " "),
         name: name.replace(/\s+/g, " "),
-        credits: parseCredits(credits),
-        grade,
-        remark: remark.replace(/\s+/g, " "),
+        credits: parseCredits(readCell(creditsCell)),
+        grade: cleanGradeText(gradeCell, html),
+        remark: readCell(remarkCell).replace(/\s+/g, " "),
       },
     });
     groups.set(term, courses);
