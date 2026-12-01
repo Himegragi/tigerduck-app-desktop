@@ -13,6 +13,7 @@ import { setTimeout } from "node:timers/promises";
 import { URL } from "node:url";
 import { _electron, expect } from "@playwright/test";
 import builder from "electron-builder";
+import { expectAboutVersion } from "./fixtures/about-version.mts";
 
 const windows = process.platform === "win32" && ["x64", "arm64"].includes(process.arch);
 const appImage = process.platform === "linux" && process.arch === "x64";
@@ -161,7 +162,7 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
     const settings = await opened;
     await settings.getByRole("tab", { name: messages.settings_section_about, exact: true }).click();
-    await expect(settings.getByText(version, { exact: true })).toBeVisible();
+    await expectAboutVersion(settings, messages.desktop_about_version_value, version);
     // Quitting with a pending update starts the installer first; slow ARM64 runners exceed 30 s.
     const closed = desktop.waitForEvent("close", { timeout: 120_000 });
     await page.close();
