@@ -44,11 +44,19 @@ function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
     <div className="score-history">
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
-        const { term, courses } = semester;
+        const { term, courses, gpa, classRank } = semester;
         const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
-            <h2 id={headingId}>{heading}</h2>
+            <header className="score-semester-header">
+              <h2 id={headingId}>{heading}</h2>
+              {(gpa !== null || classRank !== null) && (
+                <div className="score-semester-stats">
+                  {gpa !== null && <span>{messages.desktop_score_gpa_label} {gpa.toFixed(2)}</span>}
+                  {classRank !== null && <span>#{classRank}</span>}
+                </div>
+              )}
+            </header>
             <table aria-labelledby={headingId}>
               <thead>
                 <tr>

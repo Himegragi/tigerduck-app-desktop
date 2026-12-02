@@ -11,6 +11,8 @@ export interface ScoreSemester {
   term: string;
   headingParts?: { year: string; season: string };
   courses: ScoreCourse[];
+  gpa: number | null;
+  classRank: number | null;
 }
 
 export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester, "term" | "headingParts">, template: string): string {

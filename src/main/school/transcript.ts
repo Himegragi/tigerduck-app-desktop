@@ -64,10 +64,7 @@ function hasCreditSummary(table: Element): boolean {
 }
 
 function hasOtherTranscriptPart(root: Node): boolean {
-  // The Mac service accepts any parsed part of the transcript, including parts the score cards do not display.
-  const rankings = boxTable(root, "排名資料");
-  if (rankings && tableRows(rankings).slice(1).some((cells) => cells.length >= 7)) return true;
-
+  // The Mac service accepts any recognized part of the transcript.
   for (const element of elements(root)) {
     if (element.tagName === "ul" && hasClass(element, "navbar-right")) {
       for (const link of elements(element)) {
@@ -123,11 +120,29 @@ function headingParts(term: string): ScoreSemester["headingParts"] {
   if (parts.length === 4) return { year: parts.slice(0, 3).join(""), season: parts[3] };
 }
 
+function semesterRankings(rows: string[][]): Map<string, Pick<ScoreSemester, "gpa" | "classRank">> {
+  const rankings = new Map<string, Pick<ScoreSemester, "gpa" | "classRank">>();
+  for (const [rawTerm, rankText, , gpaText] of rows) {
+    const term = scoreText(rawTerm).normalize();
+    if (rankings.has(term)) continue;
+    const rank = /^\d+$/.test(rankText) ? Number(rankText) : NaN;
+    const gpa = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(gpaText) ? Number(gpaText) : NaN;
+    rankings.set(term, {
+      gpa: Number.isFinite(gpa) ? gpa : null,
+      classRank: Number.isSafeInteger(rank) && rank > 0 ? rank : null,
+    });
+  }
+  return rankings;
+}
+
 export function parseScoreHistory(html: string): ScoreSemester[] | null {
   const root = parse(html);
   const table = boxTable(root, courseTableTitle);
   const rows = table ? courseRows(table) : [];
-  if (!rows.length && !hasOtherTranscriptPart(root)) return null;
+  const rankingTable = boxTable(root, "排名資料");
+  const rankingRows = rankingTable ? tableRows(rankingTable).slice(1).filter((cells) => cells.length >= 7) : [];
+  if (rows.length === 0 && rankingRows.length === 0 && !hasOtherTranscriptPart(root)) return null;
+  const rankings = semesterRankings(rankingRows);
 
   const groups = new Map<string, { term: string; courses: { index: bigint; course: ScoreCourse }[] }>();
   for (const [index, rawTerm, code, name, credits, rawGrade, remark] of rows) {
@@ -156,5 +171,6 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
       headingParts: headingParts(term),
       courses: courses.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
         .map(({ course }) => course),
+      ...(rankings.get(term.normalize()) ?? { gpa: null, classRank: null }),
     }));
 }

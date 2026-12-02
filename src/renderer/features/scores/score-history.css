@@ -30,10 +30,27 @@
   border-radius: 10px;
 }
 
-.score-semester h2 {
+.score-semester-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
   margin: 0 0 10px;
+}
+
+.score-semester h2 {
+  margin: 0;
   font-size: 1.05rem;
   font-weight: 650;
+}
+
+.score-semester-stats {
+  display: flex;
+  gap: 12px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .score-semester table {
