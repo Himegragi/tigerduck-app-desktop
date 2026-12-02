@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import type { SyncService, SyncStatus } from "../../shared/sync-status";
+import type { SyncService, SyncServiceState, SyncStatus } from "../../shared/sync-status";
 import { useLocalization } from "../localization";
-import { SyncStatusDetails } from "./SyncStatusDetails";
+import { SyncStatusDetails, syncStatusText, type SyncStatusSource } from "./SyncStatusDetails";
 import "./sync-status-dot.css";
 
 // The Mac app's SyncStatusDot: a ring while syncing, a coloured dot otherwise, fading to half
@@ -9,10 +9,8 @@ import "./sync-status-dot.css";
 
 const idleDelay = 1000;
 
-type Summary = "ok" | "failed" | "unknown";
-
 /** SyncStatusText.summary: a network error or any failed server is a failure, else any success is OK. */
-function summary(status: SyncStatus | undefined, services: readonly SyncService[]): Summary {
+function summary(status: SyncStatus | undefined, services: readonly SyncService[]): SyncServiceState {
   if (!status) return "unknown";
   const states = services.map((service) => status.services[service].state);
   if (status.offline || states.includes("failed")) return "failed";
@@ -36,25 +34,32 @@ function useTigerSyncEnabled(needed: boolean, status: SyncStatus | undefined) {
   return enabled;
 }
 
-interface SyncStatusDotProps {
+type SyncStatusDotProps = ({
   status: SyncStatus | undefined;
   /** The servers this page depends on, which decide the dot's colour. */
   services: readonly SyncService[];
+  source?: never;
+} | {
+  status?: never;
+  services?: never;
+  /** A source whose loading state belongs to this page. */
+  source: SyncStatusSource;
+}) & {
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
-}
+};
 
-export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotProps) {
+export function SyncStatusDot({ status, services = [], source, lastSyncedAt }: SyncStatusDotProps) {
   const { messages } = useLocalization();
   const popover = useId();
   const [open, setOpen] = useState(false);
   const [dimmed, setDimmed] = useState(false);
-  const syncing = status?.syncing ?? false;
-  const state = summary(status, services);
+  const syncing = source?.syncing ?? status?.syncing ?? false;
+  const state = source?.state ?? summary(status, services);
   // Mac's minimal sync: with TigerSync off, a reachable TigerSync server reads Minimal, and so does
   // the dot when that is the only server the page depends on.
-  const onlyTigerSync = services.every((service) => service === "tigerSync");
-  const tigerSyncEnabled = useTigerSyncEnabled(open || onlyTigerSync, status);
+  const onlyTigerSync = !source && services.every((service) => service === "tigerSync");
+  const tigerSyncEnabled = useTigerSyncEnabled(!source && (open || onlyTigerSync), status);
   const minimal = onlyTigerSync && tigerSyncEnabled === false && state === "ok";
 
   // Restarts on every change the Mac dot restarts on; it never dims while syncing or open.
@@ -65,11 +70,8 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
     return () => window.clearTimeout(timer);
   }, [open, syncing, state]);
 
-  const text = syncing ? messages.sync_status_syncing : minimal ? messages.sync_status_minimal : {
-    ok: messages.sync_status_ok,
-    failed: messages.sync_status_failed,
-    unknown: messages.bulletin_push_status_unknown,
-  }[state];
+  const statusText = minimal ? messages.sync_status_minimal : syncStatusText(messages, state);
+  const syncingText = source ? `${messages.sync_status_syncing}, ${statusText}` : messages.sync_status_syncing;
 
   return (
     <>
@@ -78,7 +80,7 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
         className="sync-status-dot"
         popoverTarget={popover}
         aria-label={messages.sync_status_title}
-        aria-description={text}
+        aria-description={syncing ? syncingText : statusText}
         title={messages.sync_status_title}
         data-dimmed={dimmed}
       >
@@ -88,7 +90,7 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
           </svg>
           : <span className="sync-status-mark" data-state={state} aria-hidden="true" />}
       </button>
-      <SyncStatusDetails id={popover} status={status} services={services} lastSyncedAt={lastSyncedAt}
+      <SyncStatusDetails id={popover} status={status} services={services} source={source} lastSyncedAt={lastSyncedAt}
         tigerSyncEnabled={tigerSyncEnabled} onOpenChange={setOpen} />
     </>
   );
