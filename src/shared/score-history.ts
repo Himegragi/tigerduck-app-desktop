@@ -7,12 +7,16 @@ export interface ScoreCourse {
   remark: string;
 }
 
-export interface ScoreSemester {
+export interface ScoreRankingStats {
+  gpa: number | null;
+  classRank: number | null;
+}
+
+export interface ScoreSemester extends ScoreRankingStats {
   term: string;
   headingParts?: { year: string; season: string };
   courses: ScoreCourse[];
-  gpa: number | null;
-  classRank: number | null;
+  cumulative?: ScoreRankingStats;
 }
 
 export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester, "term" | "headingParts">, template: string): string {
@@ -20,4 +24,10 @@ export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester,
   return template.replace(/%([12])\$s/g, (_, part) => part === "1" ? headingParts.year : headingParts.season);
 }
 
-export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "parse-failed" | "failed" };
+export interface ScoreHistorySnapshot {
+  semesters: ScoreSemester[];
+  lastUpdatedAt: string;
+}
+
+export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed";
+export type ScoreHistoryResult = ScoreHistorySnapshot | { error: ScoreHistoryError };

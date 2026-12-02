@@ -7,8 +7,8 @@ export function informationSystemPage(language: InformationSystemLanguage) {
   return new URL(language === "en" ? "/EN/student" : "/student", portalOrigin);
 }
 
-function informationSystemLinkUrl(href: string | undefined, page: URL) {
-  if (!href?.trim() || href.length > 8192) return undefined;
+export function informationSystemLinkUrl(href: unknown, page?: URL) {
+  if (typeof href !== "string" || !href.trim() || href.length > 8192) return undefined;
   const url = URL.parse(href, page);
   if (!url || url.username || url.password) return undefined;
   if (url.protocol === "http:" &&

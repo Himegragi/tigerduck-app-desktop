@@ -43,6 +43,7 @@ function seededSelection(selection: SidebarSelection, sidebarFeatures: readonly 
 
 export function App() {
   const [subtitleHost, setSubtitleHost] = useState<HTMLDivElement | null>(null);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const messages = useMessages();
   const sidebarFeatures = useDeviceSettings()?.sidebarFeatures;
   const pinned = sidebarFeatures ? pinnedFeatureIds(sidebarFeatures) : [];
@@ -118,6 +119,7 @@ export function App() {
 
   const pageProps = {
     subtitleHost,
+    toolbarHost,
     shareLink: selection.shareLink,
     studentId,
     onLogin: () => setLoginOpen(true),
@@ -165,10 +167,11 @@ export function App() {
               )}
               <div>
                 <h1 id="page-title">{messages[title]}</h1>
-                {shownFeature === "classTable" && <div ref={setSubtitleHost} />}
+                {(shownFeature === "classTable" || shownFeature === "gpa") && <div ref={setSubtitleHost} />}
               </div>
             </div>
             <div className="page-header-end">
+              {shownFeature === "gpa" && studentId && <div ref={setToolbarHost} />}
               {studentId && (
                 <span className="school-login-status" role="status">
                   {messages.desktop_settings_signed_in_ntust}

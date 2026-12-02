@@ -42,9 +42,10 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
+import { informationSystemLinkUrl } from "./school/information-system";
 import { pinSchoolCertificates } from "./school/school-fetch";
-import type { ScoreHistoryResult } from "../shared/score-history";
-import { moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "./school/school-http";
+import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
+import { moodleOrigin, SchoolRequestError } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -98,6 +99,7 @@ export function registerDesktopIpc(
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
+  const scoreHistory = new SchoolScoreHistory(school, personalCaches.register("scores/history.json", isSavedScoreHistory));
   const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
     windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
   });
@@ -446,17 +448,13 @@ export function registerDesktopIpc(
     await restoringSchool;
     return school.getSession()?.studentId ?? null;
   });
-  windows.handle(IPC_CHANNELS.getScoreHistory, async (args): Promise<ScoreHistoryResult> => {
+  windows.handle(IPC_CHANNELS.getCachedScoreHistory, (args) => {
+    if (args.length !== 0) throw new Error("Invalid cached score history request");
+    return scoreHistory.readCached();
+  });
+  windows.handle(IPC_CHANNELS.getScoreHistory, (args) => {
     if (args.length !== 0) throw new Error("Invalid score history request");
-    const session = school.getSession();
-    if (!session) return { error: "session-expired" };
-    try {
-      const semesters = await school.getScoreHistory(session);
-      if (session !== school.getSession()) return { error: "session-expired" };
-      return semesters === null ? { error: "parse-failed" } : { semesters };
-    } catch (error) {
-      return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
-    }
+    return scoreHistory.refresh();
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language] = args;
@@ -469,6 +467,11 @@ export function registerDesktopIpc(
     } catch (error) {
       return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
     }
+  });
+  windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
+    const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
+    if (!url) throw new Error("Invalid school service URL");
+    return shell.openExternal(url.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

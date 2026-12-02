@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import type { ScoreCourse, ScoreSemester } from "../../shared/score-history";
+import type { ScoreCourse, ScoreRankingStats, ScoreSemester } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -120,16 +120,23 @@ function headingParts(term: string): ScoreSemester["headingParts"] {
   if (parts.length === 4) return { year: parts.slice(0, 3).join(""), season: parts[3] };
 }
 
-function semesterRankings(rows: string[][]): Map<string, Pick<ScoreSemester, "gpa" | "classRank">> {
-  const rankings = new Map<string, Pick<ScoreSemester, "gpa" | "classRank">>();
-  for (const [rawTerm, rankText, , gpaText] of rows) {
+function rankingStats(rankText: string, gpaText: string): ScoreRankingStats {
+  const rank = /^\d+$/.test(rankText) ? Number(rankText) : NaN;
+  const gpa = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(gpaText) ? Number(gpaText) : NaN;
+  return {
+    gpa: Number.isFinite(gpa) ? gpa : null,
+    classRank: Number.isSafeInteger(rank) && rank > 0 ? rank : null,
+  };
+}
+
+function semesterRankings(rows: string[][]): Map<string, Pick<ScoreSemester, "gpa" | "classRank" | "cumulative">> {
+  const rankings = new Map<string, Pick<ScoreSemester, "gpa" | "classRank" | "cumulative">>();
+  for (const [rawTerm, rankText, , gpaText, cumulativeRankText, , cumulativeGpaText] of rows) {
     const term = scoreText(rawTerm).normalize();
     if (rankings.has(term)) continue;
-    const rank = /^\d+$/.test(rankText) ? Number(rankText) : NaN;
-    const gpa = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(gpaText) ? Number(gpaText) : NaN;
     rankings.set(term, {
-      gpa: Number.isFinite(gpa) ? gpa : null,
-      classRank: Number.isSafeInteger(rank) && rank > 0 ? rank : null,
+      ...rankingStats(rankText, gpaText),
+      cumulative: rankingStats(cumulativeRankText, cumulativeGpaText),
     });
   }
   return rankings;
