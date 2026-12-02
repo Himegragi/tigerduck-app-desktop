@@ -1,8 +1,7 @@
-import { LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
-import type { SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useMessages } from "../../localization";
 import "./information-system.css";
 
@@ -15,16 +14,9 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
   "service-6": "information_system_category_resources",
 };
 
-export function InformationSystemPage({ studentId }: SchoolPageProps) {
-  const messages = useMessages();
+export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
   if (!studentId) {
-    return (
-      <div className="empty-state">
-        <LockKeyhole size={30} aria-hidden="true" />
-        <h2>{messages.common_not_signed_in}</h2>
-        <p>{messages.common_sign_in_required_feature}</p>
-      </div>
-    );
+    return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   return <InformationSystemDirectory key={studentId} />;
 }

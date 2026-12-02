@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 const portalTest = test.extend({
@@ -35,13 +35,45 @@ const portalPage = `<html><head><title>Student</title></head><body>
   </div>
 </body></html>`;
 
-async function openSchoolSystem(page: Page) {
-  await expect(await signInToSchool(page)).toHaveCount(0);
+async function navigateToSchoolSystem(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
   const feature = page.getByRole("region", { name: "學業" }).getByRole("button", { name: "校務系統", exact: true });
   await expect(feature).toBeVisible();
   await feature.click();
 }
+
+async function openSchoolSystem(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await navigateToSchoolSystem(page);
+}
+
+portalTest("the signed-out school directory offers sign-in and loads services after login", async ({ desktop, page, schoolHandler }) => {
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("School sign-in should stay in the app"); };
+  });
+  const school = fakeSchoolLogin({ portalPage });
+  const portalRequests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      portalRequests.push(request.url ?? "/");
+    }
+    return school(request, response);
+  };
+
+  await skipStartupLogin(page);
+  await navigateToSchoolSystem(page);
+  const directory = page.getByRole("main", { name: "校務系統" });
+  await expect(directory.getByRole("heading", { name: "尚未登入", exact: true })).toBeVisible();
+  await expect(directory.getByText("請先登入以使用這項功能", { exact: true })).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await directory.getByRole("button", { name: "登入", exact: true }).click();
+  await expect(await loginScreen(page)).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect(directory.getByRole("region", { name: "課程資訊" }).getByText("選課系統", { exact: true })).toBeVisible();
+});
 
 portalTest("More displays a read-only school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
