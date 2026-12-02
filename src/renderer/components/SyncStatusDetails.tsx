@@ -1,6 +1,7 @@
-import { ClipboardList, Clock, Cloud, GraduationCap, RefreshCw, type LucideIcon } from "lucide-react";
+import { ChartNoAxesColumn, ClipboardList, Clock, Cloud, GraduationCap, RefreshCw, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Messages } from "../../shared/localization.mjs";
+import { scoreHistoryErrorMessages } from "../../shared/score-history";
 import type { SyncService, SyncServiceState, SyncStatus } from "../../shared/sync-status";
 import { useLocalization } from "../localization";
 import "./sync-status-details.css";
@@ -11,6 +12,7 @@ import "./sync-status-details.css";
 const servers: Record<SyncService, { Icon: LucideIcon; name: (messages: Messages) => string }> = {
   moodle: { Icon: GraduationCap, name: (messages) => messages.calendar_source_moodle },
   courseSelection: { Icon: ClipboardList, name: (messages) => messages.feature_course_selection },
+  scoreSystem: { Icon: ChartNoAxesColumn, name: (messages) => messages.sync_status_score_system },
   tigerSync: { Icon: Cloud, name: (messages) => messages.cloud_sync_title },
 };
 
@@ -38,17 +40,20 @@ interface SyncStatusDetailsProps {
   services: readonly SyncService[];
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
+  syncing: boolean;
+  offline: boolean;
   /** Whether the student has TigerSync on; undefined until read. */
   tigerSyncEnabled: boolean | undefined;
   onOpenChange: (open: boolean) => void;
 }
 
 export function SyncStatusDetails({
-  id, status, services, lastSyncedAt, tigerSyncEnabled, onOpenChange,
+  id, status, services, lastSyncedAt, syncing, offline, tigerSyncEnabled, onOpenChange,
 }: SyncStatusDetailsProps) {
   const { messages, locale } = useLocalization();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const scoreError = services.includes("scoreSystem") ? status?.services.scoreSystem.error : undefined;
 
   // The Mac popover re-renders its age text every 30 seconds.
   useEffect(() => {
@@ -57,13 +62,18 @@ export function SyncStatusDetails({
     return () => window.clearInterval(timer);
   }, [open]);
 
-  function row(key: string, state: SyncServiceState | undefined, Icon: LucideIcon, name: string, text: string) {
+  function row(
+    key: string, state: SyncServiceState | undefined, Icon: LucideIcon, name: string, text: string, lastAttemptAt?: string,
+  ) {
     return (
       <div key={key} className="sync-status-row">
         <span className="sync-status-row-mark" data-state={state} aria-hidden="true" />
         <Icon className="sync-status-row-icon" aria-hidden="true" />
         <dt>{name}</dt>
-        <dd>{text}</dd>
+        <dd>
+          {text}
+          {lastAttemptAt && <>{" "}<time dateTime={lastAttemptAt}>{ageText(messages, locale, lastAttemptAt, now)}</time></>}
+        </dd>
       </div>
     );
   }
@@ -82,7 +92,7 @@ export function SyncStatusDetails({
         onOpenChange(next);
       }}
     >
-      {status?.syncing && (
+      {syncing && (
         <p className="sync-status-row">
           <span className="sync-status-row-mark" aria-hidden="true" />
           <RefreshCw className="sync-status-row-icon" aria-hidden="true" />
@@ -92,14 +102,20 @@ export function SyncStatusDetails({
       <dl>
         {services.map((service) => {
           const { Icon, name } = servers[service];
-          const state = status?.services[service].state ?? "unknown";
+          const serviceStatus = status?.services[service];
+          const state = serviceStatus?.state ?? "unknown";
           // Mac's minimal sync: TigerSync is off, yet the TigerDuck server answers.
           const minimal = service === "tigerSync" && tigerSyncEnabled === false && state === "ok";
-          return row(service, state, Icon, name(messages), minimal ? messages.sync_status_minimal : stateText(messages, state));
+          const attempt = service === "scoreSystem" && services.length > 1 ? serviceStatus?.lastAttemptAt : undefined;
+          return row(service, state, Icon, name(messages),
+            minimal ? messages.sync_status_minimal : stateText(messages, state), attempt);
         })}
         {row("last-updated", undefined, Clock, messages.sync_status_last_updated, ageText(messages, locale, lastSyncedAt, now))}
       </dl>
-      {status?.offline && <p className="sync-status-error">{messages.error_network_unavailable}</p>}
+      {offline && <p className="sync-status-error">{messages.error_network_unavailable}</p>}
+      {scoreError && scoreError !== "offline" && (
+        <p className="sync-status-error">{messages[scoreHistoryErrorMessages[scoreError]]}</p>
+      )}
     </div>
   );
 }

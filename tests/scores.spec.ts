@@ -47,6 +47,46 @@ async function visitScores(page: Page, more = "更多", academic = "學業", sco
   return main;
 }
 
+test("the score toolbar shows one status dot next to refresh with only the score system", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+
+  const main = await openScores(page);
+  await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  const header = main.locator(":scope > header");
+  const dot = page.getByRole("button", { name: "同步狀態", exact: true });
+  await expect(dot).toHaveCount(1);
+  await expect(header.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
+  await dot.focus();
+  await page.keyboard.press("Tab");
+  await expect(header.getByRole("button", { name: "重新整理", exact: true })).toBeFocused();
+  await expect(dot).toHaveAccessibleDescription("正常");
+  await dot.click();
+  const details = page.getByRole("group", { name: "同步狀態" });
+  await expect(details.getByRole("term")).toHaveText(["成績系統", "上次更新"]);
+  await expect(details.getByRole("definition")).toHaveText(["正常", "剛剛"]);
+});
+
+test("the global class table dot shows the latest score query result and time", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+  await page.clock.install();
+
+  const main = await openScores(page);
+  await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  await page.clock.fastForward(150_000);
+  await page.getByRole("navigation").getByRole("button", { name: "課表", exact: true }).click();
+  await page.getByRole("button", { name: "同步狀態", exact: true }).click();
+  const details = page.getByRole("group", { name: "同步狀態" });
+  const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
+  await expect(scoreRow.getByRole("definition")).toContainText("正常");
+  await expect(scoreRow.getByRole("definition")).toContainText("2 分鐘前");
+});
+
 for (const trigger of ["the toolbar button", "Ctrl+R"]) {
   test(`forces a fresh score query with ${trigger} and shows progress`, async ({
     page, backendHandler, schoolHandler,
@@ -735,6 +775,13 @@ test("keeps saved scores and their update time when the school is offline or ret
   await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
+  const dot = page.getByRole("button", { name: "同步狀態", exact: true });
+  const details = page.getByRole("group", { name: "同步狀態" });
+  await expect(dot).toHaveAccessibleDescription("失敗");
+  await dot.click();
+  await expect(details.getByRole("definition")).toHaveText(["失敗", "2 天前"]);
+  await expect(details.getByText("無法連線，請檢查網路連線", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   schoolHandler.respond = (request, response) => {
     if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
@@ -744,6 +791,18 @@ test("keeps saved scores and their update time when the school is offline or ret
   await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
+  await expect(dot).toHaveAccessibleDescription("失敗");
+  await dot.click();
+  await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
+  await expect(details.getByText("無法連線，請檢查網路連線", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("navigation").getByRole("button", { name: "課表", exact: true }).click();
+  await dot.click();
+  const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
+  await expect(scoreRow.getByRole("definition")).toContainText("失敗");
+  await expect(scoreRow.getByRole("definition")).toContainText("剛剛");
+  await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
 });
 
 test("shows an offline error with fresh saved scores without querying the school", async ({

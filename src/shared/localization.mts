@@ -546,6 +546,7 @@ export const translationKeys = [
   "sync_status_nav_label",
   "sync_status_never_updated",
   "sync_status_ok",
+  "sync_status_score_system",
   "sync_status_syncing",
   "sync_status_title",
   "tls_certificate_fingerprint",
