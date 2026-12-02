@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 const portalTest = test.extend({
@@ -36,7 +36,7 @@ const portalPage = `<html><head><title>Student</title></head><body>
   </div>
 </body></html>`;
 
-async function openChineseDirectory(page: Page) {
+async function navigateToSchoolSystem(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
   const feature = page.getByRole("region", { name: "學業" }).getByRole("button", { name: "校務系統", exact: true });
   await expect(feature).toBeVisible();
@@ -45,7 +45,7 @@ async function openChineseDirectory(page: Page) {
 
 async function openSchoolSystem(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await openChineseDirectory(page);
+  await navigateToSchoolSystem(page);
 }
 
 async function reopenChineseDirectory(page: Page) {
@@ -90,7 +90,7 @@ portalTest("the directory expires 24 hours after the successful read across app 
   await withDesktop(async restarted => {
     const reopened = await restarted.firstWindow();
     await advanceMainClock(restarted, 23);
-    await openChineseDirectory(reopened);
+    await navigateToSchoolSystem(reopened);
     await expect(reopened.getByText("學籍資料", { exact: true })).toBeVisible();
     expect(portalRequests).toBe(initialRequests);
 
@@ -109,6 +109,34 @@ portalTest("the directory expires 24 hours after the successful read across app 
 async function advanceMainClock(desktop: ElectronApplication, hours: number) {
   await desktop.evaluate((_electron, time) => { Date.now = () => time; }, Date.now() + hours * 60 * 60 * 1_000);
 }
+
+portalTest("the signed-out school directory offers sign-in and loads services after login", async ({ desktop, page, schoolHandler }) => {
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("School sign-in should stay in the app"); };
+  });
+  const school = fakeSchoolLogin({ portalPage });
+  const portalRequests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      portalRequests.push(request.url ?? "/");
+    }
+    return school(request, response);
+  };
+
+  await skipStartupLogin(page);
+  await navigateToSchoolSystem(page);
+  const directory = page.getByRole("main", { name: "校務系統" });
+  await expect(directory.getByRole("heading", { name: "尚未登入", exact: true })).toBeVisible();
+  await expect(directory.getByText("請先登入以使用這項功能", { exact: true })).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await directory.getByRole("button", { name: "登入", exact: true }).click();
+  await expect(await loginScreen(page)).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect(directory.getByRole("region", { name: "課程資訊" }).getByText("選課系統", { exact: true })).toBeVisible();
+});
 
 portalTest("opening a school service hands only its URL to the default browser", async ({ desktop, page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });

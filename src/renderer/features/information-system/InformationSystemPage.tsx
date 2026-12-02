@@ -1,9 +1,9 @@
-import { ArrowUpRight, LockKeyhole } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
-import type { SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
@@ -16,16 +16,10 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
   "service-6": "information_system_category_resources",
 };
 
-export function InformationSystemPage({ studentId }: SchoolPageProps) {
-  const { locale, messages } = useLocalization();
+export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
+  const { locale } = useLocalization();
   if (!studentId) {
-    return (
-      <div className="empty-state">
-        <LockKeyhole size={30} aria-hidden="true" />
-        <h2>{messages.common_not_signed_in}</h2>
-        <p>{messages.common_sign_in_required_feature}</p>
-      </div>
-    );
+    return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   const language = courseLanguage(locale);
   return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} />;
