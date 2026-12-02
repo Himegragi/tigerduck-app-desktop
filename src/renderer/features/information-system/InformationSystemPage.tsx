@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
-import { useMessages } from "../../localization";
+import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -30,8 +30,9 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
 }
 
 function InformationSystemDirectory() {
-  const messages = useMessages();
+  const { locale, messages } = useLocalization();
   const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let current = true;
@@ -52,9 +53,25 @@ function InformationSystemDirectory() {
       </div>
     );
   }
+  const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
+  const needle = fold(query.trim());
+  const visibleGroups = needle ? groups.map(({ category, links }) => ({
+    category,
+    links: links.filter(({ name }) => fold(name).includes(needle)),
+  })).filter(({ links }) => links.length > 0) : groups;
+
   return (
     <div className="information-system-page">
-      {groups.map(({ category, links }) => (
+      <input
+        className="information-system-search"
+        type="search"
+        aria-label={messages.information_system_search_prompt}
+        placeholder={messages.information_system_search_prompt}
+        value={query}
+        onChange={event => setQuery(event.currentTarget.value)}
+      />
+      {needle && !visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
+      {visibleGroups.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
