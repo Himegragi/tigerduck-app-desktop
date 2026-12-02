@@ -93,9 +93,10 @@ export class SchoolScoreHistory {
     if (this.pending?.session === session) return this.pending.result;
     const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
       if (session !== this.school.getSession()) return null;
+      const lastAttemptAt = new Date(Date.now()).toISOString();
       return "error" in outcome
-        ? { error: outcome.error }
-        : { ok: true, lastSyncedAt: outcome.lastUpdatedAt };
+        ? { error: outcome.error, lastAttemptAt }
+        : { ok: true, lastAttemptAt, lastSyncedAt: outcome.lastUpdatedAt };
     });
     this.pending = { session, result };
     try {

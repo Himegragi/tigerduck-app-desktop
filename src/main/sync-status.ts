@@ -5,10 +5,9 @@ import { syncServices, type ServiceSyncStatus, type SyncError, type SyncService 
  * never), a failure, or nothing when the sync did not run to an outcome, for example because it was
  * cancelled.
  */
-export type SyncOutcome =
-  | { ok: true; lastSyncedAt?: string | null }
-  | { error: SyncError; detail?: string; lastSyncedAt?: string | null }
-  | null;
+export type SyncOutcome = (
+  { ok: true } | { error: SyncError; detail?: string }
+) & { lastSyncedAt?: string | null; lastAttemptAt?: string } | null;
 
 interface DeviceRegistration {
   registered: boolean;
@@ -100,13 +99,13 @@ export class SyncStatusSource {
       return;
     }
     const previous = this.services[service];
-    const lastAttemptAt = new Date(Date.now()).toISOString();
     // Without a reported time, a success syncs now and a failure keeps the last successful time.
     const lastSyncedAt = outcome.lastSyncedAt !== undefined ? outcome.lastSyncedAt ?? undefined
-      : "error" in outcome ? previous.lastSyncedAt : lastAttemptAt;
+      : "error" in outcome ? previous.lastSyncedAt : new Date().toISOString();
+    const timing = { lastSyncedAt, ...(outcome.lastAttemptAt && { lastAttemptAt: outcome.lastAttemptAt }) };
     this.services[service] = "error" in outcome
-      ? { state: "failed", syncing: false, lastAttemptAt, lastSyncedAt, error: outcome.error, detail: outcome.detail }
-      : { state: "ok", syncing: false, lastAttemptAt, lastSyncedAt };
+      ? { state: "failed", syncing: false, ...timing, error: outcome.error, detail: outcome.detail }
+      : { state: "ok", syncing: false, ...timing };
   }
 
   private setRegistration(registration: DeviceRegistration) {
