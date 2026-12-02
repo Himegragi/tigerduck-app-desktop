@@ -1,10 +1,10 @@
-import type { InformationSystemGroup, InformationSystemLanguage } from "../../shared/information-system";
+import type { InformationSystemGroup, InformationSystemLanguage, InformationSystemResult } from "../../shared/information-system";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
 import { isInformationSystemDirectory } from "./information-system";
 import { SchoolSessionExpired } from "./school-http";
-import type { SchoolLogin, SchoolSession } from "./school-login";
+import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./school-login";
 
 const freshnessLifetime = 24 * 60 * 60 * 1_000;
 
@@ -13,12 +13,18 @@ export class SchoolInformationSystem {
 
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
-  async read(session: SchoolSession, language: InformationSystemLanguage): Promise<InformationSystemGroup[]> {
+  async read(session: SchoolSession, language: InformationSystemLanguage): Promise<InformationSystemResult> {
     const cache = this.cacheFor(session.studentId, language);
     const snapshot = await cache.read().catch(() => undefined);
     this.checkSession(session);
     if (snapshot && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime) return snapshot.data;
-    return this.fetchAndSave(session, language, cache);
+    try {
+      return await this.fetchAndSave(session, language, cache);
+    } catch (error) {
+      this.checkSession(session);
+      if (error instanceof SchoolPasswordRequired) return { error: "sign-in-required", cachedGroups: snapshot?.data };
+      throw error;
+    }
   }
 
   private cacheFor(studentId: string, language: InformationSystemLanguage) {

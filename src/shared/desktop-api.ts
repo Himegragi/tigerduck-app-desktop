@@ -14,7 +14,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
-import type { InformationSystemGroup, InformationSystemLanguage } from "./information-system";
+import type { InformationSystemLanguage, InformationSystemResult } from "./information-system";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
@@ -205,7 +205,7 @@ export interface DesktopApi {
   getSchoolStudentId(): Promise<string | null>;
   getCachedScoreHistory(): Promise<ScoreHistorySnapshot | undefined>;
   getScoreHistory(): Promise<ScoreHistoryResult>;
-  getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemGroup[]>;
+  getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemResult>;
   openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
   onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;

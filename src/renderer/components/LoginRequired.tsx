@@ -18,3 +18,13 @@ export function LoginRequired({ messageKey, onLogin }: Pick<SchoolPageProps, "on
     </div>
   );
 }
+
+export function SchoolSessionExpiredPrompt({ onLogin, className }: Pick<SchoolPageProps, "onLogin"> & { className?: string }) {
+  const messages = useMessages();
+  return (
+    <p className={className} role="alert">
+      {messages.error_session_expired}{" "}
+      <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+    </p>
+  );
+}

@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 const portalTest = test.extend({
@@ -53,6 +53,52 @@ async function reopenChineseDirectory(page: Page) {
   await main.getByRole("button", { name: "返回", exact: true }).click();
   await main.getByRole("button", { name: "校務系統", exact: true }).click();
 }
+
+portalTest.describe("without a password vault", () => {
+  portalTest.use({
+    desktopOptions: async ({ desktopOptions }, use) => {
+      await use({ ...desktopOptions, testKeystore: "unavailable" });
+    },
+  });
+
+  portalTest("an expired portal asks for the school password again and reloads the directory", async ({ desktop, page, schoolHandler }) => {
+    const school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
+    let expired = false;
+    let portalCredentialPosts = 0;
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (!expired && origin === "https://i.ntust.edu.tw" && request.url === "/student") {
+        return response.end(portalPage);
+      }
+      if (request.method === "POST" && request.headers.cookie?.includes("portal-antiforgery=yes")) {
+        portalCredentialPosts += 1;
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const cachedRecord = page.getByRole("button", { name: "學籍資料", exact: true });
+    await expect(cachedRecord).toBeVisible();
+
+    expired = true;
+    await advanceMainClock(desktop, 25);
+    await reopenChineseDirectory(page);
+    const prompt = page.getByRole("main").getByRole("alert").filter({ hasText: "登入階段已過期" });
+    await expect(prompt).toBeVisible();
+    await expect(cachedRecord).toBeVisible();
+    expect(portalCredentialPosts).toBe(0);
+
+    await prompt.getByRole("button", { name: "重新登入", exact: true }).click();
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("學號", { exact: true })).toHaveValue(fakeStudentId);
+    await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
+    await expect(await signInToSchool(page)).toHaveCount(0);
+
+    await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    expect(portalCredentialPosts).toBe(1);
+  });
+});
 
 portalTest("reopening the directory displays the fresh list without a portal request", async ({ page, schoolHandler }) => {
   let portalRequests = 0;
@@ -164,6 +210,7 @@ portalTest("More displays the school directory in Mac category order after NTUST
   }
   await expect(page.getByText("常用連結")).toHaveCount(0);
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/student/record" },
     { name: "交換生選課", url: "https://ae.ntust.edu.tw/exchange" },
@@ -371,7 +418,7 @@ portalTest("expired portal and historical timetable recover in the same school s
 
     const [groups, historical] = await Promise.all([directory, history]);
     const detail = events.join("\n");
-    expect(groups?.length, detail).toBe(6);
+    expect(groups, detail).toHaveLength(6);
     expect(historical, detail).toMatchObject({
       status: "updated",
       snapshot: { data: { semester: "1222", courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
@@ -420,6 +467,7 @@ portalTest("accepts a redirected student page on the portal origin and resolves 
   await openSchoolSystem(page);
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
@@ -452,6 +500,7 @@ portalTest("the student directory follows a silent SSO return without submitting
   };
 
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups).toHaveLength(6);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
