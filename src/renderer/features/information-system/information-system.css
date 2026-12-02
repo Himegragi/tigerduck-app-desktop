@@ -1,3 +1,7 @@
+.information-system-load-failure > svg {
+  color: #c55b00;
+}
+
 .information-system-page {
   display: grid;
   gap: 24px;
@@ -13,6 +17,20 @@
   color: var(--muted);
   font-size: 0.95rem;
   font-weight: 600;
+}
+
+.information-system-search {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text);
+  font: inherit;
+}
+
+.information-system-search:focus-visible {
+  outline: 2px solid var(--accent);
 }
 
 .information-system-page ul {
@@ -57,5 +75,12 @@
 
 .information-system-page button > svg {
   flex-shrink: 0;
+  color: var(--muted);
+}
+
+.information-system-campus-only {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
   color: var(--muted);
 }
