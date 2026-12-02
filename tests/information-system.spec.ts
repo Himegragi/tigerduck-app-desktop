@@ -526,6 +526,66 @@ portalTest("marks campus-only services with the Mac label and help text", async 
   }
 });
 
+portalTest("category tags follow Mac order and switch between one category and all services", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("Filtering should stay in the app"); };
+  });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const tags = directory.getByRole("group", { name: "全部服務", exact: true }).getByRole("button");
+  const headings = directory.getByRole("heading", { level: 2 });
+  const categories = ["課程資訊", "個人資訊", "生活資訊", "助學資訊", "活動資訊", "校園資訊"];
+  const allServices = directory.getByRole("button", { name: "全部服務", exact: true });
+  const resources = directory.getByRole("button", { name: "校園資訊", exact: true });
+
+  await expect(tags).toHaveText(["全部服務", ...categories]);
+  await expect(allServices).toHaveAttribute("aria-pressed", "true");
+  await resources.click();
+  await expect(resources).toHaveAttribute("aria-pressed", "true");
+  await expect(allServices).toHaveAttribute("aria-pressed", "false");
+  await expect(headings).toHaveText(["校園資訊"]);
+  await expect(directory.getByRole("listitem")).toHaveText(["授權軟體", "軟體下載"]);
+
+  await resources.click();
+  await expect(headings).toHaveText(categories);
+  await resources.click();
+  await allServices.click();
+  await expect(allServices).toHaveAttribute("aria-pressed", "true");
+  await expect(headings).toHaveText(categories);
+});
+
+portalTest("category tags combine with service-name and localized category-title search", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const search = directory.getByRole("searchbox", { name: "搜尋服務" });
+  const results = directory.getByRole("listitem");
+  const noMatches = directory.getByRole("status").filter({ hasText: "找不到符合的結果" });
+  const selectTag = (name: string) => directory.getByRole("button", { name, exact: true }).click();
+
+  await selectTag("活動資訊");
+  await search.fill("選課");
+  await expect(results).toHaveText(["交換生選課"]);
+
+  await search.fill("  校園  ");
+  await expect(results).toHaveCount(0);
+  await expect(noMatches).toBeVisible();
+
+  await selectTag("校園資訊");
+  await expect(search).toHaveValue("  校園  ");
+  await expect(results).toHaveText(["授權軟體", "軟體下載"]);
+  await expect(noMatches).toHaveCount(0);
+
+  await selectTag("課程資訊");
+  await expect(results).toHaveCount(0);
+  await selectTag("全部服務");
+  await expect(search).toHaveValue("  校園  ");
+  await expect(results).toHaveText(["授權軟體", "軟體下載"]);
+});
+
 portalTest("service search shows every service when the query matches a localized category title", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
 
