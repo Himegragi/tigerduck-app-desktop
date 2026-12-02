@@ -350,14 +350,14 @@ test("shows saved scores after relaunch while the school sends updated scores", 
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.clock.setFixedTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+      await page.clock.setFixedTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
       const main = await visitScores(page);
       const header = main.getByRole("heading", { level: 1 }).locator("..");
       try {
         await expect.poll(() => requested).toBe(true);
         await expect(main.getByRole("cell", { name: "∞", exact: true })).toBeVisible();
         await expect(main.getByRole("progressbar")).toHaveCount(0);
-        await expect(header.getByText("已快取於 前天", { exact: true })).toBeVisible();
+        await expect(header.getByText("已快取於 上週", { exact: true })).toBeVisible();
         await page.clock.setFixedTime(Date.now());
       } finally {
         release.resolve();

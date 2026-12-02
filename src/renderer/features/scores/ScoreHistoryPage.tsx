@@ -15,7 +15,8 @@ export function ScoreHistoryPage({ studentId, onLogin, subtitleHost }: ScorePage
 }
 
 const relativeUnits = [
-  ["year", 365 * 86400], ["month", 30 * 86400], ["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1],
+  ["year", 365 * 86400], ["month", 30 * 86400], ["week", 7 * 86400], ["day", 86400],
+  ["hour", 3600], ["minute", 60], ["second", 1],
 ] as const;
 
 const scoreErrorMessages = {
