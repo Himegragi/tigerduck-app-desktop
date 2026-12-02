@@ -74,7 +74,6 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
         setFetchedAt(result.fetchedAt);
         setFailure(undefined);
       } else {
-        if (result.error === "session-expired") setGroups(undefined);
         if (result.error === "sign-in-required" && result.cachedGroups) setGroups(result.cachedGroups);
         setFailure(result);
       }
@@ -111,9 +110,6 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
 
 function InformationSystemLoadFailure({ failure, onRetry }: { failure: DirectoryFailure; onRetry: () => void }) {
   const messages = useMessages();
-  if (failure.error === "session-expired") {
-    return <div className="empty-state"><p role="alert">{messages.score_error_sign_in_expired}</p></div>;
-  }
   const message = failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
   return (
     <div className="empty-state information-system-load-failure">
