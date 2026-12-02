@@ -9,20 +9,19 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
   const gpaFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const axisFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const terms = [...statsByTerm.values()];
-  const points = terms.flatMap(stats => stats.gpa === null ? [] : [{ ...stats, gpa: stats.gpa }]);
-  const values = points.map(point => point.gpa);
+  const values = terms.flatMap(({ gpa }) => gpa === null ? [] : [gpa]);
   const low = Math.min(...values);
   const high = Math.max(...values);
-  const bottom = points.length ? Math.max(0, low - 0.3) : 0;
-  const top = points.length ? Math.max(high, Math.min(4.3, high + 0.3)) : 4.3;
+  const bottom = values.length ? Math.max(0, low - 0.3) : 0;
+  const top = values.length ? Math.max(high, Math.min(4.3, high + 0.3)) : 4.3;
   const y = (gpa: number) => 100 * (1 - (gpa - bottom) / (top - bottom || 1));
-  const plot = points.map((point, index) => ({
+  const columns = terms.map((point, index) => ({
     ...point,
-    x: points.length === 1 ? 50 : 100 * index / (points.length - 1),
-    y: y(point.gpa),
+    x: terms.length === 1 ? 50 : 100 * index / (terms.length - 1),
+    y: point.gpa === null ? null : y(point.gpa),
   }));
-  const pickedStats = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
-  const picked = plot.length === 0 || pickedStats?.gpa != null ? pickedStats : undefined;
+  const plot = columns.flatMap(point => point.y === null ? [] : [{ ...point, y: point.y }]);
+  const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   const selected = picked ?? terms.at(-1);
   const selectedPoint = plot.find(point => point.term === selected?.term);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
@@ -33,10 +32,10 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
       : parts.season === "2" ? messages.score_semester_second_short : parts.season}`
     : selected?.term ?? "";
   const selectNearest = (event: PointerEvent<HTMLDivElement>) => {
-    if (!plot.length) return;
+    if (!terms.length) return;
     const { left, width } = event.currentTarget.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (event.clientX - left) / width));
-    setSelectedTerm(plot[Math.round(fraction * (plot.length - 1))].term);
+    const fraction = width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
+    setSelectedTerm(terms[Math.round(fraction * (terms.length - 1))].term);
   };
 
   return (
@@ -48,7 +47,7 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
         aria-label={messages.a11y_rankings_trend_chart}
         aria-description={selectedPoint ? undefined : messages.a11y_rankings_trend_no_selection}
       >
-        <div className="score-gpa-chart" style={{ minWidth: `${44 + points.length * 42}px` }}>
+        <div className="score-gpa-chart" style={{ minWidth: `${44 + terms.length * 42}px` }}>
           <div className="score-gpa-axis" aria-hidden="true">
             {ticks.map((tick, index) => (
               <span key={index} style={{ top: `${y(tick)}%` }}>{axisFormat.format(tick)}</span>
@@ -74,19 +73,23 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
                   className="score-gpa-selection-line" vectorEffect="non-scaling-stroke" />
               )}
             </svg>
-            {plot.map(point => (
+            {columns.map(point => (
               <div className="score-gpa-column" key={point.term} style={{ left: `${point.x}%` }}>
                 <button
                   type="button"
-                  className={point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
-                  style={{ top: `${point.y}%` }}
+                  className={point.y === null ? "score-gpa-missing"
+                    : point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
+                  style={point.y === null ? undefined : { top: `${point.y}%` }}
                   aria-label={formatMessage(messages.a11y_rankings_trend_point,
-                    point.term, gpaFormat.format(point.gpa)) + (point.isProvisional ? provisionalSuffix : "")}
-                  aria-pressed={point.term === selectedPoint?.term}
+                    point.term, point.gpa === null ? "—" : gpaFormat.format(point.gpa)) +
+                    (point.isProvisional ? provisionalSuffix : "")}
+                  aria-pressed={point.term === selected?.term}
                   onClick={() => setSelectedTerm(point.term)}
                   onFocus={() => setSelectedTerm(point.term)}
-                />
-                <span aria-hidden="true">{point.term}</span>
+                >
+                  {point.y === null && point.term}
+                </button>
+                {point.y !== null && <span aria-hidden="true">{point.term}</span>}
               </div>
             ))}
           </div>

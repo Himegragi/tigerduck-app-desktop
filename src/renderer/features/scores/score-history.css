@@ -132,11 +132,25 @@
   height: 100%;
 }
 
-.score-gpa-column span {
+.score-gpa-column span,
+.score-gpa-missing {
   position: absolute;
   top: calc(100% + 6px);
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+.score-gpa-missing {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.score-gpa-missing[aria-pressed="true"] {
+  text-decoration: underline;
 }
 
 .score-gpa-point {
@@ -173,7 +187,8 @@
   background: var(--surface);
 }
 
-.score-gpa-point:focus-visible {
+.score-gpa-point:focus-visible,
+.score-gpa-missing:focus-visible {
   outline: 2px solid var(--accent);
 }
 
