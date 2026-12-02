@@ -1,11 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
@@ -511,6 +512,56 @@ test("score history requires school sign-in and opens the transcript after signi
 const scoreOrigin = "https://stuinfosys.ntust.edu.tw";
 const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 const scoreLogin = "/account/login?service=score";
+
+test("signing out deletes the saved score history", async ({ page, desktop, backendHandler, schoolHandler }, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+  const main = await openScores(page);
+  await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  const snapshot = desktopProfilePath(testInfo, "feature-cache", "personal", "scores", "history.json");
+  expect((await stat(snapshot)).isFile()).toBe(true);
+
+  await signOutInSettings(desktop, page);
+  await expect(await loginScreen(page)).toBeVisible();
+  await expect(stat(snapshot)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("changing student deletes the saved score history and hides the previous scores", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+  const studentId = "OTHER-STUDENT";
+  const school = fakeSchoolLogin({ studentIds: [fakeStudentId, studentId] });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    const previousGrade = main.getByRole("cell", { name: "A+", exact: true });
+    await expect(previousGrade).toBeVisible();
+    const snapshot = desktopProfilePath(testInfo, "feature-cache", "personal", "scores", "history.json");
+    expect((await stat(snapshot)).isFile()).toBe(true);
+
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+      response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+    };
+    await reopenScores(main);
+    await expect(main.getByText("登入已失效，請重新登入。", { exact: true })).toBeVisible();
+    await expect(previousGrade).toBeVisible();
+    await main.getByRole("button", { name: "登入", exact: true }).click();
+
+    // Keep the next transcript unavailable so a fresh response cannot overwrite a leftover snapshot.
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+      response.writeHead(503).end();
+    };
+    await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+    await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+    await expect(main.getByRole("table")).toHaveCount(0);
+    await expect(stat(snapshot)).rejects.toMatchObject({ code: "ENOENT" });
+  }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+});
 
 for (const { name, location, keepsExpiring } of [
   { name: "an inline SSO form with mixed-case fields silently renews the score session" },
