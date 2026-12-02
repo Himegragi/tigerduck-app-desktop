@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import type { ScoreCourse, ScoreHistoryData, ScoreRankingStats, ScoreSemester, ScoreSemesterRanking } from "../../shared/score-history";
+import { compareScoreTerms, type ScoreCourse, type ScoreHistoryData, type ScoreRankingStats, type ScoreSemester, type ScoreSemesterRanking } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -101,20 +101,6 @@ function courseIndex(raw: string): bigint {
   return /^[+-]?\d+$/.test(raw) ? BigInt(raw) : 0n;
 }
 
-function termOrder(term: string): bigint | undefined {
-  const match = /^([+-]?\d+)\s*([12Hh])$/.exec(term);
-  return match ? BigInt(match[1]) * 3n + BigInt("12H".indexOf(match[2].toUpperCase())) : undefined;
-}
-
-function compareTerms(a: string, b: string): number {
-  const left = termOrder(a);
-  const right = termOrder(b);
-  if (left === right) return a === b ? 0 : a < b ? 1 : -1;
-  if (left === undefined) return 1;
-  if (right === undefined) return -1;
-  return left < right ? 1 : -1;
-}
-
 function headingParts(term: string): ScoreSemester["headingParts"] {
   const parts = Array.from(termSegmenter.segment(term), ({ segment }) => segment);
   if (parts.length === 4) return { year: parts.slice(0, 3).join(""), season: parts[3] };
@@ -180,7 +166,7 @@ export function parseScoreHistory(html: string): ScoreHistoryData | null {
   }
 
   const semesters = [...groups.values()]
-    .sort((a, b) => compareTerms(a.term, b.term))
+    .sort((a, b) => compareScoreTerms(b.term, a.term))
     .map(({ term, courses }) => ({
       ...(rankings.get(term.normalize()) ?? { gpa: null, classRank: null }),
       term,
@@ -188,5 +174,5 @@ export function parseScoreHistory(html: string): ScoreHistoryData | null {
       courses: courses.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
         .map(({ course }) => course),
     }));
-  return { semesters, rankings: [...rankings.values()].sort((a, b) => compareTerms(b.term, a.term)) };
+  return { semesters, rankings: [...rankings.values()].sort((a, b) => compareScoreTerms(a.term, b.term)) };
 }

@@ -6,7 +6,8 @@ import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequi
 import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
-import { GpaTrendCard, publishedGpaPoints } from "./GpaTrendCard";
+import { GpaTrendCard } from "./GpaTrendCard";
+import { scoreGpaStats } from "./score-gpa";
 import "./score-history.css";
 
 const relativeUnits = [
@@ -136,7 +137,8 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
-  const points = publishedGpaPoints(data, scope);
+  const statsByTerm = scoreGpaStats(data, scope);
+  const points = [...statsByTerm.values()].flatMap(stats => stats.gpa === null ? [] : [{ ...stats, gpa: stats.gpa }]);
   if (!semesters.length && !points.length) {
     return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
   }
@@ -147,8 +149,7 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
         const headingId = `score-semester-${semesterIndex}`;
         const tableId = `${headingId}-courses`;
         const { term, courses } = semester;
-        const stats = scope === "semester" ? semester : semester.cumulative;
-        const { gpa = null, classRank = null } = stats ?? {};
+        const { gpa = null, classRank = null, isProvisional } = statsByTerm.get(term) ?? {};
         const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
         const expanded = expansionByTerm.get(term) ?? semesterIndex === 0;
         const Chevron = expanded ? ChevronUp : ChevronDown;
@@ -158,7 +159,11 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
               <h2 id={headingId}>{heading}</h2>
               {(gpa !== null || classRank !== null) && (
                 <div className="score-semester-stats">
-                  {gpa !== null && <span>{messages.desktop_score_gpa_label} {gpa.toFixed(2)}</span>}
+                  {gpa !== null && (
+                    <span>{messages.desktop_score_gpa_label} {gpa.toFixed(2)}
+                      {isProvisional && ` · ${messages.score_gpa_provisional}`}
+                    </span>
+                  )}
                   {classRank !== null && <span>#{classRank}</span>}
                 </div>
               )}

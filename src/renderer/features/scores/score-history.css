@@ -184,6 +184,13 @@
   background: var(--text);
 }
 
+.score-gpa-point-provisional::before,
+.score-gpa-point-provisional[aria-pressed="true"]::before {
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+}
+
 .score-gpa-point:focus-visible {
   outline: 2px solid var(--accent);
 }

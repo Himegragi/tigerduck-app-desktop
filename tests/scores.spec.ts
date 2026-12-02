@@ -161,6 +161,82 @@ test("plots published GPA once per term in chronological order, including terms 
   await expect(trend.getByRole("definition")).toHaveText(["3.60", "6", "9"]);
 });
 
+const provisionalCourseTable = courseHeaderOnly.replace("</table>", `
+  <tr><td>1</td><td>99 1</td><td>CS101</td><td>Earlier graded course</td><td>3</td><td>A+</td><td></td><td></td><td>否</td></tr>
+  <tr><td>2</td><td>1142</td><td>CS102</td><td>Fractional credit course</td><td>[2.5]</td><td>ａ－</td><td></td><td></td><td>否</td></tr>
+  <tr><td>3</td><td>1142</td><td>CS103</td><td>Failed course</td><td>1</td><td>X</td><td></td><td></td><td>否</td></tr>
+  <tr><td>4</td><td>1142</td><td>CS104</td><td>Numeric grade course</td><td>1.5</td><td>77</td><td></td><td></td><td>否</td></tr>
+  <tr><td>5</td><td>1142</td><td>CS105</td><td>Exempted course</td><td>9</td><td>A</td><td>學分抵免</td><td></td><td>否</td></tr>
+  <tr><td>6</td><td>1142</td><td>CS106</td><td>Withdrawn course</td><td>9</td><td>A</td><td>二次退選</td><td></td><td>否</td></tr>
+  <tr><td>7</td><td>1142</td><td>CS107</td><td>Pass only course</td><td>9</td><td>通過</td><td></td><td></td><td>否</td></tr>
+  <tr><td>8</td><td>1142</td><td>CS108</td><td>Pending course</td><td>9</td><td>成績未到</td><td></td><td></td><td>否</td></tr>
+  <tr><td>9</td><td>1142</td><td>CS109</td><td>Unrecognized grade</td><td>9</td><td>—</td><td></td><td></td><td>否</td></tr>
+  <tr><td>10</td><td>1142</td><td>CS110</td><td>Missing credits</td><td>—</td><td>A</td><td></td><td></td><td>否</td></tr>
+  <tr><td>11</td><td>1142</td><td>CS111</td><td>Zero credit course</td><td>0</td><td>A</td><td></td><td></td><td>否</td></tr>
+  <tr><td>12</td><td>1151</td><td>CS112</td><td>Later graded course</td><td>5</td><td>D</td><td></td><td></td><td>否</td></tr>
+  </table>`);
+
+function schoolWithProvisionalTranscript(published = false) {
+  return schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        ${rankingColumns}
+        <tr><td>99 1</td><td>5</td><td>8</td><td>3.30</td><td>5</td><td>8</td><td>3.30</td></tr>
+        <tr><td>1142</td><td>2</td><td>5</td><td>${published ? "4.10" : "—"}</td><td>3</td><td>7</td><td>${published ? "3.98" : "3.50"}</td></tr>
+        <tr><td>1151</td><td>9</td><td>14</td><td>1.00</td><td>4</td><td>8</td><td>2.40</td></tr>
+      </table>
+    </div>
+    ${provisionalCourseTable}`);
+}
+
+for (const { scope, gpa } of [{ scope: "學期", gpa: "2.84" }, { scope: "累積", gpa: "3.39" }]) {
+  test(`shows credit-weighted provisional GPA in the ${scope} trend and score card`, async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    schoolHandler.respond = schoolWithProvisionalTranscript();
+
+    const main = await openScores(page);
+    await main.getByRole("radio", { name: scope, exact: true }).check();
+    const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
+    await expect(semester.getByText(`GPA ${gpa} · 暫定`, { exact: true })).toBeVisible();
+    await expect(semester.getByText(/^#/)).toHaveCount(0);
+    const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+    const point = trend.getByRole("button", { name: `1142 GPA ${gpa} · 暫定`, exact: true });
+    await point.focus();
+    await expect(trend.getByText(/· 暫定$/)).toBeVisible();
+    await expect(trend.getByRole("definition")).toHaveText([gpa, "—", "—"]);
+  });
+}
+
+test("replaces provisional GPA with published values in both scopes after a refresh", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithProvisionalTranscript();
+
+  const main = await openScores(page);
+  const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const provisional = trend.getByRole("button", { name: "1142 GPA 2.84 · 暫定", exact: true });
+  await expect(provisional).toBeVisible();
+  await provisional.focus();
+  schoolHandler.respond = schoolWithProvisionalTranscript(true);
+  await main.getByRole("button", { name: "重新整理", exact: true }).click();
+
+  await expect(semester.getByText("GPA 4.10", { exact: true })).toBeVisible();
+  await expect(semester.getByText("#2", { exact: true })).toBeVisible();
+  await expect(trend.getByRole("button", { name: "1142 GPA 4.10", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(trend.getByRole("definition")).toHaveText(["4.10", "2", "5"]);
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  await expect(semester.getByText("GPA 3.98", { exact: true })).toBeVisible();
+  await expect(semester.getByText("#3", { exact: true })).toBeVisible();
+  await expect(trend.getByRole("button", { name: "1142 GPA 3.98", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(trend.getByRole("definition")).toHaveText(["3.98", "3", "7"]);
+  await expect(main.getByText(/暫定/)).toHaveCount(0);
+});
+
 test("opens only the newest semester by default and lets students toggle each header", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -214,7 +290,7 @@ test("shows the school GPA and class rank in the matching semester card", async 
   const older = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
   await expect(latest.getByText("GPA 4.10", { exact: true })).toBeVisible();
   await expect(latest.getByText("#2", { exact: true })).toBeVisible();
-  await expect(main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/)).toHaveText(["GPA 4.10", "#2"]);
+  await expect(latest.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 4.10", "#2"]);
   await older.getByRole("button").click();
   await expect(older.getByRole("table")).toBeVisible();
 });
@@ -225,7 +301,7 @@ test("shows each semester statistic only when the school supplies a valid value"
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const courseRows = ["1142", "1141", "1132"].map((term, index) => `
       <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
-        <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+        <td>通過</td><td></td><td></td><td>否</td></tr>`).join("");
   schoolHandler.respond = schoolWithTranscript(`
       <div class="box">
         <div class="box-header"><h2>排名資料</h2></div>
@@ -457,7 +533,7 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
     await expect(tables).toHaveCount(0);
     releaseTranscript.resolve();
 
-    await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+    await expect(main.getByRole("region", { name: /學年度/ }).getByRole("heading", { level: 2 })).toHaveText([
       "114 學年度 · 第 2 學期", "113 學年度 · 第 1 學期",
     ]);
     await expect(tables.nth(0).getByRole("columnheader")).toHaveText(["課程", "學分", "成績"]);
@@ -504,7 +580,7 @@ for (const { behavior, terms, check } of [
     behavior: "order summer term spellings by case",
     terms: ["114H", "114h"],
     check: async (main: Locator) => {
-      await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+      await expect(main.getByRole("region", { name: /學年度/ }).getByRole("heading", { level: 2 })).toHaveText([
         "114 學年度 · 第 h 學期", "114 學年度 · 第 H 學期",
       ]);
     },
@@ -513,7 +589,8 @@ for (const { behavior, terms, check } of [
     behavior: "format a term heading with four graphemes",
     terms: ["11🙂2"],
     check: async (main: Locator) => {
-      await expect(main.getByRole("heading", { level: 2 })).toHaveText("11🙂 學年度 · 第 2 學期");
+      await expect(main.getByRole("region", { name: /學年度/ }).getByRole("heading", { level: 2 }))
+        .toHaveText("11🙂 學年度 · 第 2 學期");
     },
   },
 ]) {
