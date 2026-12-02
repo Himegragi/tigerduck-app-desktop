@@ -103,6 +103,10 @@
   transform: translateY(-50%);
 }
 
+.score-gpa-plot {
+  touch-action: pan-y;
+}
+
 .score-gpa-plot svg {
   position: absolute;
   width: 100%;
@@ -124,72 +128,53 @@
 .score-gpa-selection-line {
   stroke: var(--muted);
   stroke-dasharray: 3 3;
-  opacity: .55;
+  opacity: .35;
 }
 
 .score-gpa-column {
   position: absolute;
   height: 100%;
+  pointer-events: none;
 }
 
-.score-gpa-column span,
-.score-gpa-missing {
+.score-gpa-term-label {
   position: absolute;
   top: calc(100% + 6px);
   transform: translateX(-50%);
   white-space: nowrap;
 }
 
-.score-gpa-missing {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.score-gpa-missing[aria-pressed="true"] {
-  text-decoration: underline;
-}
-
 .score-gpa-point {
   position: absolute;
-  display: grid;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  place-items: center;
-  transform: translate(-50%, -50%);
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-}
-
-.score-gpa-point::before {
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
-  border-radius: inherit;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
   background: var(--accent);
-  content: "";
 }
 
-.score-gpa-point[aria-pressed="true"]::before {
-  box-shadow: 0 0 0 2px var(--accent);
-  background: var(--text);
+.score-gpa-point[data-picked] {
+  width: 14px;
+  height: 14px;
 }
 
-.score-gpa-point-provisional::before,
-.score-gpa-point-provisional[aria-pressed="true"]::before {
-  box-sizing: border-box;
+.score-gpa-point-provisional {
   border: 2px solid var(--accent);
   background: var(--surface);
 }
 
-.score-gpa-point:focus-visible,
-.score-gpa-missing:focus-visible {
-  outline: 2px solid var(--accent);
+.score-gpa-point[data-current] {
+  display: grid;
+  place-items: center;
+}
+
+.score-gpa-point[data-current]::after {
+  width: min(8.75px, 80%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--text);
+  content: "";
 }
 
 .score-gpa-summary {
