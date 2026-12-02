@@ -58,6 +58,7 @@ export function GpaTrendCard({ statsByTerm, scope }: {
 }) {
   const { locale, messages } = useLocalization();
   const title = useId();
+  const plot = useRef<HTMLDivElement>(null);
   const [selectedTerm, setSelectedTerm] = useState<string>();
   const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   if (selectedTerm !== undefined && !picked) setSelectedTerm(undefined);
@@ -71,8 +72,8 @@ export function GpaTrendCard({ statsByTerm, scope }: {
 
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     if (motion.matches || !summary.current) return;
-    const animations = Array.from(summary.current.querySelectorAll("dd"), value =>
-      value.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }));
+    const animations = Array.from(summary.current.querySelectorAll("dt, dd"), text =>
+      text.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }));
     const cancel = () => animations.forEach(animation => animation.cancel());
     motion.addEventListener("change", cancel);
     return () => {
@@ -108,8 +109,8 @@ export function GpaTrendCard({ statsByTerm, scope }: {
       : parts.season === "2" ? messages.score_semester_second_short : parts.season}`
     : selected?.term ?? "";
   const selectNearest = (event: PointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || !terms.length) return;
-    const { left, width } = event.currentTarget.getBoundingClientRect();
+    if (!event.isPrimary || !terms.length || !plot.current) return;
+    const { left, width } = plot.current.getBoundingClientRect();
     const fraction = width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
     setSelectedTerm(terms[Math.round(fraction * (terms.length - 1))].term);
   };
@@ -129,13 +130,14 @@ export function GpaTrendCard({ statsByTerm, scope }: {
         aria-description={selected?.gpa == null
           ? messages.a11y_rankings_trend_no_selection : describePoint(selected, selected.gpa)}
       >
-        <div className="score-gpa-chart" style={{ minWidth: `${44 + terms.length * 42}px` }}>
+        <div className="score-gpa-chart" style={{ minWidth: `${44 + terms.length * 42}px` }}
+          onPointerMove={selectNearest} onPointerDown={beginSelection}>
           <div className="score-gpa-axis" aria-hidden="true">
             {ticks.map((tick, index) => (
               <span key={index} style={{ top: `${y(tick)}%` }}>{axisFormat.format(tick)}</span>
             ))}
           </div>
-          <div className="score-gpa-plot" onPointerMove={selectNearest} onPointerDown={beginSelection}>
+          <div className="score-gpa-plot" ref={plot}>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               {ticks.map((tick, index) => (
                 <line key={index} x1="0" x2="100" y1={y(tick)} y2={y(tick)}
