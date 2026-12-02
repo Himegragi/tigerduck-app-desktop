@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreSemesterHeading, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreSemester } from "../../../shared/score-history";
@@ -112,15 +112,19 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
 
 function ScoreSemesters({ semesters, scope }: { semesters: ScoreSemester[]; scope: RankingScope }) {
   const { locale, messages } = useLocalization();
+  const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   return (
     <div className="score-history">
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
+        const tableId = `${headingId}-courses`;
         const { term, courses } = semester;
         const stats = scope === "semester" ? semester : semester.cumulative;
         const { gpa = null, classRank = null } = stats ?? {};
         const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
+        const expanded = expansionByTerm.get(term) ?? semesterIndex === 0;
+        const Chevron = expanded ? ChevronUp : ChevronDown;
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
             <header className="score-semester-header">
@@ -131,8 +135,18 @@ function ScoreSemesters({ semesters, scope }: { semesters: ScoreSemester[]; scop
                   {classRank !== null && <span>#{classRank}</span>}
                 </div>
               )}
+              <button
+                type="button"
+                className="score-semester-toggle"
+                aria-labelledby={headingId}
+                aria-expanded={expanded}
+                aria-controls={tableId}
+                onClick={() => setExpansionByTerm(previous => new Map(previous).set(term, !expanded))}
+              >
+                <Chevron size={16} aria-hidden="true" />
+              </button>
             </header>
-            <table aria-labelledby={headingId}>
+            <table id={tableId} aria-labelledby={headingId} hidden={!expanded}>
               <thead>
                 <tr>
                   <th scope="col">{messages.desktop_score_course_column}</th>
