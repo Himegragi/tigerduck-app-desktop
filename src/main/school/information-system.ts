@@ -1,10 +1,19 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { informationSystemCategories, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemLink } from "../../shared/information-system";
+import { isRecord } from "../timetable/course-selection";
 import { attr, elements, findLoginForm, readSchoolPage, textContent } from "./school-forms";
 import { portalOrigin, type SchoolPage } from "./school-http";
 
 export function informationSystemPage(language: InformationSystemLanguage) {
   return new URL(language === "en" ? "/EN/student" : "/student", portalOrigin);
+}
+
+export function isInformationSystemDirectory(value: unknown): value is InformationSystemGroup[] {
+  return Array.isArray(value) && value.length > 0 && value.every(group =>
+    isRecord(group) && informationSystemCategories.some(category => category === group.category) &&
+    Array.isArray(group.links) && group.links.length > 0 && group.links.every(link =>
+      isRecord(link) && typeof link.name === "string" && link.name.length > 0 &&
+      typeof link.url === "string" && informationSystemLinkUrl(link.url)?.href === link.url));
 }
 
 export function informationSystemLinkUrl(href: unknown, page?: URL) {
