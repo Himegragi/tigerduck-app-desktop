@@ -2,7 +2,7 @@ import type { InformationSystemGroup, InformationSystemLanguage } from "../../sh
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
-import { isInformationSystemDirectory } from "./information-system";
+import { isInformationSystemDirectory, openingInformationSystemLink } from "./information-system";
 import { SchoolSessionExpired } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
 
@@ -17,8 +17,13 @@ export class SchoolInformationSystem {
     const cache = this.cacheFor(session.studentId, language);
     const snapshot = await cache.read().catch(() => undefined);
     this.checkSession(session);
-    if (snapshot && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime) return snapshot.data;
-    return this.fetchAndSave(session, language, cache);
+    const groups = snapshot && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime
+      ? snapshot.data
+      : await this.fetchAndSave(session, language, cache);
+    return groups.map(({ category, links }) => ({
+      category,
+      links: links.map(({ name, url }) => ({ name, url: openingInformationSystemLink(url) })),
+    }));
   }
 
   private cacheFor(studentId: string, language: InformationSystemLanguage) {
