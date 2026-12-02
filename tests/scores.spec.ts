@@ -69,7 +69,7 @@ test("the score toolbar shows one status dot next to refresh with only the score
   await expect(details.getByRole("definition")).toHaveText(["正常", "剛剛"]);
 });
 
-test("the global class table dot shows the latest score query result and time", async ({
+test("the global class table dot shows the latest score query result without a row timestamp", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -83,8 +83,7 @@ test("the global class table dot shows the latest score query result and time", 
   await page.getByRole("button", { name: "同步狀態", exact: true }).click();
   const details = page.getByRole("group", { name: "同步狀態" });
   const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
-  await expect(scoreRow.getByRole("definition")).toContainText("正常");
-  await expect(scoreRow.getByRole("definition")).toContainText("2 分鐘前");
+  await expect(scoreRow.getByRole("definition")).toHaveText("正常");
 });
 
 for (const trigger of ["the toolbar button", "Ctrl+R"]) {
@@ -894,8 +893,7 @@ test("keeps saved scores and their update time when the school is offline or ret
   await page.getByRole("navigation").getByRole("button", { name: "課表", exact: true }).click();
   await dot.click();
   const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
-  await expect(scoreRow.getByRole("definition")).toContainText("失敗");
-  await expect(scoreRow.getByRole("definition")).toContainText("剛剛");
+  await expect(scoreRow.getByRole("definition")).toHaveText("失敗");
   await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
 });
 
