@@ -16,8 +16,8 @@ export function isInformationSystemDirectory(value: unknown): value is Informati
       typeof link.url === "string" && informationSystemLinkUrl(link.url)?.href === link.url));
 }
 
-function informationSystemLinkUrl(href: string | undefined, page?: URL) {
-  if (!href?.trim() || href.length > 8192) return undefined;
+export function informationSystemLinkUrl(href: unknown, page?: URL) {
+  if (typeof href !== "string" || !href.trim() || href.length > 8192) return undefined;
   const url = URL.parse(href, page);
   if (!url || url.username || url.password) return undefined;
   if (url.protocol === "http:" &&
