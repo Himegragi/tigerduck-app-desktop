@@ -6,7 +6,7 @@ import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from 
 import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
-import { useLocalization } from "../../localization";
+import { desktopShortcut, useLocalization } from "../../localization";
 import { useSyncStatus } from "../../sync-status";
 import { GpaTrendCard } from "./GpaTrendCard";
 import { scoreGpaStats } from "./score-gpa";
@@ -102,7 +102,7 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
           <SyncStatusDot status={syncStatus} services={["scoreSystem"]} lastSyncedAt={snapshot?.lastUpdatedAt} scopeToServices />
           <RefreshButton
             refreshing={request !== null}
-            help={messages.desktop_score_refresh_help.replace("⌘R", "Ctrl+R")}
+            help={desktopShortcut(messages.desktop_score_refresh_help)}
             onRefresh={() => {
               setError(undefined);
               setRequest("refresh");
@@ -167,7 +167,7 @@ function ScoreEmptyState() {
     <div className="empty-state">
       <ChartNoAxesColumn size={30} aria-hidden="true" />
       <h2>{messages.desktop_score_empty_title}</h2>
-      <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
+      <p>{desktopShortcut(messages.desktop_score_empty_hint)}</p>
     </div>
   );
 }
