@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
@@ -137,9 +137,16 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
   const points = publishedGpaPoints(data, scope);
-  if (!semesters.length && !points.length) {
-    return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+  if (!semesters.length && !data.rankings?.length) {
+    return (
+      <div className="empty-state">
+        <ChartNoAxesColumn size={30} aria-hidden="true" />
+        <h2>{messages.desktop_score_empty_title}</h2>
+        <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
+      </div>
+    );
   }
+  if (!semesters.length && !points.length) return null;
   return (
     <div className="score-history">
       {points.length > 0 && <GpaTrendCard points={points} />}
