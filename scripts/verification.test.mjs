@@ -149,6 +149,9 @@ function checkoutFixture(t) {
   const root = fixture(t);
   const cwd = path.join(root, "checkout");
   const evidence = path.join(root, "evidence");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  env.GIT_CONFIG_GLOBAL = path.join(root, "empty-gitconfig");
   mkdirSync(path.join(cwd, "scripts"), { recursive: true });
   for (const file of ["verify-local.mjs", "verification.mjs"]) {
     copyFileSync(new URL(file, import.meta.url), path.join(cwd, "scripts", file));
@@ -158,16 +161,16 @@ function checkoutFixture(t) {
   mkdirSync(path.join(cwd, "tests"));
   const spec = path.join(cwd, "tests", "tracked.spec.ts");
   writeFileSync(spec, "// tracked test fixture");
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   git("init", "--quiet");
   git("add", ".");
   git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
     "commit", "--quiet", "-m", "fixture");
-  return { root, cwd, git, evidence, spec };
+  return { root, cwd, git, env, evidence, spec };
 }
 
 test("ready through a directory alias must report missing evidence", t => {
-  const { root, cwd, evidence, git } = checkoutFixture(t);
+  const { root, cwd, env, evidence, git } = checkoutFixture(t);
   const alias = path.join(root, "alias");
   symlinkSync(cwd, alias, process.platform === "win32" ? "junction" : "dir");
   try {
@@ -176,7 +179,7 @@ test("ready through a directory alias must report missing evidence", t => {
       [path.join(alias, "scripts", "verify-local.mjs"), "ready", evidence, head],
       [process.env.npm_execpath, "run", "verify:ready", "--", evidence, head],
     ]) {
-      const result = spawnSync(process.execPath, args, { cwd: alias, encoding: "utf8" });
+      const result = spawnSync(process.execPath, args, { cwd: alias, env, encoding: "utf8" });
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /ENOENT.*win32\.json/);
     }
@@ -187,7 +190,7 @@ test("ready through a directory alias must report missing evidence", t => {
 
 for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
   test("verify:local rejects a missing tracked test hidden by " + hazard, t => {
-    const { cwd, evidence, git, spec } = checkoutFixture(t);
+    const { cwd, env, evidence, git, spec } = checkoutFixture(t);
     if (hazard === "sparse checkout") {
       git("sparse-checkout", "set", "--no-cone", "/scripts/", "/package.json");
     } else {
@@ -197,7 +200,7 @@ for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
     assert.equal(existsSync(spec), false);
     assert.equal(git("status", "--porcelain"), "");
     const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:local", "--", evidence],
-      { cwd, encoding: "utf8" });
+      { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 1, result.stderr);
     const record = JSON.parse(readFileSync(path.join(evidence, process.platform + ".json")));
     assert.equal(record.status, "failed");

@@ -5,6 +5,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
+import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -124,28 +125,7 @@ for (const { language, more, academic, scores, title } of [
 
 for (const { description, body, parseError } of [
   { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
-  {
-    description: "a ranking-only transcript",
-    body: rankingBox,
-    parseError: false,
-  },
-  {
-    description: "a help box mentioning rankings outside its header",
-    body: rankingBox.replace("<h2>排名資料</h2></div>", "<h2>Help</h2></div><h2>排名資料</h2>"),
-    parseError: true,
-  },
-  {
-    description: "a heading with the header class followed by a genuine help header",
-    body: rankingBox.replace('<div class="box-header"><h2>排名資料</h2></div>',
-      '<h2 class="box-header">排名資料</h2><div class="box-header"><h2>Help</h2></div>'),
-    parseError: true,
-  },
-  {
-    description: "a ranking box nested after a help table",
-    body: `<div class="box"><div class="box-header"><h2>Help</h2></div>
-      <table><tr><td>Help</td></tr></table>${rankingBox}</div>`,
-    parseError: false,
-  },
+  ...transcriptRankingCases,
   {
     description: "a student name alone",
     body: '<ul class="navbar-right"><li><a class="nav-link">Test Student</a></li></ul>',
