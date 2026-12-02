@@ -330,6 +330,7 @@ export const translationKeys = [
   "desktop_score_ranking_scope_help",
   "desktop_score_ranking_scope_label",
   "desktop_score_term_value",
+  "desktop_score_cached_value",
   "desktop_score_title",
   "desktop_settings_section_interface",
   "desktop_settings_section_ntust",
