@@ -132,20 +132,20 @@ export class SchoolHttp {
   async readServicePage<T>(url: URL, { signIn, checkSession, read }: {
     signIn: (landing?: SchoolPage) => Promise<void>;
     checkSession: () => void;
-    read: (page: SchoolPage) => T | undefined;
+    read: (page: SchoolPage, retried: boolean) => T | undefined;
   }): Promise<T> {
     // A service read must not overlap another read resetting that service's cookies.
     const previous = this.serviceReads.get(url.origin);
     const result = Promise.resolve(previous).catch(() => {}).then(() => this.withSsoAccess(async (enterSso) => {
       let landing: SchoolPage | undefined;
-      const readOnce = async () => {
+      const readOnce = async (retried: boolean) => {
         landing = await this.visit(url, undefined, { enterSso, checkSession });
-        const data = landing.url.origin === url.origin ? read(landing) : undefined;
+        const data = landing.url.origin === url.origin ? read(landing, retried) : undefined;
         if (data === undefined) throw new SchoolSessionExpired();
         return data;
       };
       try {
-        return await readOnce();
+        return await readOnce(false);
       } catch (error) {
         if (!(error instanceof SchoolSessionExpired)) throw error;
         checkSession();
@@ -155,7 +155,7 @@ export class SchoolHttp {
       await this.clearServiceCookies(url);
       await signIn(landing);
       try {
-        return await readOnce();
+        return await readOnce(true);
       } catch (error) {
         if (error instanceof SchoolSessionExpired) throw new SchoolServiceRetryExpired();
         throw error;

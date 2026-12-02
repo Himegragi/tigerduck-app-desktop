@@ -331,7 +331,7 @@ portalTest("an expired student page without the service block signs in again", a
 
 for (const retryExpires of [false, true]) {
   portalTest(retryExpires ? "an expired portal that cannot be recovered asks the student to sign in again" :
-    "an expired portal cookie is cleared before signing in again and reading the directory", async ({ page, schoolHandler }) => {
+    "an expired portal cookie is cleared before signing in again and reading the directory", async ({ desktop, page, schoolHandler }) => {
     const portal = "https://i.ntust.edu.tw";
     const sso = "https://ssoam2.ntust.edu.tw";
     const school = fakeSchoolLogin({ portalPage });
@@ -363,9 +363,9 @@ for (const retryExpires of [false, true]) {
     await openSchoolSystem(page);
     const service = page.getByText("學籍資料", { exact: true });
     await expect(service).toBeVisible();
-    await page.getByRole("main").getByRole("button", { name: "返回", exact: true }).click();
+    await advanceMainClock(desktop, 25);
     expired = true;
-    await page.getByRole("button", { name: "校務系統", exact: true }).click();
+    await reopenChineseDirectory(page);
 
     if (retryExpires) {
       await expect(page.getByRole("alert")).toHaveText("登入已失效，請重新登入。");
