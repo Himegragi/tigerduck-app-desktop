@@ -181,7 +181,7 @@ export class SchoolLogin {
     return this.session;
   }
 
-  transcript(session: SchoolSession) {
+  transcript(session: SchoolSession, { allowCookieSignIn = false } = {}) {
     return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
       if (url.href !== scoreDisplay.href) return;
       const isSignInPage = readSchoolPage(html).forms.some(({ id, fields }) => {
@@ -189,11 +189,12 @@ export class SchoolLogin {
         return id === "loginForm" || (names.includes("username") && names.includes("password"));
       });
       if (!isSignInPage) return html;
-    });
+    }, allowCookieSignIn);
   }
 
   async getScoreHistory(session: SchoolSession) {
-    const html = await this.transcript(session);
+    // Scores can establish their service session with the SSO cookies from manual sign-in.
+    const html = await this.transcript(session, { allowCookieSignIn: true });
     try {
       return parseScoreHistory(html);
     } catch {
@@ -206,7 +207,10 @@ export class SchoolLogin {
     return this.readServicePage(session, page, page, parseInformationSystem);
   }
 
-  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage, retried: boolean) => T | undefined) {
+  private async readServicePage<T>(
+    session: SchoolSession, service: URL, url: URL,
+    read: (page: SchoolPage, retried: boolean) => T | undefined, allowCookieSignIn = false,
+  ) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
@@ -222,8 +226,7 @@ export class SchoolLogin {
         const saved = await this.credentials.read();
         checkSession();
         const credentials = saved?.studentId === session.studentId ? saved : undefined;
-        // Scores can establish their service session with the SSO cookies from manual sign-in.
-        if (!credentials && service !== scoreRoot) throw new SchoolSessionExpired();
+        if (!credentials && !allowCookieSignIn) throw new SchoolSessionExpired();
         await signInToService(http, credentials, service, checkSession, landing);
       },
     });

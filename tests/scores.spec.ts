@@ -554,6 +554,9 @@ test("asks for school sign-in again and keeps cached scores when the password ca
   schoolHandler.respond = schoolWithGradeRows(["A+"]);
 
   await withDesktop(async (desktop) => {
+    await desktop.evaluate(({ shell }) => {
+      shell.openExternal = async () => { throw new Error("School sign-in should stay in the app"); };
+    });
     const page = await desktop.firstWindow();
     const main = await openScores(page);
     await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
