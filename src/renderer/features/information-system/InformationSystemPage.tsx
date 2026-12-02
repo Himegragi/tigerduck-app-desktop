@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
+import { courseLanguage } from "../../../shared/course-overrides";
+import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { useMessages } from "../../localization";
+import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -15,24 +16,26 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
 };
 
 export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
+  const { locale } = useLocalization();
   if (!studentId) {
     return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
-  return <InformationSystemDirectory key={studentId} />;
+  const language = courseLanguage(locale);
+  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} />;
 }
 
-function InformationSystemDirectory() {
+function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
   const messages = useMessages();
   const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
 
   useEffect(() => {
     let current = true;
-    void window.tigerDuck.getInformationSystem("zh").then(
+    void window.tigerDuck.getInformationSystem(language).then(
       (result) => { if (current) setGroups(result); },
       () => { if (current) setGroups(null); },
     );
     return () => { current = false; };
-  }, []);
+  }, [language]);
 
   if (groups === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;

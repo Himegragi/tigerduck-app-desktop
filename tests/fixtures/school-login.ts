@@ -45,9 +45,11 @@ interface FakeSchoolOptions {
   credentialAction?: string;
   credentialRedirect?: { status: 307 | 308; location: string };
   portalPage?: string;
+  englishPortalPage?: string;
 }
 
 export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListener {
+  const hasPortal = options.portalPage !== undefined || options.englishPortalPage !== undefined;
   return async (request, response) => {
     const url = new URL(request.url ?? "/", sso);
     const origin = request.headers["x-tigerduck-test-school-origin"];
@@ -72,7 +74,7 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
           return redirect(`${sso}/account/login?service=moodle`);
         case "/account/login":
           if (url.searchParams.get("ReturnUrl") === portalReturnUrl) {
-            if (origin !== sso || options.portalPage === undefined) break;
+            if (origin !== sso || !hasPortal) break;
             response.setHeader("Set-Cookie", "portal-antiforgery=yes; Path=/account; Secure; HttpOnly");
             return html(`<form id="loginForm" action="/account/login">
               <input name="__RequestVerificationToken" value="portal&amp;token">
@@ -84,11 +86,14 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
           return html(loginForm.replace('action="/account/login"',
             `action="${options.credentialAction ?? `/account/login${url.search}`}"`));
         case "/student":
-          if (origin !== portal || options.portalPage === undefined) break;
-          if (cookie === "portal-session=yes") return html(options.portalPage);
+        case "/EN/student": {
+          const page = url.pathname === "/EN/student" ? options.englishPortalPage : options.portalPage;
+          if (origin !== portal || page === undefined) break;
+          if (cookie === "portal-session=yes") return html(page);
           return redirect(`${sso}${portalLoginPath}`);
+        }
         case "/connect/authorize/callback":
-          if (origin !== sso || options.portalPage === undefined || !cookie.includes("sso-session=portal") ||
+          if (origin !== sso || !hasPortal || !cookie.includes("sso-session=portal") ||
               `${url.pathname}${url.search}` !== portalReturnUrl) break;
           return html(`<form method="post" action="${portal}/portal-callback">
             <input name="code" value="portal-code"><input name="state" value="portal-state">
@@ -116,7 +121,7 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
       for await (const chunk of request) chunks.push(chunk);
       const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
       if (url.pathname === "/account/login" && fields.get("ReturnUrl") === portalReturnUrl) {
-        if (origin !== sso || options.portalPage === undefined ||
+        if (origin !== sso || !hasPortal ||
             !cookie.includes("portal-antiforgery=yes") ||
             fields.get("__RequestVerificationToken") !== "portal&token" ||
             !(options.studentIds ?? [fakeStudentId]).includes(fields.get("Username") ?? "") ||
@@ -127,11 +132,11 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
         response.setHeader("Set-Cookie", "sso-session=portal; Path=/; Secure; HttpOnly");
         return redirect(portalReturnUrl);
       }
-      if (url.pathname === "/portal-callback" && origin === portal && options.portalPage !== undefined && !cookie &&
+      if (url.pathname === "/portal-callback" && origin === portal && hasPortal && !cookie &&
           fields.get("code") === "portal-code" && fields.get("state") === "portal-state" &&
           fields.get("iss") === sso && !fields.has("Username") && !fields.has("Password")) {
         response.setHeader("Set-Cookie", "portal-session=yes; Path=/; Secure; HttpOnly");
-        return redirect("/student");
+        return redirect(options.portalPage === undefined ? "/EN/student" : "/student");
       }
       if (url.pathname === "/account/login" &&
           cookie === "antiforgery=yes" &&
