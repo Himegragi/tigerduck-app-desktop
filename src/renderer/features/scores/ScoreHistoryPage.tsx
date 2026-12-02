@@ -96,23 +96,29 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
         </div>,
         toolbarHost,
       )}
-      <ScoreHistoryContent onLogin={onLogin} scope={scope} subtitleHost={subtitleHost} snapshot={snapshot} error={error} />
+      <ScoreHistoryContent
+        onLogin={onLogin}
+        scope={scope}
+        subtitleHost={subtitleHost}
+        snapshot={snapshot}
+        error={error}
+        refreshing={request !== null}
+      />
     </>
   );
 }
 
-function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
+function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, refreshing }:
   Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & {
     scope: ScoreRankingScope;
     snapshot?: ScoreHistorySnapshot;
     error?: ScoreHistoryError;
+    refreshing: boolean;
   }
 ) {
   const { locale, messages } = useLocalization();
 
-  if (!snapshot && !error) {
-    return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
-  }
+  const hasContent = snapshot && (snapshot.semesters.length > 0 || Boolean(snapshot.rankings?.length));
   return <>
     {snapshot && subtitleHost && createPortal(
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
@@ -123,7 +129,9 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
         {messages[scoreHistoryErrorMessages[error]]}
       </p>
     )}
-    {snapshot ? <ScoreSemesters data={snapshot} scope={scope} /> : <ScoreEmptyState />}
+    {hasContent ? <ScoreSemesters data={snapshot} scope={scope} /> : refreshing ? (
+      <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>
+    ) : <ScoreEmptyState />}
   </>;
 }
 
@@ -143,9 +151,6 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
-  if (!semesters.length && !data.rankings?.length) {
-    return <ScoreEmptyState />;
-  }
   const statsByTerm = scoreGpaStats(data, scope);
   return (
     <div className="score-history">

@@ -528,6 +528,48 @@ test("explains an empty academic record without showing score cards or a GPA tre
   await expect(main.getByRole("region", { name: "GPA 趨勢", exact: true })).toHaveCount(0);
 });
 
+test("shows a loading spinner during a cached empty score refresh and restores the explanation after failure", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithTranscript(
+    '<ul class="navbar-right"><li><a class="nav-link">Test Student</a></li></ul>',
+  );
+  schoolHandler.respond = school;
+
+  const main = await openScores(page);
+  const empty = main.getByRole("heading", { name: "尚無成績資料", exact: true });
+  const hint = main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true });
+  const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+  const loading = main.getByRole("progressbar", { name: "學業紀錄", exact: true });
+  await expect(empty).toBeVisible();
+
+  const requested = Promise.withResolvers<void>();
+  const releaseTranscript = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    requested.resolve();
+    await releaseTranscript.promise;
+    response.writeHead(503).end();
+  };
+
+  try {
+    await refresh.click();
+    await requested.promise;
+    await expect(loading).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await expect(hint).toHaveCount(0);
+  } finally {
+    releaseTranscript.resolve();
+  }
+
+  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(loading).toHaveCount(0);
+  await expect(empty).toBeVisible();
+  await expect(hint).toBeVisible();
+  await expect(main.getByRole("region", { name: "GPA 趨勢", exact: true })).toHaveCount(0);
+});
+
 for (const { description, body, parseError, hasGpa } of [
   { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
   ...transcriptRankingCases,
