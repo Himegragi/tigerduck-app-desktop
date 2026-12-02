@@ -815,3 +815,49 @@ for (const { colorScheme, red } of [
     }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
+
+for (const restart of [false, true]) {
+  test(`opening scores at 23 hours uses the saved results ${restart ? "after restart" : "in the same session"}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const school = schoolWithGradeRows(["A+"]);
+    let scoreRequests = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.headers["x-tigerduck-test-school-origin"] === scoreOrigin) scoreRequests += 1;
+      return school(request, response);
+    };
+
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    const grade = (main: Locator) => main.getByRole("cell", { name: "A+", exact: true });
+    let initialRequests = 0;
+    let reopenedAt = 0;
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      const main = await openScores(page);
+      await expect(grade(main)).toBeVisible();
+      initialRequests = scoreRequests;
+      expect(initialRequests).toBeGreaterThan(0);
+      reopenedAt = Date.now() + 23 * 60 * 60 * 1000;
+      if (!restart) {
+        await page.clock.setFixedTime(reopenedAt);
+        await reopenScores(main);
+        await expect(grade(main)).toBeVisible();
+        // Let any background request reach the fake school before checking its count.
+        await delay(750);
+        expect(scoreRequests).toBe(initialRequests);
+      }
+    }, testInfo, options);
+
+    if (restart) {
+      await withDesktop(async (desktop) => {
+        const page = await desktop.firstWindow();
+        await page.clock.setFixedTime(reopenedAt);
+        const main = await visitScores(page);
+        await expect(grade(main)).toBeVisible();
+        await delay(750);
+        expect(scoreRequests).toBe(initialRequests);
+      }, testInfo, options);
+    }
+  });
+}
