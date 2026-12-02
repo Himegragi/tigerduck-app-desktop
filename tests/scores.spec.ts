@@ -759,7 +759,7 @@ test("changing student deletes the saved score history and hides the previous sc
     expect((await stat(snapshot)).isFile()).toBe(true);
 
     schoolHandler.respond = (request, response) => {
-      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll" && request.url !== "/StuScoreQueryServ/") return school(request, response);
       response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
     };
     await main.getByRole("button", { name: "重新整理", exact: true }).click();

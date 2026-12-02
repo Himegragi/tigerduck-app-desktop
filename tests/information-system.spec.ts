@@ -103,6 +103,7 @@ portalTest("Ctrl+R refreshes only the visible academic page", async ({ page, sch
   const school = fakeSchoolLogin({ portalPage });
   let scoreReads = 0;
   let portalReads = 0;
+  let refreshedDirectory = false;
   schoolHandler.respond = (request, response) => {
     if (request.url === transcriptPath) {
       scoreReads += 1;
@@ -115,7 +116,7 @@ portalTest("Ctrl+R refreshes only the visible academic page", async ({ page, sch
     if (request.headers["x-tigerduck-test-school-origin"] === portal && request.headers.cookie === "portal-session=yes" &&
         request.url === "/student") {
       portalReads += 1;
-      return response.end(portalPage.replace("學籍資料", portalReads === 1 ? "學籍資料" : "學籍資料更新"));
+      return response.end(portalPage.replace("學籍資料", !refreshedDirectory ? "學籍資料" : "學籍資料更新"));
     }
     return school(request, response);
   };
@@ -133,6 +134,7 @@ portalTest("Ctrl+R refreshes only the visible academic page", async ({ page, sch
 
   await reopenChineseDirectory(page);
   await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+  refreshedDirectory = true;
   await page.keyboard.press("Control+r");
   await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
   expect(portalReads).toBe(initialPortalReads + 1);
