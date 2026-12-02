@@ -15,6 +15,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
+import type { InformationSystemResult } from "../shared/information-system";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
@@ -45,7 +46,7 @@ import { informationSystemLinkUrl } from "./school/information-system";
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
-import { moodleOrigin } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError, SchoolServiceRetryExpired } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -457,13 +458,18 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid score history request");
     return scoreHistory.refresh();
   });
-  windows.handle(IPC_CHANNELS.getInformationSystem, (args) => {
+  windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language] = args;
     const session = school.getSession();
     if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid school system request");
     }
-    return informationSystem.read(session, language);
+    try {
+      return await informationSystem.read(session, language);
+    } catch (error) {
+      if (error instanceof SchoolServiceRetryExpired) return { error: "session-expired" };
+      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
+    }
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
     const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
