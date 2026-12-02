@@ -231,7 +231,7 @@ function ScoreSemesters({ data, scope, collapsedTerms, onToggleTerm }:
                         <div className="score-course-details">
                           {code && <code>{code}</code>}
                           {code && remark && " "}
-                          {remark}
+                          {remark && <span className="score-course-remark">{remark}</span>}
                         </div>
                       )}
                     </td>
