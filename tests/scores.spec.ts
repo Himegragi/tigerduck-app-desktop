@@ -722,16 +722,15 @@ test("a failed score request recovers on reopening without a refresh action", as
   const main = await openScores(page);
   const alert = main.getByRole("alert");
   await expect(alert).toHaveText("載入成績資料失敗。");
-  await expect.soft(main.getByRole("button", { name: "重新整理", exact: true })).toHaveCount(0, { timeout: 1000 });
+  await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
   await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
-  // Let the shortcut reach the page before reopening it.
-  await page.keyboard.press("Control+r");
   await delay(500);
-  expect.soft(reads).toBe(1);
+  expect(reads).toBe(1);
 
   await reopenScores(main);
   await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
+  expect(reads).toBe(2);
 });
 
 function schoolWithCreditRows(courses: [index: string, code: string, credits: string][]) {
