@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { version } from "../package.json";
+import { expectAboutVersion } from "./fixtures/about-version.mjs";
 import { expect, skipStartupLogin, test } from "./fixtures/electron";
 import { test as networkTest } from "./fixtures/network";
 
@@ -11,9 +12,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
   await page.getByRole("button", { name: messages.feature_settings, exact: true }).click();
   const settings = await opened;
   await settings.getByRole("tab", { name: messages.settings_section_about, exact: true }).click();
-  // The About tab shows the version once, in the Mac app's "Version x" line.
-  const versionLine = messages.desktop_about_version_value.replace("%1$s", () => version);
-  await expect(settings.getByText(versionLine, { exact: true })).toBeVisible();
+  await expectAboutVersion(settings, messages.desktop_about_version_value, version);
   expect(await page.evaluate(() => Object.keys(window.tigerDuck).sort()))
     .toEqual([
       "answerTlsPinPrompt",

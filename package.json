@@ -16,7 +16,7 @@
     "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs",
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint . && node scripts/check-utf8.mjs",
+    "lint": "eslint . && node --test scripts/eslint/*.test.mjs && node scripts/check-utf8.mjs",
     "prepare": "git config core.hooksPath .githooks",
     "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win",
