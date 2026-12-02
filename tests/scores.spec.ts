@@ -379,23 +379,27 @@ test("switches every score card between semester and cumulative rankings and res
   await expect(stats).toHaveText(semesterStats);
 });
 
-test("hides the GPA trend when the selected scope has no published GPA", async ({
+test("omits a term without published semester GPA or eligible grades from both trends", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   schoolHandler.respond = schoolWithTranscript(`
-    ${rankingBox.replace("<td>4.1</td>", "<td>—</td>")}
+    ${rankingBox.replace("<td>4.1</td>", "<td>—</td>").replace("</table>", `
+      <tr><td>1141</td><td>4</td><td>8</td><td>3.6</td><td>5</td><td>9</td><td>3.5</td></tr>
+      </table>`)}
     ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
       <td>程式設計</td><td>3</td><td>通過</td><td></td><td></td><td>否</td></tr></table>`)}`);
 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const points = trend.getByRole("button");
   await expect(main.getByRole("cell", { name: "程式設計", exact: false })).toBeVisible();
-  await expect(trend).toHaveCount(0);
+  await expect(points).toHaveAccessibleName("1141 GPA 3.60");
   await main.getByRole("radio", { name: "累積", exact: true }).click();
-  await expect(trend.getByRole("button", { name: "1142 GPA 3.98" })).toBeVisible();
+  await expect(points).toHaveCount(1);
+  await expect(points).toHaveAccessibleName("1141 GPA 3.50");
   await main.getByRole("radio", { name: "學期", exact: true }).click();
-  await expect(trend).toHaveCount(0);
+  await expect(points).toHaveAccessibleName("1141 GPA 3.60");
   await expect(main.getByRole("cell", { name: "程式設計", exact: false })).toBeVisible();
 });
 

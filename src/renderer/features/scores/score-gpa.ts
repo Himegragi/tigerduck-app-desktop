@@ -57,6 +57,7 @@ export function scoreGpaStats({ rankings, semesters }: ScoreHistoryData, scope: 
   }
 
   const statsByTerm = new Map<string, ScoreGpaStats>();
+  const points: GpaTrendPoint[] = [];
   let cumulativeWeighted = 0;
   let cumulativeCredits = 0;
   for (const ranking of [...terms.values()].sort((a, b) => compareScoreTerms(a.term, b.term))) {
@@ -71,14 +72,19 @@ export function scoreGpaStats({ rankings, semesters }: ScoreHistoryData, scope: 
     const isProvisional = ranking.gpa === null && Number.isFinite(semesterGpa);
     const published = scope === "semester" ? ranking : ranking.cumulative;
     const calculatedGpa = scope === "semester" ? semesterGpa : cumulativeWeighted / cumulativeCredits;
-    statsByTerm.set(term, {
+    const gpa = isProvisional ? (Number.isFinite(calculatedGpa) ? calculatedGpa : null) : published?.gpa ?? null;
+    const stats = {
       term,
       headingParts,
       isProvisional,
-      gpa: isProvisional ? (Number.isFinite(calculatedGpa) ? calculatedGpa : null) : published?.gpa ?? null,
+      gpa,
       classRank: isProvisional ? null : published?.classRank ?? null,
       deptRank: isProvisional ? null : published?.deptRank ?? null,
-    });
+    };
+    statsByTerm.set(term, stats);
+    if ((ranking.gpa !== null || isProvisional) && gpa !== null && Number.isFinite(gpa)) {
+      points.push({ ...stats, gpa });
+    }
   }
-  return statsByTerm;
+  return { statsByTerm, points };
 }

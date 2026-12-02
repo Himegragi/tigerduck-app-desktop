@@ -145,8 +145,7 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
-  const statsByTerm = scoreGpaStats(data, scope);
-  const points = [...statsByTerm.values()].flatMap(stats => stats.gpa === null ? [] : [{ ...stats, gpa: stats.gpa }]);
+  const { statsByTerm, points } = scoreGpaStats(data, scope);
   if (!semesters.length && !data.rankings?.length) {
     return <ScoreEmptyState />;
   }
