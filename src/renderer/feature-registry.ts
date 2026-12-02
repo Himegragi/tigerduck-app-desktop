@@ -1,4 +1,4 @@
-import { CalendarDays, ChartNoAxesColumn, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, House, Landmark, Megaphone, Table2, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { SyncService } from "../shared/sync-status";
@@ -6,6 +6,7 @@ import type { SchoolPageProps } from "./components/LoginRequired";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HomePage } from "./features/home/HomePage";
+import { InformationSystemPage } from "./features/information-system/InformationSystemPage";
 import { ScoreHistoryPage } from "./features/scores/ScoreHistoryPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 

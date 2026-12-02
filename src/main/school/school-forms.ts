@@ -28,7 +28,7 @@ export function textContent(node: Node): string {
   return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
 }
 
-function attr(element: Element, name: string) {
+export function attr(element: Element, name: string) {
   return element.attrs.find((attribute) => attribute.name === name)?.value;
 }
 

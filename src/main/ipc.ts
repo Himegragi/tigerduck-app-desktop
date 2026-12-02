@@ -457,6 +457,14 @@ export function registerDesktopIpc(
       return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
     }
   });
+  windows.handle(IPC_CHANNELS.getInformationSystem, (args) => {
+    const [language] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
+      throw new Error("Invalid school system request");
+    }
+    return school.informationSystem(session, language);
+  });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
     return calendar.read();

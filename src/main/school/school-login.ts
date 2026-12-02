@@ -5,7 +5,7 @@ import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { informationSystemPage, parseInformationSystem } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -194,7 +194,12 @@ export class SchoolLogin {
     }
   }
 
-  async readServicePage(session: SchoolSession, service: URL, url: URL, { requireExactUrl = false } = {}) {
+  informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
+    const page = informationSystemPage(language);
+    return this.readServicePage(session, page, page, parseInformationSystem);
+  }
+
+  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage) => T | undefined) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {

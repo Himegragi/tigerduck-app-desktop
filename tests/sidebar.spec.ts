@@ -34,7 +34,7 @@ test("More lists only the desktop features, grouped under the Mac categories, an
   await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Pages", "Academic", "Life"]);
   await expect(content.getByRole("region", { name: "Pages" }).getByRole("button"))
     .toHaveText(["Home", "Class table", "Calendar"]);
-  await expect(content.getByRole("region", { name: "Academic" }).getByRole("button")).toHaveText(["Scores"]);
+  await expect(content.getByRole("region", { name: "Academic" }).getByRole("button")).toHaveText(["Scores", "Information System"]);
   await expect(content.getByRole("region", { name: "Life" }).getByRole("button")).toHaveText(["Announcements"]);
 
   await content.getByRole("region", { name: "Life" }).getByRole("button", { name: "Announcements" }).click();
