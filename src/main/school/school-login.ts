@@ -36,6 +36,12 @@ export interface SchoolSession {
   connection?: SchoolConnection;
 }
 
+export class SchoolPasswordRequired extends SchoolSessionExpired {
+  constructor(readonly landing?: SchoolPage) {
+    super();
+  }
+}
+
 function credentialFields(fields: URLSearchParams, { studentId, password }: Credentials) {
   if (!fields.get("__RequestVerificationToken")) throw new SchoolRequestError();
   fields.set("Username", studentId);
@@ -167,6 +173,7 @@ export class SchoolLogin {
   private readonly credentials: SecureStore<Credentials>;
   private readonly rememberedAccount: LocalCache<string>;
   private session: SchoolSession | undefined;
+  private portalSignIn?: { session: SchoolSession; page: URL };
   private pending = false;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
@@ -202,9 +209,18 @@ export class SchoolLogin {
     }
   }
 
-  informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
+  async informationSystem(session: SchoolSession, language: InformationSystemLanguage) {
     const page = informationSystemPage(language);
-    return this.readServicePage(session, page, page, parseInformationSystem);
+    try {
+      return await this.readServicePage(session, page, page, parseInformationSystem);
+    } catch (error) {
+      if (error instanceof SchoolPasswordRequired && this.session === session) {
+        // With no credentials for SSO recovery, use the final-read classification for a portal landing.
+        if (error.landing?.url.origin === page.origin) parseInformationSystem(error.landing, true);
+        this.portalSignIn = { session, page };
+      }
+      throw error;
+    }
   }
 
   private async readServicePage<T>(
@@ -217,7 +233,7 @@ export class SchoolLogin {
       if (session !== this.session) throw new SchoolSessionExpired();
     };
     checkSession();
-    if (!connection) throw new SchoolSessionExpired();
+    if (!connection) throw new SchoolPasswordRequired();
     const http = connection.courseSelection;
     const data = await http.readServicePage(url, {
       checkSession,
@@ -226,7 +242,7 @@ export class SchoolLogin {
         const saved = await this.credentials.read();
         checkSession();
         const credentials = saved?.studentId === session.studentId ? saved : undefined;
-        if (!credentials && !allowCookieSignIn) throw new SchoolSessionExpired();
+        if (!credentials && !allowCookieSignIn) throw new SchoolPasswordRequired(landing);
         await signInToService(http, credentials, service, checkSession, landing);
       },
     });
@@ -237,6 +253,7 @@ export class SchoolLogin {
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
+    this.portalSignIn = undefined;
     this.renewal = undefined;
     await Promise.all([this.credentials.clear(), this.rememberedAccount.clear()]);
   }
@@ -314,6 +331,17 @@ export class SchoolLogin {
       await this.rememberedAccount.update((previous) =>
         generation === this.sessionGeneration && previous !== studentId ? studentId : undefined).catch(() => {});
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
+      const portal = this.portalSignIn;
+      if (!passwordSaved && portal?.session.studentId === studentId && portal.session === this.session) {
+        // Use the freshly entered password while it is available, before publishing the new session.
+        await signInToService(connection.courseSelection, credentials, portal.page, () => {
+          if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
+        }).catch(() => {
+          // A portal outage does not prevent sign-in to the other school services.
+        });
+      }
+      if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
+      this.portalSignIn = undefined;
       this.session = { studentId, connection };
       return { ok: true, studentId, passwordSaved };
     } catch (error) {

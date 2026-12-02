@@ -57,6 +57,66 @@ async function reopenChineseDirectory(page: Page) {
   await main.getByRole("button", { name: "校務系統", exact: true }).click();
 }
 
+portalTest.describe("without a password vault", () => {
+  portalTest.use({
+    desktopOptions: async ({ desktopOptions }, use) => {
+      await use({ ...desktopOptions, testKeystore: "unavailable" });
+    },
+  });
+
+  portalTest("an expired portal asks for the school password again and reloads the directory", async ({ desktop, page, schoolHandler }) => {
+    const school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
+    let expired = false;
+    let portalCredentialPosts = 0;
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (!expired && origin === "https://i.ntust.edu.tw" && request.url === "/student") {
+        return response.end(portalPage);
+      }
+      if (request.method === "POST" && request.headers.cookie?.includes("portal-antiforgery=yes")) {
+        portalCredentialPosts += 1;
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const cachedRecord = page.getByRole("button", { name: "學籍資料", exact: true });
+    await expect(cachedRecord).toBeVisible();
+
+    expired = true;
+    await advanceMainClock(desktop, 25);
+    await reopenChineseDirectory(page);
+    const prompt = page.getByRole("main").getByRole("alert").filter({ hasText: "登入階段已過期" });
+    await expect(prompt).toBeVisible();
+    await expect(cachedRecord).toBeVisible();
+    expect(portalCredentialPosts).toBe(0);
+
+    await prompt.getByRole("button", { name: "重新登入", exact: true }).click();
+    const login = await loginScreen(page);
+    await expect(login.getByLabel("學號", { exact: true })).toHaveValue(fakeStudentId);
+    await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
+    await expect(await signInToSchool(page)).toHaveCount(0);
+
+    await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+    await expect(prompt).toHaveCount(0);
+    expect(portalCredentialPosts).toBe(1);
+  });
+
+  portalTest("an unreadable portal page still shows the load failure", async ({ page, schoolHandler }) => {
+    const school = fakeSchoolLogin({ portalPage });
+    schoolHandler.respond = (request, response) => {
+      if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw" && request.url === "/student") {
+        return response.end('<div id="service"></div>');
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
+    await expect(page.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+  });
+});
+
 portalTest("reopening the directory displays the fresh list without a portal request", async ({ page, schoolHandler }) => {
   let portalRequests = 0;
   const school = fakeSchoolLogin({ portalPage });

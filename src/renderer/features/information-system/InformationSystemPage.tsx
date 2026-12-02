@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
 import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
-import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
@@ -30,10 +30,10 @@ export function InformationSystemPage({ studentId, onLogin, toolbarHost }: Infor
     return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   const language = courseLanguage(locale);
-  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} toolbarHost={toolbarHost} />;
+  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} onLogin={onLogin} toolbarHost={toolbarHost} />;
 }
 
-function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationSystemPageProps, "toolbarHost"> & {
+function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<InformationSystemPageProps, "onLogin" | "toolbarHost"> & {
   language: InformationSystemLanguage;
 }) {
   const messages = useMessages();
@@ -59,6 +59,7 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
         setFailure(undefined);
       } else {
         if (result.error === "session-expired") setGroups(undefined);
+        if (result.error === "sign-in-required" && result.cachedGroups) setGroups(result.cachedGroups);
         setFailure(result);
       }
       setLoading(false);
@@ -87,9 +88,12 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
         </div>,
         toolbarHost,
       )}
+      {failure?.error === "sign-in-required" && (
+        <SchoolSessionExpiredPrompt onLogin={onLogin} />
+      )}
       {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
         <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
-      ) : failure && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
+      ) : failure && failure.error !== "sign-in-required" && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
     </>
   );
 }

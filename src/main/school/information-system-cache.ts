@@ -1,25 +1,42 @@
-import type { InformationSystemGroup, InformationSystemLanguage } from "../../shared/information-system";
+import type { InformationSystemGroup, InformationSystemLanguage, InformationSystemResult } from "../../shared/information-system";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
 import { isInformationSystemDirectory, openingInformationSystemLink } from "./information-system";
 import { SchoolSessionExpired } from "./school-http";
-import type { SchoolLogin, SchoolSession } from "./school-login";
+import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./school-login";
 
 const freshnessLifetime = 24 * 60 * 60 * 1_000;
 
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
 
+  private readonly needsReload = new WeakSet<LocalCache<InformationSystemGroup[]>>();
+
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
-  async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemGroup[]> {
+  async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
     const cache = this.cacheFor(session.studentId, language);
-    const snapshot = forceRefresh ? undefined : await cache.read().catch(() => undefined);
+    const snapshot = await cache.read().catch(() => undefined);
     this.checkSession(session);
-    const groups = snapshot && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime
-      ? snapshot.data
-      : await this.fetchAndSave(session, language, cache);
+    if (!forceRefresh && !this.needsReload.has(cache) && snapshot &&
+        Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime) {
+      return this.openingLinks(snapshot.data);
+    }
+    try {
+      const groups = await this.fetchAndSave(session, language, cache);
+      this.needsReload.delete(cache);
+      return this.openingLinks(groups);
+    } catch (error) {
+      this.checkSession(session);
+      if (!(error instanceof SchoolPasswordRequired)) throw error;
+      // The next successful sign-in must reload even if a forced refresh found the session expired.
+      this.needsReload.add(cache);
+      return { error: "sign-in-required", cachedGroups: snapshot && this.openingLinks(snapshot.data) };
+    }
+  }
+
+  private openingLinks(groups: InformationSystemGroup[]) {
     return groups.map(({ category, links }) => ({
       category,
       links: links.map(({ name, url }) => ({ name, url: openingInformationSystemLink(url) })),
