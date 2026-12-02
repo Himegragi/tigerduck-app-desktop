@@ -176,6 +176,44 @@ portalTest("opening a school service hands only its URL to the default browser",
   expect(credentialPosts).toBe(postsBeforeClick);
 });
 
+portalTest("opens a moved service with only its validated hostname changed", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({
+    portalPage: portalPage.replace(
+      "http://ae.ntust.edu.tw/exchange",
+      "https://AE.ntust.edu.tw:8443/exchange%20program?lang=en&amp;year=2026#apply",
+    ),
+  });
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+
+  await openSchoolSystem(page);
+  await page.getByRole("button", { name: "交換生選課", exact: true }).click();
+
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe("https://ae.cge.ntust.edu.tw:8443/exchange%20program?lang=en&year=2026#apply");
+});
+
+for (const path of ["/p/412-1050-8352.php", "/p/412-1050-8701.php"]) {
+  portalTest(`opens the campus software sign-in from ${path}`, async ({ desktop, page, schoolHandler }) => {
+    schoolHandler.respond = fakeSchoolLogin({
+      portalPage: portalPage.replace(
+        "https://www.cc.ntust.edu.tw/p/412-1050-8352.php",
+        `https://www.cc.ntust.edu.tw${path}?from=portal#download`,
+      ),
+    });
+    await desktop.evaluate(({ shell }) => {
+      shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+    });
+
+    await openSchoolSystem(page);
+    await page.getByText("授權軟體", { exact: true }).click();
+
+    await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+      .toBe("https://software.ntust.edu.tw/websoftware/login.aspx");
+  });
+}
+
 portalTest("More displays the school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
 
@@ -186,7 +224,7 @@ portalTest("More displays the school directory in Mac category order after NTUST
   ]);
   for (const [category, name] of [
     ["課程資訊", "選課系統"], ["個人資訊", "學籍資料"], ["生活資訊", "宿舍申請"],
-    ["助學資訊", "獎助學金"], ["活動資訊", "交換生選課"], ["校園資訊", "授權軟體"],
+    ["助學資訊", "獎助學金"], ["活動資訊", "交換生選課"], ["校園資訊", "授權軟體 僅限校內網路"],
   ]) {
     const section = page.getByRole("region", { name: category });
     await expect(section.getByRole("listitem").getByRole("button", { name, exact: true })).toBeVisible();
@@ -197,8 +235,8 @@ portalTest("More displays the school directory in Mac category order after NTUST
   if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/student/record" },
-    { name: "交換生選課", url: "https://ae.ntust.edu.tw/exchange" },
-    { name: "授權軟體", url: "https://www.cc.ntust.edu.tw/p/412-1050-8352.php" },
+    { name: "交換生選課", url: "https://ae.cge.ntust.edu.tw/exchange" },
+    { name: "授權軟體", url: "https://software.ntust.edu.tw/websoftware/login.aspx" },
   ]));
 });
 

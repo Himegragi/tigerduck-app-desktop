@@ -27,6 +27,21 @@ export function informationSystemLinkUrl(href: unknown, page?: URL) {
   return url.protocol === "https:" ? url : undefined;
 }
 
+// TigerDuck Mac: swift/TigerDuck/Models/Domain/PortalLink.swift:62–79.
+const movedHosts = new Map([["ae.ntust.edu.tw", "ae.cge.ntust.edu.tw"]]);
+const replacedPages = new Set(["/p/412-1050-8352.php", "/p/412-1050-8701.php"]);
+const campusSoftwareUrl = "https://software.ntust.edu.tw/websoftware/login.aspx";
+
+export function openingInformationSystemLink(href: string): string {
+  const url = new URL(href);
+  if (url.hostname === "www.cc.ntust.edu.tw" && replacedPages.has(url.pathname)) return campusSoftwareUrl;
+
+  const movedHost = movedHosts.get(url.hostname);
+  if (!movedHost) return href;
+  url.hostname = movedHost;
+  return url.href;
+}
+
 function serviceBlock(document: DefaultTreeAdapterTypes.Document) {
   for (const element of elements(document)) {
     if (attr(element, "id") === "service") return element;
