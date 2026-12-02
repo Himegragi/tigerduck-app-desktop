@@ -16,7 +16,7 @@ const servers: Record<SyncService, { Icon: LucideIcon; name: (messages: Messages
   tigerSync: { Icon: Cloud, name: (messages) => messages.cloud_sync_title },
 };
 
-function stateText(messages: Messages, state: SyncServiceState) {
+export function syncStatusText(messages: Messages, state: SyncServiceState) {
   return { ok: messages.sync_status_ok, failed: messages.sync_status_failed, unknown: messages.bulletin_push_status_unknown }[state];
 }
 
@@ -32,12 +32,20 @@ function ageText(messages: Messages, locale: string, syncedAt: string | null | u
   return messages.sync_status_days_ago_short.replace(/%(?:1\$)?d/, number.format(Math.floor(hours / 24)));
 }
 
+export interface SyncStatusSource {
+  name: string;
+  Icon: LucideIcon;
+  state: SyncServiceState;
+  syncing: boolean;
+}
+
 interface SyncStatusDetailsProps {
   /** The popover's id, which the dot names as its target. */
   id: string;
   status: SyncStatus | undefined;
   /** The servers this page depends on, one row each, in this order. */
   services: readonly SyncService[];
+  source?: SyncStatusSource;
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
   syncing: boolean;
@@ -48,7 +56,7 @@ interface SyncStatusDetailsProps {
 }
 
 export function SyncStatusDetails({
-  id, status, services, lastSyncedAt, syncing, offline, tigerSyncEnabled, onOpenChange,
+  id, status, services, source, lastSyncedAt, syncing, offline, tigerSyncEnabled, onOpenChange,
 }: SyncStatusDetailsProps) {
   const { messages, locale } = useLocalization();
   const [open, setOpen] = useState(false);
@@ -100,6 +108,7 @@ export function SyncStatusDetails({
         </p>
       )}
       <dl>
+        {source && row("source", source.state, source.Icon, source.name, syncStatusText(messages, source.state))}
         {services.map((service) => {
           const { Icon, name } = servers[service];
           const serviceStatus = status?.services[service];
@@ -108,9 +117,10 @@ export function SyncStatusDetails({
           const minimal = service === "tigerSync" && tigerSyncEnabled === false && state === "ok";
           const attempt = service === "scoreSystem" && services.length > 1 ? serviceStatus?.lastAttemptAt : undefined;
           return row(service, state, Icon, name(messages),
-            minimal ? messages.sync_status_minimal : stateText(messages, state), attempt);
+            minimal ? messages.sync_status_minimal : syncStatusText(messages, state), attempt);
         })}
-        {row("last-updated", undefined, Clock, messages.sync_status_last_updated, ageText(messages, locale, lastSyncedAt, now))}
+        {(!source || lastSyncedAt) &&
+          row("last-updated", undefined, Clock, messages.sync_status_last_updated, ageText(messages, locale, lastSyncedAt, now))}
       </dl>
       {offline && <p className="sync-status-error">{messages.error_network_unavailable}</p>}
       {scoreError && scoreError !== "offline" && (

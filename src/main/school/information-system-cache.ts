@@ -15,18 +15,24 @@ export class SchoolInformationSystem {
 
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
+  async readCachedFetchedAt(session: SchoolSession, language: InformationSystemLanguage): Promise<string | undefined> {
+    const snapshot = await this.cacheFor(session.studentId, language).read().catch(() => undefined);
+    this.checkSession(session);
+    return snapshot?.lastUpdatedAt;
+  }
+
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
     const cache = this.cacheFor(session.studentId, language);
     const snapshot = await cache.read().catch(() => undefined);
     this.checkSession(session);
     if (!forceRefresh && !this.needsReload.has(cache) && snapshot &&
         Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime) {
-      return this.openingLinks(snapshot.data);
+      return { groups: this.openingLinks(snapshot.data), fetchedAt: snapshot.lastUpdatedAt };
     }
     try {
-      const groups = await this.fetchAndSave(session, language, cache);
+      const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
       this.needsReload.delete(cache);
-      return this.openingLinks(groups);
+      return { groups: this.openingLinks(data), fetchedAt: lastUpdatedAt };
     } catch (error) {
       this.checkSession(session);
       if (!(error instanceof SchoolPasswordRequired)) throw error;
@@ -58,7 +64,7 @@ export class SchoolInformationSystem {
       // The live directory is still usable if the snapshot could not be saved.
     });
     this.checkSession(session);
-    return groups;
+    return { data: groups, lastUpdatedAt };
   }
 
   private checkSession(session: SchoolSession) {
