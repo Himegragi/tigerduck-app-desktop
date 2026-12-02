@@ -1,4 +1,4 @@
-import { GraduationCap, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, GraduationCap, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
@@ -66,12 +66,15 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
           <ul>
             {links.map(({ name, url }, index) => (
               <li key={index}>
-                <span>{name}</span>
-                {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
-                  <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>
-                    <GraduationCap size={16} aria-hidden="true" />
-                  </span>
-                )}
+                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                  <span>{name}</span>
+                  {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
+                    <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>
+                      <GraduationCap size={16} aria-hidden="true" />
+                    </span>
+                  )}
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </button>
               </li>
             ))}
           </ul>
