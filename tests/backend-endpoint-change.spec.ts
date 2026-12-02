@@ -106,7 +106,11 @@ test("改成同一個後端的另一種寫法時直接儲存，不詢問也不�
 
 test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ desktop, page, backendHandler, schoolHandler }) => {
   await using other = await otherBackend();
-  schoolHandler.respond = fakeSchoolLogin();
+  const school = fakeSchoolLogin();
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return response.writeHead(503).end();
+    return school(request, response);
+  };
   backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signIn(page);
   const syncStatus = () => page.evaluate(async () => {
@@ -114,14 +118,22 @@ test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ deskt
     return { registered: device.registered, tigerSync: services.tigerSync.state };
   });
   await expect.poll(syncStatus).toEqual({ registered: true, tigerSync: "ok" });
+  await page.evaluate(() => window.tigerDuck.getScoreHistory());
+  const before = await page.evaluate(() => window.tigerDuck.getSyncStatus());
+  expect(before.services.scoreSystem).toMatchObject({ state: "failed", lastAttemptAt: expect.any(String) });
   const settings = await otherSettings(desktop, page);
 
   await changeEndpoint(settings, `${other.origin}/v4`);
   await expect(await loginScreen(page)).toBeVisible();
   const status = await page.evaluate(() => window.tigerDuck.getSyncStatus());
   expect(status.device.registered).toBe(false);
-  expect(Object.values(status.services).map(({ state, lastSyncedAt }) => ({ state, lastSyncedAt })))
-    .toEqual([{ state: "unknown" }, { state: "unknown" }, { state: "unknown" }]);
+  const cleared = { state: "unknown", syncing: false };
+  expect(status.services).toEqual({
+    moodle: cleared,
+    courseSelection: cleared,
+    scoreSystem: cleared,
+    tigerSync: cleared,
+  });
 });
 
 test("重設為預設值前先詢問，確認後登出並回到預設位址", async ({
