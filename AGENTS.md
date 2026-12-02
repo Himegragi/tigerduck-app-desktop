@@ -2,6 +2,8 @@
 
 Reviewers use [CODING_STANDARDS.md](CODING_STANDARDS.md) to assess UI copy and Mac parity.
 
+For focused ticket handoffs use `npm run test:handoff` as described in [Local PR verification](docs/agents/local-verification.md).
+
 Before running the local PR matrix or declaring a PR ready, follow [Local PR verification](docs/agents/local-verification.md).
 
 ## Agent skills

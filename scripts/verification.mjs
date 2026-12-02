@@ -27,8 +27,11 @@ function assertFullCheckout(dir) {
   }
 }
 
-function cleanHead() {
+export function cleanHead() {
   assertFullCheckout(".");
+  if (/^[-+U]/m.test(git("submodule", "status", "--recursive"))) {
+    throw new Error("Initialize submodules at their recorded commits.");
+  }
   const submodules = git("submodule", "foreach", "--quiet", "--recursive", `printf '%s\\0' "$displaypath"`);
   for (const dir of submodules.split("\0").filter(Boolean)) assertFullCheckout(dir);
   if (git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")) {
@@ -82,9 +85,6 @@ function verify() {
     if (!process.env.npm_execpath) throw new Error("Start verification using npm run verify:local -- <evidence-directory>.");
     record.sha = git("rev-parse", "HEAD");
     cleanHead();
-    if (/^[-+U]/m.test(git("submodule", "status", "--recursive"))) {
-      throw new Error("Initialize submodules at their recorded commits.");
-    }
     const report = path.resolve(directory, record.runId + "-suite.json");
     const env = verificationEnv(process.env, record.runId, report);
     if (Number(process.versions.node.split(".")[0]) < 24) throw new Error("Verification requires Node.js 24 or newer.");
