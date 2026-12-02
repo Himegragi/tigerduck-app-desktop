@@ -64,43 +64,52 @@ portalTest.describe("without a password vault", () => {
     },
   });
 
-  portalTest("an expired portal asks for the school password again and reloads the directory", async ({ desktop, page, schoolHandler }) => {
-    const school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
-    let expired = false;
-    let portalCredentialPosts = 0;
-    schoolHandler.respond = (request, response) => {
-      const origin = request.headers["x-tigerduck-test-school-origin"];
-      if (!expired && origin === "https://i.ntust.edu.tw" && request.url === "/student") {
-        return response.end(portalPage);
+  for (const { title, forced } of [
+    { title: "an expired portal asks for the school password again and reloads the directory", forced: false },
+    { title: "manual sign-in after a failed portal refresh replaces even a fresh cached directory", forced: true },
+  ]) {
+    portalTest(title, async ({ desktop, page, schoolHandler }) => {
+      const school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
+      let expired = false;
+      let portalCredentialPosts = 0;
+      schoolHandler.respond = (request, response) => {
+        const origin = request.headers["x-tigerduck-test-school-origin"];
+        if (!expired && origin === "https://i.ntust.edu.tw" && request.url === "/student") {
+          return response.end(portalPage);
+        }
+        if (request.method === "POST" && request.headers.cookie?.includes("portal-antiforgery=yes")) {
+          portalCredentialPosts += 1;
+        }
+        return school(request, response);
+      };
+
+      await openSchoolSystem(page);
+      const cachedRecord = page.getByRole("button", { name: "學籍資料", exact: true });
+      await expect(cachedRecord).toBeVisible();
+
+      expired = true;
+      if (forced) {
+        await page.keyboard.press("Control+r");
+      } else {
+        await advanceMainClock(desktop, 25);
+        await reopenChineseDirectory(page);
       }
-      if (request.method === "POST" && request.headers.cookie?.includes("portal-antiforgery=yes")) {
-        portalCredentialPosts += 1;
-      }
-      return school(request, response);
-    };
+      const prompt = page.getByRole("main").getByRole("alert").filter({ hasText: "登入階段已過期" });
+      await expect(prompt).toBeVisible();
+      await expect(cachedRecord).toBeVisible();
+      expect(portalCredentialPosts).toBe(0);
 
-    await openSchoolSystem(page);
-    const cachedRecord = page.getByRole("button", { name: "學籍資料", exact: true });
-    await expect(cachedRecord).toBeVisible();
+      await prompt.getByRole("button", { name: "重新登入", exact: true }).click();
+      const login = await loginScreen(page);
+      await expect(login.getByLabel("學號", { exact: true })).toHaveValue(fakeStudentId);
+      await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
+      await expect(await signInToSchool(page)).toHaveCount(0);
 
-    expired = true;
-    await advanceMainClock(desktop, 25);
-    await reopenChineseDirectory(page);
-    const prompt = page.getByRole("main").getByRole("alert").filter({ hasText: "登入階段已過期" });
-    await expect(prompt).toBeVisible();
-    await expect(cachedRecord).toBeVisible();
-    expect(portalCredentialPosts).toBe(0);
-
-    await prompt.getByRole("button", { name: "重新登入", exact: true }).click();
-    const login = await loginScreen(page);
-    await expect(login.getByLabel("學號", { exact: true })).toHaveValue(fakeStudentId);
-    await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
-    await expect(await signInToSchool(page)).toHaveCount(0);
-
-    await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
-    await expect(prompt).toHaveCount(0);
-    expect(portalCredentialPosts).toBe(1);
-  });
+      await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+      await expect(prompt).toHaveCount(0);
+      expect(portalCredentialPosts).toBe(1);
+    });
+  }
 
   portalTest("an unreadable portal page still shows the load failure", async ({ page, schoolHandler }) => {
     const school = fakeSchoolLogin({ portalPage });
