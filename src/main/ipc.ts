@@ -458,6 +458,10 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid score history request");
     return scoreHistory.refresh();
   });
+  windows.handle(IPC_CHANNELS.refreshScoreHistory, (args) => {
+    if (args.length !== 0) throw new Error("Invalid score history refresh request");
+    return scoreHistory.refresh();
+  });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language] = args;
     const session = school.getSession();

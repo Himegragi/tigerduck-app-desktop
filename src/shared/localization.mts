@@ -329,6 +329,7 @@ export const translationKeys = [
   "desktop_score_grade_column",
   "desktop_score_ranking_scope_help",
   "desktop_score_ranking_scope_label",
+  "desktop_score_refresh_help",
   "desktop_score_term_value",
   "desktop_score_cached_value",
   "desktop_score_title",

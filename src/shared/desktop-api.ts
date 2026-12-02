@@ -65,6 +65,7 @@ export const IPC_CHANNELS = {
   getSchoolStudentId: "school:get-student-id",
   getCachedScoreHistory: "school:get-cached-score-history",
   getScoreHistory: "school:get-score-history",
+  refreshScoreHistory: "school:refresh-score-history",
   getInformationSystem: "school:get-information-system",
   openInformationSystemLink: "school:open-information-system-link",
   schoolAccountChanged: "school:account-changed",
@@ -205,6 +206,7 @@ export interface DesktopApi {
   getSchoolStudentId(): Promise<string | null>;
   getCachedScoreHistory(): Promise<ScoreHistorySnapshot | undefined>;
   getScoreHistory(): Promise<ScoreHistoryResult>;
+  refreshScoreHistory(): Promise<ScoreHistoryResult>;
   getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemResult>;
   openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */

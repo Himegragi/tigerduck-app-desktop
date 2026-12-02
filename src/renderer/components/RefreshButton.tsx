@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useMessages } from "../localization";
 import "./refresh-button.css";
@@ -7,7 +7,12 @@ import "./refresh-button.css";
  * The toolbar's Refresh button, next to the status dot as on the Mac app. Like the Mac button's ⌘R,
  * Ctrl+R presses it while it is on screen and enabled.
  */
-export function RefreshButton({ disabled, onRefresh }: { disabled: boolean; onRefresh: () => void }) {
+export function RefreshButton({ disabled, refreshing, help, onRefresh }: {
+  disabled?: boolean;
+  refreshing?: boolean;
+  help?: string;
+  onRefresh: () => void;
+}) {
   const messages = useMessages();
   const button = useRef<HTMLButtonElement>(null);
   const latest = useRef(onRefresh);
@@ -32,11 +37,12 @@ export function RefreshButton({ disabled, onRefresh }: { disabled: boolean; onRe
       type="button"
       className="refresh-button"
       aria-label={messages.desktop_action_refresh}
-      title={messages.desktop_action_refresh}
-      disabled={disabled}
+      title={help ?? messages.desktop_action_refresh}
+      aria-busy={refreshing || undefined}
+      disabled={disabled || refreshing}
       onClick={onRefresh}
     >
-      <RefreshCw size={16} aria-hidden="true" />
+      {refreshing ? <LoaderCircle size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
     </button>
   );
 }
