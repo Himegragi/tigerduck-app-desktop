@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -474,6 +474,10 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
+async function setMainClock(desktop: ElectronApplication, time: number) {
+  await desktop.evaluate((_electron, now) => { Date.now = () => now; }, time);
+}
+
 async function reopenScores(main: Locator) {
   await main.getByRole("button", { name: "返回", exact: true }).click();
   await main.getByRole("region", { name: "學業", exact: true })
@@ -577,7 +581,9 @@ test("shows saved scores after relaunch while the school sends updated scores", 
   try {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await page.clock.setFixedTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const later = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      await setMainClock(desktop, later);
+      await page.clock.setFixedTime(later);
       const main = await visitScores(page);
       const header = main.getByRole("heading", { level: 1 }).locator("..");
       try {
@@ -599,7 +605,7 @@ test("shows saved scores after relaunch while the school sends updated scores", 
 });
 
 test("keeps saved scores and their update time when the school is offline or returns an error", async ({
-  page, backendHandler, schoolHandler,
+  page, desktop, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const valid = schoolWithGradeRows(["A+"]);
@@ -607,7 +613,9 @@ test("keeps saved scores and their update time when the school is offline or ret
   const main = await openScores(page);
   const grade = main.getByRole("cell", { name: "A+", exact: true });
   await expect(grade).toBeVisible();
-  await page.clock.setFixedTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  const later = Date.now() + 2 * 24 * 60 * 60 * 1000;
+  await setMainClock(desktop, later);
+  await page.clock.setFixedTime(later);
   const timestamp = main.getByText("已快取於 前天", { exact: true });
 
   schoolHandler.respond = (request, response) => {
@@ -628,6 +636,31 @@ test("keeps saved scores and their update time when the school is offline or ret
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
 });
+
+test("shows an offline error with fresh saved scores without querying the school", async ({
+  page, desktop, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithGradeRows(["A+"]);
+  let scoreRequests = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === scoreOrigin) scoreRequests += 1;
+    return school(request, response);
+  };
+
+  const main = await openScores(page);
+  const grade = main.getByRole("cell", { name: "A+", exact: true });
+  await expect(grade).toBeVisible();
+  const initialRequests = scoreRequests;
+  expect(initialRequests).toBeGreaterThan(0);
+
+  await desktop.evaluate(({ net }) => { net.isOnline = () => false; });
+  await reopenScores(main);
+  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+  await expect(grade).toBeVisible();
+  expect(scoreRequests).toBe(initialRequests);
+});
+
 
 test("ignores the score snapshot of another student on the same computer", async ({
   desktopOptions, backendHandler, schoolHandler,
@@ -729,10 +762,11 @@ test("changing student deletes the saved score history and hides the previous sc
       if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
       response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
     };
-    await reopenScores(main);
-    await expect(main.getByText("登入已失效，請重新登入。", { exact: true })).toBeVisible();
+    await main.getByRole("button", { name: "重新整理", exact: true }).click();
+    const signInAgain = main.getByRole("alert").getByRole("button", { name: "重新登入", exact: true });
+    await expect(signInAgain).toBeVisible();
     await expect(previousGrade).toBeVisible();
-    await main.getByRole("button", { name: "登入", exact: true }).click();
+    await signInAgain.click();
 
     // Keep the next transcript unavailable so a fresh response cannot overwrite a leftover snapshot.
     schoolHandler.respond = (request, response) => {
@@ -791,7 +825,7 @@ test("asks for school sign-in again and keeps cached scores when the password ca
       }
       return updated(request, response);
     };
-    await reopenScores(main);
+    await main.getByRole("button", { name: "重新整理", exact: true }).click();
 
     const prompt = main.getByRole("alert").filter({ hasText: "登入階段已過期" });
     const signInAgain = prompt.getByRole("button", { name: "重新登入", exact: true });
@@ -1046,7 +1080,7 @@ for (const restart of [false, true]) {
       expect(initialRequests).toBeGreaterThan(0);
       reopenedAt = Date.now() + 23 * 60 * 60 * 1000;
       if (!restart) {
-        await page.clock.setFixedTime(reopenedAt);
+        await setMainClock(desktop, reopenedAt);
         await reopenScores(main);
         await expect(grade(main)).toBeVisible();
         // Let any background request reach the fake school before checking its count.
@@ -1058,7 +1092,7 @@ for (const restart of [false, true]) {
     if (restart) {
       await withDesktop(async (desktop) => {
         const page = await desktop.firstWindow();
-        await page.clock.setFixedTime(reopenedAt);
+        await setMainClock(desktop, reopenedAt);
         const main = await visitScores(page);
         await expect(grade(main)).toBeVisible();
         await delay(750);

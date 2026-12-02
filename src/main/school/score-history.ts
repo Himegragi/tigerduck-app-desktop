@@ -44,7 +44,10 @@ export function isSavedScoreHistory(value: unknown): value is SavedScoreHistory 
     (value.rankings === undefined || (Array.isArray(value.rankings) && value.rankings.every(isSavedRanking)));
 }
 
+const freshnessLifetime = 24 * 60 * 60 * 1_000;
+
 export class SchoolScoreHistory {
+  private expiredSession?: SchoolSession;
   private pending?: { session: SchoolSession; result: Promise<ScoreHistoryResult> };
 
   constructor(private readonly school: SchoolLogin, private readonly cache: LocalCache<SavedScoreHistory>) {}
@@ -59,6 +62,24 @@ export class SchoolScoreHistory {
       courses: semester.courses.map(course => ({ ...course, credits: course.credits === "Infinity" ? Infinity : course.credits })),
     }));
     return { semesters, rankings: snapshot.data.rankings, lastUpdatedAt: snapshot.lastUpdatedAt };
+  }
+
+  clear() {
+    this.expiredSession = undefined;
+  }
+
+  async read(): Promise<ScoreHistoryResult> {
+    const session = this.school.getSession();
+    if (!session) return { error: "session-expired" };
+    if (!net.isOnline()) return { error: "offline" };
+    const cached = await this.readCached();
+    if (session !== this.school.getSession()) return { error: "session-expired" };
+    if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < freshnessLifetime) {
+      if (this.expiredSession === session) return { error: "session-expired" };
+      // A new sign-in after a score session expired must recover even with a fresh snapshot.
+      if (!this.expiredSession) return cached;
+    }
+    return this.refresh();
   }
 
   async refresh(): Promise<ScoreHistoryResult> {
@@ -93,9 +114,14 @@ export class SchoolScoreHistory {
         // A failed disk write leaves the previous snapshot and the live scores usable.
       });
       if (session !== this.school.getSession()) return { error: "session-expired" };
+      this.expiredSession = undefined;
       return { ...data, lastUpdatedAt };
     } catch (error) {
-      if (session !== this.school.getSession() || error instanceof SchoolSessionExpired) return { error: "session-expired" };
+      if (session !== this.school.getSession()) return { error: "session-expired" };
+      if (error instanceof SchoolSessionExpired) {
+        this.expiredSession = session;
+        return { error: "session-expired" };
+      }
       if (error instanceof SchoolRequestError && error.kind === "unreachable") return { error: "offline" };
       return { error: "failed" };
     }

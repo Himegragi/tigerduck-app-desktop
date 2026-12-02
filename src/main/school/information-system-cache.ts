@@ -15,8 +15,7 @@ export class SchoolInformationSystem {
 
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemGroup[]> {
     const cache = this.cacheFor(session.studentId, language);
-    if (forceRefresh) return this.fetchAndSave(session, language, cache);
-    const snapshot = await cache.read().catch(() => undefined);
+    const snapshot = forceRefresh ? undefined : await cache.read().catch(() => undefined);
     this.checkSession(session);
     const groups = snapshot && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime
       ? snapshot.data

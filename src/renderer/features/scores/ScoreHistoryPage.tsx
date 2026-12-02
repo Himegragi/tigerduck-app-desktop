@@ -9,8 +9,6 @@ import { useLocalization } from "../../localization";
 import { GpaTrendCard, publishedGpaPoints } from "./GpaTrendCard";
 import "./score-history.css";
 
-const scoreFreshnessLifetime = 24 * 60 * 60 * 1000;
-
 const relativeUnits = [
   ["year", 365 * 86400], ["month", 30 * 86400], ["week", 7 * 86400], ["day", 86400],
   ["hour", 3600], ["minute", 60], ["second", 1],
@@ -52,10 +50,6 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
         const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
         if (!active) return;
         setSnapshot(cached);
-        if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < scoreFreshnessLifetime) {
-          setRequest(null);
-          return;
-        }
       }
       const result = await (request === "refresh"
         ? window.tigerDuck.refreshScoreHistory()

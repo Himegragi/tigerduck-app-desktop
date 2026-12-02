@@ -42,7 +42,7 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
-import { informationSystemLinkUrl } from "./school/information-system";
+import { informationSystemLinkUrl, openingInformationSystemLink } from "./school/information-system";
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
@@ -172,6 +172,7 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    scoreHistory.clear();
     tigerSync.clear();
     syncStatus.reset();
     assignments.clear(school.getSession());
@@ -456,7 +457,7 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.getScoreHistory, (args) => {
     if (args.length !== 0) throw new Error("Invalid score history request");
-    return scoreHistory.refresh();
+    return scoreHistory.read();
   });
   windows.handle(IPC_CHANNELS.refreshScoreHistory, (args) => {
     if (args.length !== 0) throw new Error("Invalid score history refresh request");
@@ -477,8 +478,10 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
     const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
-    if (!url || !informationSystemLinkOpens(url)) throw new Error("Invalid school service URL");
-    return shell.openExternal(url.href);
+    if (!url) throw new Error("Invalid school service URL");
+    const target = new URL(openingInformationSystemLink(url.href));
+    if (!informationSystemLinkOpens(target)) throw new Error("Invalid school service URL");
+    return shell.openExternal(target.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

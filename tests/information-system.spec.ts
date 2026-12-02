@@ -97,6 +97,49 @@ portalTest("Ctrl+R refreshes the school directory even with a fresh cached list"
   await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
 });
 
+portalTest("Ctrl+R refreshes only the visible academic page", async ({ page, schoolHandler }) => {
+  const transcriptPath = "/StuScoreQueryServ/StuScoreQuery/DisplayAll";
+  const portal = "https://i.ntust.edu.tw";
+  const school = fakeSchoolLogin({ portalPage });
+  let scoreReads = 0;
+  let portalReads = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === transcriptPath) {
+      scoreReads += 1;
+      return response.end(`<div class="box"><div class="box-header"><h2>歷年學業成績列表</h2></div>
+        <table><tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
+          <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr>
+          <tr><td>1</td><td>1142</td><td>CS101</td><td>Course</td><td>3</td><td>${scoreReads === 1 ? "A" : "B"}</td>
+            <td></td><td></td><td>否</td></tr></table></div>`);
+    }
+    if (request.headers["x-tigerduck-test-school-origin"] === portal && request.headers.cookie === "portal-session=yes" &&
+        request.url === "/student") {
+      portalReads += 1;
+      return response.end(portalPage.replace("學籍資料", portalReads === 1 ? "學籍資料" : "學籍資料更新"));
+    }
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+  const initialPortalReads = portalReads;
+  await page.getByRole("main").getByRole("button", { name: "返回", exact: true }).click();
+  await page.getByRole("region", { name: "學業" }).getByRole("button", { name: "歷年成績", exact: true }).click();
+  await expect(page.getByRole("cell", { name: "A", exact: true })).toBeVisible();
+  await page.keyboard.press("Control+r");
+  await expect(page.getByRole("cell", { name: "B", exact: true })).toBeVisible();
+  expect(portalReads).toBe(initialPortalReads);
+  expect(scoreReads).toBe(2);
+
+  await reopenChineseDirectory(page);
+  await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+  await page.keyboard.press("Control+r");
+  await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+  expect(portalReads).toBe(initialPortalReads + 1);
+  expect(scoreReads).toBe(2);
+});
+
+
 portalTest("the school directory Refresh button is disabled and shows progress until the portal responds", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   const release = Promise.withResolvers<void>();
@@ -323,6 +366,50 @@ portalTest("the school directory disables only the Mac app's graduates' leaving 
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices")))
     .toEqual(openable.map(([, url]) => url));
 });
+
+portalTest("checks final service URLs after rewriting a forced directory refresh", async ({ desktop, page, schoolHandler }) => {
+  const original = "https://ae.ntust.edu.tw/SAGraduatesServ/guide";
+  const moved = "https://ae.cge.ntust.edu.tw/SAGraduatesServ/guide";
+  const blocked = "https://stuinfosys.ntust.edu.tw/SAGraduatesServ/form";
+  const school = fakeSchoolLogin({ portalPage });
+  let refresh = false;
+  schoolHandler.respond = (request, response) => {
+    if (refresh && request.url === "/student" && request.headers.cookie === "portal-session=yes") {
+      return response.end(`<div id="service"><div id="service-2">
+        <a href="${original}">Moved guide</a>
+        <a href="${blocked}">Leaving form</a>
+        <a href="https://www.cc.ntust.edu.tw/p/412-1050-8352.php">Campus software</a>
+      </div></div>`);
+    }
+    return school(request, response);
+  };
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async url => { opened.push(url); };
+  });
+
+  await openSchoolSystem(page);
+  await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
+  refresh = true;
+  await page.keyboard.press("Control+r");
+
+  const guide = page.getByRole("button", { name: "Moved guide", exact: true });
+  await expect(guide).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Leaving form", exact: true })).toBeDisabled();
+  // The campus badge uses the URL the renderer received, before the IPC opening handler runs.
+  await expect(page.getByRole("button", { name: /Campus software/ }).getByRole("img")).toBeVisible();
+  await guide.click();
+  await expect(page.evaluate(url => window.tigerDuck.openInformationSystemLink(url), blocked))
+    .rejects.toThrow("Invalid school service URL");
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices")))
+    .toEqual([moved]);
+
+  // A direct API call using the old URL follows the same rewrite and guard.
+  await page.evaluate(url => window.tigerDuck.openInformationSystemLink(url), original);
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices"))).toEqual([moved, moved]);
+});
+
 
 portalTest("More displays the school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
