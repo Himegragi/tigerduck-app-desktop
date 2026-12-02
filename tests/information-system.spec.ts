@@ -71,6 +71,36 @@ portalTest("More displays a read-only school directory in Mac category order aft
   expect(await page.evaluate(() => "openInformationSystemLink" in window.tigerDuck)).toBe(false);
 });
 
+portalTest.describe("English interface", () => {
+  portalTest.use({ systemLanguages: ["en-US"] });
+
+  portalTest("opens the student portal in the current interface language", async ({ desktop, page, schoolHandler }) => {
+    const englishPortalPage = `<div id="service">
+      <div id="service-1"><a href="https://courseselection.ntust.edu.tw/">Course Selection System</a></div>
+    </div>`;
+    schoolHandler.respond = fakeSchoolLogin({ portalPage, englishPortalPage });
+
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const sidebar = page.getByRole("navigation");
+    await sidebar.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Information System", exact: true }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "Course Selection System" })).toBeVisible();
+    await expect(page.getByText("選課系統", { exact: true })).toHaveCount(0);
+
+    const opened = desktop.waitForEvent("window");
+    await page.keyboard.press("Control+Comma");
+    const settings = await opened;
+    await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
+    await settings.close();
+
+    await page.getByRole("main").getByRole("button", { name: "返回", exact: true }).click();
+    await page.getByRole("button", { name: "校務系統", exact: true }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "選課系統" })).toBeVisible();
+    await expect(page.getByText("Course Selection System", { exact: true })).toHaveCount(0);
+  });
+});
+
 portalTest("an expired student page without the service block signs in again", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   let firstRead = true;
