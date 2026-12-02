@@ -1,10 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -98,6 +100,48 @@ test("shows each semester statistic only when the school supplies a valid value"
   await expect(rankOnly.getByText("#4", { exact: true })).toBeVisible();
   await expect(main.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 0.00", "#4"]);
   await expect(main.getByRole("table", { name: "113 學年度 · 第 2 學期" })).toBeVisible();
+});
+
+test("switches every score card between semester and cumulative rankings and resets on reopen", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const courseRows = ["1142", "1141"].map((term, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        ${rankingColumns}
+        <tr><td>1142</td><td>2</td><td>5</td><td>4.1</td><td>3</td><td>7</td><td>3.98</td></tr>
+        <tr><td>1141</td><td>6</td><td>8</td><td>3.85</td><td>—</td><td>10</td><td>3.92</td></tr>
+      </table>
+    </div>
+    ${courseHeaderOnly.replace("</table>", `${courseRows}</table>`)}`);
+
+  const main = await openScores(page);
+  const scope = main.locator(":scope > header").getByRole("radiogroup", { name: "排名範圍" });
+  const semester = scope.getByRole("radio", { name: "學期", exact: true });
+  const cumulative = scope.getByRole("radio", { name: "累積", exact: true });
+  const stats = main.getByText(/^(?:#|GPA )/);
+  const semesterStats = ["GPA 4.10", "#2", "GPA 3.85", "#6"];
+
+  await expect(scope).toBeVisible();
+  await expect(scope).toHaveAccessibleDescription("在學期排名與累計排名之間切換");
+  await expect(semester).toBeChecked();
+  await expect(stats).toHaveText(semesterStats);
+
+  await cumulative.click();
+  await expect(cumulative).toBeChecked();
+  await expect(stats).toHaveText(["GPA 3.98", "#3", "GPA 3.92"]);
+  await semester.click();
+  await expect(stats).toHaveText(semesterStats);
+
+  await cumulative.click();
+  await reopenScores(main);
+  await expect(semester).toBeChecked();
+  await expect(stats).toHaveText(semesterStats);
 });
 
 for (const { language, more, academic, scores, title } of [
@@ -322,6 +366,221 @@ function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
 
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
+}
+
+test("shows saved scores after relaunch while the school sends updated scores", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithCreditRows([["1", "CS101", "1".repeat(620)]]);
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async (desktop) => {
+    const main = await openScores(await desktop.firstWindow());
+    await expect(main.getByRole("cell", { name: "∞", exact: true })).toBeVisible();
+  }, testInfo, options);
+
+  const updated = schoolWithGradeRows(["B+"]);
+  const release = Promise.withResolvers<void>();
+  let requested = false;
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      requested = true;
+      await release.promise;
+    }
+    updated(request, response);
+  };
+
+  try {
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.clock.setFixedTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const main = await visitScores(page);
+      const header = main.getByRole("heading", { level: 1 }).locator("..");
+      try {
+        await expect.poll(() => requested).toBe(true);
+        await expect(main.getByRole("cell", { name: "∞", exact: true })).toBeVisible();
+        await expect(main.getByRole("progressbar")).toHaveCount(0);
+        await expect(header.getByText("已快取於 上週", { exact: true })).toBeVisible();
+        await page.clock.setFixedTime(Date.now());
+      } finally {
+        release.resolve();
+      }
+      await expect(main.getByRole("cell", { name: "B+", exact: true })).toBeVisible();
+      await expect(main.getByRole("cell", { name: "∞", exact: true })).toHaveCount(0);
+      await expect(header.getByText("已快取於 現在", { exact: true })).toBeVisible();
+    }, testInfo, options);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("keeps saved scores and their update time when the school is offline or returns an error", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const valid = schoolWithGradeRows(["A+"]);
+  schoolHandler.respond = valid;
+  const main = await openScores(page);
+  const grade = main.getByRole("cell", { name: "A+", exact: true });
+  await expect(grade).toBeVisible();
+  await page.clock.setFixedTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  const timestamp = main.getByText("已快取於 前天", { exact: true });
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    response.destroy();
+  };
+  await reopenScores(main);
+  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+  await expect(grade).toBeVisible();
+  await expect(timestamp).toBeVisible();
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    response.writeHead(503).end();
+  };
+  await reopenScores(main);
+  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(grade).toBeVisible();
+  await expect(timestamp).toBeVisible();
+});
+
+test("ignores the score snapshot of another student on the same computer", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+  await withDesktop(async (desktop) => {
+    const main = await openScores(await desktop.firstWindow());
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  }, testInfo, desktopOptions);
+
+  const relativePath = "feature-cache/personal/scores/history.json";
+  const original = await readFile(desktopProfilePath(testInfo, relativePath));
+  const profileName = "other-user";
+  const studentId = "OTHER-STUDENT";
+  const school = fakeSchoolLogin({ studentIds: [fakeStudentId, studentId] });
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(503).end();
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+    // Simulate a leftover snapshot with the original student's data and ownership intact.
+    const leftover = join(dirname(desktopProfilePath(testInfo)), profileName, relativePath);
+    await mkdir(dirname(leftover), { recursive: true });
+    await writeFile(leftover, original);
+    const main = await visitScores(page);
+    await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+    await expect(main.getByRole("table")).toHaveCount(0);
+    await expect(main.getByText(/^已快取於 /)).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, profileName });
+});
+
+test("score history requires school sign-in and opens the transcript after signing in", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithGradeRows(["A+"]);
+  let schoolRequests = 0;
+  schoolHandler.respond = (request, response) => {
+    schoolRequests += 1;
+    return school(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await skipStartupLogin(page);
+    const main = await visitScores(page);
+
+    await expect(main.getByRole("heading", { name: "尚未登入", exact: true })).toBeVisible();
+    await expect(main.getByText("尚未登入，無法查看歷年成績", { exact: true })).toBeVisible();
+    await expect(main.getByRole("table")).toHaveCount(0);
+    await main.getByRole("button", { name: "登入", exact: true }).click();
+    await expect(await loginScreen(page)).toBeVisible();
+    expect(schoolRequests).toBe(0);
+
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+    await expect(semester.getByRole("row", { name: /Course 1.*A\+/ })).toBeVisible();
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+const scoreOrigin = "https://stuinfosys.ntust.edu.tw";
+const ssoOrigin = "https://ssoam2.ntust.edu.tw";
+const scoreLogin = "/account/login?service=score";
+
+for (const { name, location, keepsExpiring } of [
+  { name: "an inline SSO form with mixed-case fields silently renews the score session" },
+  { name: "an SSO redirect silently renews the score session", location: ssoOrigin + scoreLogin },
+  { name: "a redirect to another host silently renews the score session", location: "https://ssoam.ntust.edu.tw/" },
+  { name: "a second expired response asks the student to sign in again", location: ssoOrigin + scoreLogin, keepsExpiring: true },
+]) {
+  test(name, async ({ desktopOptions, backendHandler, schoolHandler }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const scores = schoolWithGradeRows(["A+"]);
+    const scoreRoot = "/StuScoreQueryServ/";
+    const callback = scoreRoot + "SamlCallback";
+    let reads = 0;
+    let logins = 0;
+    schoolHandler.respond = async (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      const cookies = (request.headers.cookie ?? "").split("; ");
+      if (origin === scoreOrigin && request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
+        reads += 1;
+        if (!keepsExpiring && cookies.includes("score-session=fresh")) return scores(request, response);
+        response.setHeader("Set-Cookie", "score-session=expired; Path=/; Secure; HttpOnly");
+        if (location) return response.writeHead(302, { location }).end();
+        return response.writeHead(200, { "Content-Type": "text/html" })
+          .end('<form action="/account/login"><input name="username"><input name="PASSWORD" type="password"></form>');
+      }
+      if (origin === scoreOrigin && request.url === scoreRoot) {
+        // The score server cannot start a new SSO flow while its expired cookie is present.
+        if (cookies.includes("score-session=expired")) return response.writeHead(409).end();
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === ssoOrigin && request.url === scoreLogin) {
+        if (request.method === "GET") {
+          return response.end(`<form id="loginForm" action="${scoreLogin}">
+            <input name="__RequestVerificationToken" value="score-token">
+            <input name="Username"><input name="Password" type="password">
+          </form>`);
+        }
+        logins += 1;
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("__RequestVerificationToken") !== "score-token" ||
+            fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+          return response.writeHead(400).end();
+        }
+        return response.end(`<form method="post" action="${scoreOrigin + callback}">
+          <input name="SAMLResponse" value="score-assertion">
+        </form>`);
+      }
+      if (origin === scoreOrigin && request.url === callback && request.method === "POST") {
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("SAMLResponse") !== "score-assertion") return response.writeHead(400).end();
+        return response.writeHead(200, { "Set-Cookie": "score-session=fresh; Path=/; Secure; HttpOnly" }).end("Score home");
+      }
+      return scores(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const main = await openScores(await desktop.firstWindow());
+      if (keepsExpiring) {
+        await expect(main.getByText("登入已失效，請重新登入。", { exact: true })).toBeVisible();
+        await expect(main.getByRole("button", { name: "登入", exact: true })).toBeVisible();
+        // Observe the request count beyond the old score page's retry intervals.
+        await delay(5200);
+      } else {
+        await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+        await expect(main.getByRole("alert")).toHaveCount(0);
+        await expect(main.getByRole("button", { name: "登入", exact: true })).toHaveCount(0);
+      }
+      expect({ reads, logins }).toEqual({ reads: 2, logins: 1 });
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
 }
 
 test("a malformed score response shows an error without polling and recovers on reopening", async ({

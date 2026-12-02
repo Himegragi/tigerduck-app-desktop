@@ -37,7 +37,7 @@ test("several device settings changed in one launch all come back after a relaun
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
     testKeystore: "available" as const,
   };
-  const reordered = ["Class table", "Home", "Calendar", "Announcements", "More", "Settings"];
+  const reordered = ["Class table", "Home", "Calendar", "Scores", "Announcements", "More", "Settings"];
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();

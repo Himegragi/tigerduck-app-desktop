@@ -43,7 +43,42 @@ async function openSchoolSystem(page: Page) {
   await feature.click();
 }
 
-portalTest("More displays a read-only school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
+portalTest("opening a school service hands only its URL to the default browser", async ({ desktop, page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  let serviceRequests = 0;
+  let credentialPosts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/student/record")) serviceRequests += 1;
+    if (request.method === "POST" && request.headers["x-tigerduck-test-school-origin"] === "https://ssoam2.ntust.edu.tw") {
+      credentialPosts += 1;
+    }
+    return school(request, response);
+  };
+  await desktop.evaluate(({ shell }) => {
+    const opened: Parameters<typeof shell.openExternal>[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async (...args) => { opened.push(args); };
+  });
+
+  await openSchoolSystem(page);
+  const record = page.getByRole("region", { name: "個人資訊" }).getByText("學籍資料", { exact: true });
+  await expect(record).toBeVisible();
+  const directoryUrl = page.url();
+  const windows = desktop.windows().length;
+  const postsBeforeClick = credentialPosts;
+
+  await record.click();
+
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices")))
+    .toEqual([["https://i.ntust.edu.tw/student/record"]]);
+  await expect(record).toBeVisible();
+  expect(page.url()).toBe(directoryUrl);
+  expect(desktop.windows()).toHaveLength(windows);
+  expect(serviceRequests).toBe(0);
+  expect(credentialPosts).toBe(postsBeforeClick);
+});
+
+portalTest("More displays the school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
 
   await openSchoolSystem(page);
@@ -56,8 +91,7 @@ portalTest("More displays a read-only school directory in Mac category order aft
     ["助學資訊", "獎助學金"], ["活動資訊", "交換生選課"], ["校園資訊", "授權軟體"],
   ]) {
     const section = page.getByRole("region", { name: category });
-    await expect(section.getByRole("listitem").filter({ hasText: name })).toBeVisible();
-    await expect(section.getByRole("button")).toHaveCount(0);
+    await expect(section.getByRole("listitem").getByRole("button", { name, exact: true })).toBeVisible();
     await expect(section.getByRole("link")).toHaveCount(0);
     await expect(section.getByRole("img")).toHaveCount(0);
   }
@@ -69,7 +103,6 @@ portalTest("More displays a read-only school directory in Mac category order aft
     { name: "交換生選課", url: "https://ae.ntust.edu.tw/exchange" },
     { name: "授權軟體", url: "https://www.cc.ntust.edu.tw/p/412-1050-8352.php" },
   ]));
-  expect(await page.evaluate(() => "openInformationSystemLink" in window.tigerDuck)).toBe(false);
 });
 
 portalTest.describe("English interface", () => {
