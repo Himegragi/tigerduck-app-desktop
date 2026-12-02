@@ -173,6 +173,7 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();
     syncStatus.reset();

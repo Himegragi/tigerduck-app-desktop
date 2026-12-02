@@ -21,8 +21,10 @@ export interface InformationSystemSnapshot {
   fetchedAt: string;
 }
 
-export interface CachedInformationSystem extends InformationSystemSnapshot {
+export interface CachedInformationSystem {
+  snapshot?: InformationSystemSnapshot;
   fresh: boolean;
+  error?: "invalid-response";
 }
 
 export type InformationSystemResult = InformationSystemSnapshot

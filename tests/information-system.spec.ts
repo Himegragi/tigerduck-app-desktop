@@ -1171,6 +1171,45 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });
 
+for (const recovery of ["Retry", "Refresh", "24 hours", "a new sign-in"] as const) {
+  portalTest(`an unreadable portal stays failed on reopen and can recover after ${recovery}`, async ({ desktop, page, schoolHandler }) => {
+    let studentReads = 0;
+    let school = fakeSchoolLogin({ portalPage: '<div id="service"></div>' });
+    schoolHandler.respond = (request, response) => {
+      if (request.url === "/student") studentReads += 1;
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const failure = page.getByRole("alert").filter({ hasText: "伺服器回應無效" });
+    await expect(failure).toBeVisible();
+    const failedReads = studentReads;
+    expect(failedReads).toBeGreaterThan(0);
+    await advanceMainClock(desktop, 23);
+
+    await reopenChineseDirectory(page);
+    await expect(failure).toBeVisible();
+    await expect(page.getByRole("button", { name: "同步狀態", exact: true })).toHaveAccessibleDescription("失敗");
+    expect(studentReads).toBe(failedReads);
+
+    school = fakeSchoolLogin({ portalPage });
+    if (recovery === "Retry") {
+      await page.getByRole("button", { name: "重試", exact: true }).click();
+    } else if (recovery === "Refresh") {
+      await page.getByRole("button", { name: "重新整理", exact: true }).click();
+    } else if (recovery === "24 hours") {
+      await advanceMainClock(desktop, 25);
+      await reopenChineseDirectory(page);
+    } else {
+      await signOutInSettings(desktop, page);
+      await expect(await loginScreen(page)).toBeVisible();
+      await openSchoolSystem(page);
+    }
+    await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+    expect(studentReads).toBeGreaterThan(failedReads);
+  });
+}
+
 portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   await desktop.evaluate(({ shell }) => {

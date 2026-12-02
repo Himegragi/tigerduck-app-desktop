@@ -58,9 +58,10 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
       if (attempt === 0) {
         const cached = await window.tigerDuck.getCachedInformationSystem(language).catch(() => undefined);
         if (!current) return;
-        setGroups(cached?.groups);
-        setFetchedAt(cached?.fetchedAt);
-        if (cached?.fresh) {
+        setGroups(cached?.snapshot?.groups);
+        setFetchedAt(cached?.snapshot?.fetchedAt);
+        if (cached?.error) setFailure({ error: cached.error });
+        if (cached?.fresh || cached?.error) {
           setPending(false);
           return;
         }
