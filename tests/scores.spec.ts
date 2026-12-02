@@ -1,9 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
@@ -322,6 +323,81 @@ function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
 
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
+}
+
+const scoreOrigin = "https://stuinfosys.ntust.edu.tw";
+const ssoOrigin = "https://ssoam2.ntust.edu.tw";
+const scoreLogin = "/account/login?service=score";
+
+for (const { name, location, keepsExpiring } of [
+  { name: "an inline SSO form with mixed-case fields silently renews the score session" },
+  { name: "an SSO redirect silently renews the score session", location: ssoOrigin + scoreLogin },
+  { name: "a redirect to another host silently renews the score session", location: "https://ssoam.ntust.edu.tw/" },
+  { name: "a second expired response asks the student to sign in again", location: ssoOrigin + scoreLogin, keepsExpiring: true },
+]) {
+  test(name, async ({ desktopOptions, backendHandler, schoolHandler }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const scores = schoolWithGradeRows(["A+"]);
+    const scoreRoot = "/StuScoreQueryServ/";
+    const callback = scoreRoot + "SamlCallback";
+    let reads = 0;
+    let logins = 0;
+    schoolHandler.respond = async (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      const cookies = (request.headers.cookie ?? "").split("; ");
+      if (origin === scoreOrigin && request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
+        reads += 1;
+        if (!keepsExpiring && cookies.includes("score-session=fresh")) return scores(request, response);
+        response.setHeader("Set-Cookie", "score-session=expired; Path=/; Secure; HttpOnly");
+        if (location) return response.writeHead(302, { location }).end();
+        return response.writeHead(200, { "Content-Type": "text/html" })
+          .end('<form action="/account/login"><input name="username"><input name="PASSWORD" type="password"></form>');
+      }
+      if (origin === scoreOrigin && request.url === scoreRoot) {
+        // The score server cannot start a new SSO flow while its expired cookie is present.
+        if (cookies.includes("score-session=expired")) return response.writeHead(409).end();
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === ssoOrigin && request.url === scoreLogin) {
+        if (request.method === "GET") {
+          return response.end(`<form id="loginForm" action="${scoreLogin}">
+            <input name="__RequestVerificationToken" value="score-token">
+            <input name="Username"><input name="Password" type="password">
+          </form>`);
+        }
+        logins += 1;
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("__RequestVerificationToken") !== "score-token" ||
+            fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+          return response.writeHead(400).end();
+        }
+        return response.end(`<form method="post" action="${scoreOrigin + callback}">
+          <input name="SAMLResponse" value="score-assertion">
+        </form>`);
+      }
+      if (origin === scoreOrigin && request.url === callback && request.method === "POST") {
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("SAMLResponse") !== "score-assertion") return response.writeHead(400).end();
+        return response.writeHead(200, { "Set-Cookie": "score-session=fresh; Path=/; Secure; HttpOnly" }).end("Score home");
+      }
+      return scores(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const main = await openScores(await desktop.firstWindow());
+      if (keepsExpiring) {
+        await expect(main.getByText("登入已失效，請重新登入。", { exact: true })).toBeVisible();
+        await expect(main.getByRole("button", { name: "登入", exact: true })).toBeVisible();
+        // Observe the request count beyond the old score page's retry intervals.
+        await delay(5200);
+      } else {
+        await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+        await expect(main.getByRole("alert")).toHaveCount(0);
+        await expect(main.getByRole("button", { name: "登入", exact: true })).toHaveCount(0);
+      }
+      expect({ reads, logins }).toEqual({ reads: 2, logins: 1 });
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
 }
 
 test("a malformed score response shows an error without polling and recovers on reopening", async ({

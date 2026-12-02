@@ -181,7 +181,12 @@ export class SchoolLogin {
 
   transcript(session: SchoolSession) {
     return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
-      if (url.href === scoreDisplay.href && !findLoginForm(readSchoolPage(html).forms)) return html;
+      if (url.href !== scoreDisplay.href) return;
+      const isSignInPage = readSchoolPage(html).forms.some(({ id, fields }) => {
+        const names = Array.from(fields.keys(), (name) => name.toLowerCase());
+        return id === "loginForm" || (names.includes("username") && names.includes("password"));
+      });
+      if (!isSignInPage) return html;
     });
   }
 
