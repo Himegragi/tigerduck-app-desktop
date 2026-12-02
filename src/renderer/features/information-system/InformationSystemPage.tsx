@@ -4,7 +4,7 @@ import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { useLocalization, useMessages } from "../../localization";
+import { useLocalization } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -29,8 +29,9 @@ export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
 }
 
 function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
-  const messages = useMessages();
+  const { locale, messages } = useLocalization();
   const [directory, setDirectory] = useState<InformationSystemResult | null>();
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let current = true;
@@ -55,9 +56,27 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
     );
   }
   const campusOnlyLabel = messages.information_system_campus_network_only;
+  const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
+  const needle = fold(query.trim());
+  const visibleGroups = needle ? directory.map(({ category, links }) => ({
+    category,
+    links: fold(messages[categoryLabels[category]]).includes(needle)
+      ? links
+      : links.filter(({ name }) => fold(name).includes(needle)),
+  })).filter(({ links }) => links.length > 0) : directory;
+
   return (
     <div className="information-system-page">
-      {directory.map(({ category, links }) => (
+      <input
+        className="information-system-search"
+        type="search"
+        aria-label={messages.information_system_search_prompt}
+        placeholder={messages.information_system_search_prompt}
+        value={query}
+        onChange={event => setQuery(event.currentTarget.value)}
+      />
+      {needle && !visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
+      {visibleGroups.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>

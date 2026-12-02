@@ -226,6 +226,56 @@ portalTest("marks campus-only services with the Mac label and help text", async 
   }
 });
 
+portalTest("service search shows every service when the query matches a localized category title", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveCount(6);
+  await directory.getByRole("searchbox", { name: "搜尋服務" }).fill("  校園  ");
+
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveText(["校園資訊"]);
+  await expect(directory.getByRole("listitem")).toHaveText(["授權軟體", "軟體下載"]);
+});
+
+portalTest("service search trims the query, matches names, and restores the directory when cleared", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage: portalPage.replace("授權軟體", "Résumé Office") });
+  await desktop.evaluate(({ shell }) => {
+    Reflect.set(shell, "testOpenedUrls", []);
+    shell.openExternal = async url => {
+      (Reflect.get(shell, "testOpenedUrls") as string[]).push(url);
+    };
+  });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const search = directory.getByRole("searchbox", { name: "搜尋服務" });
+  const headings = directory.getByRole("heading", { level: 2 });
+  const rows = directory.getByRole("listitem");
+  const categories = ["課程資訊", "個人資訊", "生活資訊", "助學資訊", "活動資訊", "校園資訊"];
+  const services = ["選課系統", "學籍資料", "宿舍申請", "獎助學金", "交換生選課", "Résumé Office", "軟體下載"];
+  await expect(headings).toHaveText(categories);
+  await expect(rows).toHaveText(services);
+  await expect(search).toHaveAttribute("placeholder", "搜尋服務");
+
+  await search.fill("  RESUME  ");
+  await expect(headings).toHaveText(["校園資訊"]);
+  await expect(rows).toHaveText(["Résumé Office"]);
+
+  await search.fill("選課");
+  await expect(headings).toHaveText(["課程資訊", "活動資訊"]);
+  await expect(rows).toHaveText(["選課系統", "交換生選課"]);
+
+  await search.fill("no matching service");
+  await expect(headings).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+
+  await search.clear();
+  await expect(headings).toHaveText(categories);
+  await expect(rows).toHaveText(services);
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls"))).toEqual([]);
+});
+
 portalTest.describe("English interface", () => {
   portalTest.use({ systemLanguages: ["en-US"] });
 
