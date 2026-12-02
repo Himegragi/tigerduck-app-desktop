@@ -144,6 +144,81 @@ portalTest("reopening the directory displays the fresh list without a portal req
   expect(portalRequests).toBe(initialRequests);
 });
 
+portalTest("reopening the directory shows the saved read before any school refresh", async ({ desktop, page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  let holdRefresh = false;
+  schoolHandler.respond = async (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw" && request.url === "/student") {
+      reads += 1;
+      if (holdRefresh) {
+        await release.promise;
+        return response.end(portalPage.replace("學籍資料", "學籍資料更新"));
+      }
+    }
+    return school(request, response);
+  };
+
+  await page.clock.install();
+  await openSchoolSystem(page);
+  const main = page.getByRole("main");
+  const record = main.getByRole("button", { name: "學籍資料", exact: true });
+  const dot = main.getByRole("button", { name: "同步狀態", exact: true });
+  const details = page.getByRole("group", { name: "同步狀態" });
+  const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+  await expect(record).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  const initialReads = reads;
+  await page.clock.fastForward(150_000);
+
+  await main.getByRole("button", { name: "返回", exact: true }).click();
+  // Record even a brief syncing announcement before Playwright can query the reopened toolbar.
+  const activity = await main.evaluateHandle((element) => {
+    const selector = 'button[aria-label="同步狀態"]';
+    const descriptions: string[] = [];
+    const observer = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        if (mutation.target instanceof Element && mutation.target.matches(selector) && mutation.oldValue) {
+          descriptions.push(mutation.oldValue);
+        }
+      }
+      const description = element.querySelector(selector)?.getAttribute("aria-description");
+      if (description) descriptions.push(description);
+    });
+    observer.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-description"], attributeOldValue: true });
+    return { descriptions, observer };
+  });
+  await main.getByRole("button", { name: "校務系統", exact: true }).click();
+  await expect(record).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  const descriptions = await activity.evaluate(({ descriptions, observer }) => {
+    observer.disconnect();
+    return descriptions.slice();
+  });
+  expect(descriptions).toContain("正常");
+  expect(descriptions.join("\n")).not.toContain("同步中");
+  expect(reads).toBe(initialReads);
+  await dot.click();
+  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await advanceMainClock(desktop, 25);
+  holdRefresh = true;
+  try {
+    await reopenChineseDirectory(page);
+    await expect.poll(() => reads).toBe(initialReads + 1);
+    await expect(record).toBeVisible();
+    await expect(dot).toHaveAccessibleDescription(/同步中….*正常/);
+    await dot.click();
+    await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(main.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+  await expect(dot).toHaveAccessibleDescription("正常");
+});
+
 portalTest("Ctrl+R refreshes the school directory even with a fresh cached list", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   let directory = portalPage;

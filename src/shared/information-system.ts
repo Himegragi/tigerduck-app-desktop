@@ -21,6 +21,10 @@ export interface InformationSystemSnapshot {
   fetchedAt: string;
 }
 
+export interface CachedInformationSystem extends InformationSystemSnapshot {
+  fresh: boolean;
+}
+
 export type InformationSystemResult = InformationSystemSnapshot
   | { error: "session-expired" | "unreachable" | "invalid-response" }
   | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };

@@ -464,12 +464,12 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid score history refresh request");
     return scoreHistory.refresh();
   });
-  windows.handle(IPC_CHANNELS.getCachedInformationSystemFetchedAt, ([language, ...rest]) => {
+  windows.handle(IPC_CHANNELS.getCachedInformationSystem, ([language, ...rest]) => {
     const session = school.getSession();
     if (rest.length || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid cached school system request");
     }
-    return informationSystem.readCachedFetchedAt(session, language);
+    return informationSystem.readCached(session, language);
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language, forceRefresh = false] = args;

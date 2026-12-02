@@ -14,7 +14,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
-import type { InformationSystemLanguage, InformationSystemResult } from "./information-system";
+import type { CachedInformationSystem, InformationSystemLanguage, InformationSystemResult } from "./information-system";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
@@ -66,7 +66,7 @@ export const IPC_CHANNELS = {
   getCachedScoreHistory: "school:get-cached-score-history",
   getScoreHistory: "school:get-score-history",
   refreshScoreHistory: "school:refresh-score-history",
-  getCachedInformationSystemFetchedAt: "school:get-cached-information-system-fetched-at",
+  getCachedInformationSystem: "school:get-cached-information-system",
   getInformationSystem: "school:get-information-system",
   openInformationSystemLink: "school:open-information-system-link",
   schoolAccountChanged: "school:account-changed",
@@ -208,7 +208,7 @@ export interface DesktopApi {
   getCachedScoreHistory(): Promise<ScoreHistorySnapshot | undefined>;
   getScoreHistory(): Promise<ScoreHistoryResult>;
   refreshScoreHistory(): Promise<ScoreHistoryResult>;
-  getCachedInformationSystemFetchedAt(language: InformationSystemLanguage): Promise<string | undefined>;
+  getCachedInformationSystem(language: InformationSystemLanguage): Promise<CachedInformationSystem | undefined>;
   getInformationSystem(language: InformationSystemLanguage, forceRefresh?: boolean): Promise<InformationSystemResult>;
   openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */

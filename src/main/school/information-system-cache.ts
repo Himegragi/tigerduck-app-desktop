@@ -1,4 +1,4 @@
-import type { InformationSystemGroup, InformationSystemLanguage, InformationSystemResult } from "../../shared/information-system";
+import type { CachedInformationSystem, InformationSystemGroup, InformationSystemLanguage, InformationSystemResult } from "../../shared/information-system";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
@@ -15,20 +15,22 @@ export class SchoolInformationSystem {
 
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
-  async readCachedFetchedAt(session: SchoolSession, language: InformationSystemLanguage): Promise<string | undefined> {
-    const snapshot = await this.cacheFor(session.studentId, language).read().catch(() => undefined);
+  async readCached(session: SchoolSession, language: InformationSystemLanguage): Promise<CachedInformationSystem | undefined> {
+    const cache = this.cacheFor(session.studentId, language);
+    const snapshot = await cache.read().catch(() => undefined);
     this.checkSession(session);
-    return snapshot?.lastUpdatedAt;
+    if (!snapshot) return;
+    return {
+      groups: this.openingLinks(snapshot.data),
+      fetchedAt: snapshot.lastUpdatedAt,
+      fresh: !this.needsReload.has(cache) && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime,
+    };
   }
 
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
     const cache = this.cacheFor(session.studentId, language);
-    const snapshot = await cache.read().catch(() => undefined);
-    this.checkSession(session);
-    if (!forceRefresh && !this.needsReload.has(cache) && snapshot &&
-        Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime) {
-      return { groups: this.openingLinks(snapshot.data), fetchedAt: snapshot.lastUpdatedAt };
-    }
+    const snapshot = forceRefresh ? undefined : await this.readCached(session, language);
+    if (snapshot?.fresh) return { groups: snapshot.groups, fetchedAt: snapshot.fetchedAt };
     try {
       const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
       this.needsReload.delete(cache);
@@ -38,7 +40,8 @@ export class SchoolInformationSystem {
       if (!(error instanceof SchoolPasswordRequired)) throw error;
       // The next successful sign-in must reload even if a forced refresh found the session expired.
       this.needsReload.add(cache);
-      return { error: "sign-in-required", cachedGroups: snapshot && this.openingLinks(snapshot.data) };
+      const cached = snapshot ?? (forceRefresh ? await this.readCached(session, language) : undefined);
+      return { error: "sign-in-required", cachedGroups: cached?.groups };
     }
   }
 

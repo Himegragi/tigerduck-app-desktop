@@ -41,12 +41,13 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
   const [groups, setGroups] = useState<InformationSystemGroup[]>();
   const [fetchedAt, setFetchedAt] = useState<string>();
   const [failure, setFailure] = useState<DirectoryFailure>();
-  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   function refresh() {
-    if (loading) return;
-    setLoading(true);
+    if (pending) return;
+    setPending(true);
     setAttempt(previous => previous + 1);
   }
 
@@ -54,11 +55,17 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
     let current = true;
     async function load() {
       if (attempt === 0) {
-        const cachedFetchedAt = await window.tigerDuck.getCachedInformationSystemFetchedAt(language).catch(() => undefined);
+        const cached = await window.tigerDuck.getCachedInformationSystem(language).catch(() => undefined);
         if (!current) return;
-        setFetchedAt(cachedFetchedAt);
+        setGroups(cached?.groups);
+        setFetchedAt(cached?.fetchedAt);
+        if (cached?.fresh) {
+          setPending(false);
+          return;
+        }
       }
-      const result = await window.tigerDuck.getInformationSystem(language, attempt > 0)
+      setLoading(true);
+      const result = await window.tigerDuck.getInformationSystem(language, true)
         .catch((): DirectoryFailure => ({ error: "invalid-response" }));
       if (!current) return;
       if ("groups" in result) {
@@ -71,6 +78,7 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
         setFailure(result);
       }
       setLoading(false);
+      setPending(false);
     }
     void load();
     return () => { current = false; };
@@ -86,14 +94,14 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
             state: failure && !loading ? "failed" : fetchedAt ? "ok" : "unknown",
             syncing: loading,
           }} lastSyncedAt={fetchedAt} />
-          <RefreshButton disabled={loading} onRefresh={refresh} />
+          <RefreshButton disabled={pending} onRefresh={refresh} />
         </div>,
         toolbarHost,
       )}
       {failure?.error === "sign-in-required" && (
         <SchoolSessionExpiredPrompt onLogin={onLogin} />
       )}
-      {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
+      {groups ? <InformationSystemLinks directory={groups} /> : pending ? (
         <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
       ) : failure && failure.error !== "sign-in-required" && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
     </>
