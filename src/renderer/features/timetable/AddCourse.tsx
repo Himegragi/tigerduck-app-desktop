@@ -3,9 +3,8 @@ import { useClassroomDisplay } from "./classroom-display";
 import { useEffect, useRef, useState } from "react";
 import { Check, Plus, ListFilter } from "lucide-react";
 import type { CatalogCourse, CachedTimetable, Timetable } from "../../../shared/timetable";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 
-import { formatMessage } from "../../components/SyncConflictAlert";
 import { admits, CatalogFilters, defaultFilters, slots } from "./CatalogFilters";
 
 interface Props {

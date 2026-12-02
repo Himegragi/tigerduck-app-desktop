@@ -6,6 +6,9 @@ Use a feature-specific name such as `timetable/current.json` and pass the
 feature's validator to `personalCaches.register(name, validator)`. Keep the
 returned `LocalCache` instance and use its `read`, `write` and `update` methods.
 The registry places snapshots under `userData/feature-cache/personal/`.
+For a cache registered on demand, pass `{ releaseOnClear: true }` as the third
+argument to release its name after the registry clears it. Drop the feature's
+reference to that cache so it can register the same name again when needed.
 
 Capture the current account session when starting a personal data request.
 Check that the same session is still current after each awaited operation and

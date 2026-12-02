@@ -1,8 +1,7 @@
 import { CircleEllipsis } from "lucide-react";
 import { useRef, useState } from "react";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
-import { formatMessage } from "../../components/SyncConflictAlert";
-import { useMessages } from "../../localization";
+import { formatMessage, useMessages } from "../../localization";
 
 interface Props {
   openPicker: () => void;

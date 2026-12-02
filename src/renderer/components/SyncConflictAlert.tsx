@@ -2,8 +2,6 @@ import { useEffect, useId, useRef } from "react";
 import { useMessages } from "../localization";
 import "./sync-conflict-alert.css";
 
-export { formatMessage } from "../localization";
-
 /**
  * Mirrors the Mac app's "Sync Conflict" alert. The student has to pick a side: Escape does not close
  * it, as the Mac alert has no cancel button.

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { AssignmentPersonalMark } from "../../../shared/assignment-personal-marks";
 import type { AssignmentMarkConflictItem } from "../../../shared/tigersync";
-import { formatMessage, SyncConflictAlert } from "../../components/SyncConflictAlert";
-import { useMessages } from "../../localization";
+import { SyncConflictAlert } from "../../components/SyncConflictAlert";
+import { formatMessage, useMessages } from "../../localization";
 
 /**
  * Home's alert for assignment marks another device changed while this device held a different

@@ -6,9 +6,8 @@ import { informationSystemCategories, informationSystemLinkOpens, type Informati
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
-import { formatMessage } from "../../components/SyncConflictAlert";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
-import { useLocalization, useMessages } from "../../localization";
+import { formatMessage, useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {

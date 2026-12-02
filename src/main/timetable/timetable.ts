@@ -2,7 +2,7 @@ import { accountCacheKey } from "../account-cache-key";
 import type { CachedTimetable, TimetableRefresh } from "../../shared/timetable";
 import type { TeachingTerms } from "../calendar/teaching-terms";
 import type { LocalCache } from "../local-cache";
-import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
+import { schoolRequestFailure, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
 import type { SyncStatusSource } from "../sync-status";
 import { CourseQuery, readEnrollment } from "./course-selection";
@@ -98,11 +98,7 @@ export class SchoolTimetable {
       }
     }, (outcome) => {
       if (session !== this.school.getSession()) return null;
-      if (!("error" in outcome)) return { ok: true };
-      const { error } = outcome;
-      if (error instanceof SchoolSessionExpired) return { error: "session-expired" };
-      if (error instanceof SchoolRequestError && error.kind === "unreachable") return { error: "offline" };
-      return { error: "failed" };
+      return "error" in outcome ? { error: schoolRequestFailure(outcome.error) } : { ok: true };
     });
     if ("error" in result) throw result.error;
     return result.codes;
