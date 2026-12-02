@@ -7,21 +7,22 @@ type TrendColumn = ScoreGpaStats & { x: number; y: number | null };
 
 function trendLines(columns: TrendColumn[]) {
   const lines: { points: PlotPoint[]; dashed: boolean }[] = [];
-  for (let index = 1; index < columns.length; index++) {
-    const previous = columns[index - 1];
+  let published: PlotPoint[] = [];
+  for (let index = 0; index < columns.length; index++) {
     const current = columns[index];
-    if (previous.y === null || current.y === null) continue;
-    if (previous.isProvisional && !current.isProvisional) continue;
+    if (!current.isProvisional) {
+      if (current.y !== null) published.push({ x: current.x, y: current.y });
+      continue;
+    }
 
-    const start = { x: previous.x, y: previous.y };
-    const end = { x: current.x, y: current.y };
-    const last = lines.at(-1);
-    if (!current.isProvisional && last && !last.dashed && last.points.at(-1)?.x === start.x) {
-      last.points.push(end);
-    } else {
-      lines.push({ points: [start, end], dashed: current.isProvisional });
+    if (published.length > 1) lines.push({ points: published, dashed: false });
+    published = [];
+    const previous = columns[index - 1];
+    if (previous && previous.y !== null && current.y !== null) {
+      lines.push({ points: [{ x: previous.x, y: previous.y }, { x: current.x, y: current.y }], dashed: true });
     }
   }
+  if (published.length > 1) lines.push({ points: published, dashed: false });
   return lines;
 }
 
@@ -38,7 +39,7 @@ function monotonePath(points: PlotPoint[]) {
     const left = slopes[index - 1];
     const right = slopes[index];
     if (left === undefined || right === undefined) return left ?? right;
-    // For equally spaced terms, the harmonic mean keeps the cubic monotone between knots.
+    // The harmonic mean bounds the tangent by twice the smaller adjacent slope's magnitude.
     return left * right <= 0 ? 0 : 2 * left * right / (left + right);
   });
   const curves = points.slice(1).map((point, index) => {

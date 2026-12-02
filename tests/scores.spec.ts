@@ -590,13 +590,14 @@ test("selects eligible terms with missing GPA by pointer and keyboard and across
   await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
 });
 
-test("draws monotone GPA trend runs and dashes only adjacent eligible terms into provisional GPA", async ({
+test("bridges missing published GPA with a monotone line and keeps provisional dashes adjacent", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const rankings = [
+    ["1112", "3.10", "3.10"],
     ["1121", "3.20", "3.20"],
-    ["1122", "3.80", "3.50"],
+    ["1122", "3.80", ""],
     ["1131", "3.60", "3.55"],
     ["1132", "3.80", ""],
     ["1151", "4.10", "3.98"],
@@ -617,6 +618,7 @@ test("draws monotone GPA trend runs and dashes only adjacent eligible terms into
   await main.getByRole("radio", { name: "累積", exact: true }).check();
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   await expect(trend.getByRole("button", { name: "1131 GPA 3.55", exact: true })).toBeVisible();
+  await expect(trend.getByRole("button", { name: "1122 GPA —", exact: true })).toBeVisible();
   const paths = trend.locator("svg path.score-gpa-line");
   const runs = await paths.evaluateAll((elements: SVGPathElement[]) => elements.map(path => {
     const length = path.getTotalLength();
@@ -629,8 +631,8 @@ test("draws monotone GPA trend runs and dashes only adjacent eligible terms into
     };
   }));
   expect(runs).toEqual([
-    { from: 0, to: 33, dashed: false, monotone: true }, // 1121–1131, all published
-    { from: 67, to: 83, dashed: true, monotone: true }, // 1141–1142, both provisional
+    { from: 0, to: 43, dashed: false, monotone: true }, // 1112–1131, through the gap at 1122
+    { from: 71, to: 86, dashed: true, monotone: true }, // 1141–1142, with no dash from missing 1132
   ]);
 });
 
