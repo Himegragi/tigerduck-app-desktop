@@ -1,4 +1,4 @@
-import { LockKeyhole } from "lucide-react";
+import { ArrowUpRight, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
@@ -58,7 +58,14 @@ function InformationSystemDirectory() {
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
-            {links.map(({ name }, index) => <li key={index}>{name}</li>)}
+            {links.map(({ name, url }, index) => (
+              <li key={index}>
+                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                  <span>{name}</span>
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       ))}

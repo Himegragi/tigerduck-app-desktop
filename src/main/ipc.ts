@@ -41,6 +41,7 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
+import { informationSystemLinkUrl } from "./school/information-system";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import type { ScoreHistoryResult } from "../shared/score-history";
 import { moodleOrigin, SchoolSessionExpired } from "./school/school-http";
@@ -464,6 +465,11 @@ export function registerDesktopIpc(
       throw new Error("Invalid school system request");
     }
     return school.informationSystem(session, language);
+  });
+  windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
+    const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
+    if (!url) throw new Error("Invalid school service URL");
+    return shell.openExternal(url.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");
