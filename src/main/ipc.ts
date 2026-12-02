@@ -15,7 +15,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
-import type { InformationSystemResult } from "../shared/information-system";
+import { informationSystemLinkOpens, type InformationSystemResult } from "../shared/information-system";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
@@ -477,7 +477,7 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
     const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
-    if (!url) throw new Error("Invalid school service URL");
+    if (!url || !informationSystemLinkOpens(url)) throw new Error("Invalid school service URL");
     return shell.openExternal(url.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {

@@ -1,7 +1,7 @@
 import { ArrowUpRight, GraduationCap, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
-import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
+import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization } from "../../localization";
@@ -90,7 +90,11 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
           <ul>
             {links.map(({ name, url }, index) => (
               <li key={index}>
-                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                <button
+                  type="button"
+                  disabled={!informationSystemLinkOpens(new URL(url))}
+                  onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}
+                >
                   <span>{name}</span>
                   {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
                     <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>

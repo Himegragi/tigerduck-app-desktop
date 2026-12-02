@@ -17,3 +17,14 @@ export interface InformationSystemGroup {
 }
 
 export type InformationSystemResult = InformationSystemGroup[] | { error: "session-expired" | "unreachable" | "invalid-response" };
+
+/** Mac PortalLink.opens checks the graduates' leaving form on the final URL. */
+export function informationSystemLinkOpens(url: URL): boolean {
+  if (url.hostname !== "stuinfosys.ntust.edu.tw") return true;
+  const firstComponent = url.pathname.match(/^\/+([^/]+)/)?.[1] ?? "";
+  try {
+    return decodeURIComponent(firstComponent).toLowerCase() !== "sagraduatesserv";
+  } catch {
+    return true;
+  }
+}
