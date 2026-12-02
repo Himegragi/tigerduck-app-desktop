@@ -7,6 +7,8 @@ import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
 
+const scoreFreshnessLifetime = 24 * 60 * 60 * 1000;
+
 const relativeUnits = [
   ["year", 365 * 86400], ["month", 30 * 86400], ["week", 7 * 86400], ["day", 86400],
   ["hour", 3600], ["minute", 60], ["second", 1],
@@ -78,6 +80,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
       const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
       if (!active) return;
       setSnapshot(cached);
+      if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < scoreFreshnessLifetime) return;
       const result = await window.tigerDuck.getScoreHistory().catch(() => ({ error: "failed" } as const));
       if (!active) return;
       if ("error" in result) setError(result.error);
