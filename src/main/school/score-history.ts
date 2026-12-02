@@ -4,6 +4,7 @@ import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { SyncStatusSource } from "../sync-status";
 import { isRecord } from "../timetable/course-selection";
+import { schoolCacheFreshnessMs } from "./school-cache-freshness";
 import { SchoolRequestError, SchoolSessionExpired } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
 
@@ -45,8 +46,6 @@ export function isSavedScoreHistory(value: unknown): value is SavedScoreHistory 
     (value.rankings === undefined || (Array.isArray(value.rankings) && value.rankings.every(isSavedRanking)));
 }
 
-const freshnessLifetime = 24 * 60 * 60 * 1_000;
-
 export class SchoolScoreHistory {
   private expiredSession?: SchoolSession;
   private pending?: { session: SchoolSession; result: Promise<ScoreHistoryResult> };
@@ -83,7 +82,7 @@ export class SchoolScoreHistory {
     if (!net.isOnline()) return this.refresh();
     const cached = await this.readCached();
     if (!this.isCurrentSession(session)) return { error: "session-expired" };
-    if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < freshnessLifetime) {
+    if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < schoolCacheFreshnessMs) {
       if (this.expiredSession === session) return { error: "session-expired" };
       // A new sign-in after a score session expired must recover even with a fresh snapshot.
       if (!this.expiredSession) return cached;

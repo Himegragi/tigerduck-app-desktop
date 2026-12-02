@@ -4,6 +4,8 @@ import { isRecord } from "../timetable/course-selection";
 import { attr, elements, findLoginForm, readSchoolPage, textContent } from "./school-forms";
 import { portalOrigin, type SchoolPage, SchoolRequestError } from "./school-http";
 
+export class UnreadableInformationSystemPage extends SchoolRequestError {}
+
 export function informationSystemPage(language: InformationSystemLanguage) {
   return new URL(language === "en" ? "/EN/student" : "/student", portalOrigin);
 }
@@ -69,5 +71,5 @@ export function parseInformationSystem({ html, url: page }: SchoolPage, retried:
   });
   if (groups.length) return groups;
   // Give an unrecognized landing one chance to recover through SSO.
-  if (retried) throw new SchoolRequestError();
+  if (retried) throw new UnreadableInformationSystemPage();
 }
