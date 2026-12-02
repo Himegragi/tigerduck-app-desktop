@@ -125,8 +125,19 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
         {messages[scoreErrorMessages[error]]}
       </p>
     )}
-    {snapshot && <ScoreSemesters data={snapshot} scope={scope} />}
+    {snapshot ? <ScoreSemesters data={snapshot} scope={scope} /> : <ScoreEmptyState />}
   </>;
+}
+
+function ScoreEmptyState() {
+  const { messages } = useLocalization();
+  return (
+    <div className="empty-state">
+      <ChartNoAxesColumn size={30} aria-hidden="true" />
+      <h2>{messages.desktop_score_empty_title}</h2>
+      <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
+    </div>
+  );
 }
 
 function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreRankingScope }) {
@@ -137,13 +148,7 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const statsByTerm = scoreGpaStats(data, scope);
   const points = [...statsByTerm.values()].flatMap(stats => stats.gpa === null ? [] : [{ ...stats, gpa: stats.gpa }]);
   if (!semesters.length && !data.rankings?.length) {
-    return (
-      <div className="empty-state">
-        <ChartNoAxesColumn size={30} aria-hidden="true" />
-        <h2>{messages.desktop_score_empty_title}</h2>
-        <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
-      </div>
-    );
+    return <ScoreEmptyState />;
   }
   if (!semesters.length && !points.length) return null;
   return (

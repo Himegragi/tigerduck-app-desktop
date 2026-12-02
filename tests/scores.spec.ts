@@ -1070,7 +1070,8 @@ test("a failed score request recovers on reopening without a refresh action", as
   const alert = main.getByRole("alert");
   await expect(alert).toHaveText("載入成績資料失敗。");
   await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
-  await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "尚無成績資料", exact: true })).toBeVisible();
+  await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
   await delay(500);
   expect(reads).toBe(1);
 
