@@ -45,7 +45,7 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
 }
 
 async function signInToService(
-  http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void, landing?: SchoolPage,
+  http: SchoolHttp, credentials: Credentials | undefined, service?: URL, checkSession?: () => void, landing?: SchoolPage,
 ) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
@@ -68,6 +68,7 @@ async function signInToService(
     }
     const login = findLoginForm(forms);
     if (login && page.url.origin === ssoOrigin) {
+      if (!credentials) throw new SchoolSessionExpired();
       if (posted) throw new SchoolRequestError("invalid-credentials");
       page = await http.visit(new URL(login.action || page.url, page.url), {
         fields: credentialFields(login.fields, credentials),
@@ -92,6 +93,7 @@ async function signInToService(
     if (posted && await http.hasSsoSession(checkSession)) return;
     break;
   }
+  if (!credentials) throw new SchoolSessionExpired();
   throw new SchoolRequestError();
 }
 
@@ -179,7 +181,7 @@ export class SchoolLogin {
     return this.session;
   }
 
-  transcript(session: SchoolSession) {
+  transcript(session: SchoolSession, { allowCookieSignIn = false } = {}) {
     return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
       if (url.href !== scoreDisplay.href) return;
       const isSignInPage = readSchoolPage(html).forms.some(({ id, fields }) => {
@@ -187,11 +189,12 @@ export class SchoolLogin {
         return id === "loginForm" || (names.includes("username") && names.includes("password"));
       });
       if (!isSignInPage) return html;
-    });
+    }, allowCookieSignIn);
   }
 
   async getScoreHistory(session: SchoolSession) {
-    const html = await this.transcript(session);
+    // Scores can establish their service session with the SSO cookies from manual sign-in.
+    const html = await this.transcript(session, { allowCookieSignIn: true });
     try {
       return parseScoreHistory(html);
     } catch {
@@ -204,7 +207,10 @@ export class SchoolLogin {
     return this.readServicePage(session, page, page, parseInformationSystem);
   }
 
-  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage, retried: boolean) => T | undefined) {
+  private async readServicePage<T>(
+    session: SchoolSession, service: URL, url: URL,
+    read: (page: SchoolPage, retried: boolean) => T | undefined, allowCookieSignIn = false,
+  ) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
@@ -219,8 +225,9 @@ export class SchoolLogin {
       signIn: async (landing) => {
         const saved = await this.credentials.read();
         checkSession();
-        if (saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
-        await signInToService(http, saved, service, checkSession, landing);
+        const credentials = saved?.studentId === session.studentId ? saved : undefined;
+        if (!credentials && !allowCookieSignIn) throw new SchoolSessionExpired();
+        await signInToService(http, credentials, service, checkSession, landing);
       },
     });
     checkSession();

@@ -652,6 +652,66 @@ test("changing student deletes the saved score history and hides the previous sc
   }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
 });
 
+test("asks for school sign-in again and keeps cached scores when the password cannot be saved", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+
+  await withDesktop(async (desktop) => {
+    await desktop.evaluate(({ shell }) => {
+      shell.openExternal = async () => { throw new Error("School sign-in should stay in the app"); };
+    });
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+
+    const updated = schoolWithGradeRows(["B+"]);
+    const scoreRoot = "/StuScoreQueryServ/";
+    const callback = scoreRoot + "SamlCallback";
+    let ssoExpired = true;
+    schoolHandler.respond = async (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      const cookies = (request.headers.cookie ?? "").split("; ");
+      if (origin === scoreOrigin && request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
+        if (cookies.includes("score-session=fresh")) return updated(request, response);
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === scoreOrigin && request.url === scoreRoot) {
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === ssoOrigin && request.url === scoreLogin && !ssoExpired && cookies.includes("sso-session=yes")) {
+        return response.end(`<form method="post" action="${scoreOrigin + callback}">
+          <input name="SAMLResponse" value="score-assertion">
+        </form>`);
+      }
+      if (origin === scoreOrigin && request.url === callback && request.method === "POST") {
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("SAMLResponse") !== "score-assertion") return response.writeHead(400).end();
+        return response.writeHead(200, { "Set-Cookie": "score-session=fresh; Path=/; Secure; HttpOnly" }).end();
+      }
+      if (request.url === "/course-callback") {
+        response.once("finish", () => {
+          if (response.statusCode === 302) ssoExpired = false;
+        });
+      }
+      return updated(request, response);
+    };
+    await reopenScores(main);
+
+    const prompt = main.getByRole("alert").filter({ hasText: "登入階段已過期" });
+    const signInAgain = prompt.getByRole("button", { name: "重新登入", exact: true });
+    await expect(signInAgain).toBeVisible();
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+
+    await signInAgain.click();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect(main.getByRole("cell", { name: "B+", exact: true })).toBeVisible();
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toHaveCount(0);
+    await expect(prompt).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+});
+
 for (const { name, location, keepsExpiring } of [
   { name: "an inline SSO form with mixed-case fields silently renews the score session" },
   { name: "an SSO redirect silently renews the score session", location: ssoOrigin + scoreLogin },
@@ -709,14 +769,13 @@ for (const { name, location, keepsExpiring } of [
     await withDesktop(async (desktop) => {
       const main = await openScores(await desktop.firstWindow());
       if (keepsExpiring) {
-        await expect(main.getByText("登入已失效，請重新登入。", { exact: true })).toBeVisible();
-        await expect(main.getByRole("button", { name: "登入", exact: true })).toBeVisible();
+        const prompt = main.getByRole("alert").filter({ hasText: "登入階段已過期" });
+        await expect(prompt.getByRole("button", { name: "重新登入", exact: true })).toBeVisible();
         // Observe the request count beyond the old score page's retry intervals.
         await delay(5200);
       } else {
         await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
         await expect(main.getByRole("alert")).toHaveCount(0);
-        await expect(main.getByRole("button", { name: "登入", exact: true })).toHaveCount(0);
       }
       expect({ reads, logins }).toEqual({ reads: 2, logins: 1 });
     }, testInfo, { ...desktopOptions, testKeystore: "available" });
