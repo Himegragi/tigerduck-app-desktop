@@ -379,6 +379,7 @@ export const translationKeys = [
   "information_system_category_financial_support",
   "information_system_category_personal_info",
   "information_system_category_resources",
+  "information_system_load_failed",
   "information_system_search_prompt",
   "greeting_afternoon",
   "greeting_evening",

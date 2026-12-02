@@ -554,13 +554,44 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   };
 
   await openSchoolSystem(page);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
   // The first read already found the stale SSO form. Fetch a fresh form, complete the callback, then retry the read.
   expect(studentReads).toBe(4);
   expect(credentialPosts).toBe(1);
   await expect(page.getByText("未搜尋到任何服務")).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("button", { name: "重試" })).toHaveCount(0);
   expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+  await page.getByRole("button", { name: "重試", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/student" && request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      response.destroy();
+      return;
+    }
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+
+  schoolHandler.respond = school;
+  await page.getByRole("button", { name: "重試", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices"))).toEqual([]);
 });
 
 portalTest("accepts a redirected student page on the portal origin and resolves its relative links there", async ({ page, schoolHandler }) => {

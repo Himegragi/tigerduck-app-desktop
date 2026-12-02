@@ -46,7 +46,7 @@ import { informationSystemLinkUrl } from "./school/information-system";
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
-import { moodleOrigin, SchoolServiceRetryExpired } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError, SchoolServiceRetryExpired } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -468,7 +468,7 @@ export function registerDesktopIpc(
       return await informationSystem.read(session, language);
     } catch (error) {
       if (error instanceof SchoolServiceRetryExpired) return { error: "session-expired" };
-      throw error;
+      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
     }
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {

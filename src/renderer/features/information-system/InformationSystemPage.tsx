@@ -1,4 +1,4 @@
-import { ArrowUpRight, GraduationCap } from "lucide-react";
+import { ArrowUpRight, GraduationCap, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
@@ -30,28 +30,36 @@ export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
 
 function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
   const { locale, messages } = useLocalization();
-  const [directory, setDirectory] = useState<InformationSystemResult | null>();
+  const [directory, setDirectory] = useState<InformationSystemResult>();
   const [query, setQuery] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
     void window.tigerDuck.getInformationSystem(language).then(
       (result) => { if (current) setDirectory(result); },
-      () => { if (current) setDirectory(null); },
+      () => { if (current) setDirectory({ error: "invalid-response" }); },
     );
     return () => { current = false; };
-  }, [language]);
+  }, [language, attempt]);
 
   if (directory === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
   }
   if (!Array.isArray(directory)) {
-    const message = directory?.error === "session-expired"
-      ? messages.score_error_sign_in_expired
-      : messages.error_invalid_server_response;
+    if (directory.error === "session-expired") {
+      return <div className="empty-state"><p role="alert">{messages.score_error_sign_in_expired}</p></div>;
+    }
+    const message = directory.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
     return (
-      <div className="empty-state">
+      <div className="empty-state information-system-load-failure">
+        <TriangleAlert size={36} aria-hidden="true" />
+        <h2>{messages.information_system_load_failed}</h2>
         <p role="alert">{message}</p>
+        <button type="button" onClick={() => {
+          setDirectory(undefined);
+          setAttempt((previous) => previous + 1);
+        }}>{messages.action_retry}</button>
       </div>
     );
   }
