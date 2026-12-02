@@ -221,7 +221,7 @@ portalTest("More displays the school directory in Mac category order after NTUST
   ]);
   for (const [category, name] of [
     ["課程資訊", "選課系統"], ["個人資訊", "學籍資料"], ["生活資訊", "宿舍申請"],
-    ["助學資訊", "獎助學金"], ["活動資訊", "交換生選課"], ["校園資訊", "授權軟體"],
+    ["助學資訊", "獎助學金"], ["活動資訊", "交換生選課"], ["校園資訊", "授權軟體 僅限校內網路"],
   ]) {
     const section = page.getByRole("region", { name: category });
     await expect(section.getByRole("listitem").getByRole("button", { name, exact: true })).toBeVisible();
