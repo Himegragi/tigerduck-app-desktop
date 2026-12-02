@@ -16,7 +16,9 @@ export interface InformationSystemGroup {
   links: InformationSystemLink[];
 }
 
-export type InformationSystemResult = InformationSystemGroup[] | { error: "session-expired" | "unreachable" | "invalid-response" };
+export type InformationSystemResult = InformationSystemGroup[]
+  | { error: "session-expired" | "unreachable" | "invalid-response" }
+  | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };
 
 /** Mac PortalLink.opens checks the graduates' leaving form on the final URL. */
 export function informationSystemLinkOpens(url: URL): boolean {

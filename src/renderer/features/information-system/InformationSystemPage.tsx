@@ -2,9 +2,9 @@ import { ArrowUpRight, GraduationCap, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
-import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
+import { informationSystemCategories, informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
-import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
@@ -30,10 +30,10 @@ export function InformationSystemPage({ studentId, onLogin, toolbarHost }: Infor
     return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   const language = courseLanguage(locale);
-  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} toolbarHost={toolbarHost} />;
+  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} onLogin={onLogin} toolbarHost={toolbarHost} />;
 }
 
-function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationSystemPageProps, "toolbarHost"> & {
+function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<InformationSystemPageProps, "onLogin" | "toolbarHost"> & {
   language: InformationSystemLanguage;
 }) {
   const messages = useMessages();
@@ -59,6 +59,7 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
         setFailure(undefined);
       } else {
         if (result.error === "session-expired") setGroups(undefined);
+        if (result.error === "sign-in-required" && result.cachedGroups) setGroups(result.cachedGroups);
         setFailure(result);
       }
       setLoading(false);
@@ -87,9 +88,12 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
         </div>,
         toolbarHost,
       )}
+      {failure?.error === "sign-in-required" && (
+        <SchoolSessionExpiredPrompt onLogin={onLogin} />
+      )}
       {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
         <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
-      ) : failure && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
+      ) : failure && failure.error !== "sign-in-required" && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
     </>
   );
 }
@@ -112,16 +116,20 @@ function InformationSystemLoadFailure({ failure, onRetry }: { failure: Directory
 
 function InformationSystemLinks({ directory }: { directory: InformationSystemGroup[] }) {
   const { locale, messages } = useLocalization();
+  const [selectedCategory, setSelectedCategory] = useState<InformationSystemCategory | null>(null);
   const [query, setQuery] = useState("");
   const campusOnlyLabel = messages.information_system_campus_network_only;
   const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
   const needle = fold(query.trim());
-  const visibleGroups = needle ? directory.map(({ category, links }) => ({
+  const categoryGroups = selectedCategory === null
+    ? directory
+    : directory.filter(({ category }) => category === selectedCategory);
+  const visibleGroups = needle ? categoryGroups.map(({ category, links }) => ({
     category,
     links: fold(messages[categoryLabels[category]]).includes(needle)
       ? links
       : links.filter(({ name }) => fold(name).includes(needle)),
-  })).filter(({ links }) => links.length > 0) : directory;
+  })).filter(({ links }) => links.length > 0) : categoryGroups;
 
   return (
     <div className="information-system-page">
@@ -133,7 +141,22 @@ function InformationSystemLinks({ directory }: { directory: InformationSystemGro
         value={query}
         onChange={event => setQuery(event.currentTarget.value)}
       />
-      {needle && !visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
+      <div className="information-system-categories" role="group" aria-label={messages.information_system_all_services}>
+        <button type="button" aria-pressed={selectedCategory === null} onClick={() => setSelectedCategory(null)}>
+          {messages.information_system_all_services}
+        </button>
+        {informationSystemCategories.map(category => (
+          <button
+            key={category}
+            type="button"
+            aria-pressed={selectedCategory === category}
+            onClick={() => setSelectedCategory(current => current === category ? null : category)}
+          >
+            {messages[categoryLabels[category]]}
+          </button>
+        ))}
+      </div>
+      {!visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
       {visibleGroups.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>

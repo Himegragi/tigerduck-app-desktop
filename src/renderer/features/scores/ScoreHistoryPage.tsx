@@ -1,8 +1,8 @@
-import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreHistoryErrorMessages, scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
-import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
@@ -116,13 +116,10 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
     {snapshot && subtitleHost && createPortal(
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
-    {error && (
-      <p className="score-error" role="alert">
+    {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
+      <p className="school-service-error" role="alert">
         <TriangleAlert size={16} aria-hidden="true" />
-        {error === "session-expired" ? <>
-          {messages.error_session_expired}{" "}
-          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
-        </> : messages[scoreHistoryErrorMessages[error]]}
+        {messages[scoreHistoryErrorMessages[error]]}
       </p>
     )}
     {snapshot && <ScoreSemesters data={snapshot} scope={scope} />}
@@ -135,9 +132,16 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
   const points = publishedGpaPoints(data, scope);
-  if (!semesters.length && !points.length) {
-    return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+  if (!semesters.length && !data.rankings?.length) {
+    return (
+      <div className="empty-state">
+        <ChartNoAxesColumn size={30} aria-hidden="true" />
+        <h2>{messages.desktop_score_empty_title}</h2>
+        <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
+      </div>
+    );
   }
+  if (!semesters.length && !points.length) return null;
   return (
     <div className="score-history">
       {points.length > 0 && <GpaTrendCard points={points} />}

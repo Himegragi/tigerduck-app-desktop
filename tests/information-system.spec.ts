@@ -57,6 +57,75 @@ async function reopenChineseDirectory(page: Page) {
   await main.getByRole("button", { name: "校務系統", exact: true }).click();
 }
 
+portalTest.describe("without a password vault", () => {
+  portalTest.use({
+    desktopOptions: async ({ desktopOptions }, use) => {
+      await use({ ...desktopOptions, testKeystore: "unavailable" });
+    },
+  });
+
+  for (const { title, forced } of [
+    { title: "an expired portal asks for the school password again and reloads the directory", forced: false },
+    { title: "manual sign-in after a failed portal refresh replaces even a fresh cached directory", forced: true },
+  ]) {
+    portalTest(title, async ({ desktop, page, schoolHandler }) => {
+      const school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
+      let expired = false;
+      let portalCredentialPosts = 0;
+      schoolHandler.respond = (request, response) => {
+        const origin = request.headers["x-tigerduck-test-school-origin"];
+        if (!expired && origin === "https://i.ntust.edu.tw" && request.url === "/student") {
+          return response.end(portalPage);
+        }
+        if (request.method === "POST" && request.headers.cookie?.includes("portal-antiforgery=yes")) {
+          portalCredentialPosts += 1;
+        }
+        return school(request, response);
+      };
+
+      await openSchoolSystem(page);
+      const cachedRecord = page.getByRole("button", { name: "學籍資料", exact: true });
+      await expect(cachedRecord).toBeVisible();
+
+      expired = true;
+      if (forced) {
+        await page.keyboard.press("Control+r");
+      } else {
+        await advanceMainClock(desktop, 25);
+        await reopenChineseDirectory(page);
+      }
+      const prompt = page.getByRole("main").getByRole("alert").filter({ hasText: "登入階段已過期" });
+      await expect(prompt).toBeVisible();
+      await expect(cachedRecord).toBeVisible();
+      expect(portalCredentialPosts).toBe(0);
+
+      await prompt.getByRole("button", { name: "重新登入", exact: true }).click();
+      const login = await loginScreen(page);
+      await expect(login.getByLabel("學號", { exact: true })).toHaveValue(fakeStudentId);
+      await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
+      await expect(await signInToSchool(page)).toHaveCount(0);
+
+      await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+      await expect(prompt).toHaveCount(0);
+      expect(portalCredentialPosts).toBe(1);
+    });
+  }
+
+  portalTest("an unreadable portal page still shows the load failure", async ({ page, schoolHandler }) => {
+    const school = fakeSchoolLogin({ portalPage });
+    schoolHandler.respond = (request, response) => {
+      if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw" && request.url === "/student") {
+        return response.end('<div id="service"></div>');
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
+    await expect(page.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+  });
+});
+
 portalTest("reopening the directory displays the fresh list without a portal request", async ({ page, schoolHandler }) => {
   let portalRequests = 0;
   const school = fakeSchoolLogin({ portalPage });
@@ -464,6 +533,66 @@ portalTest("marks campus-only services with the Mac label and help text", async 
     await expect(row).toBeVisible();
     await expect(row.getByRole("img")).toHaveCount(0);
   }
+});
+
+portalTest("category tags follow Mac order and switch between one category and all services", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("Filtering should stay in the app"); };
+  });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const tags = directory.getByRole("group", { name: "全部服務", exact: true }).getByRole("button");
+  const headings = directory.getByRole("heading", { level: 2 });
+  const categories = ["課程資訊", "個人資訊", "生活資訊", "助學資訊", "活動資訊", "校園資訊"];
+  const allServices = directory.getByRole("button", { name: "全部服務", exact: true });
+  const resources = directory.getByRole("button", { name: "校園資訊", exact: true });
+
+  await expect(tags).toHaveText(["全部服務", ...categories]);
+  await expect(allServices).toHaveAttribute("aria-pressed", "true");
+  await resources.click();
+  await expect(resources).toHaveAttribute("aria-pressed", "true");
+  await expect(allServices).toHaveAttribute("aria-pressed", "false");
+  await expect(headings).toHaveText(["校園資訊"]);
+  await expect(directory.getByRole("listitem")).toHaveText(["授權軟體", "軟體下載"]);
+
+  await resources.click();
+  await expect(headings).toHaveText(categories);
+  await resources.click();
+  await allServices.click();
+  await expect(allServices).toHaveAttribute("aria-pressed", "true");
+  await expect(headings).toHaveText(categories);
+});
+
+portalTest("category tags combine with service-name and localized category-title search", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const search = directory.getByRole("searchbox", { name: "搜尋服務" });
+  const results = directory.getByRole("listitem");
+  const noMatches = directory.getByRole("status").filter({ hasText: "找不到符合的結果" });
+  const selectTag = (name: string) => directory.getByRole("button", { name, exact: true }).click();
+
+  await selectTag("活動資訊");
+  await search.fill("選課");
+  await expect(results).toHaveText(["交換生選課"]);
+
+  await search.fill("  校園  ");
+  await expect(results).toHaveCount(0);
+  await expect(noMatches).toBeVisible();
+
+  await selectTag("校園資訊");
+  await expect(search).toHaveValue("  校園  ");
+  await expect(results).toHaveText(["授權軟體", "軟體下載"]);
+  await expect(noMatches).toHaveCount(0);
+
+  await selectTag("課程資訊");
+  await expect(results).toHaveCount(0);
+  await selectTag("全部服務");
+  await expect(search).toHaveValue("  校園  ");
+  await expect(results).toHaveText(["授權軟體", "軟體下載"]);
 });
 
 portalTest("service search shows every service when the query matches a localized category title", async ({ page, schoolHandler }) => {
