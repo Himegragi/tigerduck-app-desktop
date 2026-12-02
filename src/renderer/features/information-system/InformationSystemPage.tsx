@@ -1,4 +1,4 @@
-import { ArrowUpRight, GraduationCap, Landmark, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, GraduationCap, Landmark, Search, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
@@ -6,6 +6,7 @@ import { informationSystemCategories, informationSystemLinkOpens, type Informati
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
+import { formatMessage } from "../../components/SyncConflictAlert";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
@@ -166,7 +167,13 @@ function InformationSystemLinks({ directory }: { directory: InformationSystemGro
           </button>
         ))}
       </div>
-      {!visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
+      {!visibleGroups.length && (
+        <div className="empty-state information-system-no-results" role="status">
+          <Search size={36} aria-hidden="true" />
+          <h2>{query ? formatMessage(messages.information_system_no_results_query, query) : messages.information_system_no_results}</h2>
+          <p>{messages.information_system_no_results_hint}</p>
+        </div>
+      )}
       {visibleGroups.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
