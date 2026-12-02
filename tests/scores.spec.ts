@@ -1,9 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
@@ -365,6 +366,117 @@ function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
 }
+
+test("shows saved scores after relaunch while the school sends updated scores", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithCreditRows([["1", "CS101", "1".repeat(620)]]);
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async (desktop) => {
+    const main = await openScores(await desktop.firstWindow());
+    await expect(main.getByRole("cell", { name: "∞", exact: true })).toBeVisible();
+  }, testInfo, options);
+
+  const updated = schoolWithGradeRows(["B+"]);
+  const release = Promise.withResolvers<void>();
+  let requested = false;
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      requested = true;
+      await release.promise;
+    }
+    updated(request, response);
+  };
+
+  try {
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.clock.setFixedTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      const main = await visitScores(page);
+      const header = main.getByRole("heading", { level: 1 }).locator("..");
+      try {
+        await expect.poll(() => requested).toBe(true);
+        await expect(main.getByRole("cell", { name: "∞", exact: true })).toBeVisible();
+        await expect(main.getByRole("progressbar")).toHaveCount(0);
+        await expect(header.getByText("已快取於 上週", { exact: true })).toBeVisible();
+        await page.clock.setFixedTime(Date.now());
+      } finally {
+        release.resolve();
+      }
+      await expect(main.getByRole("cell", { name: "B+", exact: true })).toBeVisible();
+      await expect(main.getByRole("cell", { name: "∞", exact: true })).toHaveCount(0);
+      await expect(header.getByText("已快取於 現在", { exact: true })).toBeVisible();
+    }, testInfo, options);
+  } finally {
+    release.resolve();
+  }
+});
+
+test("keeps saved scores and their update time when the school is offline or returns an error", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const valid = schoolWithGradeRows(["A+"]);
+  schoolHandler.respond = valid;
+  const main = await openScores(page);
+  const grade = main.getByRole("cell", { name: "A+", exact: true });
+  await expect(grade).toBeVisible();
+  await page.clock.setFixedTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  const timestamp = main.getByText("已快取於 前天", { exact: true });
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    response.destroy();
+  };
+  await reopenScores(main);
+  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+  await expect(grade).toBeVisible();
+  await expect(timestamp).toBeVisible();
+
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    response.writeHead(503).end();
+  };
+  await reopenScores(main);
+  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(grade).toBeVisible();
+  await expect(timestamp).toBeVisible();
+});
+
+test("ignores the score snapshot of another student on the same computer", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithGradeRows(["A+"]);
+  await withDesktop(async (desktop) => {
+    const main = await openScores(await desktop.firstWindow());
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  }, testInfo, desktopOptions);
+
+  const relativePath = "feature-cache/personal/scores/history.json";
+  const original = await readFile(desktopProfilePath(testInfo, relativePath));
+  const profileName = "other-user";
+  const studentId = "OTHER-STUDENT";
+  const school = fakeSchoolLogin({ studentIds: [fakeStudentId, studentId] });
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(503).end();
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+    // Simulate a leftover snapshot with the original student's data and ownership intact.
+    const leftover = join(dirname(desktopProfilePath(testInfo)), profileName, relativePath);
+    await mkdir(dirname(leftover), { recursive: true });
+    await writeFile(leftover, original);
+    const main = await visitScores(page);
+    await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+    await expect(main.getByRole("table")).toHaveCount(0);
+    await expect(main.getByText(/^已快取於 /)).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, profileName });
+});
 
 test("a malformed score response shows an error without polling and recovers on reopening", async ({
   desktopOptions, backendHandler, schoolHandler,

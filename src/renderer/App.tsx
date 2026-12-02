@@ -167,7 +167,7 @@ export function App() {
               )}
               <div>
                 <h1 id="page-title">{messages[title]}</h1>
-                {shownFeature === "classTable" && <div ref={setSubtitleHost} />}
+                {(shownFeature === "classTable" || shownFeature === "gpa") && <div ref={setSubtitleHost} />}
               </div>
             </div>
             <div className="page-header-end">
