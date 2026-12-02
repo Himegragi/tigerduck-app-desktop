@@ -205,7 +205,7 @@ export interface DesktopApi {
   getSchoolStudentId(): Promise<string | null>;
   getCachedScoreHistory(): Promise<ScoreHistorySnapshot | undefined>;
   getScoreHistory(): Promise<ScoreHistoryResult>;
-  getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemGroup[]>;
+  getInformationSystem(language: InformationSystemLanguage, forceRefresh?: boolean): Promise<InformationSystemGroup[]>;
   openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
   onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;

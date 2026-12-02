@@ -458,12 +458,12 @@ export function registerDesktopIpc(
     return scoreHistory.refresh();
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, (args) => {
-    const [language] = args;
+    const [language, forceRefresh = false] = args;
     const session = school.getSession();
-    if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
+    if (args.length > 2 || !session || (language !== "zh" && language !== "en") || typeof forceRefresh !== "boolean") {
       throw new Error("Invalid school system request");
     }
-    return informationSystem.read(session, language);
+    return informationSystem.read(session, language, forceRefresh);
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
     const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
