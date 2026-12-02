@@ -1,10 +1,10 @@
-import { ArrowUpRight, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, GraduationCap, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
-import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
+import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
-import type { SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
@@ -18,18 +18,16 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
   "service-6": "information_system_category_resources",
 };
 
-type InformationSystemPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null };
+// Matches PortalLink.campusHosts in the Mac app.
+const campusOnlyHosts = new Set(["software.ntust.edu.tw", "ccdoc.ntust.edu.tw"]);
 
-export function InformationSystemPage({ studentId, toolbarHost }: InformationSystemPageProps) {
-  const { locale, messages } = useLocalization();
+type InformationSystemPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null };
+type DirectoryFailure = Exclude<InformationSystemResult, InformationSystemGroup[]>;
+
+export function InformationSystemPage({ studentId, onLogin, toolbarHost }: InformationSystemPageProps) {
+  const { locale } = useLocalization();
   if (!studentId) {
-    return (
-      <div className="empty-state">
-        <LockKeyhole size={30} aria-hidden="true" />
-        <h2>{messages.common_not_signed_in}</h2>
-        <p>{messages.common_sign_in_required_feature}</p>
-      </div>
-    );
+    return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   const language = courseLanguage(locale);
   return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} toolbarHost={toolbarHost} />;
@@ -39,22 +37,30 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
   language: InformationSystemLanguage;
 }) {
   const messages = useMessages();
-  const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
+  const [groups, setGroups] = useState<InformationSystemGroup[]>();
+  const [failure, setFailure] = useState<DirectoryFailure>();
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
   function refresh() {
     if (loading) return;
     setLoading(true);
-    setAttempt((previous) => previous + 1);
+    setAttempt(previous => previous + 1);
   }
 
   useEffect(() => {
     let current = true;
     async function load() {
-      const result = await window.tigerDuck.getInformationSystem(language, attempt > 0).catch(() => null);
+      const result = await window.tigerDuck.getInformationSystem(language, attempt > 0)
+        .catch((): DirectoryFailure => ({ error: "invalid-response" }));
       if (!current) return;
-      setGroups((previous) => result ?? previous ?? null);
+      if (Array.isArray(result)) {
+        setGroups(result);
+        setFailure(undefined);
+      } else {
+        if (result.error === "session-expired") setGroups(undefined);
+        setFailure(result);
+      }
       setLoading(false);
     }
     void load();
@@ -65,41 +71,89 @@ function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationS
     <>
       {toolbarHost && createPortal(
         <div className="sync-toolbar">
-          {loading && (
-            <span className="information-system-progress" role="status" aria-label={messages.sync_status_syncing}>
+          {loading ? (
+            <span className="information-system-status" role="status" aria-label={messages.sync_status_syncing}>
               <svg className="sync-status-ring" data-state={groups ? "ok" : "unknown"} viewBox="0 0 12 12" aria-hidden="true">
                 <circle cx="6" cy="6" r="5" pathLength="100" strokeDasharray="80 100" />
               </svg>
+            </span>
+          ) : failure && groups && (
+            <span className="information-system-status" role="status"
+              aria-label={messages.sync_status_failed} title={messages.sync_status_failed}>
+              <span className="sync-status-mark" data-state="failed" aria-hidden="true" />
             </span>
           )}
           <RefreshButton disabled={loading} onRefresh={refresh} />
         </div>,
         toolbarHost,
       )}
-      {!groups ? (
-        <div className="empty-state">
-          {loading ? <progress aria-label={messages.feature_information_system} />
-            : <p role="alert">{messages.error_invalid_server_response}</p>}
-        </div>
-      ) : (
-        <div className="information-system-page">
-          {groups.map(({ category, links }) => (
-            <section key={category} aria-labelledby={`portal-${category}`}>
-              <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
-              <ul>
-                {links.map(({ name, url }, index) => (
-                  <li key={index}>
-                    <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
-                      <span>{name}</span>
-                      <ArrowUpRight size={16} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+      {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
+        <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
+      ) : failure && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
     </>
+  );
+}
+
+function InformationSystemLoadFailure({ failure, onRetry }: { failure: DirectoryFailure; onRetry: () => void }) {
+  const messages = useMessages();
+  if (failure.error === "session-expired") {
+    return <div className="empty-state"><p role="alert">{messages.score_error_sign_in_expired}</p></div>;
+  }
+  const message = failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
+  return (
+    <div className="empty-state information-system-load-failure">
+      <TriangleAlert size={36} aria-hidden="true" />
+      <h2>{messages.information_system_load_failed}</h2>
+      <p role="alert">{message}</p>
+      <button type="button" onClick={onRetry}>{messages.action_retry}</button>
+    </div>
+  );
+}
+
+function InformationSystemLinks({ directory }: { directory: InformationSystemGroup[] }) {
+  const { locale, messages } = useLocalization();
+  const [query, setQuery] = useState("");
+  const campusOnlyLabel = messages.information_system_campus_network_only;
+  const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
+  const needle = fold(query.trim());
+  const visibleGroups = needle ? directory.map(({ category, links }) => ({
+    category,
+    links: fold(messages[categoryLabels[category]]).includes(needle)
+      ? links
+      : links.filter(({ name }) => fold(name).includes(needle)),
+  })).filter(({ links }) => links.length > 0) : directory;
+
+  return (
+    <div className="information-system-page">
+      <input
+        className="information-system-search"
+        type="search"
+        aria-label={messages.information_system_search_prompt}
+        placeholder={messages.information_system_search_prompt}
+        value={query}
+        onChange={event => setQuery(event.currentTarget.value)}
+      />
+      {needle && !visibleGroups.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
+      {visibleGroups.map(({ category, links }) => (
+        <section key={category} aria-labelledby={`portal-${category}`}>
+          <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
+          <ul>
+            {links.map(({ name, url }, index) => (
+              <li key={index}>
+                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                  <span>{name}</span>
+                  {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
+                    <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>
+                      <GraduationCap size={16} aria-hidden="true" />
+                    </span>
+                  )}
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
