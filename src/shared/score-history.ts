@@ -20,4 +20,10 @@ export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester,
   return template.replace(/%([12])\$s/g, (_, part) => part === "1" ? headingParts.year : headingParts.season);
 }
 
-export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "parse-failed" | "failed" };
+export interface ScoreHistorySnapshot {
+  semesters: ScoreSemester[];
+  lastUpdatedAt: string;
+}
+
+export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed";
+export type ScoreHistoryResult = ScoreHistorySnapshot | { error: ScoreHistoryError };

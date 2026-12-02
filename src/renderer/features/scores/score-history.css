@@ -1,9 +1,18 @@
+.score-subtitle {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .score-error,
 .score-history {
   --score-page-inset: clamp(16px, 3vw, 28px);
 }
 
 .score-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   align-self: center;
   width: calc(100% - 2 * var(--score-page-inset));
   max-width: 904px;

@@ -328,6 +328,7 @@ export const translationKeys = [
   "desktop_score_gpa_label",
   "desktop_score_grade_column",
   "desktop_score_term_value",
+  "desktop_score_cached_value",
   "desktop_score_title",
   "desktop_settings_section_interface",
   "desktop_settings_section_ntust",

@@ -69,6 +69,7 @@ const api: DesktopApi = {
   signInToSchool: (studentId, password, tigerSyncEnabled) =>
     ipcRenderer.invoke(IPC_CHANNELS.signInToSchool, studentId, password, tigerSyncEnabled),
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
+  getCachedScoreHistory: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedScoreHistory),
   getScoreHistory: () => ipcRenderer.invoke(IPC_CHANNELS.getScoreHistory),
   getInformationSystem: (language) => ipcRenderer.invoke(IPC_CHANNELS.getInformationSystem, language),
   onSchoolAccountChanged: (listener) => {

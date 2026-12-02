@@ -1,40 +1,73 @@
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { scoreSemesterHeading, type ScoreHistoryResult, type ScoreSemester } from "../../../shared/score-history";
+import { createPortal } from "react-dom";
+import { scoreSemesterHeading, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
 
-export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
+type ScorePageProps = SchoolPageProps & { subtitleHost?: HTMLDivElement | null };
+
+export function ScoreHistoryPage({ studentId, onLogin, subtitleHost }: ScorePageProps) {
   if (!studentId) return <LoginRequired messageKey="score_sign_in_required_message" onLogin={onLogin} />;
-  return <ScoreHistory key={studentId} onLogin={onLogin} />;
+  return <ScoreHistory key={studentId} onLogin={onLogin} subtitleHost={subtitleHost} />;
 }
 
-function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
-  const { messages } = useLocalization();
-  const [history, setHistory] = useState<ScoreHistoryResult>();
+const relativeUnits = [
+  ["year", 365 * 86400], ["month", 30 * 86400], ["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1],
+] as const;
+
+const scoreErrorMessages = {
+  offline: "error_network_unavailable",
+  "parse-failed": "score_error_parse_failed",
+  failed: "score_error_load_failed",
+} as const;
+
+function relativeUpdatedAt(lastUpdatedAt: string, locale: string) {
+  const seconds = (Date.parse(lastUpdatedAt) - Date.now()) / 1000;
+  const [unit, size] = relativeUnits.find(([, size]) => Math.abs(seconds) >= size) ?? ["second", 1];
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(Math.trunc(seconds / size), unit);
+}
+
+function ScoreHistory({ onLogin, subtitleHost }: Omit<ScorePageProps, "studentId">) {
+  const { locale, messages } = useLocalization();
+  const [snapshot, setSnapshot] = useState<ScoreHistorySnapshot>();
+  const [error, setError] = useState<ScoreHistoryError>();
 
   useEffect(() => {
     let active = true;
-    void window.tigerDuck.getScoreHistory().then(
-      (result) => { if (active) setHistory(result); },
-      () => { if (active) setHistory({ error: "failed" }); },
-    );
+    async function load() {
+      const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
+      if (!active) return;
+      setSnapshot(cached);
+      const result = await window.tigerDuck.getScoreHistory().catch(() => ({ error: "failed" } as const));
+      if (!active) return;
+      if ("error" in result) setError(result.error);
+      else setSnapshot(result);
+    }
+    void load();
     return () => { active = false; };
   }, []);
 
-  if (!history) {
+  if (!snapshot && !error) {
     return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
   }
-  if ("error" in history) {
-    if (history.error === "session-expired") {
-      return <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />;
-    }
-    const message = history.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
-    return <p className="score-error" role="alert">{message}</p>;
-  }
-  return history.semesters.length
-    ? <ScoreSemesters semesters={history.semesters} />
-    : <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+  const errorBanner = error === "session-expired"
+    ? <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />
+    : error && <p className="score-error" role="alert">
+      <TriangleAlert size={16} aria-hidden="true" />
+      {messages[scoreErrorMessages[error]]}
+    </p>;
+  return <>
+    {snapshot && subtitleHost && createPortal(
+      <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
+        relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
+    {errorBanner}
+    {snapshot && (snapshot.semesters.length
+      ? <ScoreSemesters semesters={snapshot.semesters} />
+      : <p className="empty-state">{messages.desktop_score_empty_title}</p>)}
+  </>;
 }
 
 function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
