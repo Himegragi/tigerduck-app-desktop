@@ -47,6 +47,38 @@ async function visitScores(page: Page, more = "更多", academic = "學業", sco
   return main;
 }
 
+test("opens only the newest semester by default and lets students toggle each header", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithCourseRows([
+    { term: "1132", grade: "B" }, { term: "1142", grade: "A" }, { term: "1141", grade: "C" },
+  ]);
+
+  const main = await openScores(page);
+  const latest = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
+  const older = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
+  const oldest = main.getByRole("region", { name: "113 學年度 · 第 2 學期" });
+  await expect(latest.getByRole("table")).toBeVisible();
+  await expect(main.getByRole("table")).toHaveCount(1);
+
+  const olderHeader = older.getByRole("button", { name: "114 學年度 · 第 1 學期", expanded: false });
+  await expect(olderHeader).toBeVisible();
+  await expect(oldest.getByRole("button", { expanded: false })).toBeVisible();
+  await olderHeader.click();
+  await expect(older.getByRole("row", { name: /Course 3/ })).toBeVisible();
+  await expect(latest.getByRole("table")).toBeVisible();
+  await expect(oldest.getByRole("table")).toBeHidden();
+
+  await older.getByRole("button", { expanded: true }).press("Space");
+  await expect(older.getByRole("table")).toBeHidden();
+  await expect(olderHeader).toBeVisible();
+
+  await latest.getByRole("button", { expanded: true }).click();
+  await expect(main.getByRole("table")).toHaveCount(0);
+  await expect(latest.getByRole("button", { expanded: false })).toBeVisible();
+});
+
 test("shows the school GPA and class rank in the matching semester card", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -69,6 +101,7 @@ test("shows the school GPA and class rank in the matching semester card", async 
   await expect(latest.getByText("GPA 4.10", { exact: true })).toBeVisible();
   await expect(latest.getByText("#2", { exact: true })).toBeVisible();
   await expect(main.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 4.10", "#2"]);
+  await older.getByRole("button").click();
   await expect(older.getByRole("table")).toBeVisible();
 });
 
@@ -100,6 +133,7 @@ test("shows each semester statistic only when the school supplies a valid value"
   await expect(gpaOnly.getByText("GPA 0.00", { exact: true })).toBeVisible();
   await expect(rankOnly.getByText("#4", { exact: true })).toBeVisible();
   await expect(main.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 0.00", "#4"]);
+  await main.getByRole("button", { name: "113 學年度 · 第 2 學期" }).click();
   await expect(main.getByRole("table", { name: "113 學年度 · 第 2 學期" })).toBeVisible();
 });
 
@@ -283,6 +317,7 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
       .toHaveText([/^藝術與人生\nGE3001301[ \n]跨校選修$/, "0.5", "A"], { useInnerText: true });
     await expect(tables.nth(0).getByRole("row", { name: /校定英文能力檢測/ }).getByRole("cell"))
       .toHaveText([/^校定英文能力檢測\nCC1011301$/, "—", "通過"], { useInnerText: true });
+    await main.getByRole("button", { name: "113 學年度 · 第 1 學期" }).click();
     await expect(tables.nth(1).getByRole("row", { name: /演算法/ }).getByRole("cell"))
       .toHaveText([/^演算法\nCS3001301$/, "3", "B+"], { useInnerText: true });
     await expect(loading).toBeHidden();

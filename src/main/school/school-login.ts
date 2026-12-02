@@ -204,7 +204,7 @@ export class SchoolLogin {
     return this.readServicePage(session, page, page, parseInformationSystem);
   }
 
-  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage) => T | undefined) {
+  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage, retried: boolean) => T | undefined) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
