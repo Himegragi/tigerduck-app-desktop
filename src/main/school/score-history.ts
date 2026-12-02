@@ -57,11 +57,15 @@ export class SchoolScoreHistory {
     private readonly status: SyncStatusSource,
   ) {}
 
+  private isCurrentSession(session: SchoolSession) {
+    return session === this.school.getSession();
+  }
+
   async readCached(): Promise<ScoreHistorySnapshot | undefined> {
     const session = this.school.getSession();
     if (!session) return;
     const snapshot = await this.cache.read().catch(() => undefined);
-    if (session !== this.school.getSession() || snapshot?.data.owner !== accountCacheKey(session.studentId)) return;
+    if (!this.isCurrentSession(session) || snapshot?.data.owner !== accountCacheKey(session.studentId)) return;
     const semesters = snapshot.data.semesters.map(semester => ({
       ...semester,
       courses: semester.courses.map(course => ({ ...course, credits: course.credits === "Infinity" ? Infinity : course.credits })),
@@ -78,7 +82,7 @@ export class SchoolScoreHistory {
     if (!session) return { error: "session-expired" };
     if (!net.isOnline()) return this.refresh();
     const cached = await this.readCached();
-    if (session !== this.school.getSession()) return { error: "session-expired" };
+    if (!this.isCurrentSession(session)) return { error: "session-expired" };
     if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < freshnessLifetime) {
       if (this.expiredSession === session) return { error: "session-expired" };
       // A new sign-in after a score session expired must recover even with a fresh snapshot.
@@ -92,7 +96,7 @@ export class SchoolScoreHistory {
     if (!session) return { error: "session-expired" };
     if (this.pending?.session === session) return this.pending.result;
     const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
-      if (session !== this.school.getSession()) return null;
+      if (!this.isCurrentSession(session)) return null;
       const lastAttemptAt = new Date(Date.now()).toISOString();
       return "error" in outcome
         ? { error: outcome.error, lastAttemptAt }
@@ -110,7 +114,7 @@ export class SchoolScoreHistory {
     if (!net.isOnline()) return { error: "offline" };
     try {
       const data = await this.school.getScoreHistory(session);
-      if (session !== this.school.getSession()) return { error: "session-expired" };
+      if (!this.isCurrentSession(session)) return { error: "session-expired" };
       if (data === null) return { error: "parse-failed" };
       const lastUpdatedAt = new Date().toISOString();
       const saved: SavedScoreHistory = {
@@ -121,14 +125,14 @@ export class SchoolScoreHistory {
           courses: semester.courses.map(course => ({ ...course, credits: course.credits === Infinity ? "Infinity" : course.credits })),
         })),
       };
-      await this.cache.update(() => session === this.school.getSession() ? saved : undefined, lastUpdatedAt).catch(() => {
+      await this.cache.update(() => this.isCurrentSession(session) ? saved : undefined, lastUpdatedAt).catch(() => {
         // A failed disk write leaves the previous snapshot and the live scores usable.
       });
-      if (session !== this.school.getSession()) return { error: "session-expired" };
+      if (!this.isCurrentSession(session)) return { error: "session-expired" };
       this.expiredSession = undefined;
       return { ...data, lastUpdatedAt };
     } catch (error) {
-      if (session !== this.school.getSession()) return { error: "session-expired" };
+      if (!this.isCurrentSession(session)) return { error: "session-expired" };
       if (error instanceof SchoolSessionExpired) {
         this.expiredSession = session;
         return { error: "session-expired" };
