@@ -550,6 +550,7 @@ portalTest("category tags follow Mac order and switch between one category and a
   const resources = directory.getByRole("button", { name: "校園資訊", exact: true });
 
   await expect(tags).toHaveText(["全部服務", ...categories]);
+  await expect(directory.getByRole("group", { name: "全部服務", exact: true })).toHaveCSS("scrollbar-width", "none");
   await expect(allServices).toHaveAttribute("aria-pressed", "true");
   await resources.click();
   await expect(resources).toHaveAttribute("aria-pressed", "true");
@@ -572,7 +573,7 @@ portalTest("category tags combine with service-name and localized category-title
   const directory = page.getByRole("main");
   const search = directory.getByRole("searchbox", { name: "搜尋服務" });
   const results = directory.getByRole("listitem");
-  const noMatches = directory.getByRole("status").filter({ hasText: "找不到符合的結果" });
+  const noMatches = directory.getByRole("status").filter({ has: page.getByRole("heading") });
   const selectTag = (name: string) => directory.getByRole("button", { name, exact: true }).click();
 
   await selectTag("活動資訊");
@@ -581,7 +582,8 @@ portalTest("category tags combine with service-name and localized category-title
 
   await search.fill("  校園  ");
   await expect(results).toHaveCount(0);
-  await expect(noMatches).toBeVisible();
+  await expect(noMatches.getByRole("heading")).toHaveText(/^沒有「 {2}校園 {2}」的結果$/);
+  await expect(noMatches.getByText("檢查拼字或嘗試新的搜尋項目。", { exact: true })).toBeVisible();
 
   await selectTag("校園資訊");
   await expect(search).toHaveValue("  校園  ");
@@ -636,7 +638,7 @@ portalTest("service search trims the query, matches names, and restores the dire
   await expect(rows).toHaveText(["選課系統", "交換生選課"]);
 
   await search.fill("no matching service");
-  await expect(headings).toHaveCount(0);
+  await expect(headings).toHaveText(["沒有「no matching service」的結果"]);
   await expect(rows).toHaveCount(0);
 
   await search.clear();
@@ -665,6 +667,15 @@ portalTest.describe("English interface", () => {
     await page.getByRole("button", { name: "Information System", exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: "Course Selection System" })).toBeVisible();
     await expect(page.getByText("選課系統", { exact: true })).toHaveCount(0);
+
+    const directory = page.getByRole("main");
+    await directory.getByRole("button", { name: "Resources", exact: true }).click();
+    const search = directory.getByRole("searchbox", { name: "Search services" });
+    const noResults = directory.getByRole("status").filter({ has: page.getByRole("heading") });
+    await expect(noResults.getByRole("heading")).toHaveText("No Results");
+    await search.fill("missing service");
+    await expect(noResults.getByRole("heading")).toHaveText("No Results for “missing service”");
+    await expect(noResults.getByText("Check the spelling or try a new search.", { exact: true })).toBeVisible();
 
     const opened = desktop.waitForEvent("window");
     await page.keyboard.press("Control+Comma");
