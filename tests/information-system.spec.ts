@@ -71,6 +71,18 @@ portalTest("More displays a read-only school directory in Mac category order aft
   expect(await page.evaluate(() => "openInformationSystemLink" in window.tigerDuck)).toBe(false);
 });
 
+portalTest("service search shows every service when the query matches a localized category title", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveCount(6);
+  await directory.getByRole("searchbox", { name: "搜尋服務" }).fill("  校園  ");
+
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveText(["校園資訊"]);
+  await expect(directory.getByRole("listitem")).toHaveText(["授權軟體", "軟體下載"]);
+});
+
 portalTest("service search trims the query, matches names, and restores the directory when cleared", async ({ desktop, page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage: portalPage.replace("授權軟體", "Résumé Office") });
   await desktop.evaluate(({ shell }) => {

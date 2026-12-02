@@ -59,7 +59,9 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
   const needle = fold(query.trim());
   const visibleGroups = needle ? groups.map(({ category, links }) => ({
     category,
-    links: links.filter(({ name }) => fold(name).includes(needle)),
+    links: fold(messages[categoryLabels[category]]).includes(needle)
+      ? links
+      : links.filter(({ name }) => fold(name).includes(needle)),
   })).filter(({ links }) => links.length > 0) : groups;
 
   return (
