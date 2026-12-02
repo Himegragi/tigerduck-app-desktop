@@ -22,10 +22,10 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
     x: points.length === 1 ? 50 : 100 * index / (points.length - 1),
     y: y(point.gpa),
   }));
-  const pickedPoint = plot.find(point => point.term === selectedTerm);
-  const selectedPoint = pickedPoint ?? plot.at(-1);
-  const picked = plot.length || selectedTerm === undefined ? pickedPoint : statsByTerm.get(selectedTerm);
-  const selected = selectedPoint ?? picked ?? terms.at(-1);
+  const pickedStats = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
+  const picked = plot.length === 0 || pickedStats?.gpa != null ? pickedStats : undefined;
+  const selected = picked ?? terms.at(-1);
+  const selectedPoint = plot.find(point => point.term === selected?.term);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
   const provisionalSuffix = ` · ${messages.score_gpa_provisional}`;
   const parts = selected?.headingParts;
@@ -47,7 +47,7 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
         className="score-gpa-scroll"
         role="group"
         aria-label={messages.a11y_rankings_trend_chart}
-        aria-description={points.length ? undefined : messages.a11y_rankings_trend_no_selection}
+        aria-description={selectedPoint ? undefined : messages.a11y_rankings_trend_no_selection}
       >
         <div className="score-gpa-chart" style={{ minWidth: `${44 + points.length * 42}px` }}>
           <div className="score-gpa-axis" aria-hidden="true">

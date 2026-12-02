@@ -493,7 +493,7 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
   await expect(semester.getByText(/^GPA /)).toHaveCount(0);
 });
 
-test("keeps the GPA trend visible when the report has only ineligible rankings", async ({
+test("hides the GPA trend when the report has only ineligible rankings", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -507,9 +507,27 @@ test("keeps the GPA trend visible when the report has only ineligible rankings",
   await expect(main.getByRole("alert")).toHaveCount(0);
   await expect(main.getByRole("region", { name: /學年度/ })).toHaveCount(0);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  await expect(trend).toBeVisible();
-  await expect(trend.getByRole("button")).toHaveCount(0);
-  await expect(trend.getByRole("definition")).toHaveText(["—", "—", "—"]);
+  await expect(trend).toHaveCount(0);
+});
+
+test("defaults the GPA summary to the latest eligible term without cumulative GPA", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(rankingBox.replace("<td>3.98</td>", "<td></td>")
+    .replace("</table>", `
+      <tr><td>1141</td><td>4</td><td>8</td><td>3.6</td><td>5</td><td>9</td><td>3.5</td></tr>
+      </table>`));
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(trend.getByRole("definition")).toHaveText(["4.10", "2", "5"]);
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  await expect(trend.getByRole("term")).toHaveText(["最新 GPA", "班排", "系排名"]);
+  await expect(trend.getByRole("definition")).toHaveText(["—", "3", "7"]);
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  await expect(chart).toHaveAccessibleDescription("未選擇學期");
+  await expect(chart.getByRole("button", { name: "1141 GPA 3.50" })).toHaveAttribute("aria-pressed", "false");
 });
 
 test("explains an empty academic record without showing score cards or a GPA trend", async ({

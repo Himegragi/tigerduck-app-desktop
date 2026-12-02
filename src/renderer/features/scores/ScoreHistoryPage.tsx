@@ -154,7 +154,7 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const statsByTerm = scoreGpaStats(data, scope);
   return (
     <div className="score-history">
-      <GpaTrendCard statsByTerm={statsByTerm} />
+      {statsByTerm.size > 0 && <GpaTrendCard statsByTerm={statsByTerm} />}
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
         const tableId = `${headingId}-courses`;
