@@ -1,16 +1,9 @@
 import { ChevronDown, ChevronLeft, ChevronRight, LockKeyhole } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TlsCertificateSummary, TlsPinPrompt } from "../../../shared/tls-pins";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 import { returnToWindow } from "../../window-return";
 import "./tls-pin-prompt.css";
-
-/** Fills `%@`, or `%1$@` and `%2$@`, the way the Apple app's format strings expect. */
-function format(template: string, ...values: string[]) {
-  let next = 0;
-  return template.replace(/%(?:(\d)\$)?@/g, (_match, position?: string) =>
-    values[position ? Number(position) - 1 : next++] ?? "");
-}
 
 // The Mac app's full date: a fixed year/month/day in local time.
 function fullDate(value: string | undefined) {
@@ -97,7 +90,7 @@ function PromptDialog({ prompt, onAnswered }: { prompt: TlsPinPrompt; onAnswered
           <p id={message} className="tls-pin-message">{messages.tls_pin_mismatch_message}</p>
           <code className="tls-pin-host">{prompt.host}</code>
           {prompt.issuerOrganization && (
-            <p className="tls-pin-issuer">{format(messages.tls_pin_mismatch_issuer, prompt.issuerOrganization)}</p>
+            <p className="tls-pin-issuer">{formatMessage(messages.tls_pin_mismatch_issuer, prompt.issuerOrganization)}</p>
           )}
           <button type="button" className="tls-pin-capsule" aria-expanded={showsDetails}
             onClick={() => setShowsDetails((shown) => !shown)}>
@@ -106,7 +99,7 @@ function PromptDialog({ prompt, onAnswered }: { prompt: TlsPinPrompt; onAnswered
           </button>
           {showsDetails && (
             <>
-              <p className="tls-pin-details">{format(messages.tls_pin_mismatch_details, prompt.host, domains)}</p>
+              <p className="tls-pin-details">{formatMessage(messages.tls_pin_mismatch_details, prompt.host, domains)}</p>
               <button type="button" className="tls-pin-capsule" onClick={() => setShowsCertificates(true)}>
                 {messages.tls_pin_mismatch_view_certificate}
                 <ChevronRight size={16} aria-hidden="true" />

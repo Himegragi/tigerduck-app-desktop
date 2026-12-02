@@ -2,10 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { useMessages } from "../localization";
 import "./sync-conflict-alert.css";
 
-/** Fills `%1$s`, `%2$s`, … the way the Apple app's format strings expect. */
-export function formatMessage(template: string, ...values: string[]) {
-  return template.replace(/%(\d)\$[sd]/g, (match, position: string) => values[Number(position) - 1] ?? match);
-}
+export { formatMessage } from "../localization";
 
 /**
  * Mirrors the Mac app's "Sync Conflict" alert. The student has to pick a side: Escape does not close
