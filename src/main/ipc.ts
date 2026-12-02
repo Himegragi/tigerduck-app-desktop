@@ -121,7 +121,8 @@ export function registerDesktopIpc(
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
   const timetable = new SchoolTimetable(school, timetableCache,
-    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school, teachingTerms);
+    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school,
+    teachingTerms, syncStatus);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const syncClient = new TigerSyncClient(backend, backendHttp);
