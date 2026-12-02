@@ -164,6 +164,7 @@ portalTest("More displays the school directory in Mac category order after NTUST
   }
   await expect(page.getByText("常用連結")).toHaveCount(0);
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/student/record" },
     { name: "交換生選課", url: "https://ae.ntust.edu.tw/exchange" },
@@ -223,6 +224,57 @@ portalTest("an expired student page without the service block signs in again", a
   await openSchoolSystem(page);
   await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
 });
+
+for (const retryExpires of [false, true]) {
+  portalTest(retryExpires ? "an expired portal that cannot be recovered asks the student to sign in again" :
+    "an expired portal cookie is cleared before signing in again and reading the directory", async ({ page, schoolHandler }) => {
+    const portal = "https://i.ntust.edu.tw";
+    const sso = "https://ssoam2.ntust.edu.tw";
+    const school = fakeSchoolLogin({ portalPage });
+    let expired = false;
+    let credentialPosts = 0;
+    let outsideRequests = 0;
+    const studentCookies: string[] = [];
+    const callbackCookies: string[] = [];
+    schoolHandler.respond = (request, response) => {
+      if (expired) {
+        const origin = request.headers["x-tigerduck-test-school-origin"];
+        const cookie = request.headers.cookie ?? "";
+        if (origin === portal && request.url === "/student") {
+          studentCookies.push(cookie);
+          if (studentCookies.length === 1) {
+            return response.writeHead(302, { location: "https://expired.example.test/portal" }).end();
+          }
+          if (retryExpires && studentCookies.length === 5) {
+            return response.writeHead(302, { location: sso + "/account/login?service=expired" }).end();
+          }
+        }
+        if (request.url === "/portal") outsideRequests += 1;
+        if (origin === sso && request.method === "POST" && request.url === "/account/login") credentialPosts += 1;
+        if (origin === portal && request.url === "/portal-callback") callbackCookies.push(cookie);
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const service = page.getByText("學籍資料", { exact: true });
+    await expect(service).toBeVisible();
+    await page.getByRole("main").getByRole("button", { name: "返回", exact: true }).click();
+    expired = true;
+    await page.getByRole("button", { name: "校務系統", exact: true }).click();
+
+    if (retryExpires) {
+      await expect(page.getByRole("alert")).toHaveText("登入已失效，請重新登入。");
+      await expect(service).toHaveCount(0);
+    } else {
+      await expect(service).toBeVisible();
+    }
+    expect(studentCookies).toEqual(["portal-session=yes", "", "", "portal-session=yes", "portal-session=yes"]);
+    expect(callbackCookies).toEqual([""]);
+    expect(credentialPosts).toBe(1);
+    expect(outsideRequests).toBe(0);
+  });
+}
 
 portalTest("an empty directory triggers one school sign-in and then displays the recovered directory", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
@@ -371,7 +423,7 @@ portalTest("expired portal and historical timetable recover in the same school s
 
     const [groups, historical] = await Promise.all([directory, history]);
     const detail = events.join("\n");
-    expect(groups?.length, detail).toBe(6);
+    expect(groups, detail).toHaveLength(6);
     expect(historical, detail).toMatchObject({
       status: "updated",
       snapshot: { data: { semester: "1222", courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
@@ -420,6 +472,7 @@ portalTest("accepts a redirected student page on the portal origin and resolves 
   await openSchoolSystem(page);
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
@@ -452,6 +505,7 @@ portalTest("the student directory follows a silent SSO return without submitting
   };
 
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups).toHaveLength(6);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },

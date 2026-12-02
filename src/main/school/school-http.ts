@@ -25,6 +25,8 @@ export class SchoolRequestError extends Error {
 
 export class SchoolSessionExpired extends Error {}
 
+export class SchoolServiceRetryExpired extends SchoolSessionExpired {}
+
 export interface SchoolPage {
   url: URL;
   html: string;
@@ -152,7 +154,12 @@ export class SchoolHttp {
       checkSession();
       await this.clearServiceCookies(url);
       await signIn(landing);
-      return readOnce();
+      try {
+        return await readOnce();
+      } catch (error) {
+        if (error instanceof SchoolSessionExpired) throw new SchoolServiceRetryExpired();
+        throw error;
+      }
     }));
     this.serviceReads.set(url.origin, result);
     try {

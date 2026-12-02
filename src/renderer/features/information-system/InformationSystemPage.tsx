@@ -1,7 +1,7 @@
 import { ArrowUpRight, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
-import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
+import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization, useMessages } from "../../localization";
@@ -33,30 +33,33 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
 
 function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
   const messages = useMessages();
-  const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
+  const [directory, setDirectory] = useState<InformationSystemResult | null>();
 
   useEffect(() => {
     let current = true;
     void window.tigerDuck.getInformationSystem(language).then(
-      (result) => { if (current) setGroups(result); },
-      () => { if (current) setGroups(null); },
+      (result) => { if (current) setDirectory(result); },
+      () => { if (current) setDirectory(null); },
     );
     return () => { current = false; };
   }, [language]);
 
-  if (groups === undefined) {
+  if (directory === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
   }
-  if (groups === null) {
+  if (!Array.isArray(directory)) {
+    const message = directory?.error === "session-expired"
+      ? messages.score_error_sign_in_expired
+      : messages.error_invalid_server_response;
     return (
       <div className="empty-state">
-        <p role="alert">{messages.error_invalid_server_response}</p>
+        <p role="alert">{message}</p>
       </div>
     );
   }
   return (
     <div className="information-system-page">
-      {groups.map(({ category, links }) => (
+      {directory.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
