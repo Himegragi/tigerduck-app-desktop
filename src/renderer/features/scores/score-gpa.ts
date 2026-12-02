@@ -1,13 +1,9 @@
 import { compareScoreTerms, type ScoreCourse, type ScoreHistoryData, type ScoreRankingScope, type ScoreRankingStats, type ScoreSemesterRanking } from "../../../shared/score-history";
 
-interface ScoreGpaStats extends ScoreRankingStats {
+export interface ScoreGpaStats extends ScoreRankingStats {
   term: string;
   headingParts?: ScoreSemesterRanking["headingParts"];
   isProvisional: boolean;
-}
-
-export interface GpaTrendPoint extends ScoreGpaStats {
-  gpa: number;
 }
 
 // tigerduck-app @dd6112a8, NTUSTGradePoints.swift:11-34.
@@ -57,7 +53,6 @@ export function scoreGpaStats({ rankings, semesters }: ScoreHistoryData, scope: 
   }
 
   const statsByTerm = new Map<string, ScoreGpaStats>();
-  const points: GpaTrendPoint[] = [];
   let cumulativeWeighted = 0;
   let cumulativeCredits = 0;
   for (const ranking of [...terms.values()].sort((a, b) => compareScoreTerms(a.term, b.term))) {
@@ -70,21 +65,20 @@ export function scoreGpaStats({ rankings, semesters }: ScoreHistoryData, scope: 
 
     // NTUSTScoreModels.swift:56-68. A missing semester GPA makes the pair provisional.
     const isProvisional = ranking.gpa === null && Number.isFinite(semesterGpa);
+    if (ranking.gpa === null && !isProvisional) continue;
+
     const published = scope === "semester" ? ranking : ranking.cumulative;
     const calculatedGpa = scope === "semester" ? semesterGpa : cumulativeWeighted / cumulativeCredits;
-    const gpa = isProvisional ? (Number.isFinite(calculatedGpa) ? calculatedGpa : null) : published?.gpa ?? null;
+    const gpa = isProvisional ? calculatedGpa : published?.gpa ?? null;
     const stats = {
       term,
       headingParts,
       isProvisional,
-      gpa,
+      gpa: gpa !== null && Number.isFinite(gpa) ? gpa : null,
       classRank: isProvisional ? null : published?.classRank ?? null,
       deptRank: isProvisional ? null : published?.deptRank ?? null,
     };
     statsByTerm.set(term, stats);
-    if ((ranking.gpa !== null || isProvisional) && gpa !== null && Number.isFinite(gpa)) {
-      points.push({ ...stats, gpa });
-    }
   }
-  return { statsByTerm, points };
+  return statsByTerm;
 }

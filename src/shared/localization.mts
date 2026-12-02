@@ -410,6 +410,7 @@ export const translationKeys = [
   "score_error_parse_failed",
   "score_error_sign_in_expired",
   "a11y_rankings_trend_chart",
+  "a11y_rankings_trend_no_selection",
   "a11y_rankings_trend_point",
   "score_gpa_latest",
   "score_gpa_provisional",

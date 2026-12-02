@@ -143,14 +143,13 @@ function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreR
   const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   const { semesters } = data;
-  const { statsByTerm, points } = scoreGpaStats(data, scope);
   if (!semesters.length && !data.rankings?.length) {
     return <ScoreEmptyState />;
   }
-  if (!semesters.length && !points.length) return null;
+  const statsByTerm = scoreGpaStats(data, scope);
   return (
     <div className="score-history">
-      {points.length > 0 && <GpaTrendCard points={points} />}
+      <GpaTrendCard statsByTerm={statsByTerm} />
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
         const tableId = `${headingId}-courses`;

@@ -335,7 +335,7 @@ test("shows the school GPA and class rank in the matching semester card", async 
   await expect(older.getByRole("table")).toBeVisible();
 });
 
-test("shows each semester statistic only when the school supplies a valid value", async ({
+test("shows semester statistics only for GPA-trend-eligible terms", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -361,8 +361,11 @@ test("shows each semester statistic only when the school supplies a valid value"
   const gpaOnly = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
   const rankOnly = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
   await expect(gpaOnly.getByText("GPA 0.00", { exact: true })).toBeVisible();
-  await expect(rankOnly.getByText("#4", { exact: true })).toBeVisible();
-  await expect(main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/)).toHaveText(["GPA 0.00", "#4"]);
+  await expect(rankOnly.getByText("#4", { exact: true })).toHaveCount(0);
+  const stats = main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/);
+  await expect(stats).toHaveText(["GPA 0.00"]);
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  await expect(stats).toHaveText(["GPA 3.98", "#3"]);
   await main.getByRole("button", { name: "113 學年度 · 第 2 學期" }).click();
   await expect(main.getByRole("table", { name: "113 學年度 · 第 2 學期" })).toBeVisible();
 });
@@ -466,7 +469,31 @@ for (const { language, more, academic, scores, title } of [
   });
 }
 
-test("counts a ranking row without courses or GPA as academic record content", async ({
+test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(`${rankingBox.replace("<td>3.98</td>", "<td></td>")}
+    ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
+      <td>程式設計</td><td>3</td><td>A</td><td></td><td></td><td>否</td></tr></table>`)}`);
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(trend.getByRole("button", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  await expect(chart).toBeVisible();
+  await expect(chart).toHaveAccessibleDescription("未選擇學期");
+  await expect(chart.getByText("4.3", { exact: true })).toBeVisible();
+  await expect(chart.getByRole("button")).toHaveCount(0);
+  await expect(trend.getByRole("term")).toHaveText(["最新 GPA", "班排", "系排名"]);
+  await expect(trend.getByRole("definition")).toHaveText(["—", "3", "7"]);
+  const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
+  await expect(semester.getByText("#3", { exact: true })).toBeVisible();
+  await expect(semester.getByText(/^GPA /)).toHaveCount(0);
+});
+
+test("keeps the GPA trend visible when the report has only ineligible rankings", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -479,7 +506,10 @@ test("counts a ranking row without courses or GPA as academic record content", a
   await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
   await expect(main.getByRole("alert")).toHaveCount(0);
   await expect(main.getByRole("region", { name: /學年度/ })).toHaveCount(0);
-  await expect(main.getByRole("heading", { name: "GPA 趨勢" })).toHaveCount(0);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(trend).toBeVisible();
+  await expect(trend.getByRole("button")).toHaveCount(0);
+  await expect(trend.getByRole("definition")).toHaveText(["—", "—", "—"]);
 });
 
 test("explains an empty academic record without showing score cards or a GPA trend", async ({
