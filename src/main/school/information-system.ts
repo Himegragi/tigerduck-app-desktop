@@ -5,6 +5,7 @@ import { attr, elements, findLoginForm, readSchoolPage, textContent } from "./sc
 import { portalOrigin, type SchoolPage, SchoolRequestError } from "./school-http";
 
 export class UnreadableInformationSystemPage extends SchoolRequestError {}
+export class PortalServiceNotSignedIn extends SchoolRequestError {}
 
 export function informationSystemPage(language: InformationSystemLanguage) {
   return new URL(language === "en" ? "/EN/student" : "/student", portalOrigin);

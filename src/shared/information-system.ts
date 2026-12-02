@@ -28,7 +28,7 @@ export interface CachedInformationSystem {
 }
 
 export type InformationSystemResult = InformationSystemSnapshot
-  | { error: "unreachable" | "invalid-response" }
+  | { error: "unreachable" | "invalid-response" | "not-signed-in" }
   | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };
 
 /** Mac PortalLink.opens checks the graduates' leaving form on the final URL. */

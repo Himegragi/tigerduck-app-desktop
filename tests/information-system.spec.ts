@@ -973,6 +973,48 @@ for (const { title, retryExpires, savedDirectory } of [
   });
 }
 
+for (const savedDirectory of [false, true]) {
+  portalTest(`portal SSO does not sign in with ${savedDirectory ? "a saved directory" : "no saved directory"}`, async ({
+    page, schoolHandler,
+  }) => {
+    let rejectPortalSignIn = !savedDirectory;
+    let credentialPosts = 0;
+    const school = fakeSchoolLogin({ portalPage });
+    schoolHandler.respond = (request, response) => {
+      if (rejectPortalSignIn && request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw" &&
+          request.url === "/student" && request.headers.cookie === "portal-session=yes") {
+        return response.end("<html><body>Session expired</body></html>");
+      }
+      if (rejectPortalSignIn && request.method === "POST" && request.url === "/account/login" &&
+          request.headers.cookie?.includes("portal-antiforgery=yes")) {
+        credentialPosts += 1;
+        return response.end("<html><body>Signed out</body></html>");
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const service = page.getByRole("button", { name: "學籍資料", exact: true });
+    if (savedDirectory) {
+      await expect(service).toBeVisible();
+      rejectPortalSignIn = true;
+      await page.getByRole("button", { name: "重新整理", exact: true }).click();
+    }
+    await expect(page.getByRole("button", { name: "同步狀態", exact: true })).toHaveAccessibleDescription("失敗");
+    expect(credentialPosts).toBe(1);
+    if (savedDirectory) {
+      await expect(service).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+      await expect(page.getByRole("alert")).toHaveText("尚未登入");
+      rejectPortalSignIn = false;
+      await page.getByRole("button", { name: "重試", exact: true }).click();
+      await expect(service).toBeVisible();
+    }
+  });
+}
+
 portalTest("an empty directory triggers one school sign-in and then displays the recovered directory", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   let studentReads = 0;
