@@ -308,6 +308,28 @@ test("opens only the newest semester by default and lets students toggle each he
   await expect(latest.getByRole("button", { expanded: false })).toBeVisible();
 });
 
+test("keeps the previous newest semester expanded when a refresh adds a new term", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const initialCourses = [{ term: "1141", grade: "B" }, { term: "1142", grade: "A" }];
+  schoolHandler.respond = schoolWithCourseRows(initialCourses);
+
+  const main = await openScores(page);
+  const older = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
+  const previousNewest = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
+  const newest = main.getByRole("region", { name: "115 學年度 · 第 1 學期" });
+  await expect(previousNewest.getByRole("table")).toBeVisible();
+  await expect(older.getByRole("button", { expanded: false })).toBeVisible();
+
+  schoolHandler.respond = schoolWithCourseRows([...initialCourses, { term: "1151", grade: "A+" }]);
+  await main.getByRole("button", { name: "重新整理", exact: true }).click();
+
+  await expect(newest.getByRole("table")).toBeVisible();
+  await expect(previousNewest.getByRole("table")).toBeVisible();
+  await expect(older.getByRole("button", { expanded: false })).toBeVisible();
+});
+
 test("shows the school GPA and class rank in the matching semester card", async ({
   page, backendHandler, schoolHandler,
 }) => {
