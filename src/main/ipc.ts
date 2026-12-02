@@ -463,13 +463,13 @@ export function registerDesktopIpc(
     return scoreHistory.refresh();
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
-    const [language] = args;
+    const [language, forceRefresh = false] = args;
     const session = school.getSession();
-    if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
+    if (args.length > 2 || !session || (language !== "zh" && language !== "en") || typeof forceRefresh !== "boolean") {
       throw new Error("Invalid school system request");
     }
     try {
-      return await informationSystem.read(session, language);
+      return await informationSystem.read(session, language, forceRefresh);
     } catch (error) {
       if (error instanceof SchoolServiceRetryExpired) return { error: "session-expired" };
       return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };

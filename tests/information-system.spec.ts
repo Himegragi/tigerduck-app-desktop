@@ -75,6 +75,66 @@ portalTest("reopening the directory displays the fresh list without a portal req
   expect(portalRequests).toBe(initialRequests);
 });
 
+portalTest("Ctrl+R refreshes the school directory even with a fresh cached list", async ({ page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  let directory = portalPage;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/student" && request.headers.cookie === "portal-session=yes") {
+      return response.setHeader("Content-Type", "text/html; charset=utf-8").end(directory);
+    }
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+  directory = portalPage.replace("學籍資料", "學籍資料更新");
+
+  await page.keyboard.press("Control+r");
+  await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toHaveCount(0);
+  directory = portalPage;
+  await reopenChineseDirectory(page);
+  await expect(page.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+});
+
+portalTest("the school directory Refresh button is disabled and shows progress until the portal responds", async ({ page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  const release = Promise.withResolvers<void>();
+  let holdRefresh = false;
+  let refreshRequests = 0;
+  schoolHandler.respond = async (request, response) => {
+    if (holdRefresh && request.url === "/student" && request.headers.cookie === "portal-session=yes") {
+      refreshRequests++;
+      await release.promise;
+      return response.setHeader("Content-Type", "text/html; charset=utf-8")
+        .end(portalPage.replace("學籍資料", "更新的學籍資料"));
+    }
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  const oldRecord = page.getByRole("button", { name: "學籍資料", exact: true });
+  await expect(oldRecord).toBeVisible();
+  const refresh = page.getByRole("main").getByRole("button", { name: "重新整理", exact: true });
+  await expect(refresh).toBeEnabled();
+  const progress = page.getByRole("status", { name: "同步中…" });
+  holdRefresh = true;
+  try {
+    await refresh.click();
+    await expect.poll(() => refreshRequests).toBe(1);
+    await expect(refresh).toBeDisabled();
+    await expect(progress).toBeVisible();
+    await expect(oldRecord).toBeVisible();
+    await page.keyboard.press("Control+r");
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByRole("button", { name: "更新的學籍資料", exact: true })).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  await expect(progress).toHaveCount(0);
+  expect(refreshRequests).toBe(1);
+});
+
 portalTest("the directory expires 24 hours after the successful read across app restarts", async ({
   desktop, desktopOptions, page, schoolHandler,
 }, testInfo) => {

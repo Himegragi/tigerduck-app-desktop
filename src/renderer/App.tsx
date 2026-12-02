@@ -171,7 +171,7 @@ export function App() {
               </div>
             </div>
             <div className="page-header-end">
-              {shownFeature === "gpa" && studentId && <div ref={setToolbarHost} />}
+              {(shownFeature === "gpa" || shownFeature === "informationSystem") && studentId && <div ref={setToolbarHost} />}
               {studentId && (
                 <span className="school-login-status" role="status">
                   {messages.desktop_settings_signed_in_ntust}

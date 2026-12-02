@@ -2,6 +2,13 @@
   color: #c55b00;
 }
 
+.information-system-status {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+
 .information-system-page {
   display: grid;
   gap: 24px;

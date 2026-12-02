@@ -1,10 +1,12 @@
 import { ArrowUpRight, GraduationCap, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
-import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
+import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { useLocalization } from "../../localization";
+import { RefreshButton } from "../../components/RefreshButton";
+import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -19,50 +21,98 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
 // Matches PortalLink.campusHosts in the Mac app.
 const campusOnlyHosts = new Set(["software.ntust.edu.tw", "ccdoc.ntust.edu.tw"]);
 
-export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
+type InformationSystemPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null };
+type DirectoryFailure = Exclude<InformationSystemResult, InformationSystemGroup[]>;
+
+export function InformationSystemPage({ studentId, onLogin, toolbarHost }: InformationSystemPageProps) {
   const { locale } = useLocalization();
   if (!studentId) {
     return <LoginRequired messageKey="common_sign_in_required_feature" onLogin={onLogin} />;
   }
   const language = courseLanguage(locale);
-  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} />;
+  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} toolbarHost={toolbarHost} />;
 }
 
-function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
-  const { locale, messages } = useLocalization();
-  const [directory, setDirectory] = useState<InformationSystemResult>();
-  const [query, setQuery] = useState("");
+function InformationSystemDirectory({ language, toolbarHost }: Pick<InformationSystemPageProps, "toolbarHost"> & {
+  language: InformationSystemLanguage;
+}) {
+  const messages = useMessages();
+  const [groups, setGroups] = useState<InformationSystemGroup[]>();
+  const [failure, setFailure] = useState<DirectoryFailure>();
+  const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+
+  function refresh() {
+    if (loading) return;
+    setLoading(true);
+    setAttempt(previous => previous + 1);
+  }
 
   useEffect(() => {
     let current = true;
-    void window.tigerDuck.getInformationSystem(language).then(
-      (result) => { if (current) setDirectory(result); },
-      () => { if (current) setDirectory({ error: "invalid-response" }); },
-    );
+    async function load() {
+      const result = await window.tigerDuck.getInformationSystem(language, attempt > 0)
+        .catch((): DirectoryFailure => ({ error: "invalid-response" }));
+      if (!current) return;
+      if (Array.isArray(result)) {
+        setGroups(result);
+        setFailure(undefined);
+      } else {
+        if (result.error === "session-expired") setGroups(undefined);
+        setFailure(result);
+      }
+      setLoading(false);
+    }
+    void load();
     return () => { current = false; };
   }, [language, attempt]);
 
-  if (directory === undefined) {
-    return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
+  return (
+    <>
+      {toolbarHost && createPortal(
+        <div className="sync-toolbar">
+          {loading ? (
+            <span className="information-system-status" role="status" aria-label={messages.sync_status_syncing}>
+              <svg className="sync-status-ring" data-state={groups ? "ok" : "unknown"} viewBox="0 0 12 12" aria-hidden="true">
+                <circle cx="6" cy="6" r="5" pathLength="100" strokeDasharray="80 100" />
+              </svg>
+            </span>
+          ) : failure && groups && (
+            <span className="information-system-status" role="status"
+              aria-label={messages.sync_status_failed} title={messages.sync_status_failed}>
+              <span className="sync-status-mark" data-state="failed" aria-hidden="true" />
+            </span>
+          )}
+          <RefreshButton disabled={loading} onRefresh={refresh} />
+        </div>,
+        toolbarHost,
+      )}
+      {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
+        <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
+      ) : failure && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
+    </>
+  );
+}
+
+function InformationSystemLoadFailure({ failure, onRetry }: { failure: DirectoryFailure; onRetry: () => void }) {
+  const messages = useMessages();
+  if (failure.error === "session-expired") {
+    return <div className="empty-state"><p role="alert">{messages.score_error_sign_in_expired}</p></div>;
   }
-  if (!Array.isArray(directory)) {
-    if (directory.error === "session-expired") {
-      return <div className="empty-state"><p role="alert">{messages.score_error_sign_in_expired}</p></div>;
-    }
-    const message = directory.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
-    return (
-      <div className="empty-state information-system-load-failure">
-        <TriangleAlert size={36} aria-hidden="true" />
-        <h2>{messages.information_system_load_failed}</h2>
-        <p role="alert">{message}</p>
-        <button type="button" onClick={() => {
-          setDirectory(undefined);
-          setAttempt((previous) => previous + 1);
-        }}>{messages.action_retry}</button>
-      </div>
-    );
-  }
+  const message = failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
+  return (
+    <div className="empty-state information-system-load-failure">
+      <TriangleAlert size={36} aria-hidden="true" />
+      <h2>{messages.information_system_load_failed}</h2>
+      <p role="alert">{message}</p>
+      <button type="button" onClick={onRetry}>{messages.action_retry}</button>
+    </div>
+  );
+}
+
+function InformationSystemLinks({ directory }: { directory: InformationSystemGroup[] }) {
+  const { locale, messages } = useLocalization();
+  const [query, setQuery] = useState("");
   const campusOnlyLabel = messages.information_system_campus_network_only;
   const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
   const needle = fold(query.trim());
