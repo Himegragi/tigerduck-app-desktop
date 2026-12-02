@@ -1,8 +1,11 @@
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import { glob } from "node:fs/promises";
+import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -371,6 +374,90 @@ portalTest.describe("English interface", () => {
     await expect(page.getByText("Course Selection System", { exact: true })).toBeVisible();
     await expect(page.getByText("選課系統", { exact: true })).toHaveCount(0);
     expect(portalRequests).toBe(requestsInBothLanguages);
+  });
+});
+
+portalTest.describe("discarding the saved school directory", () => {
+  portalTest.use({ systemLanguages: ["en-US"] });
+
+  const englishPortalPage = portalPage.replace("學籍資料", "Student Record");
+
+  async function savedDirectoryLanguages(testInfo: TestInfo) {
+    const cache = desktopProfilePath(testInfo, "feature-cache", "personal", "information-system");
+    const languages: string[] = [];
+    for await (const file of glob("*/*.json", { cwd: cache })) languages.push(basename(file));
+    return languages.sort();
+  }
+
+  async function openEnglishDirectory(page: Page) {
+    await page.getByRole("navigation").getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Information System", exact: true }).click();
+  }
+
+  async function selectLanguage(page: Page, settings: Page, language: "en" | "zh-Hant") {
+    const name = language === "en" ? "語言" : "Language";
+    await settings.getByRole("combobox", { name }).selectOption(language);
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+  }
+
+  async function saveBothDirectories(desktop: ElectronApplication, page: Page, testInfo: TestInfo) {
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await openEnglishDirectory(page);
+    await expect(page.getByText("Student Record", { exact: true })).toBeVisible();
+    const settings = await openSettings(desktop, page, "general");
+    await selectLanguage(page, settings, "zh-Hant");
+    await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
+    await selectLanguage(page, settings, "en");
+    await expect(page.getByText("Student Record", { exact: true })).toBeVisible();
+    expect(await savedDirectoryLanguages(testInfo)).toEqual(["en.json", "zh.json"]);
+  }
+
+  portalTest("sign-out deletes both saved directory languages", async ({ desktop, page, schoolHandler }, testInfo) => {
+    schoolHandler.respond = fakeSchoolLogin({ portalPage, englishPortalPage });
+    await saveBothDirectories(desktop, page, testInfo);
+
+    await signOutInSettings(desktop, page);
+    await expect(await loginScreen(page)).toBeVisible();
+    expect(await savedDirectoryLanguages(testInfo), "both language snapshots should be deleted").toEqual([]);
+  });
+
+  portalTest("changing student deletes both saved directory languages and fetches both lists again", async ({
+    desktop, page, schoolHandler,
+  }, testInfo) => {
+    schoolHandler.respond = fakeSchoolLogin({ portalPage, englishPortalPage });
+    await saveBothDirectories(desktop, page, testInfo);
+
+    const otherStudentId = "OTHER-STUDENT";
+    const newSchool = fakeSchoolLogin({
+      studentIds: [otherStudentId],
+      portalPage: portalPage.replace("學籍資料", "新的學籍資料"),
+      englishPortalPage: englishPortalPage.replace("Student Record", "New Student Record"),
+    });
+    const directoryReads = new Set<string>();
+    schoolHandler.respond = (request, response) => {
+      // Expire the old student's timetable session so its usual sign-in-again prompt opens.
+      if (request.url === "/ChooseList/D01/D01") {
+        return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw/account/login?service=courses" }).end();
+      }
+      if (request.headers.cookie === "portal-session=yes" && (request.url === "/student" || request.url === "/EN/student")) {
+        directoryReads.add(request.url);
+      }
+      return newSchool(request, response);
+    };
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("alert").getByRole("button", { name: "Sign in again", exact: true }).click();
+    await expect(await signInToSchool(page, { studentId: otherStudentId })).toHaveCount(0);
+    expect(await savedDirectoryLanguages(testInfo), "the previous student's snapshots should be deleted").toEqual([]);
+    expect(directoryReads.size).toBe(0);
+
+    await openEnglishDirectory(page);
+    await expect(page.getByText("New Student Record", { exact: true })).toBeVisible();
+    await expect(page.getByText("Student Record", { exact: true })).toHaveCount(0);
+    const settings = await openSettings(desktop, page, "general");
+    await selectLanguage(page, settings, "zh-Hant");
+    await expect(page.getByText("新的學籍資料", { exact: true })).toBeVisible();
+    await expect(page.getByText("學籍資料", { exact: true })).toHaveCount(0);
+    expect(directoryReads).toEqual(new Set(["/student", "/EN/student"]));
   });
 });
 
