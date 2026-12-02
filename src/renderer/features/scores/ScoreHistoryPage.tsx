@@ -103,7 +103,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
     {errorBanner}
     {snapshot && (snapshot.semesters.length
       ? <ScoreSemesters semesters={snapshot.semesters} scope={scope} />
-      : <div className="empty-state">
+      : !snapshot.hasRankings && <div className="empty-state">
         <ChartNoAxesColumn size={30} aria-hidden="true" />
         <h2>{messages.desktop_score_empty_title}</h2>
         <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>

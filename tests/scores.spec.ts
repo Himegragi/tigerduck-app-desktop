@@ -202,6 +202,22 @@ for (const { language, more, academic, scores, title } of [
   });
 }
 
+test("counts a ranking row without courses or GPA as academic record content", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(rankingBox
+    .replace("<td>4.1</td>", "<td></td>")
+    .replace("<td>3.98</td>", "<td></td>"));
+
+  const main = await openScores(page);
+  await expect(main.getByText(/^已快取於/)).toBeVisible();
+  await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(main.getByRole("region", { name: /學年度/ })).toHaveCount(0);
+  await expect(main.getByRole("heading", { name: "GPA 趨勢" })).toHaveCount(0);
+});
+
 test("explains an empty academic record without showing score cards or a GPA trend", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -218,7 +234,7 @@ test("explains an empty academic record without showing score cards or a GPA tre
   await expect(main.getByRole("heading", { name: "GPA 趨勢" })).toHaveCount(0);
 });
 
-for (const { description, body, parseError } of [
+for (const { description, body, parseError, hasRankings } of [
   { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
   ...transcriptRankingCases,
   {
@@ -272,7 +288,13 @@ for (const { description, body, parseError } of [
     if (parseError) {
       await expect(alert).toHaveText("無法解析成績資料。");
     } else {
-      await expect(main.getByText("尚無成績資料", { exact: true })).toBeVisible();
+      const empty = main.getByText("尚無成績資料", { exact: true });
+      if (hasRankings) {
+        await expect(main.getByText(/^已快取於/)).toBeVisible();
+        await expect(empty).toHaveCount(0);
+      } else {
+        await expect(empty).toBeVisible();
+      }
       await expect(alert).toHaveCount(0);
     }
     await expect(main.getByRole("progressbar")).toHaveCount(0);

@@ -12,6 +12,7 @@ type SavedSemester = Omit<ScoreSemester, "courses"> & { courses: SavedCourse[] }
 interface SavedScoreHistory {
   owner: string;
   semesters: SavedSemester[];
+  hasRankings?: boolean;
 }
 
 function isSavedCourse(value: unknown): value is SavedCourse {
@@ -31,6 +32,7 @@ function isSavedSemester(value: unknown): value is SavedSemester {
 
 export function isSavedScoreHistory(value: unknown): value is SavedScoreHistory {
   return isRecord(value) && typeof value.owner === "string" && /^[a-f\d]{64}$/.test(value.owner) &&
+    (value.hasRankings === undefined || typeof value.hasRankings === "boolean") &&
     Array.isArray(value.semesters) && value.semesters.every(isSavedSemester);
 }
 
@@ -48,7 +50,7 @@ export class SchoolScoreHistory {
       ...semester,
       courses: semester.courses.map(course => ({ ...course, credits: course.credits === "Infinity" ? Infinity : course.credits })),
     }));
-    return { semesters, lastUpdatedAt: snapshot.lastUpdatedAt };
+    return { semesters, hasRankings: snapshot.data.hasRankings, lastUpdatedAt: snapshot.lastUpdatedAt };
   }
 
   async refresh(): Promise<ScoreHistoryResult> {
@@ -67,12 +69,14 @@ export class SchoolScoreHistory {
   private async fetchAndSave(session: SchoolSession): Promise<ScoreHistoryResult> {
     if (!net.isOnline()) return { error: "offline" };
     try {
-      const semesters = await this.school.getScoreHistory(session);
+      const data = await this.school.getScoreHistory(session);
       if (session !== this.school.getSession()) return { error: "session-expired" };
-      if (semesters === null) return { error: "parse-failed" };
+      if (data === null) return { error: "parse-failed" };
+      const { semesters, hasRankings } = data;
       const lastUpdatedAt = new Date().toISOString();
       const saved: SavedScoreHistory = {
         owner: accountCacheKey(session.studentId),
+        hasRankings,
         semesters: semesters.map(semester => ({
           ...semester,
           courses: semester.courses.map(course => ({ ...course, credits: course.credits === Infinity ? "Infinity" : course.credits })),
@@ -82,7 +86,7 @@ export class SchoolScoreHistory {
         // A failed disk write leaves the previous snapshot and the live scores usable.
       });
       if (session !== this.school.getSession()) return { error: "session-expired" };
-      return { semesters, lastUpdatedAt };
+      return { ...data, lastUpdatedAt };
     } catch (error) {
       if (session !== this.school.getSession() || error instanceof SchoolSessionExpired) return { error: "session-expired" };
       if (error instanceof SchoolRequestError && error.kind === "unreachable") return { error: "offline" };

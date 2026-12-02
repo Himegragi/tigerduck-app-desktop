@@ -142,7 +142,7 @@ function semesterRankings(rows: string[][]): Map<string, Pick<ScoreSemester, "gp
   return rankings;
 }
 
-export function parseScoreHistory(html: string): ScoreSemester[] | null {
+export function parseScoreHistory(html: string): { semesters: ScoreSemester[]; hasRankings: boolean } | null {
   const root = parse(html);
   const table = boxTable(root, courseTableTitle);
   const rows = table ? courseRows(table) : [];
@@ -171,7 +171,7 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
     groups.set(key, group);
   }
 
-  return [...groups.values()]
+  const semesters = [...groups.values()]
     .sort((a, b) => compareTerms(a.term, b.term))
     .map(({ term, courses }) => ({
       term,
@@ -180,4 +180,5 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
         .map(({ course }) => course),
       ...(rankings.get(term.normalize()) ?? { gpa: null, classRank: null }),
     }));
+  return { semesters, hasRankings: rankings.size > 0 };
 }

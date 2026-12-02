@@ -26,6 +26,7 @@ export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester,
 
 export interface ScoreHistorySnapshot {
   semesters: ScoreSemester[];
+  hasRankings?: boolean;
   lastUpdatedAt: string;
 }
 
