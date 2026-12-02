@@ -14,6 +14,7 @@ export const transcriptRankingCases = [
     description: "a ranking-only transcript",
     body: rankingBox,
     parseError: false,
+    hasGpa: true,
   },
   {
     description: "a help box mentioning rankings outside its header",
@@ -30,5 +31,6 @@ export const transcriptRankingCases = [
     body: `<div class="box">${helpHeader}
       <table><tr><td>Help</td></tr></table>${rankingBox}</div>`,
     parseError: false,
+    hasGpa: true,
   },
 ];

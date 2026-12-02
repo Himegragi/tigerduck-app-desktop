@@ -1,10 +1,11 @@
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { scoreSemesterHeading, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreSemester } from "../../../shared/score-history";
+import { scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
+import { GpaTrendCard, publishedGpaPoints } from "./GpaTrendCard";
 import "./score-history.css";
 
 const relativeUnits = [
@@ -24,8 +25,7 @@ function relativeUpdatedAt(lastUpdatedAt: string, locale: string) {
   return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(Math.trunc(seconds / size), unit);
 }
 
-const rankingScopes = ["semester", "cumulative"] as const;
-type RankingScope = (typeof rankingScopes)[number];
+const rankingScopes: ScoreRankingScope[] = ["semester", "cumulative"];
 type ScoreHistoryPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null; subtitleHost?: HTMLDivElement | null };
 
 export function ScoreHistoryPage({ studentId, onLogin, toolbarHost, subtitleHost }: ScoreHistoryPageProps) {
@@ -35,7 +35,7 @@ export function ScoreHistoryPage({ studentId, onLogin, toolbarHost, subtitleHost
 
 function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryPageProps, "studentId">) {
   const { messages } = useLocalization();
-  const [scope, setScope] = useState<RankingScope>("semester");
+  const [scope, setScope] = useState<ScoreRankingScope>("semester");
   const help = messages.desktop_score_ranking_scope_help;
 
   return (
@@ -67,7 +67,7 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
   );
 }
 
-function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & { scope: RankingScope }) {
+function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & { scope: ScoreRankingScope }) {
   const { locale, messages } = useLocalization();
   const [snapshot, setSnapshot] = useState<ScoreHistorySnapshot>();
   const [error, setError] = useState<ScoreHistoryError>();
@@ -101,17 +101,21 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
     {errorBanner}
-    {snapshot && (snapshot.semesters.length
-      ? <ScoreSemesters semesters={snapshot.semesters} scope={scope} />
-      : <p className="empty-state">{messages.desktop_score_empty_title}</p>)}
+    {snapshot && <ScoreSemesters data={snapshot} scope={scope} />}
   </>;
 }
 
-function ScoreSemesters({ semesters, scope }: { semesters: ScoreSemester[]; scope: RankingScope }) {
+function ScoreSemesters({ data, scope }: { data: ScoreHistoryData; scope: ScoreRankingScope }) {
   const { locale, messages } = useLocalization();
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
+  const { semesters } = data;
+  const points = publishedGpaPoints(data, scope);
+  if (!semesters.length && !points.length) {
+    return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+  }
   return (
     <div className="score-history">
+      {points.length > 0 && <GpaTrendCard points={points} />}
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
         const { term, courses } = semester;

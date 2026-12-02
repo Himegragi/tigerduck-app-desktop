@@ -80,6 +80,133 @@
   border-radius: 10px;
 }
 
+.score-gpa-trend {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.score-gpa-trend h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.score-gpa-scroll {
+  overflow-x: auto;
+}
+
+.score-gpa-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  height: 160px;
+  padding: 10px 20px 24px 0;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.score-gpa-axis,
+.score-gpa-plot {
+  position: relative;
+  min-width: 2.5em;
+}
+
+.score-gpa-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.score-gpa-plot svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.score-gpa-grid-line {
+  stroke: var(--border);
+}
+
+.score-gpa-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.score-gpa-selection-line {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+  opacity: .55;
+}
+
+.score-gpa-column {
+  position: absolute;
+  height: 100%;
+}
+
+.score-gpa-column span {
+  position: absolute;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.score-gpa-point {
+  position: absolute;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.score-gpa-point::before {
+  width: 9px;
+  height: 9px;
+  border-radius: inherit;
+  background: var(--accent);
+  content: "";
+}
+
+.score-gpa-point[aria-pressed="true"]::before {
+  box-shadow: 0 0 0 2px var(--accent);
+  background: var(--text);
+}
+
+.score-gpa-point:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.score-gpa-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.score-gpa-summary dt {
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.score-gpa-summary dd {
+  margin: 2px 0 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .score-semester-header {
   display: flex;
   flex-wrap: wrap;

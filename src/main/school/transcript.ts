@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import type { ScoreCourse, ScoreRankingStats, ScoreSemester } from "../../shared/score-history";
+import type { ScoreCourse, ScoreHistoryData, ScoreRankingStats, ScoreSemester, ScoreSemesterRanking } from "../../shared/score-history";
 import { elements, textContent } from "./school-forms";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -109,7 +109,7 @@ function termOrder(term: string): bigint | undefined {
 function compareTerms(a: string, b: string): number {
   const left = termOrder(a);
   const right = termOrder(b);
-  if (left === right) return a < b ? 1 : -1;
+  if (left === right) return a === b ? 0 : a < b ? 1 : -1;
   if (left === undefined) return 1;
   if (right === undefined) return -1;
   return left < right ? 1 : -1;
@@ -120,29 +120,37 @@ function headingParts(term: string): ScoreSemester["headingParts"] {
   if (parts.length === 4) return { year: parts.slice(0, 3).join(""), season: parts[3] };
 }
 
-function rankingStats(rankText: string, gpaText: string): ScoreRankingStats {
-  const rank = /^\d+$/.test(rankText) ? Number(rankText) : NaN;
+function parseRank(text: string): number | null {
+  const rank = /^\d+$/.test(text) ? Number(text) : NaN;
+  return Number.isSafeInteger(rank) && rank > 0 ? rank : null;
+}
+
+function rankingStats(classRank: string, deptRank: string, gpaText: string): ScoreRankingStats {
   const gpa = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(gpaText) ? Number(gpaText) : NaN;
   return {
     gpa: Number.isFinite(gpa) ? gpa : null,
-    classRank: Number.isSafeInteger(rank) && rank > 0 ? rank : null,
+    classRank: parseRank(classRank),
+    deptRank: parseRank(deptRank),
   };
 }
 
-function semesterRankings(rows: string[][]): Map<string, Pick<ScoreSemester, "gpa" | "classRank" | "cumulative">> {
-  const rankings = new Map<string, Pick<ScoreSemester, "gpa" | "classRank" | "cumulative">>();
-  for (const [rawTerm, rankText, , gpaText, cumulativeRankText, , cumulativeGpaText] of rows) {
-    const term = scoreText(rawTerm).normalize();
-    if (rankings.has(term)) continue;
-    rankings.set(term, {
-      ...rankingStats(rankText, gpaText),
-      cumulative: rankingStats(cumulativeRankText, cumulativeGpaText),
+function semesterRankings(rows: string[][]): Map<string, ScoreSemesterRanking> {
+  const rankings = new Map<string, ScoreSemesterRanking>();
+  for (const [rawTerm, classRank, deptRank, gpa, cumulativeClassRank, cumulativeDeptRank, cumulativeGpa] of rows) {
+    const term = scoreText(rawTerm);
+    const key = term.normalize();
+    if (!term || rankings.has(key)) continue;
+    rankings.set(key, {
+      term,
+      headingParts: headingParts(term),
+      ...rankingStats(classRank, deptRank, gpa),
+      cumulative: rankingStats(cumulativeClassRank, cumulativeDeptRank, cumulativeGpa),
     });
   }
   return rankings;
 }
 
-export function parseScoreHistory(html: string): ScoreSemester[] | null {
+export function parseScoreHistory(html: string): ScoreHistoryData | null {
   const root = parse(html);
   const table = boxTable(root, courseTableTitle);
   const rows = table ? courseRows(table) : [];
@@ -171,13 +179,14 @@ export function parseScoreHistory(html: string): ScoreSemester[] | null {
     groups.set(key, group);
   }
 
-  return [...groups.values()]
+  const semesters = [...groups.values()]
     .sort((a, b) => compareTerms(a.term, b.term))
     .map(({ term, courses }) => ({
+      ...(rankings.get(term.normalize()) ?? { gpa: null, classRank: null }),
       term,
       headingParts: headingParts(term),
       courses: courses.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
         .map(({ course }) => course),
-      ...(rankings.get(term.normalize()) ?? { gpa: null, classRank: null }),
     }));
+  return { semesters, rankings: [...rankings.values()].sort((a, b) => compareTerms(b.term, a.term)) };
 }
