@@ -17,7 +17,7 @@ import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from ".
 import type { InformationSystemGroup, InformationSystemLanguage } from "./information-system";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
-import type { ScoreHistoryResult } from "./score-history";
+import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
@@ -63,8 +63,10 @@ export const IPC_CHANNELS = {
   setBulletinsRead: "bulletins:set-read",
   signInToSchool: "school:sign-in",
   getSchoolStudentId: "school:get-student-id",
+  getCachedScoreHistory: "school:get-cached-score-history",
   getScoreHistory: "school:get-score-history",
   getInformationSystem: "school:get-information-system",
+  openInformationSystemLink: "school:open-information-system-link",
   schoolAccountChanged: "school:account-changed",
   getCachedAssignments: "assignments:cached-list",
   getAssignmentSemester: "assignments:get-semester",
@@ -201,8 +203,10 @@ export interface DesktopApi {
   /** Signs in to the school; `tigerSyncEnabled` is the sign-in screen's TigerSync choice for this account. */
   signInToSchool(studentId: string, password: string, tigerSyncEnabled: boolean): Promise<SchoolLoginResult>;
   getSchoolStudentId(): Promise<string | null>;
+  getCachedScoreHistory(): Promise<ScoreHistorySnapshot | undefined>;
   getScoreHistory(): Promise<ScoreHistoryResult>;
   getInformationSystem(language: InformationSystemLanguage): Promise<InformationSystemGroup[]>;
+  openInformationSystemLink(url: string): Promise<void>;
   /** Every window hears about a sign-in (with its result) or a sign-out (`null`), wherever it happened. */
   onSchoolAccountChanged(listener: (login: SchoolLoginSuccess | null) => void): () => void;
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
