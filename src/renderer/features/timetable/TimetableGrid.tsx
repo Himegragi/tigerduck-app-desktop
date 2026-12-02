@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { CourseChange } from "../../../shared/course-changes";
 import type { CourseLanguage, CourseOverride } from "../../../shared/course-overrides";
 import { periods, weekdays, type TimetableCourse, type Weekday } from "../../../shared/timetable";
-import { useMessages } from "../../localization";
+import { desktopShortcut, useMessages } from "../../localization";
 import { useDeviceSettings } from "../../device-settings";
 import { meetingChanges, meetingKey, todayInTaipei, type MeetingChange } from "./course-changes";
 import { weekdayLanes } from "./timetable-lanes";
@@ -62,7 +62,7 @@ export function TimetableGrid({ courses, colors, colorOnly, changes = [], langua
     <div className="timetable-placeholder">
       <CalendarDays aria-hidden="true" />
       <strong>{messages.desktop_class_table_empty_title}</strong>
-      <span>{messages.desktop_class_table_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</span>
+      <span>{desktopShortcut(messages.desktop_class_table_empty_hint)}</span>
     </div>
   );
 

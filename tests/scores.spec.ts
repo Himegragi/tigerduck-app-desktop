@@ -69,7 +69,7 @@ test("the score toolbar shows one status dot next to refresh with only the score
   await expect(details.getByRole("definition")).toHaveText(["正常", "剛剛"]);
 });
 
-test("the global class table dot shows the latest score query result and time", async ({
+test("the global class table dot shows the latest score query result without a row timestamp", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -83,8 +83,7 @@ test("the global class table dot shows the latest score query result and time", 
   await page.getByRole("button", { name: "同步狀態", exact: true }).click();
   const details = page.getByRole("group", { name: "同步狀態" });
   const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
-  await expect(scoreRow.getByRole("definition")).toContainText("正常");
-  await expect(scoreRow.getByRole("definition")).toContainText("2 分鐘前");
+  await expect(scoreRow.getByRole("definition")).toHaveText("正常");
 });
 
 for (const trigger of ["the toolbar button", "Ctrl+R"]) {
@@ -307,6 +306,28 @@ test("opens only the newest semester by default and lets students toggle each he
   await latest.getByRole("button", { expanded: true }).click();
   await expect(main.getByRole("table")).toHaveCount(0);
   await expect(latest.getByRole("button", { expanded: false })).toBeVisible();
+});
+
+test("keeps the previous newest semester expanded when a refresh adds a new term", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const initialCourses = [{ term: "1141", grade: "B" }, { term: "1142", grade: "A" }];
+  schoolHandler.respond = schoolWithCourseRows(initialCourses);
+
+  const main = await openScores(page);
+  const older = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
+  const previousNewest = main.getByRole("region", { name: "114 學年度 · 第 2 學期" });
+  const newest = main.getByRole("region", { name: "115 學年度 · 第 1 學期" });
+  await expect(previousNewest.getByRole("table")).toBeVisible();
+  await expect(older.getByRole("button", { expanded: false })).toBeVisible();
+
+  schoolHandler.respond = schoolWithCourseRows([...initialCourses, { term: "1151", grade: "A+" }]);
+  await main.getByRole("button", { name: "重新整理", exact: true }).click();
+
+  await expect(newest.getByRole("table")).toBeVisible();
+  await expect(previousNewest.getByRole("table")).toBeVisible();
+  await expect(older.getByRole("button", { expanded: false })).toBeVisible();
 });
 
 test("shows the school GPA and class rank in the matching semester card", async ({
@@ -894,8 +915,7 @@ test("keeps saved scores and their update time when the school is offline or ret
   await page.getByRole("navigation").getByRole("button", { name: "課表", exact: true }).click();
   await dot.click();
   const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
-  await expect(scoreRow.getByRole("definition")).toContainText("失敗");
-  await expect(scoreRow.getByRole("definition")).toContainText("剛剛");
+  await expect(scoreRow.getByRole("definition")).toHaveText("失敗");
   await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
 });
 
@@ -1207,7 +1227,7 @@ test("a malformed score response shows an error without polling and recovers on 
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
-test("a failed score request recovers on reopening without a refresh action", async ({
+test("reopening scores retries a failed request after showing the empty state", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());

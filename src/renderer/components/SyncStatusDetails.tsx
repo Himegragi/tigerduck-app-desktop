@@ -71,17 +71,14 @@ export function SyncStatusDetails({
   }, [open]);
 
   function row(
-    key: string, state: SyncServiceState | undefined, Icon: LucideIcon, name: string, text: string, lastAttemptAt?: string,
+    key: string, state: SyncServiceState | undefined, Icon: LucideIcon, name: string, text: string,
   ) {
     return (
       <div key={key} className="sync-status-row">
         <span className="sync-status-row-mark" data-state={state} aria-hidden="true" />
         <Icon className="sync-status-row-icon" aria-hidden="true" />
         <dt>{name}</dt>
-        <dd>
-          {text}
-          {lastAttemptAt && <>{" "}<time dateTime={lastAttemptAt}>{ageText(messages, locale, lastAttemptAt, now)}</time></>}
-        </dd>
+        <dd>{text}</dd>
       </div>
     );
   }
@@ -111,13 +108,11 @@ export function SyncStatusDetails({
         {source && row("source", source.state, source.Icon, source.name, syncStatusText(messages, source.state))}
         {services.map((service) => {
           const { Icon, name } = servers[service];
-          const serviceStatus = status?.services[service];
-          const state = serviceStatus?.state ?? "unknown";
+          const state = status?.services[service].state ?? "unknown";
           // Mac's minimal sync: TigerSync is off, yet the TigerDuck server answers.
           const minimal = service === "tigerSync" && tigerSyncEnabled === false && state === "ok";
-          const attempt = service === "scoreSystem" && services.length > 1 ? serviceStatus?.lastAttemptAt : undefined;
           return row(service, state, Icon, name(messages),
-            minimal ? messages.sync_status_minimal : syncStatusText(messages, state), attempt);
+            minimal ? messages.sync_status_minimal : syncStatusText(messages, state));
         })}
         {(!source || lastSyncedAt) &&
           row("last-updated", undefined, Clock, messages.sync_status_last_updated, ageText(messages, locale, lastSyncedAt, now))}

@@ -96,6 +96,10 @@ test("a failed historical query replaces its loading state with the refresh erro
     await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toBeVisible();
     await expect(loading).toBeHidden();
     await expect(page.getByText("No courses in this semester")).toBeHidden();
+    await page.getByRole("button", { name: "Sync status" }).click();
+    const details = page.getByRole("group", { name: "Sync status" });
+    const gradeSystem = details.getByRole("term").filter({ hasText: "Grade system" }).locator("..");
+    await expect(gradeSystem.getByRole("definition")).toHaveText("Failed");
   } finally {
     gate.resolve();
   }
@@ -109,6 +113,19 @@ test("a historical semester stays visible when its roster cache cannot be saved"
   await page.getByRole("button", { name: "Semester 1232" }).click();
   await page.getByRole("menuitem", { name: "1222", exact: true }).click();
   await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+});
+
+test("viewing a past semester updates the grade system status from the transcript", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeTimetable("Current", { historical: true });
+  await signIn(page);
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+
+  await page.getByRole("button", { name: "Sync status" }).click();
+  const details = page.getByRole("group", { name: "Sync status" });
+  const gradeSystem = details.getByRole("term").filter({ hasText: "Grade system" }).locator("..");
+  await expect(gradeSystem.getByRole("definition")).toHaveText("OK");
 });
 
 function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies = false }: {

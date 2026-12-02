@@ -4,6 +4,7 @@ import type { TeachingTerms } from "../calendar/teaching-terms";
 import type { LocalCache } from "../local-cache";
 import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
+import type { SyncStatusSource } from "../sync-status";
 import { CourseQuery, readEnrollment } from "./course-selection";
 import { transcriptRoster } from "./transcript-roster";
 import { SelectionTerm } from "./selection-term";
@@ -34,6 +35,7 @@ export class SchoolTimetable {
     cacheDirectory: string,
     schoolOrigin: string | undefined,
     teachingTerms: TeachingTerms,
+    private readonly status: SyncStatusSource,
   ) {
     this.query = new CourseQuery(schoolOrigin);
     this.selectionTerm = new SelectionTerm(cacheDirectory, this.query, teachingTerms);
@@ -63,7 +65,7 @@ export class SchoolTimetable {
     const session = this.school.getSession();
     if (!session) return { status: "unavailable" };
     try {
-      const codes = transcriptRoster(await this.school.transcript(session), semester);
+      const codes = await this.readHistoricalRoster(session, semester);
       const courses = await Promise.all(codes.map((code) => this.query.lookup(semester, code, language)));
       if (session !== this.school.getSession()) return { status: "unavailable" };
       const snapshot = { lastUpdatedAt: new Date().toISOString(),
@@ -85,6 +87,25 @@ export class SchoolTimetable {
     } catch (error) {
       return { status: error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
     }
+  }
+
+  private async readHistoricalRoster(session: SchoolSession, semester: string) {
+    const result = await this.status.track("scoreSystem", async () => {
+      try {
+        return { codes: transcriptRoster(await this.school.transcript(session), semester) };
+      } catch (error) {
+        return { error };
+      }
+    }, (outcome) => {
+      if (session !== this.school.getSession()) return null;
+      if (!("error" in outcome)) return { ok: true };
+      const { error } = outcome;
+      if (error instanceof SchoolSessionExpired) return { error: "session-expired" };
+      if (error instanceof SchoolRequestError && error.kind === "unreachable") return { error: "offline" };
+      return { error: "failed" };
+    });
+    if ("error" in result) throw result.error;
+    return result.codes;
   }
 
   async refresh(language: "zh" | "en"): Promise<TimetableRefresh> {

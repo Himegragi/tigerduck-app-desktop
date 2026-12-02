@@ -1,6 +1,5 @@
 import { useId, useState, type PointerEvent } from "react";
-import { formatMessage } from "../../components/SyncConflictAlert";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 import type { ScoreGpaStats } from "./score-gpa";
 
 export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string, ScoreGpaStats> }) {
@@ -81,7 +80,7 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
                   type="button"
                   className={point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
                   style={{ top: `${point.y}%` }}
-                  aria-label={formatMessage(messages.a11y_rankings_trend_point.replaceAll("$@", "$s"),
+                  aria-label={formatMessage(messages.a11y_rankings_trend_point,
                     point.term, gpaFormat.format(point.gpa)) + (point.isProvisional ? provisionalSuffix : "")}
                   aria-pressed={point.term === selectedPoint?.term}
                   onClick={() => setSelectedTerm(point.term)}
