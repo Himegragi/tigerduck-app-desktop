@@ -25,6 +25,20 @@ export interface ScoreSemester extends ScoreSemesterRanking {
   courses: ScoreCourse[];
 }
 
+function termOrder(term: string): bigint | undefined {
+  const match = /^([+-]?\d+)\s*([12Hh])$/.exec(term);
+  return match ? BigInt(match[1]) * 3n + BigInt("12H".indexOf(match[2].toUpperCase())) : undefined;
+}
+
+export function compareScoreTerms(a: string, b: string): number {
+  const left = termOrder(a);
+  const right = termOrder(b);
+  if (left === right) return a === b ? 0 : a < b ? -1 : 1;
+  if (left === undefined) return -1;
+  if (right === undefined) return 1;
+  return left < right ? -1 : 1;
+}
+
 export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester, "term" | "headingParts">, template: string): string {
   if (!headingParts) return term;
   return template.replace(/%([12])\$s/g, (_, part) => part === "1" ? headingParts.year : headingParts.season);

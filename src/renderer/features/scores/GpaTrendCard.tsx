@@ -1,27 +1,7 @@
 import { useId, useState, type PointerEvent } from "react";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
-import type { ScoreHistoryData, ScoreRankingScope, ScoreSemesterRanking } from "../../../shared/score-history";
-
-interface GpaTrendPoint {
-  term: string;
-  headingParts?: ScoreSemesterRanking["headingParts"];
-  gpa: number;
-  classRank: number | null;
-  deptRank?: number | null;
-}
-
-export function publishedGpaPoints({ rankings, semesters }: ScoreHistoryData, scope: ScoreRankingScope): GpaTrendPoint[] {
-  // Current reports carry chronological rankings, including terms with no course rows.
-  const terms = rankings ?? semesters.toReversed();
-  return terms.flatMap(ranking => {
-    const stats = scope === "semester" ? ranking : ranking.cumulative;
-    if (!stats || stats.gpa === null) return [];
-    const { term, headingParts } = ranking;
-    const { gpa, classRank, deptRank } = stats;
-    return [{ term, headingParts, gpa, classRank, deptRank }];
-  });
-}
+import type { GpaTrendPoint } from "./score-gpa";
 
 export function GpaTrendCard({ points }: { points: GpaTrendPoint[] }) {
   const { locale, messages } = useLocalization();
@@ -43,12 +23,7 @@ export function GpaTrendCard({ points }: { points: GpaTrendPoint[] }) {
   const picked = plot.find(point => point.term === selectedTerm);
   const selected = picked ?? plot[plot.length - 1];
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
-  const path = plot.map((point, index) => {
-    if (index === 0) return `M ${point.x} ${point.y}`;
-    const previous = plot[index - 1];
-    const middle = (previous.x + point.x) / 2;
-    return `C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`;
-  }).join(" ");
+  const provisionalSuffix = ` · ${messages.score_gpa_provisional}`;
   const parts = selected.headingParts;
   const shortTerm = parts
     ? `${parts.year}-${parts.season === "1" ? messages.score_semester_first_short
@@ -80,7 +55,15 @@ export function GpaTrendCard({ points }: { points: GpaTrendPoint[] }) {
                 <line key={index} x1="0" x2="100" y1={y(tick)} y2={y(tick)}
                   className="score-gpa-grid-line" vectorEffect="non-scaling-stroke" />
               ))}
-              {plot.length > 1 && <path d={path} className="score-gpa-line" vectorEffect="non-scaling-stroke" />}
+              {plot.slice(1).map((point, index) => {
+                const previous = plot[index];
+                if (previous.isProvisional && !point.isProvisional) return null;
+                const middle = (previous.x + point.x) / 2;
+                return <path key={point.term}
+                  d={`M ${previous.x} ${previous.y} C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`}
+                  className="score-gpa-line" strokeDasharray={point.isProvisional ? "5 4" : undefined}
+                  vectorEffect="non-scaling-stroke" />;
+              })}
               <line x1={selected.x} x2={selected.x} y1="0" y2="100"
                 className="score-gpa-selection-line" vectorEffect="non-scaling-stroke" />
             </svg>
@@ -88,10 +71,10 @@ export function GpaTrendCard({ points }: { points: GpaTrendPoint[] }) {
               <div className="score-gpa-column" key={point.term} style={{ left: `${point.x}%` }}>
                 <button
                   type="button"
-                  className="score-gpa-point"
+                  className={point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
                   style={{ top: `${point.y}%` }}
                   aria-label={formatMessage(messages.a11y_rankings_trend_point.replaceAll("$@", "$s"),
-                    point.term, gpaFormat.format(point.gpa))}
+                    point.term, gpaFormat.format(point.gpa)) + (point.isProvisional ? provisionalSuffix : "")}
                   aria-pressed={point.term === selected.term}
                   onClick={() => setSelectedTerm(point.term)}
                   onFocus={() => setSelectedTerm(point.term)}
@@ -104,7 +87,10 @@ export function GpaTrendCard({ points }: { points: GpaTrendPoint[] }) {
       </div>
       <dl className="score-gpa-summary">
         <div>
-          <dt>{picked ? formatMessage(messages.score_gpa_term_label, shortTerm) : messages.score_gpa_latest}</dt>
+          <dt>
+            {picked ? formatMessage(messages.score_gpa_term_label, shortTerm) : messages.score_gpa_latest}
+            {selected.isProvisional && provisionalSuffix}
+          </dt>
           <dd>{gpaFormat.format(selected.gpa)}</dd>
         </div>
         <div>

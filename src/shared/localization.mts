@@ -409,6 +409,7 @@ export const translationKeys = [
   "a11y_rankings_trend_chart",
   "a11y_rankings_trend_point",
   "score_gpa_latest",
+  "score_gpa_provisional",
   "score_gpa_term_label",
   "score_gpa_trend_title",
   "score_rank_class",
