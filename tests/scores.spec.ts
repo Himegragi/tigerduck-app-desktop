@@ -590,6 +590,50 @@ test("selects eligible terms with missing GPA by pointer and keyboard and across
   await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
 });
 
+test("draws monotone GPA trend runs and dashes only adjacent eligible terms into provisional GPA", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const rankings = [
+    ["1121", "3.20", "3.20"],
+    ["1122", "3.80", "3.50"],
+    ["1131", "3.60", "3.55"],
+    ["1132", "3.80", ""],
+    ["1151", "4.10", "3.98"],
+  ].map(([term, semester, cumulative]) =>
+    `<tr><td>${term}</td><td></td><td></td><td>${semester}</td><td></td><td></td><td>${cumulative}</td></tr>`
+  ).join("");
+  const courses = ["1141", "1142"].map((term, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>${rankingColumns}${rankings}</table>
+    </div>
+    ${courseHeaderOnly.replace("</table>", `${courses}</table>`)}`);
+
+  const main = await openScores(page);
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(trend.getByRole("button", { name: "1131 GPA 3.55", exact: true })).toBeVisible();
+  const paths = trend.locator("svg path.score-gpa-line");
+  const runs = await paths.evaluateAll((elements: SVGPathElement[]) => elements.map(path => {
+    const length = path.getTotalLength();
+    const samples = Array.from({ length: 65 }, (_, index) => path.getPointAtLength(length * index / 64).y);
+    return {
+      from: Math.round(path.getPointAtLength(0).x),
+      to: Math.round(path.getPointAtLength(length).x),
+      dashed: path.hasAttribute("stroke-dasharray"),
+      monotone: samples.every((y, index) => index === 0 || y <= samples[index - 1] + 0.001),
+    };
+  }));
+  expect(runs).toEqual([
+    { from: 0, to: 33, dashed: false, monotone: true }, // 1121–1131, all published
+    { from: 67, to: 83, dashed: true, monotone: true }, // 1141–1142, both provisional
+  ]);
+});
+
 test("explains an empty academic record without showing score cards or a GPA trend", async ({
   page, backendHandler, schoolHandler,
 }) => {

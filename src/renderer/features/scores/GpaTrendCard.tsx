@@ -2,6 +2,54 @@ import { useId, useState, type PointerEvent } from "react";
 import { formatMessage, useLocalization } from "../../localization";
 import type { ScoreGpaStats } from "./score-gpa";
 
+type PlotPoint = { x: number; y: number };
+type TrendColumn = ScoreGpaStats & { x: number; y: number | null };
+
+function trendLines(columns: TrendColumn[]) {
+  const lines: { points: PlotPoint[]; dashed: boolean }[] = [];
+  for (let index = 1; index < columns.length; index++) {
+    const previous = columns[index - 1];
+    const current = columns[index];
+    if (previous.y === null || current.y === null) continue;
+    if (previous.isProvisional && !current.isProvisional) continue;
+
+    const start = { x: previous.x, y: previous.y };
+    const end = { x: current.x, y: current.y };
+    const last = lines.at(-1);
+    if (!current.isProvisional && last && !last.dashed && last.points.at(-1)?.x === start.x) {
+      last.points.push(end);
+    } else {
+      lines.push({ points: [start, end], dashed: current.isProvisional });
+    }
+  }
+  return lines;
+}
+
+function monotonePath(points: PlotPoint[]) {
+  const [start, end] = points;
+  const move = `M ${start.x} ${start.y}`;
+  if (points.length === 2) return `${move} L ${end.x} ${end.y}`;
+
+  const slopes = points.slice(1).map((point, index) => {
+    const previous = points[index];
+    return (point.y - previous.y) / (point.x - previous.x);
+  });
+  const tangents = points.map((_, index) => {
+    const left = slopes[index - 1];
+    const right = slopes[index];
+    if (left === undefined || right === undefined) return left ?? right;
+    // For equally spaced terms, the harmonic mean keeps the cubic monotone between knots.
+    return left * right <= 0 ? 0 : 2 * left * right / (left + right);
+  });
+  const curves = points.slice(1).map((point, index) => {
+    const previous = points[index];
+    const offset = (point.x - previous.x) / 3;
+    return `C ${previous.x + offset} ${previous.y + offset * tangents[index]} ` +
+      `${point.x - offset} ${point.y - offset * tangents[index + 1]} ${point.x} ${point.y}`;
+  });
+  return [move, ...curves].join(" ");
+}
+
 export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string, ScoreGpaStats> }) {
   const { locale, messages } = useLocalization();
   const title = useId();
@@ -20,10 +68,9 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
     x: terms.length === 1 ? 50 : 100 * index / (terms.length - 1),
     y: point.gpa === null ? null : y(point.gpa),
   }));
-  const plot = columns.flatMap(point => point.y === null ? [] : [{ ...point, y: point.y }]);
   const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   const selected = picked ?? terms.at(-1);
-  const selectedPoint = plot.find(point => point.term === selected?.term);
+  const selectedPoint = columns.find(point => point.term === selected?.term && point.y !== null);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
   const provisionalSuffix = ` · ${messages.score_gpa_provisional}`;
   const parts = selected?.headingParts;
@@ -59,15 +106,10 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
                 <line key={index} x1="0" x2="100" y1={y(tick)} y2={y(tick)}
                   className="score-gpa-grid-line" vectorEffect="non-scaling-stroke" />
               ))}
-              {plot.slice(1).map((point, index) => {
-                const previous = plot[index];
-                if (previous.isProvisional && !point.isProvisional) return null;
-                const middle = (previous.x + point.x) / 2;
-                return <path key={point.term}
-                  d={`M ${previous.x} ${previous.y} C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`}
-                  className="score-gpa-line" strokeDasharray={point.isProvisional ? "5 4" : undefined}
-                  vectorEffect="non-scaling-stroke" />;
-              })}
+              {trendLines(columns).map(({ points, dashed }) => (
+                <path key={points[0].x} d={monotonePath(points)} className="score-gpa-line"
+                  strokeDasharray={dashed ? "5 4" : undefined} vectorEffect="non-scaling-stroke" />
+              ))}
               {selectedPoint && (
                 <line x1={selectedPoint.x} x2={selectedPoint.x} y1="0" y2="100"
                   className="score-gpa-selection-line" vectorEffect="non-scaling-stroke" />
