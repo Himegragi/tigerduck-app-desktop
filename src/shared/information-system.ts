@@ -15,3 +15,5 @@ export interface InformationSystemGroup {
   category: InformationSystemCategory;
   links: InformationSystemLink[];
 }
+
+export type InformationSystemResult = InformationSystemGroup[] | { error: "session-expired" | "unreachable" | "invalid-response" };
