@@ -89,6 +89,7 @@
   font-size: .75rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  touch-action: pan-y;
 }
 
 .score-gpa-axis,
@@ -101,10 +102,6 @@
   position: absolute;
   right: 0;
   transform: translateY(-50%);
-}
-
-.score-gpa-plot {
-  touch-action: pan-y;
 }
 
 .score-gpa-plot svg {

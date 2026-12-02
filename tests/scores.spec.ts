@@ -608,7 +608,7 @@ test("selects eligible terms on hover and retains a missing GPA selection across
   await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
 });
 
-test("keeps tracking a pressed pointer beyond the GPA plot edges", { tag: "@mouse-drag" }, async ({
+test("selects from the GPA chart labels and tracks a drag beyond the chart edges", { tag: "@mouse-drag" }, async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -623,17 +623,23 @@ test("keeps tracking a pressed pointer beyond the GPA plot edges", { tag: "@mous
   await hoverGpaTerm(trend, "1141");
   await expect(gpa).toHaveText("3.80");
   const plot = await trend.locator(".score-gpa-plot").boundingBox();
-  if (!plot) throw new Error("Expected a visible GPA plot");
+  const chart = await trend.getByRole("group", { name: "學期 GPA 趨勢" }).boundingBox();
+  if (!plot || !chart) throw new Error("Expected a visible GPA chart and plot");
+  const latestLabel = trend.getByText("1142", { exact: true });
+  await latestLabel.hover({ force: true });
+  await expect(gpa).toHaveText("4.10");
   await page.mouse.down();
   try {
-    await page.mouse.move(plot.x - 5, plot.y + plot.height / 2);
+    await page.mouse.move(chart.x - 5, plot.y + plot.height / 2);
     await expect(gpa).toHaveText("3.60");
-    await page.mouse.move(plot.x + plot.width + 5, plot.y + plot.height / 2);
+    await page.mouse.move(chart.x + chart.width + 5, plot.y + plot.height / 2);
     await expect(gpa).toHaveText("4.10");
   } finally {
     await page.mouse.up();
   }
-  await page.mouse.move(plot.x - 5, plot.y + plot.height / 2);
+  await trend.locator(".score-gpa-axis span").nth(1).hover();
+  await expect(gpa).toHaveText("3.60");
+  await page.mouse.move(plot.x + plot.width + 5, plot.y + plot.height / 2);
   await expect(gpa).toHaveText("4.10");
 });
 
@@ -650,18 +656,27 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     const main = await openScores(page);
     const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
     const gpa = trend.getByRole("definition").first();
+    const title = trend.getByRole("term").first();
+    await expect(title).toHaveText("最新 GPA");
     await expect(gpa).toHaveText("4.10");
     for (const [value, change] of [
       ["3.60", () => hoverGpaTerm(trend, "1141")],
       ["3.50", () => main.getByRole("radio", { name: "累積", exact: true }).check()],
     ] as const) {
-      const observesAnimation = page.waitForFunction(({ value, animate }) => {
+      const observesAnimation = page.waitForFunction(value => {
         const summary = document.querySelector(".score-gpa-summary");
-        return summary?.querySelector("dd")?.textContent === value &&
-          (summary.getAnimations({ subtree: true }).length > 0) === animate;
-      }, { value, animate: reducedMotion === "no-preference" }, { timeout: 3000 });
-      const [animation] = await Promise.all([observesAnimation, change()]);
-      await animation.dispose();
+        const gpa = summary?.querySelector("dd");
+        const title = summary?.querySelector("dt");
+        return gpa?.textContent === value && title && {
+          title: title.getAnimations().length > 0,
+          gpa: gpa.getAnimations().length > 0,
+        };
+      }, value, { timeout: 3000 });
+      const [animations] = await Promise.all([observesAnimation, change()]);
+      const animate = reducedMotion === "no-preference";
+      expect(await animations.jsonValue()).toEqual({ title: animate, gpa: animate });
+      await animations.dispose();
+      await expect(title).toHaveText("學期 GPA（114-上）");
       await expect(gpa).toHaveText(value);
     }
   });
