@@ -46,6 +46,60 @@ async function visitScores(page: Page, more = "更多", academic = "學業", sco
   return main;
 }
 
+for (const trigger of ["the toolbar button", "Ctrl+R"]) {
+  test(`forces a fresh score query with ${trigger} and shows progress`, async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const transcript = courseHeaderOnly.replace("</table>", `
+      <tr><td>1</td><td>1142</td><td>CS101</td><td>程式設計</td><td>3</td>
+        <td>B+</td><td></td><td></td><td>否</td></tr></table>`);
+    const initial = schoolWithTranscript(transcript);
+    let queries = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") queries += 1;
+      initial(request, response);
+    };
+
+    const main = await openScores(page);
+    const course = main.getByRole("row", { name: /程式設計/ });
+    const oldGrade = course.getByRole("cell", { name: "B+", exact: true });
+    await expect(oldGrade).toBeVisible();
+    expect(queries).toBe(1);
+
+    const releaseTranscript = Promise.withResolvers<void>();
+    const updated = schoolWithTranscript(transcript.replace("<td>B+</td>", "<td>A</td>"));
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return updated(request, response);
+      queries += 1;
+      void releaseTranscript.promise.then(() => updated(request, response));
+    };
+
+    const refresh = main.locator(":scope > header").getByRole("button", { name: "重新整理", exact: true });
+    let navigations = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) navigations += 1;
+    });
+    try {
+      if (trigger === "Ctrl+R") await page.keyboard.press("Control+R");
+      else await refresh.click({ timeout: 5000 });
+      await expect.poll(() => queries).toBe(2);
+      await expect(refresh).toBeDisabled();
+      await expect(refresh).toHaveAttribute("aria-busy", "true");
+      await expect(refresh).toHaveAccessibleDescription("從台科大成績入口重新抓取(Ctrl+R)");
+      await expect(oldGrade).toBeVisible();
+      await page.keyboard.press("Control+R");
+    } finally {
+      releaseTranscript.resolve();
+    }
+
+    await expect(course.getByRole("cell", { name: "A", exact: true })).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    expect(queries).toBe(2);
+    expect(navigations).toBe(0);
+  });
+}
+
 test("shows the school GPA and class rank in the matching semester card", async ({
   page, backendHandler, schoolHandler,
 }) => {

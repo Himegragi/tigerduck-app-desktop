@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreSemesterHeading, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
@@ -36,56 +37,79 @@ export function ScoreHistoryPage({ studentId, onLogin, toolbarHost, subtitleHost
 function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryPageProps, "studentId">) {
   const { messages } = useLocalization();
   const [scope, setScope] = useState<RankingScope>("semester");
+  const [snapshot, setSnapshot] = useState<ScoreHistorySnapshot>();
+  const [error, setError] = useState<ScoreHistoryError>();
+  const [request, setRequest] = useState<"open" | "refresh" | null>("open");
   const help = messages.desktop_score_ranking_scope_help;
+
+  useEffect(() => {
+    if (!request) return;
+    let active = true;
+    async function load() {
+      if (request === "open") {
+        const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
+        if (!active) return;
+        setSnapshot(cached);
+      }
+      const result = await (request === "refresh"
+        ? window.tigerDuck.refreshScoreHistory()
+        : window.tigerDuck.getScoreHistory()).catch(() => ({ error: "failed" } as const));
+      if (!active) return;
+      if ("error" in result) setError(result.error);
+      else setSnapshot(result);
+      setRequest(null);
+    }
+    void load();
+    return () => { active = false; };
+  }, [request]);
 
   return (
     <>
       {toolbarHost && createPortal(
-        <div
-          className="score-ranking-scope"
-          role="radiogroup"
-          aria-label={messages.desktop_score_ranking_scope_label}
-          aria-description={help}
-          title={help}
-        >
-          {rankingScopes.map((value) => (
-            <label key={value}>
-              <input
-                type="radio"
-                name="score-ranking-scope"
-                checked={scope === value}
-                onChange={() => setScope(value)}
-              />
-              <span>{messages[`score_scope_${value}`]}</span>
-            </label>
-          ))}
+        <div className="sync-toolbar">
+          <div
+            className="score-ranking-scope"
+            role="radiogroup"
+            aria-label={messages.desktop_score_ranking_scope_label}
+            aria-description={help}
+            title={help}
+          >
+            {rankingScopes.map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="score-ranking-scope"
+                  checked={scope === value}
+                  onChange={() => setScope(value)}
+                />
+                <span>{messages[`score_scope_${value}`]}</span>
+              </label>
+            ))}
+          </div>
+          <RefreshButton
+            refreshing={request !== null}
+            help={messages.desktop_score_refresh_help.replace("⌘R", "Ctrl+R")}
+            onRefresh={() => {
+              setError(undefined);
+              setRequest("refresh");
+            }}
+          />
         </div>,
         toolbarHost,
       )}
-      <ScoreHistoryContent onLogin={onLogin} scope={scope} subtitleHost={subtitleHost} />
+      <ScoreHistoryContent onLogin={onLogin} scope={scope} subtitleHost={subtitleHost} snapshot={snapshot} error={error} />
     </>
   );
 }
 
-function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & { scope: RankingScope }) {
+function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
+  Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & {
+    scope: RankingScope;
+    snapshot?: ScoreHistorySnapshot;
+    error?: ScoreHistoryError;
+  }
+) {
   const { locale, messages } = useLocalization();
-  const [snapshot, setSnapshot] = useState<ScoreHistorySnapshot>();
-  const [error, setError] = useState<ScoreHistoryError>();
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
-      if (!active) return;
-      setSnapshot(cached);
-      const result = await window.tigerDuck.getScoreHistory().catch(() => ({ error: "failed" } as const));
-      if (!active) return;
-      if ("error" in result) setError(result.error);
-      else setSnapshot(result);
-    }
-    void load();
-    return () => { active = false; };
-  }, []);
 
   if (!snapshot && !error) {
     return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;

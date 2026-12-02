@@ -71,6 +71,7 @@ const api: DesktopApi = {
   getSchoolStudentId: () => ipcRenderer.invoke(IPC_CHANNELS.getSchoolStudentId),
   getCachedScoreHistory: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedScoreHistory),
   getScoreHistory: () => ipcRenderer.invoke(IPC_CHANNELS.getScoreHistory),
+  refreshScoreHistory: () => ipcRenderer.invoke(IPC_CHANNELS.refreshScoreHistory),
   getInformationSystem: (language) => ipcRenderer.invoke(IPC_CHANNELS.getInformationSystem, language),
   openInformationSystemLink: (url) => ipcRenderer.invoke(IPC_CHANNELS.openInformationSystemLink, url),
   onSchoolAccountChanged: (listener) => {
