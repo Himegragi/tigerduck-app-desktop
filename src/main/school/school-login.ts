@@ -3,7 +3,7 @@ import type { SchoolLoginResult } from "../../shared/desktop-api";
 import type { InformationSystemLanguage } from "../../shared/information-system";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
-import { informationSystemPage, parseInformationSystem } from "./information-system";
+import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
@@ -100,6 +100,7 @@ async function signInToService(
     break;
   }
   if (!credentials) throw new SchoolSessionExpired();
+  if (destination.origin === portalOrigin) throw new PortalServiceNotSignedIn();
   throw new SchoolRequestError();
 }
 

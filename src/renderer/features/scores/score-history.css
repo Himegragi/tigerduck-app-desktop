@@ -266,9 +266,23 @@
 }
 
 .score-course-details {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  contain: inline-size;
   margin-top: 2px;
   color: var(--muted);
   font-size: .875rem;
+}
+
+.score-course-details code {
+  flex: none;
+}
+
+.score-course-remark {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .score-semester tbody tr {

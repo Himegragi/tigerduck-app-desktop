@@ -111,7 +111,8 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
 
 function InformationSystemLoadFailure({ failure, onRetry }: { failure: DirectoryFailure; onRetry: () => void }) {
   const messages = useMessages();
-  const message = failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
+  const message = failure.error === "not-signed-in" ? messages.common_not_signed_in
+    : failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
   return (
     <div className="empty-state information-system-load-failure">
       <TriangleAlert size={36} aria-hidden="true" />

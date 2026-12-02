@@ -2,7 +2,7 @@ import type { CachedInformationSystem, InformationSystemGroup, InformationSystem
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
-import { isInformationSystemDirectory, openingInformationSystemLink, UnreadableInformationSystemPage } from "./information-system";
+import { isInformationSystemDirectory, openingInformationSystemLink, PortalServiceNotSignedIn, UnreadableInformationSystemPage } from "./information-system";
 import { schoolCacheFreshnessMs } from "./school-cache-freshness";
 import { SchoolServiceRetryExpired, SchoolSessionExpired } from "./school-http";
 import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./school-login";
@@ -49,6 +49,7 @@ export class SchoolInformationSystem {
       return { groups: this.openingLinks(data), fetchedAt: lastUpdatedAt };
     } catch (error) {
       this.checkSession(session);
+      if (error instanceof PortalServiceNotSignedIn) return { error: "not-signed-in" };
       if (error instanceof UnreadableInformationSystemPage || error instanceof SchoolServiceRetryExpired) {
         this.unreadablePages.set(language, { session, failedAt: Date.now() });
         return { error: "invalid-response" };

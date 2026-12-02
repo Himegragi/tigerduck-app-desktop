@@ -737,6 +737,29 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
+test("a long course remark truncates to one line and stays accessible", async ({ page, backendHandler, schoolHandler }) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const remark = "經系所審核後確認此課程採計跨校選修學分。".repeat(12);
+  schoolHandler.respond = schoolWithTranscript(courseHeaderOnly.replace("</table>", `
+    <tr><td>1</td><td>1142</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>A</td><td>${remark}</td><td></td><td>否</td></tr>
+    <tr><td>2</td><td>1142</td><td>CS102</td><td>資料結構</td><td>3</td>
+      <td>A</td><td>跨校選修</td><td></td><td>否</td></tr></table>`));
+
+  const main = await openScores(page);
+  const longRemarkCell = main.getByRole("cell", { name: /程式設計/ });
+  const shortRemarkCell = main.getByRole("cell", { name: /資料結構/ });
+  await expect(longRemarkCell).toBeVisible();
+  const singleLineHeight = await shortRemarkCell.evaluate(cell => cell.getBoundingClientRect().height);
+  const longRemarkHeight = await longRemarkCell.evaluate(cell => cell.getBoundingClientRect().height);
+  expect(Math.abs(longRemarkHeight - singleLineHeight)).toBeLessThan(1);
+
+  const remarkText = longRemarkCell.getByText(remark, { exact: true });
+  expect(await remarkText.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(remarkText).toHaveCSS("text-overflow", "ellipsis");
+  await expect(longRemarkCell).toHaveAccessibleName(`程式設計 CS101 ${remark}`);
+});
+
 async function setMainClock(desktop: ElectronApplication, time: number) {
   await desktop.evaluate((_electron, now) => { Date.now = () => now; }, time);
 }
