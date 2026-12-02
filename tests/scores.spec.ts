@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -476,6 +476,35 @@ test("ignores the score snapshot of another student on the same computer", async
     await expect(main.getByRole("table")).toHaveCount(0);
     await expect(main.getByText(/^已快取於 /)).toHaveCount(0);
   }, testInfo, { ...desktopOptions, profileName });
+});
+
+test("score history requires school sign-in and opens the transcript after signing in", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithGradeRows(["A+"]);
+  let schoolRequests = 0;
+  schoolHandler.respond = (request, response) => {
+    schoolRequests += 1;
+    return school(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await skipStartupLogin(page);
+    const main = await visitScores(page);
+
+    await expect(main.getByRole("heading", { name: "尚未登入", exact: true })).toBeVisible();
+    await expect(main.getByText("尚未登入，無法查看歷年成績", { exact: true })).toBeVisible();
+    await expect(main.getByRole("table")).toHaveCount(0);
+    await main.getByRole("button", { name: "登入", exact: true }).click();
+    await expect(await loginScreen(page)).toBeVisible();
+    expect(schoolRequests).toBe(0);
+
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+    await expect(semester.getByRole("row", { name: /Course 1.*A\+/ })).toBeVisible();
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
 test("a malformed score response shows an error without polling and recovers on reopening", async ({
