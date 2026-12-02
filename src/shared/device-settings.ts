@@ -71,8 +71,8 @@ export interface DeviceSettingsSnapshot extends DeviceSettings {
 
 export type DeviceSettingKey = keyof DeviceSettings;
 
-/** The Mac app's default sidebar without Scores, which the desktop app does not have yet. */
-export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", "calendar", "announcements"];
+/** The Mac app's default sidebar order. */
+export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", "calendar", "gpa", "announcements"];
 
 export const defaultDeviceSettings: DeviceSettings = {
   colorTheme: "system",

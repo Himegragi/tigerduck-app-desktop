@@ -100,6 +100,48 @@ test("shows each semester statistic only when the school supplies a valid value"
   await expect(main.getByRole("table", { name: "113 學年度 · 第 2 學期" })).toBeVisible();
 });
 
+test("switches every score card between semester and cumulative rankings and resets on reopen", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const courseRows = ["1142", "1141"].map((term, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        ${rankingColumns}
+        <tr><td>1142</td><td>2</td><td>5</td><td>4.1</td><td>3</td><td>7</td><td>3.98</td></tr>
+        <tr><td>1141</td><td>6</td><td>8</td><td>3.85</td><td>—</td><td>10</td><td>3.92</td></tr>
+      </table>
+    </div>
+    ${courseHeaderOnly.replace("</table>", `${courseRows}</table>`)}`);
+
+  const main = await openScores(page);
+  const scope = main.locator(":scope > header").getByRole("radiogroup", { name: "排名範圍" });
+  const semester = scope.getByRole("radio", { name: "學期", exact: true });
+  const cumulative = scope.getByRole("radio", { name: "累積", exact: true });
+  const stats = main.getByText(/^(?:#|GPA )/);
+  const semesterStats = ["GPA 4.10", "#2", "GPA 3.85", "#6"];
+
+  await expect(scope).toBeVisible();
+  await expect(scope).toHaveAccessibleDescription("在學期排名與累計排名之間切換");
+  await expect(semester).toBeChecked();
+  await expect(stats).toHaveText(semesterStats);
+
+  await cumulative.click();
+  await expect(cumulative).toBeChecked();
+  await expect(stats).toHaveText(["GPA 3.98", "#3", "GPA 3.92"]);
+  await semester.click();
+  await expect(stats).toHaveText(semesterStats);
+
+  await cumulative.click();
+  await reopenScores(main);
+  await expect(semester).toBeChecked();
+  await expect(stats).toHaveText(semesterStats);
+});
+
 for (const { language, more, academic, scores, title } of [
   { language: "zh-TW", more: "更多", academic: "學業", scores: "歷年成績", title: "學業紀錄" },
   { language: "en-US", more: "More", academic: "Academic", scores: "Scores", title: "Academic Record" },

@@ -7,12 +7,16 @@ export interface ScoreCourse {
   remark: string;
 }
 
-export interface ScoreSemester {
+export interface ScoreRankingStats {
+  gpa: number | null;
+  classRank: number | null;
+}
+
+export interface ScoreSemester extends ScoreRankingStats {
   term: string;
   headingParts?: { year: string; season: string };
   courses: ScoreCourse[];
-  gpa: number | null;
-  classRank: number | null;
+  cumulative?: ScoreRankingStats;
 }
 
 export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester, "term" | "headingParts">, template: string): string {

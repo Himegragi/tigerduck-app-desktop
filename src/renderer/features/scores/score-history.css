@@ -1,3 +1,44 @@
+.score-ranking-scope {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  font-size: .875rem;
+}
+
+.score-ranking-scope label {
+  position: relative;
+  cursor: pointer;
+}
+
+.score-ranking-scope input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.score-ranking-scope span {
+  display: block;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.score-ranking-scope input:checked + span {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.score-ranking-scope input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .score-error,
 .score-history {
   --score-page-inset: clamp(16px, 3vw, 28px);
