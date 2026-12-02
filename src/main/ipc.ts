@@ -41,6 +41,7 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
+import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import type { ScoreHistoryResult } from "../shared/score-history";
 import { moodleOrigin, SchoolSessionExpired } from "./school/school-http";
@@ -97,6 +98,7 @@ export function registerDesktopIpc(
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
+  const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
     windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
   });
@@ -463,7 +465,7 @@ export function registerDesktopIpc(
     if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid school system request");
     }
-    return school.informationSystem(session, language);
+    return informationSystem.read(session, language);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

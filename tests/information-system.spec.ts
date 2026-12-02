@@ -1,5 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { setTimeout as delay } from "node:timers/promises";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -35,12 +36,78 @@ const portalPage = `<html><head><title>Student</title></head><body>
   </div>
 </body></html>`;
 
-async function openSchoolSystem(page: Page) {
-  await expect(await signInToSchool(page)).toHaveCount(0);
+async function openChineseDirectory(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
   const feature = page.getByRole("region", { name: "學業" }).getByRole("button", { name: "校務系統", exact: true });
   await expect(feature).toBeVisible();
   await feature.click();
+}
+
+async function openSchoolSystem(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openChineseDirectory(page);
+}
+
+async function reopenChineseDirectory(page: Page) {
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "返回", exact: true }).click();
+  await main.getByRole("button", { name: "校務系統", exact: true }).click();
+}
+
+portalTest("reopening the directory displays the fresh list without a portal request", async ({ page, schoolHandler }) => {
+  let portalRequests = 0;
+  const school = fakeSchoolLogin({ portalPage });
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") portalRequests += 1;
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
+  expect(portalRequests).toBeGreaterThan(0);
+  const initialRequests = portalRequests;
+
+  await reopenChineseDirectory(page);
+  await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
+  expect(portalRequests).toBe(initialRequests);
+});
+
+portalTest("the directory expires 24 hours after the successful read across app restarts", async ({
+  desktop, desktopOptions, page, schoolHandler,
+}, testInfo) => {
+  let portalRequests = 0;
+  let school = fakeSchoolLogin({ portalPage });
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") portalRequests += 1;
+    return school(request, response);
+  };
+  await openSchoolSystem(page);
+  await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
+  const initialRequests = portalRequests;
+  await desktop.close();
+
+  school = fakeSchoolLogin({ portalPage: portalPage.replace("學籍資料", "學籍資料更新") });
+  await withDesktop(async restarted => {
+    const reopened = await restarted.firstWindow();
+    await advanceMainClock(restarted, 23);
+    await openChineseDirectory(reopened);
+    await expect(reopened.getByText("學籍資料", { exact: true })).toBeVisible();
+    expect(portalRequests).toBe(initialRequests);
+
+    await advanceMainClock(restarted, 25);
+    await reopenChineseDirectory(reopened);
+    await expect(reopened.getByText("學籍資料更新", { exact: true })).toBeVisible();
+    const updatedRequests = portalRequests;
+    expect(updatedRequests).toBeGreaterThan(initialRequests);
+
+    await reopenChineseDirectory(reopened);
+    await expect(reopened.getByText("學籍資料更新", { exact: true })).toBeVisible();
+    expect(portalRequests).toBe(updatedRequests);
+  }, testInfo, desktopOptions);
+});
+
+async function advanceMainClock(desktop: ElectronApplication, hours: number) {
+  await desktop.evaluate((_electron, time) => { Date.now = () => time; }, Date.now() + hours * 60 * 60 * 1_000);
 }
 
 portalTest("More displays a read-only school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
@@ -74,11 +141,16 @@ portalTest("More displays a read-only school directory in Mac category order aft
 portalTest.describe("English interface", () => {
   portalTest.use({ systemLanguages: ["en-US"] });
 
-  portalTest("opens the student portal in the current interface language", async ({ desktop, page, schoolHandler }) => {
+  portalTest("keeps a separate cached directory for each interface language", async ({ desktop, page, schoolHandler }) => {
     const englishPortalPage = `<div id="service">
       <div id="service-1"><a href="https://courseselection.ntust.edu.tw/">Course Selection System</a></div>
     </div>`;
-    schoolHandler.respond = fakeSchoolLogin({ portalPage, englishPortalPage });
+    let portalRequests = 0;
+    const school = fakeSchoolLogin({ portalPage, englishPortalPage });
+    schoolHandler.respond = (request, response) => {
+      if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") portalRequests += 1;
+      return school(request, response);
+    };
 
     await expect(await signInToSchool(page)).toHaveCount(0);
     const sidebar = page.getByRole("navigation");
@@ -92,12 +164,15 @@ portalTest.describe("English interface", () => {
     const settings = await opened;
     await settings.getByRole("combobox", { name: "Language" }).selectOption("zh-Hant");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
-    await settings.close();
-
-    await page.getByRole("main").getByRole("button", { name: "返回", exact: true }).click();
-    await page.getByRole("button", { name: "校務系統", exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: "選課系統" })).toBeVisible();
     await expect(page.getByText("Course Selection System", { exact: true })).toHaveCount(0);
+    const requestsInBothLanguages = portalRequests;
+
+    await settings.getByRole("combobox", { name: "語言" }).selectOption("en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByText("Course Selection System", { exact: true })).toBeVisible();
+    await expect(page.getByText("選課系統", { exact: true })).toHaveCount(0);
+    expect(portalRequests).toBe(requestsInBothLanguages);
   });
 });
 
