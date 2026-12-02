@@ -372,6 +372,7 @@ export const translationKeys = [
   "feature_more",
   "feature_score",
   "feature_settings",
+  "information_system_all_services",
   "information_system_campus_network_only",
   "information_system_category_activities",
   "information_system_category_campus_life",
