@@ -590,6 +590,36 @@ test("selects eligible terms with missing GPA by pointer and keyboard and across
   await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
 });
 
+test("clears a GPA trend selection when a refresh removes its term", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const bothTerms = schoolWithTranscript(rankingBox.replace("</table>", `
+    <tr><td>1141</td><td>4</td><td>8</td><td>3.60</td><td>5</td><td>9</td><td>3.50</td></tr>
+    </table>`));
+  schoolHandler.respond = bothTerms;
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const older = trend.getByRole("button", { name: "1141 GPA 3.60", exact: true });
+  const summaryTitle = trend.getByRole("term").first();
+  await older.focus();
+  await expect(summaryTitle).toHaveText("學期 GPA（114-上）");
+
+  const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+  schoolHandler.respond = schoolWithTranscript(rankingBox);
+  await refresh.click();
+  await expect(older).toHaveCount(0);
+  await expect(summaryTitle).toHaveText("最新 GPA");
+
+  schoolHandler.respond = bothTerms;
+  await refresh.click();
+  await expect(older).toBeVisible();
+  await expect(summaryTitle).toHaveText("最新 GPA");
+  await expect(trend.getByRole("definition")).toHaveText(["4.10", "2", "5"]);
+  await expect(older).toHaveAttribute("aria-pressed", "false");
+});
+
 test("bridges missing published GPA with a monotone line and keeps provisional dashes adjacent", async ({
   page, backendHandler, schoolHandler,
 }) => {

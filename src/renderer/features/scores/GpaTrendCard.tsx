@@ -55,6 +55,9 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
   const { locale, messages } = useLocalization();
   const title = useId();
   const [selectedTerm, setSelectedTerm] = useState<string>();
+  const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
+  if (selectedTerm !== undefined && !picked) setSelectedTerm(undefined);
+
   const gpaFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const axisFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const terms = [...statsByTerm.values()];
@@ -69,7 +72,6 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
     x: terms.length === 1 ? 50 : 100 * index / (terms.length - 1),
     y: point.gpa === null ? null : y(point.gpa),
   }));
-  const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   const selected = picked ?? terms.at(-1);
   const selectedPoint = columns.find(point => point.term === selected?.term && point.y !== null);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
