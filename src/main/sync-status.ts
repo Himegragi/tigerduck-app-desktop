@@ -7,7 +7,7 @@ import { syncServices, type ServiceSyncStatus, type SyncError, type SyncService 
  */
 export type SyncOutcome = (
   { ok: true } | { error: SyncError; detail?: string }
-) & { lastSyncedAt?: string | null; lastAttemptAt?: string } | null;
+) & { lastSyncedAt?: string | null } | null;
 
 interface DeviceRegistration {
   registered: boolean;
@@ -102,10 +102,9 @@ export class SyncStatusSource {
     // Without a reported time, a success syncs now and a failure keeps the last successful time.
     const lastSyncedAt = outcome.lastSyncedAt !== undefined ? outcome.lastSyncedAt ?? undefined
       : "error" in outcome ? previous.lastSyncedAt : new Date().toISOString();
-    const timing = { lastSyncedAt, ...(outcome.lastAttemptAt && { lastAttemptAt: outcome.lastAttemptAt }) };
     this.services[service] = "error" in outcome
-      ? { state: "failed", syncing: false, ...timing, error: outcome.error, detail: outcome.detail }
-      : { state: "ok", syncing: false, ...timing };
+      ? { state: "failed", syncing: false, lastSyncedAt, error: outcome.error, detail: outcome.detail }
+      : { state: "ok", syncing: false, lastSyncedAt };
   }
 
   private setRegistration(registration: DeviceRegistration) {

@@ -1,10 +1,9 @@
-import { formatMessage } from "../../components/SyncConflictAlert";
 import { ScanQrCode } from "lucide-react";
 import jsQR from "jsqr";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { decodeTimetableShare, ShareCodeError, type SharedTimetable } from "../../../shared/timetable-share";
 import type { ImportedTimetable } from "../../../shared/timetable";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 
 async function readImage(file: File) {
   const image = await createImageBitmap(file);

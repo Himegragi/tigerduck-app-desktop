@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { TigerSyncConflict } from "../../../../shared/tigersync";
-import { formatMessage, SyncConflictAlert } from "../../../components/SyncConflictAlert";
-import { useMessages } from "../../../localization";
+import { SyncConflictAlert } from "../../../components/SyncConflictAlert";
+import { formatMessage, useMessages } from "../../../localization";
 
 /**
  * The TigerSync tab's alert for data that differs from the server after a sync category was switched

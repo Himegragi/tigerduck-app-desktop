@@ -1,7 +1,6 @@
 import { useCourseDisplayName } from "./course-display-name";
 import { createPortal } from "react-dom";
 import { LoaderCircle } from "lucide-react";
-import { formatMessage } from "../../components/SyncConflictAlert";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
@@ -9,7 +8,7 @@ import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../..
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
 import { CourseDetailPanel } from "./CourseDetailPanel";
 import { CourseEnrollmentRows } from "./CourseEnrollmentRows";

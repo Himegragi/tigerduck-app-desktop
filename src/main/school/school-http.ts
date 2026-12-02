@@ -27,6 +27,12 @@ export class SchoolSessionExpired extends Error {}
 
 export class SchoolServiceRetryExpired extends SchoolSessionExpired {}
 
+export function schoolRequestFailure(error: unknown): "session-expired" | "offline" | "failed" {
+  if (error instanceof SchoolSessionExpired) return "session-expired";
+  if (error instanceof SchoolRequestError && error.kind === "unreachable") return "offline";
+  return "failed";
+}
+
 export interface SchoolPage {
   url: URL;
   html: string;

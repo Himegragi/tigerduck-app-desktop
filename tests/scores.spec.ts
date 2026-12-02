@@ -506,7 +506,8 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
   await expect(chart).toBeVisible();
   await expect(chart).toHaveAccessibleDescription("未選擇學期");
   await expect(chart.getByText("4.3", { exact: true })).toBeVisible();
-  await expect(chart.getByRole("button")).toHaveCount(0);
+  await expect(chart.locator(".score-gpa-point")).toHaveCount(0);
+  await expect(chart.getByRole("button", { name: "1142 GPA —", exact: true })).toBeVisible();
   await expect(trend.getByRole("term")).toHaveText(["最新 GPA", "班排", "系排名"]);
   await expect(trend.getByRole("definition")).toHaveText(["—", "3", "7"]);
   const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
@@ -549,6 +550,88 @@ test("defaults the GPA summary to the latest eligible term without cumulative GP
   const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
   await expect(chart).toHaveAccessibleDescription("未選擇學期");
   await expect(chart.getByRole("button", { name: "1141 GPA 3.50" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("selects eligible terms with missing GPA by pointer and keyboard and across scopes", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(rankingBox.replace("</table>", `
+    <tr><td>1132</td><td>6</td><td>9</td><td>3.60</td><td>5</td><td>8</td><td>3.70</td></tr>
+    <tr><td>1141</td><td>4</td><td>6</td><td>3.80</td><td>3</td><td>7</td><td></td></tr>
+    </table>`));
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const semester = main.getByRole("radio", { name: "學期", exact: true });
+  const cumulative = main.getByRole("radio", { name: "累積", exact: true });
+  const summaryTitle = trend.getByRole("term").first();
+  const summaryValues = trend.getByRole("definition");
+
+  await trend.getByRole("button", { name: "1141 GPA 3.80" }).focus();
+  await expect(summaryTitle).toHaveText("學期 GPA（114-上）");
+  await cumulative.check();
+  await expect.soft(summaryTitle).toHaveText("學期 GPA（114-上）", { timeout: 1000 });
+  await expect.soft(summaryValues).toHaveText(["—", "3", "7"], { timeout: 1000 });
+
+  await trend.getByRole("button", { name: "1132 GPA 3.70" }).focus();
+  const plot = await trend.locator(".score-gpa-plot").boundingBox();
+  if (!plot) throw new Error("Expected a visible GPA plot");
+  await page.mouse.move(plot.x + plot.width / 2, plot.y + plot.height / 2);
+  await expect.soft(summaryTitle).toHaveText("學期 GPA（114-上）", { timeout: 1000 });
+  await expect.soft(summaryValues).toHaveText(["—", "3", "7"], { timeout: 1000 });
+
+  await trend.getByRole("button", { name: "1132 GPA 3.70" }).focus();
+  await page.keyboard.press("Tab");
+  const missing = trend.getByRole("button", { name: "1141 GPA —", exact: true });
+  await expect(missing).toBeFocused();
+  await expect(missing).toHaveAttribute("aria-pressed", "true");
+  await semester.check();
+  await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
+});
+
+test("draws monotone GPA trend runs and dashes only adjacent eligible terms into provisional GPA", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const rankings = [
+    ["1121", "3.20", "3.20"],
+    ["1122", "3.80", "3.50"],
+    ["1131", "3.60", "3.55"],
+    ["1132", "3.80", ""],
+    ["1151", "4.10", "3.98"],
+  ].map(([term, semester, cumulative]) =>
+    `<tr><td>${term}</td><td></td><td></td><td>${semester}</td><td></td><td></td><td>${cumulative}</td></tr>`
+  ).join("");
+  const courses = ["1141", "1142"].map((term, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>A</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>${rankingColumns}${rankings}</table>
+    </div>
+    ${courseHeaderOnly.replace("</table>", `${courses}</table>`)}`);
+
+  const main = await openScores(page);
+  await main.getByRole("radio", { name: "累積", exact: true }).check();
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(trend.getByRole("button", { name: "1131 GPA 3.55", exact: true })).toBeVisible();
+  const paths = trend.locator("svg path.score-gpa-line");
+  const runs = await paths.evaluateAll((elements: SVGPathElement[]) => elements.map(path => {
+    const length = path.getTotalLength();
+    const samples = Array.from({ length: 65 }, (_, index) => path.getPointAtLength(length * index / 64).y);
+    return {
+      from: Math.round(path.getPointAtLength(0).x),
+      to: Math.round(path.getPointAtLength(length).x),
+      dashed: path.hasAttribute("stroke-dasharray"),
+      monotone: samples.every((y, index) => index === 0 || y <= samples[index - 1] + 0.001),
+    };
+  }));
+  expect(runs).toEqual([
+    { from: 0, to: 33, dashed: false, monotone: true }, // 1121–1131, all published
+    { from: 67, to: 83, dashed: true, monotone: true }, // 1141–1142, both provisional
+  ]);
 });
 
 test("explains an empty academic record without showing score cards or a GPA trend", async ({

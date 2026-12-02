@@ -2,6 +2,54 @@ import { useId, useState, type PointerEvent } from "react";
 import { formatMessage, useLocalization } from "../../localization";
 import type { ScoreGpaStats } from "./score-gpa";
 
+type PlotPoint = { x: number; y: number };
+type TrendColumn = ScoreGpaStats & { x: number; y: number | null };
+
+function trendLines(columns: TrendColumn[]) {
+  const lines: { points: PlotPoint[]; dashed: boolean }[] = [];
+  for (let index = 1; index < columns.length; index++) {
+    const previous = columns[index - 1];
+    const current = columns[index];
+    if (previous.y === null || current.y === null) continue;
+    if (previous.isProvisional && !current.isProvisional) continue;
+
+    const start = { x: previous.x, y: previous.y };
+    const end = { x: current.x, y: current.y };
+    const last = lines.at(-1);
+    if (!current.isProvisional && last && !last.dashed && last.points.at(-1)?.x === start.x) {
+      last.points.push(end);
+    } else {
+      lines.push({ points: [start, end], dashed: current.isProvisional });
+    }
+  }
+  return lines;
+}
+
+function monotonePath(points: PlotPoint[]) {
+  const [start, end] = points;
+  const move = `M ${start.x} ${start.y}`;
+  if (points.length === 2) return `${move} L ${end.x} ${end.y}`;
+
+  const slopes = points.slice(1).map((point, index) => {
+    const previous = points[index];
+    return (point.y - previous.y) / (point.x - previous.x);
+  });
+  const tangents = points.map((_, index) => {
+    const left = slopes[index - 1];
+    const right = slopes[index];
+    if (left === undefined || right === undefined) return left ?? right;
+    // For equally spaced terms, the harmonic mean keeps the cubic monotone between knots.
+    return left * right <= 0 ? 0 : 2 * left * right / (left + right);
+  });
+  const curves = points.slice(1).map((point, index) => {
+    const previous = points[index];
+    const offset = (point.x - previous.x) / 3;
+    return `C ${previous.x + offset} ${previous.y + offset * tangents[index]} ` +
+      `${point.x - offset} ${point.y - offset * tangents[index + 1]} ${point.x} ${point.y}`;
+  });
+  return [move, ...curves].join(" ");
+}
+
 export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string, ScoreGpaStats> }) {
   const { locale, messages } = useLocalization();
   const title = useId();
@@ -9,22 +57,20 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
   const gpaFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const axisFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const terms = [...statsByTerm.values()];
-  const points = terms.flatMap(stats => stats.gpa === null ? [] : [{ ...stats, gpa: stats.gpa }]);
-  const values = points.map(point => point.gpa);
+  const values = terms.flatMap(({ gpa }) => gpa === null ? [] : [gpa]);
   const low = Math.min(...values);
   const high = Math.max(...values);
-  const bottom = points.length ? Math.max(0, low - 0.3) : 0;
-  const top = points.length ? Math.max(high, Math.min(4.3, high + 0.3)) : 4.3;
+  const bottom = values.length ? Math.max(0, low - 0.3) : 0;
+  const top = values.length ? Math.max(high, Math.min(4.3, high + 0.3)) : 4.3;
   const y = (gpa: number) => 100 * (1 - (gpa - bottom) / (top - bottom || 1));
-  const plot = points.map((point, index) => ({
+  const columns = terms.map((point, index) => ({
     ...point,
-    x: points.length === 1 ? 50 : 100 * index / (points.length - 1),
-    y: y(point.gpa),
+    x: terms.length === 1 ? 50 : 100 * index / (terms.length - 1),
+    y: point.gpa === null ? null : y(point.gpa),
   }));
-  const pickedStats = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
-  const picked = plot.length === 0 || pickedStats?.gpa != null ? pickedStats : undefined;
+  const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   const selected = picked ?? terms.at(-1);
-  const selectedPoint = plot.find(point => point.term === selected?.term);
+  const selectedPoint = columns.find(point => point.term === selected?.term && point.y !== null);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
   const provisionalSuffix = ` · ${messages.score_gpa_provisional}`;
   const parts = selected?.headingParts;
@@ -33,10 +79,10 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
       : parts.season === "2" ? messages.score_semester_second_short : parts.season}`
     : selected?.term ?? "";
   const selectNearest = (event: PointerEvent<HTMLDivElement>) => {
-    if (!plot.length) return;
+    if (!terms.length) return;
     const { left, width } = event.currentTarget.getBoundingClientRect();
-    const fraction = Math.min(1, Math.max(0, (event.clientX - left) / width));
-    setSelectedTerm(plot[Math.round(fraction * (plot.length - 1))].term);
+    const fraction = width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
+    setSelectedTerm(terms[Math.round(fraction * (terms.length - 1))].term);
   };
 
   return (
@@ -48,7 +94,7 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
         aria-label={messages.a11y_rankings_trend_chart}
         aria-description={selectedPoint ? undefined : messages.a11y_rankings_trend_no_selection}
       >
-        <div className="score-gpa-chart" style={{ minWidth: `${44 + points.length * 42}px` }}>
+        <div className="score-gpa-chart" style={{ minWidth: `${44 + terms.length * 42}px` }}>
           <div className="score-gpa-axis" aria-hidden="true">
             {ticks.map((tick, index) => (
               <span key={index} style={{ top: `${y(tick)}%` }}>{axisFormat.format(tick)}</span>
@@ -60,33 +106,32 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
                 <line key={index} x1="0" x2="100" y1={y(tick)} y2={y(tick)}
                   className="score-gpa-grid-line" vectorEffect="non-scaling-stroke" />
               ))}
-              {plot.slice(1).map((point, index) => {
-                const previous = plot[index];
-                if (previous.isProvisional && !point.isProvisional) return null;
-                const middle = (previous.x + point.x) / 2;
-                return <path key={point.term}
-                  d={`M ${previous.x} ${previous.y} C ${middle} ${previous.y} ${middle} ${point.y} ${point.x} ${point.y}`}
-                  className="score-gpa-line" strokeDasharray={point.isProvisional ? "5 4" : undefined}
-                  vectorEffect="non-scaling-stroke" />;
-              })}
+              {trendLines(columns).map(({ points, dashed }) => (
+                <path key={points[0].x} d={monotonePath(points)} className="score-gpa-line"
+                  strokeDasharray={dashed ? "5 4" : undefined} vectorEffect="non-scaling-stroke" />
+              ))}
               {selectedPoint && (
                 <line x1={selectedPoint.x} x2={selectedPoint.x} y1="0" y2="100"
                   className="score-gpa-selection-line" vectorEffect="non-scaling-stroke" />
               )}
             </svg>
-            {plot.map(point => (
+            {columns.map(point => (
               <div className="score-gpa-column" key={point.term} style={{ left: `${point.x}%` }}>
                 <button
                   type="button"
-                  className={point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
-                  style={{ top: `${point.y}%` }}
+                  className={point.y === null ? "score-gpa-missing"
+                    : point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
+                  style={point.y === null ? undefined : { top: `${point.y}%` }}
                   aria-label={formatMessage(messages.a11y_rankings_trend_point,
-                    point.term, gpaFormat.format(point.gpa)) + (point.isProvisional ? provisionalSuffix : "")}
-                  aria-pressed={point.term === selectedPoint?.term}
+                    point.term, point.gpa === null ? "—" : gpaFormat.format(point.gpa)) +
+                    (point.isProvisional ? provisionalSuffix : "")}
+                  aria-pressed={point.term === selected?.term}
                   onClick={() => setSelectedTerm(point.term)}
                   onFocus={() => setSelectedTerm(point.term)}
-                />
-                <span aria-hidden="true">{point.term}</span>
+                >
+                  {point.y === null && point.term}
+                </button>
+                {point.y !== null && <span aria-hidden="true">{point.term}</span>}
               </div>
             ))}
           </div>

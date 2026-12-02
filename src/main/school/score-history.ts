@@ -5,7 +5,7 @@ import type { LocalCache } from "../local-cache";
 import type { SyncStatusSource } from "../sync-status";
 import { isRecord } from "../timetable/course-selection";
 import { schoolCacheFreshnessMs } from "./school-cache-freshness";
-import { SchoolRequestError, SchoolSessionExpired } from "./school-http";
+import { schoolRequestFailure } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
 
 // Preserve the transcript parser's overflow credit value through JSON round trips.
@@ -96,10 +96,9 @@ export class SchoolScoreHistory {
     if (this.pending?.session === session) return this.pending.result;
     const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
       if (!this.isCurrentSession(session)) return null;
-      const lastAttemptAt = new Date(Date.now()).toISOString();
       return "error" in outcome
-        ? { error: outcome.error, lastAttemptAt }
-        : { ok: true, lastAttemptAt, lastSyncedAt: outcome.lastUpdatedAt };
+        ? { error: outcome.error }
+        : { ok: true, lastSyncedAt: outcome.lastUpdatedAt };
     });
     this.pending = { session, result };
     try {
@@ -130,14 +129,11 @@ export class SchoolScoreHistory {
       if (!this.isCurrentSession(session)) return { error: "session-expired" };
       this.expiredSession = undefined;
       return { ...data, lastUpdatedAt };
-    } catch (error) {
+    } catch (cause) {
       if (!this.isCurrentSession(session)) return { error: "session-expired" };
-      if (error instanceof SchoolSessionExpired) {
-        this.expiredSession = session;
-        return { error: "session-expired" };
-      }
-      if (error instanceof SchoolRequestError && error.kind === "unreachable") return { error: "offline" };
-      return { error: "failed" };
+      const error = schoolRequestFailure(cause);
+      if (error === "session-expired") this.expiredSession = session;
+      return { error };
     }
   }
 }

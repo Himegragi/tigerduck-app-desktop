@@ -16,8 +16,6 @@ export interface ServiceSyncStatus {
   state: SyncServiceState;
   /** A sync with this server is running now. */
   syncing: boolean;
-  /** When this server's last sync attempt finished (ISO 8601), even if it failed. */
-  lastAttemptAt?: string;
   /** When this server last synced successfully (ISO 8601); absent if it has not yet. */
   lastSyncedAt?: string;
   /** Why the last sync failed, while `state` is "failed". */
