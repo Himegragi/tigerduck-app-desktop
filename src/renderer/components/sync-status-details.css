@@ -63,6 +63,11 @@
   color: var(--muted);
 }
 
+.sync-status-row time {
+  margin-inline-start: 8px;
+  white-space: nowrap;
+}
+
 .sync-status-details .sync-status-error {
   margin: 8px 0 0;
   color: light-dark(#8d2833, #ffadb4);

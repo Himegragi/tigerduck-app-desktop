@@ -16,7 +16,16 @@ export interface InformationSystemGroup {
   links: InformationSystemLink[];
 }
 
-export type InformationSystemResult = InformationSystemGroup[]
+export interface InformationSystemSnapshot {
+  groups: InformationSystemGroup[];
+  fetchedAt: string;
+}
+
+export interface CachedInformationSystem extends InformationSystemSnapshot {
+  fresh: boolean;
+}
+
+export type InformationSystemResult = InformationSystemSnapshot
   | { error: "session-expired" | "unreachable" | "invalid-response" }
   | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };
 

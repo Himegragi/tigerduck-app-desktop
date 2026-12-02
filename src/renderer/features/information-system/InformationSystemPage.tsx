@@ -1,4 +1,4 @@
-import { ArrowUpRight, GraduationCap, Search, TriangleAlert } from "lucide-react";
+import { ArrowUpRight, GraduationCap, Landmark, Search, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { courseLanguage } from "../../../shared/course-overrides";
@@ -7,6 +7,7 @@ import type { TranslationKey } from "../../../shared/localization.mjs";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
+import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { useLocalization, useMessages } from "../../localization";
 import "./information-system.css";
 
@@ -23,7 +24,7 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
 const campusOnlyHosts = new Set(["software.ntust.edu.tw", "ccdoc.ntust.edu.tw"]);
 
 type InformationSystemPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null };
-type DirectoryFailure = Exclude<InformationSystemResult, InformationSystemGroup[]>;
+type DirectoryFailure = Extract<InformationSystemResult, { error: string }>;
 
 export function InformationSystemPage({ studentId, onLogin, toolbarHost }: InformationSystemPageProps) {
   const { locale } = useLocalization();
@@ -39,24 +40,38 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
 }) {
   const messages = useMessages();
   const [groups, setGroups] = useState<InformationSystemGroup[]>();
+  const [fetchedAt, setFetchedAt] = useState<string>();
   const [failure, setFailure] = useState<DirectoryFailure>();
-  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   function refresh() {
-    if (loading) return;
-    setLoading(true);
+    if (pending) return;
+    setPending(true);
     setAttempt(previous => previous + 1);
   }
 
   useEffect(() => {
     let current = true;
     async function load() {
-      const result = await window.tigerDuck.getInformationSystem(language, attempt > 0)
+      if (attempt === 0) {
+        const cached = await window.tigerDuck.getCachedInformationSystem(language).catch(() => undefined);
+        if (!current) return;
+        setGroups(cached?.groups);
+        setFetchedAt(cached?.fetchedAt);
+        if (cached?.fresh) {
+          setPending(false);
+          return;
+        }
+      }
+      setLoading(true);
+      const result = await window.tigerDuck.getInformationSystem(language, true)
         .catch((): DirectoryFailure => ({ error: "invalid-response" }));
       if (!current) return;
-      if (Array.isArray(result)) {
-        setGroups(result);
+      if ("groups" in result) {
+        setGroups(result.groups);
+        setFetchedAt(result.fetchedAt);
         setFailure(undefined);
       } else {
         if (result.error === "session-expired") setGroups(undefined);
@@ -64,6 +79,7 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
         setFailure(result);
       }
       setLoading(false);
+      setPending(false);
     }
     void load();
     return () => { current = false; };
@@ -73,26 +89,20 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
     <>
       {toolbarHost && createPortal(
         <div className="sync-toolbar">
-          {loading ? (
-            <span className="information-system-status" role="status" aria-label={messages.sync_status_syncing}>
-              <svg className="sync-status-ring" data-state={groups ? "ok" : "unknown"} viewBox="0 0 12 12" aria-hidden="true">
-                <circle cx="6" cy="6" r="5" pathLength="100" strokeDasharray="80 100" />
-              </svg>
-            </span>
-          ) : failure && groups && (
-            <span className="information-system-status" role="status"
-              aria-label={messages.sync_status_failed} title={messages.sync_status_failed}>
-              <span className="sync-status-mark" data-state="failed" aria-hidden="true" />
-            </span>
-          )}
-          <RefreshButton disabled={loading} onRefresh={refresh} />
+          <SyncStatusDot source={{
+            name: messages.feature_information_system,
+            Icon: Landmark,
+            state: failure && !loading ? "failed" : fetchedAt ? "ok" : "unknown",
+            syncing: loading,
+          }} lastSyncedAt={fetchedAt} />
+          <RefreshButton disabled={pending} onRefresh={refresh} />
         </div>,
         toolbarHost,
       )}
       {failure?.error === "sign-in-required" && (
         <SchoolSessionExpiredPrompt onLogin={onLogin} />
       )}
-      {groups ? <InformationSystemLinks directory={groups} /> : loading ? (
+      {groups ? <InformationSystemLinks directory={groups} /> : pending ? (
         <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>
       ) : failure && failure.error !== "sign-in-required" && <InformationSystemLoadFailure failure={failure} onRetry={refresh} />}
     </>

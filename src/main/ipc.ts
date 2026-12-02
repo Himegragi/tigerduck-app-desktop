@@ -97,11 +97,13 @@ export function registerDesktopIpc(
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
+  const syncStatus = new SyncStatusSource();
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
-  const scoreHistory = new SchoolScoreHistory(school, personalCaches.register("scores/history.json", isSavedScoreHistory));
+  const scoreHistory = new SchoolScoreHistory(school,
+    personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
   const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
     windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
   });
@@ -141,7 +143,6 @@ export function registerDesktopIpc(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
-  const syncStatus = new SyncStatusSource();
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
   let changingEndpoint = false;
@@ -462,6 +463,13 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshScoreHistory, (args) => {
     if (args.length !== 0) throw new Error("Invalid score history refresh request");
     return scoreHistory.refresh();
+  });
+  windows.handle(IPC_CHANNELS.getCachedInformationSystem, ([language, ...rest]) => {
+    const session = school.getSession();
+    if (rest.length || !session || (language !== "zh" && language !== "en")) {
+      throw new Error("Invalid cached school system request");
+    }
+    return informationSystem.readCached(session, language);
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language, forceRefresh = false] = args;

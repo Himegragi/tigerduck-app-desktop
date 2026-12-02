@@ -144,6 +144,81 @@ portalTest("reopening the directory displays the fresh list without a portal req
   expect(portalRequests).toBe(initialRequests);
 });
 
+portalTest("reopening the directory shows the saved read before any school refresh", async ({ desktop, page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  let holdRefresh = false;
+  schoolHandler.respond = async (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw" && request.url === "/student") {
+      reads += 1;
+      if (holdRefresh) {
+        await release.promise;
+        return response.end(portalPage.replace("學籍資料", "學籍資料更新"));
+      }
+    }
+    return school(request, response);
+  };
+
+  await page.clock.install();
+  await openSchoolSystem(page);
+  const main = page.getByRole("main");
+  const record = main.getByRole("button", { name: "學籍資料", exact: true });
+  const dot = main.getByRole("button", { name: "同步狀態", exact: true });
+  const details = page.getByRole("group", { name: "同步狀態" });
+  const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+  await expect(record).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  const initialReads = reads;
+  await page.clock.fastForward(150_000);
+
+  await main.getByRole("button", { name: "返回", exact: true }).click();
+  // Record even a brief syncing announcement before Playwright can query the reopened toolbar.
+  const activity = await main.evaluateHandle((element) => {
+    const selector = 'button[aria-label="同步狀態"]';
+    const descriptions: string[] = [];
+    const observer = new MutationObserver(mutations => {
+      for (const mutation of mutations) {
+        if (mutation.target instanceof Element && mutation.target.matches(selector) && mutation.oldValue) {
+          descriptions.push(mutation.oldValue);
+        }
+      }
+      const description = element.querySelector(selector)?.getAttribute("aria-description");
+      if (description) descriptions.push(description);
+    });
+    observer.observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-description"], attributeOldValue: true });
+    return { descriptions, observer };
+  });
+  await main.getByRole("button", { name: "校務系統", exact: true }).click();
+  await expect(record).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  const descriptions = await activity.evaluate(({ descriptions, observer }) => {
+    observer.disconnect();
+    return descriptions.slice();
+  });
+  expect(descriptions).toContain("正常");
+  expect(descriptions.join("\n")).not.toContain("同步中");
+  expect(reads).toBe(initialReads);
+  await dot.click();
+  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await advanceMainClock(desktop, 25);
+  holdRefresh = true;
+  try {
+    await reopenChineseDirectory(page);
+    await expect.poll(() => reads).toBe(initialReads + 1);
+    await expect(record).toBeVisible();
+    await expect(dot).toHaveAccessibleDescription(/同步中….*正常/);
+    await dot.click();
+    await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(main.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
+  await expect(dot).toHaveAccessibleDescription("正常");
+});
+
 portalTest("Ctrl+R refreshes the school directory even with a fresh cached list", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   let directory = portalPage;
@@ -231,13 +306,19 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   await expect(oldRecord).toBeVisible();
   const refresh = page.getByRole("main").getByRole("button", { name: "重新整理", exact: true });
   await expect(refresh).toBeEnabled();
-  const progress = page.getByRole("status", { name: "同步中…" });
+  const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
+  await expect(dot).toHaveAccessibleDescription("正常");
   holdRefresh = true;
   try {
     await refresh.click();
     await expect.poll(() => refreshRequests).toBe(1);
     await expect(refresh).toBeDisabled();
-    await expect(progress).toBeVisible();
+    await expect(dot).toHaveAccessibleDescription(/同步中…/);
+    await dot.click();
+    const details = page.getByRole("group", { name: "同步狀態" });
+    await expect(details.getByText("同步中…", { exact: true })).toBeVisible();
+    await expect(details.getByText("校務系統", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(oldRecord).toBeVisible();
     await page.keyboard.press("Control+r");
   } finally {
@@ -245,8 +326,42 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   }
   await expect(page.getByRole("button", { name: "更新的學籍資料", exact: true })).toBeVisible();
   await expect(refresh).toBeEnabled();
-  await expect(progress).toHaveCount(0);
+  await expect(dot).toHaveAccessibleDescription("正常");
   expect(refreshRequests).toBe(1);
+});
+
+portalTest("the directory status keeps the last successful read time across a failed refresh", async ({ page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  let reachable = true;
+  schoolHandler.respond = (request, response) => {
+    if (!reachable && request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      return response.destroy();
+    }
+    return school(request, response);
+  };
+
+  await page.clock.install();
+  await openSchoolSystem(page);
+  const record = page.getByRole("button", { name: "學籍資料", exact: true });
+  await expect(record).toBeVisible();
+  await page.clock.fastForward(150_000);
+  await reopenChineseDirectory(page);
+  await expect(record).toBeVisible();
+
+  const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
+  const details = page.getByRole("group", { name: "同步狀態" });
+  await dot.click();
+  await expect(details.getByText("上次更新", { exact: true })).toBeVisible();
+  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  reachable = false;
+  await page.getByRole("main").getByRole("button", { name: "重新整理", exact: true }).click();
+  await expect(dot).toHaveAccessibleDescription("失敗");
+  await expect(record).toBeVisible();
+  await dot.click();
+  await expect(details.getByText("失敗", { exact: true })).toBeVisible();
+  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
 });
 
 portalTest("the directory expires 24 hours after the successful read across app restarts", async ({
@@ -499,9 +614,9 @@ portalTest("More displays the school directory in Mac category order after NTUST
     await expect(section.getByRole("link")).toHaveCount(0);
   }
   await expect(page.getByText("常用連結")).toHaveCount(0);
-  const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
-  if (!Array.isArray(groups)) throw new Error(groups.error);
-  expect(groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
+  const result = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if ("error" in result) throw new Error(result.error);
+  expect(result.groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/student/record" },
     { name: "交換生選課", url: "https://ae.cge.ntust.edu.tw/exchange" },
     { name: "授權軟體", url: "https://software.ntust.edu.tw/websoftware/login.aspx" },
@@ -897,7 +1012,7 @@ portalTest("portal sign-in fetches a fresh form when an old SSO session is prese
   const readDirectory = () => page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
   const recovered = await readDirectory().catch(() => null);
   expect(events).toEqual(["stale form", "fresh form", "fresh form submitted"]);
-  expect(recovered).toHaveLength(6);
+  expect(recovered && "groups" in recovered ? recovered.groups : recovered).toHaveLength(6);
   expect(await readDirectory()).toEqual(recovered);
   expect(events).toHaveLength(3);
 });
@@ -989,9 +1104,9 @@ portalTest("expired portal and historical timetable recover in the same school s
     await Promise.race([scoreForm.promise, new Promise<void>((resolve) => deadline.addEventListener("abort", () => resolve(), { once: true }))]);
     releasePortalForm.resolve();
 
-    const [groups, historical] = await Promise.all([directory, history]);
+    const [result, historical] = await Promise.all([directory, history]);
     const detail = events.join("\n");
-    expect(groups, detail).toHaveLength(6);
+    expect(result && "groups" in result ? result.groups : result, detail).toHaveLength(6);
     expect(historical, detail).toMatchObject({
       status: "updated",
       snapshot: { data: { semester: "1222", courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
@@ -1020,6 +1135,13 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await openSchoolSystem(page);
   await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
+  const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
+  const details = page.getByRole("group", { name: "同步狀態" });
+  await expect(dot).toHaveAccessibleDescription("失敗");
+  await dot.click();
+  await expect(details.getByText("失敗", { exact: true })).toBeVisible();
+  await expect(details.getByText("上次更新", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // The first read already found the stale SSO form. Fetch a fresh form, complete the callback, then retry the read.
   expect(studentReads).toBe(4);
   expect(credentialPosts).toBe(1);
@@ -1030,6 +1152,9 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await page.getByRole("button", { name: "重試", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(dot).toHaveAccessibleDescription("正常");
+  await dot.click();
+  await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });
 
 portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
@@ -1070,9 +1195,9 @@ portalTest("accepts a redirected student page on the portal origin and resolves 
 
   await openSchoolSystem(page);
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
-  const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
-  if (!Array.isArray(groups)) throw new Error(groups.error);
-  expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
+  const result = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if ("error" in result) throw new Error(result.error);
+  expect(result.groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
 });
@@ -1103,10 +1228,10 @@ portalTest("the student directory follows a silent SSO return without submitting
     return school(request, response);
   };
 
-  const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
-  if (!Array.isArray(groups)) throw new Error(groups.error);
-  expect(groups).toHaveLength(6);
-  expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
+  const result = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if ("error" in result) throw new Error(result.error);
+  expect(result.groups).toHaveLength(6);
+  expect(result.groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
   expect(visits).toEqual(["student", "SSO", "directory"]);
@@ -1174,9 +1299,9 @@ portalTest("a silent SSO return still works after waiting through a slow portal 
   const directory = page.evaluate(() => window.tigerDuck.getInformationSystem("zh")).catch(String);
   await freshForm.promise;
   const history = page.evaluate(() => window.tigerDuck.historicalTimetable("1222")).catch(String);
-  const [groups, historical] = await Promise.all([directory, history]);
+  const [result, historical] = await Promise.all([directory, history]);
   await testInfo.attach("SSO timing", { body: JSON.stringify({ visits, historical }), contentType: "application/json" });
-  expect(groups).toHaveLength(6);
+  expect(typeof result !== "string" && "groups" in result ? result.groups : result).toHaveLength(6);
   expect(historical).toMatchObject({
     status: "updated",
     snapshot: { data: { courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },

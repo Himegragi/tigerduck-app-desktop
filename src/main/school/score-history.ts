@@ -2,6 +2,7 @@ import { net } from "electron";
 import type { ScoreCourse, ScoreHistoryData, ScoreHistoryResult, ScoreHistorySnapshot, ScoreSemester } from "../../shared/score-history";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
+import type { SyncStatusSource } from "../sync-status";
 import { isRecord } from "../timetable/course-selection";
 import { SchoolRequestError, SchoolSessionExpired } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
@@ -50,7 +51,11 @@ export class SchoolScoreHistory {
   private expiredSession?: SchoolSession;
   private pending?: { session: SchoolSession; result: Promise<ScoreHistoryResult> };
 
-  constructor(private readonly school: SchoolLogin, private readonly cache: LocalCache<SavedScoreHistory>) {}
+  constructor(
+    private readonly school: SchoolLogin,
+    private readonly cache: LocalCache<SavedScoreHistory>,
+    private readonly status: SyncStatusSource,
+  ) {}
 
   async readCached(): Promise<ScoreHistorySnapshot | undefined> {
     const session = this.school.getSession();
@@ -71,7 +76,7 @@ export class SchoolScoreHistory {
   async read(): Promise<ScoreHistoryResult> {
     const session = this.school.getSession();
     if (!session) return { error: "session-expired" };
-    if (!net.isOnline()) return { error: "offline" };
+    if (!net.isOnline()) return this.refresh();
     const cached = await this.readCached();
     if (session !== this.school.getSession()) return { error: "session-expired" };
     if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < freshnessLifetime) {
@@ -86,7 +91,13 @@ export class SchoolScoreHistory {
     const session = this.school.getSession();
     if (!session) return { error: "session-expired" };
     if (this.pending?.session === session) return this.pending.result;
-    const result = this.fetchAndSave(session);
+    const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
+      if (session !== this.school.getSession()) return null;
+      const lastAttemptAt = new Date(Date.now()).toISOString();
+      return "error" in outcome
+        ? { error: outcome.error, lastAttemptAt }
+        : { ok: true, lastAttemptAt, lastSyncedAt: outcome.lastUpdatedAt };
+    });
     this.pending = { session, result };
     try {
       return await result;

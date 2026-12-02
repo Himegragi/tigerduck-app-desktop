@@ -2,11 +2,11 @@
 // plus the session's loading state and the push registration snapshot. The status dot reads the
 // servers and whether anything is refreshing; the TigerSync tab reads the TigerSync device.
 
-/** The servers the Mac app's dot lists that the desktop app syncs with (no grade system yet). */
-export const syncServices = ["moodle", "courseSelection", "tigerSync"] as const;
+/** The servers the Mac app's dot lists that the desktop app syncs with. */
+export const syncServices = ["moodle", "courseSelection", "scoreSystem", "tigerSync"] as const;
 export type SyncService = (typeof syncServices)[number];
 
-export type SyncError = "offline" | "session-expired" | "failed";
+export type SyncError = "offline" | "session-expired" | "parse-failed" | "failed";
 
 /** Mac's ServerStatus: nothing known yet, or the result of the last finished sync. */
 export type SyncServiceState = "unknown" | "ok" | "failed";
@@ -16,6 +16,8 @@ export interface ServiceSyncStatus {
   state: SyncServiceState;
   /** A sync with this server is running now. */
   syncing: boolean;
+  /** When this server's last sync attempt finished (ISO 8601), even if it failed. */
+  lastAttemptAt?: string;
   /** When this server last synced successfully (ISO 8601); absent if it has not yet. */
   lastSyncedAt?: string;
   /** Why the last sync failed, while `state` is "failed". */

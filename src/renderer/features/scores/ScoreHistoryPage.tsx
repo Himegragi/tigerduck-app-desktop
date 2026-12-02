@@ -1,11 +1,13 @@
 import { ChartNoAxesColumn, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
+import { scoreHistoryErrorMessages, scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { formatMessage } from "../../components/SyncConflictAlert";
+import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { useLocalization } from "../../localization";
+import { useSyncStatus } from "../../sync-status";
 import { GpaTrendCard } from "./GpaTrendCard";
 import { scoreGpaStats } from "./score-gpa";
 import "./score-history.css";
@@ -14,12 +16,6 @@ const relativeUnits = [
   ["year", 365 * 86400], ["month", 30 * 86400], ["week", 7 * 86400], ["day", 86400],
   ["hour", 3600], ["minute", 60], ["second", 1],
 ] as const;
-
-const scoreErrorMessages = {
-  offline: "error_network_unavailable",
-  "parse-failed": "score_error_parse_failed",
-  failed: "score_error_load_failed",
-} as const;
 
 function relativeUpdatedAt(lastUpdatedAt: string, locale: string) {
   const seconds = (Date.parse(lastUpdatedAt) - Date.now()) / 1000;
@@ -37,6 +33,7 @@ export function ScoreHistoryPage({ studentId, onLogin, toolbarHost, subtitleHost
 
 function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryPageProps, "studentId">) {
   const { messages } = useLocalization();
+  const syncStatus = useSyncStatus();
   const [scope, setScope] = useState<ScoreRankingScope>("semester");
   const [snapshot, setSnapshot] = useState<ScoreHistorySnapshot>();
   const [error, setError] = useState<ScoreHistoryError>();
@@ -87,6 +84,7 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
               </label>
             ))}
           </div>
+          <SyncStatusDot status={syncStatus} services={["scoreSystem"]} lastSyncedAt={snapshot?.lastUpdatedAt} scopeToServices />
           <RefreshButton
             refreshing={request !== null}
             help={messages.desktop_score_refresh_help.replace("⌘R", "Ctrl+R")}
@@ -122,7 +120,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error }:
     {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
       <p className="school-service-error" role="alert">
         <TriangleAlert size={16} aria-hidden="true" />
-        {messages[scoreErrorMessages[error]]}
+        {messages[scoreHistoryErrorMessages[error]]}
       </p>
     )}
     {snapshot ? <ScoreSemesters data={snapshot} scope={scope} /> : <ScoreEmptyState />}
