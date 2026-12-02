@@ -26,6 +26,16 @@
 }
 
 .information-system-page li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   padding: 12px 16px;
   overflow-wrap: anywhere;
+}
+
+.information-system-campus-only {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--muted);
 }

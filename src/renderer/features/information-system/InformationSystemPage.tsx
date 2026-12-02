@@ -1,4 +1,4 @@
-import { LockKeyhole } from "lucide-react";
+import { GraduationCap, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
@@ -15,6 +15,9 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
   "service-5": "information_system_category_activities",
   "service-6": "information_system_category_resources",
 };
+
+// Matches PortalLink.campusHosts in the Mac app.
+const campusOnlyHosts = new Set(["software.ntust.edu.tw", "ccdoc.ntust.edu.tw"]);
 
 export function InformationSystemPage({ studentId }: SchoolPageProps) {
   const { locale, messages } = useLocalization();
@@ -54,13 +57,23 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
       </div>
     );
   }
+  const campusOnlyLabel = messages.information_system_campus_network_only;
   return (
     <div className="information-system-page">
       {groups.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
-            {links.map(({ name }, index) => <li key={index}>{name}</li>)}
+            {links.map(({ name, url }, index) => (
+              <li key={index}>
+                <span>{name}</span>
+                {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
+                  <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>
+                    <GraduationCap size={16} aria-hidden="true" />
+                  </span>
+                )}
+              </li>
+            ))}
           </ul>
         </section>
       ))}
