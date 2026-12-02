@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
@@ -53,7 +54,14 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>
-            {links.map(({ name }, index) => <li key={index}>{name}</li>)}
+            {links.map(({ name, url }, index) => (
+              <li key={index}>
+                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                  <span>{name}</span>
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       ))}
