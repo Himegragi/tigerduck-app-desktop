@@ -55,6 +55,10 @@ export const features = [
     id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage,
     syncServices: null,
   },
+  {
+    id: "informationSystem", label: "feature_information_system", Icon: Landmark, category: "academic",
+    Page: InformationSystemPage, syncServices: null,
+  },
 ] as const satisfies readonly FeatureDefinition[];
 
 export type Feature = (typeof features)[number];

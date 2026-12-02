@@ -1,0 +1,31 @@
+.information-system-page {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 24px 28px;
+  box-sizing: border-box;
+}
+
+.information-system-page h2 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.information-system-page ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.information-system-page li + li {
+  border-block-start: 1px solid var(--border);
+}
+
+.information-system-page li {
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}

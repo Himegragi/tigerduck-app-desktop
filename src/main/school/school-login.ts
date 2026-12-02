@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import type { SchoolLoginResult } from "../../shared/desktop-api";
+import type { InformationSystemLanguage } from "../../shared/information-system";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
+import { informationSystemPage, parseInformationSystem } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
@@ -42,10 +44,21 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
   return fields;
 }
 
-async function signInToService(http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void) {
+async function signInToService(
+  http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void, landing?: SchoolPage,
+) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
-  let page = await http.visit(destination, undefined, options);
+  const isPortalLogin = (page: SchoolPage) => destination.origin === portalOrigin &&
+    page.url.origin === ssoOrigin && findLoginForm(readSchoolPage(page.html).forms);
+  const portalLogin = landing && isPortalLogin(landing) ? landing : undefined;
+  let page = portalLogin ?? await http.visit(destination, undefined, options);
+  if (portalLogin || isPortalLogin(page)) {
+    // The first visit can return a login form tied to the previous SSO session.
+    checkSession?.();
+    await http.clearSsoCookies();
+    page = await http.visit(destination, undefined, options);
+  }
   let posted = false;
   for (let step = 0; step < 6; step += 1) {
     const { forms, hasLoginError } = readSchoolPage(page.html);
@@ -71,7 +84,11 @@ async function signInToService(http: SchoolHttp, credentials: Credentials, servi
       page = await http.visit(action, { fields: bridge.fields }, options);
       continue;
     }
-    if (service && page.url.origin === service.origin && !login) return;
+    if (service && page.url.origin === service.origin && !login) {
+      // The portal can serve a landing page even when the SSO session is absent.
+      if (service.origin === portalOrigin && !await http.hasSsoSession(checkSession)) break;
+      return;
+    }
     if (posted && await http.hasSsoSession(checkSession)) return;
     break;
   }
@@ -163,7 +180,9 @@ export class SchoolLogin {
   }
 
   transcript(session: SchoolSession) {
-    return this.readServicePage(session, scoreRoot, scoreDisplay, { requireExactUrl: true });
+    return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
+      if (url.href === scoreDisplay.href && !findLoginForm(readSchoolPage(html).forms)) return html;
+    });
   }
 
   async getScoreHistory(session: SchoolSession) {
@@ -184,18 +203,18 @@ export class SchoolLogin {
     checkSession();
     if (!connection) throw new SchoolSessionExpired();
     const http = connection.courseSelection;
-    const page = await http.readServicePage(url, {
+    const data = await http.readServicePage(url, {
       checkSession,
-      requireExactUrl,
-      signIn: async () => {
+      read,
+      signIn: async (landing) => {
         const saved = await this.credentials.read();
         checkSession();
         if (saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
-        await signInToService(http, saved, service, checkSession);
+        await signInToService(http, saved, service, checkSession, landing);
       },
     });
     checkSession();
-    return page.html;
+    return data;
   }
 
   async signOut(): Promise<void> {

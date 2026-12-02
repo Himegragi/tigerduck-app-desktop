@@ -112,7 +112,7 @@ test("a historical semester stays visible when its roster cache cannot be saved"
 });
 
 function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies = false }: {
-  bounce?: "sso" | "other-host" | "same-origin" | "inline";
+  bounce?: "sso" | "loop" | "other-host" | "same-origin" | "inline";
   expiresAgain?: boolean;
   sharedCookies?: boolean;
 } = {}) {
@@ -146,11 +146,15 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
         "transcript=stale; Path=" + transcript + "; Secure",
         ...(sharedCookies ? ["score-shared=stale; Domain=ntust.edu.tw; Path=" + scoreRoot + "; Secure"] : []),
       ]);
+      if (bounce === "loop") return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw/score-return" }).end();
       if (bounce === "same-origin") return response.writeHead(302, { location: landing }).end();
       if (bounce === "inline" || signedIn) {
         return response.end('<form id="loginForm"><input name="Username"><input name="Password"></form>');
       }
       return response.writeHead(302, { location: bounce === "sso" ? ssoLogin : unlistedRedirect }).end();
+    }
+    if (request.url === "/score-return") {
+      return response.writeHead(302, { location: "https://stuinfosys.ntust.edu.tw" + transcript }).end();
     }
     if (request.url === landing) {
       requests.push(["score landing", cookie]);
@@ -187,6 +191,59 @@ async function openHistoricalSemester(page: Page) {
   await page.getByRole("button", { name: "Semester 1232" }).click();
   await page.getByRole("menuitem", { name: "1222", exact: true }).click();
 }
+
+for (const { name, service, path, courseNo } of [
+  { name: "roster", service: "https://courseselection.ntust.edu.tw", path: "/ChooseList/D01/D01", courseNo: "CS1234567" },
+  { name: "transcript", service: "https://stuinfosys.ntust.edu.tw", path: "/StuScoreQueryServ/StuScoreQuery/DisplayAll", courseNo: "CS7654321" },
+]) {
+  persistedSessionTest(`the ${name} follows a silent SSO return without signing in again`, async ({ page, schoolHandler }) => {
+    const sso = "https://ssoam2.ntust.edu.tw";
+    const school = fakeTimetable("Current", { historical: true });
+    const returned = fakeTimetable("Current", { historical: true, selectionCookie: "selection=returned" });
+    schoolHandler.respond = school;
+    await signIn(page);
+    await expect(page.getByRole("table", { name: "Class table" }).getByText("Current").first()).toBeVisible();
+
+    const visits: string[] = [];
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (origin === service && request.url === path) {
+        if (request.headers.cookie?.includes("selection=returned")) {
+          visits.push("landing");
+          return returned(request, response);
+        }
+        visits.push("read");
+        return response.writeHead(302, { location: sso + "/silent-return" }).end();
+      }
+      if (origin === sso && request.url === "/silent-return" && request.headers.cookie?.includes("sso-session=yes")) {
+        visits.push("SSO");
+        return response.writeHead(302, { location: service + "/service-callback" }).end();
+      }
+      if (origin === service && request.url === "/service-callback") {
+        visits.push("callback");
+        return response.writeHead(302, {
+          location: path, "Set-Cookie": "selection=returned; Path=/; Secure; HttpOnly",
+        }).end();
+      }
+      if (origin === sso && request.method === "POST") visits.push("credential POST");
+      return school(request, response);
+    };
+
+    const result = await page.evaluate((kind) => kind === "roster" ? window.tigerDuck.refreshTimetable()
+      : window.tigerDuck.historicalTimetable("1222"), name);
+    expect(result).toMatchObject({ status: "updated", snapshot: { data: { courses: [expect.objectContaining({ courseNo })] } } });
+    expect(visits).toEqual(["read", "SSO", "callback", "landing"]);
+  });
+}
+
+persistedSessionTest("historical timetable recovers once from a score and SSO redirect loop", async ({ page, schoolHandler }) => {
+  const { respond, requests } = fakeScoreSession({ bounce: "loop" });
+  schoolHandler.respond = respond;
+  await openHistoricalSemester(page);
+  await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+  expect(requests.filter(([name]) => name === "submit login")).toHaveLength(1);
+  expect(requests.filter(([name]) => name === "score login")[0]).toEqual(["score login", ""]);
+});
 
 persistedSessionTest("historical timetable clears expired score cookies before signing in again", async ({
   page, schoolHandler,

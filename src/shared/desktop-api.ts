@@ -14,6 +14,7 @@ import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
 import type { CourseOverride, CourseOverrideEdit, CourseOverrides } from "./course-overrides";
 import type { DeviceSettingKey, DeviceSettings, DeviceSettingsSnapshot } from "./device-settings";
+import type { InformationSystemGroup, InformationSystemLanguage } from "./information-system";
 import type { LicenseCatalog } from "./licenses";
 import type { Localization } from "./localization.mjs";
 import type { ScoreHistoryResult } from "./score-history";

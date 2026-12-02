@@ -109,11 +109,14 @@ export class SchoolTimetable {
     const connection = session.connection ?? await this.school.renewSession(session);
     if (session !== this.school.getSession()) return { status: "unavailable" };
     if (!connection) return { status: "session-expired" };
-    const courseNumbers = await readEnrollment(connection.courseSelection).catch(async (error: unknown) => {
+    const checkSession = () => {
+      if (session !== this.school.getSession()) throw new SchoolSessionExpired();
+    };
+    const courseNumbers = await readEnrollment(connection.courseSelection, checkSession).catch(async (error: unknown) => {
       if (!(error instanceof SchoolSessionExpired)) throw error;
       const renewed = await this.school.renewSession(session, connection);
       if (!renewed || session !== this.school.getSession()) throw error;
-      return readEnrollment(renewed.courseSelection);
+      return readEnrollment(renewed.courseSelection, checkSession);
     });
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const semester = await this.selectionTerm.resolve();

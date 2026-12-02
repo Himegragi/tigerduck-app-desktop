@@ -1,7 +1,7 @@
 import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
 import { schoolFetch } from "./school-fetch";
-import { findLoginForm, hasCredentialFields, readSchoolPage } from "./school-forms";
+import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
@@ -9,7 +9,8 @@ export const moodleOrigin = "https://moodle2.ntust.edu.tw";
 export const courseRosterPath = "/ChooseList/D01/D01";
 export const scoreRoot = new URL("https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/");
 export const scoreDisplay = new URL("StuScoreQuery/DisplayAll", scoreRoot);
-const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin]);
+export const portalOrigin = "https://i.ntust.edu.tw";
+const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin, portalOrigin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
   "AppleWebKit/605.1.15 (KHTML, like Gecko)";
@@ -24,7 +25,7 @@ export class SchoolRequestError extends Error {
 
 export class SchoolSessionExpired extends Error {}
 
-interface SchoolPage {
+export interface SchoolPage {
   url: URL;
   html: string;
 }
@@ -35,7 +36,7 @@ interface FormPost {
 }
 
 interface VisitOptions {
-  serviceOrigin?: string;
+  enterSso?: () => Promise<void>;
   checkSession?: () => void;
 }
 
@@ -52,25 +53,33 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
   throw new SchoolRequestError();
 }
 
+function isSchoolAddress(url: URL) {
+  return schoolOrigins.has(url.origin) && !url.username && !url.password;
+}
+
 export class SchoolHttp {
   private readonly cookies = new CookieJar();
   // The in-memory store keeps the accepted Cookie object, including when another
   // origin replaces a cookie with the same domain, path and name.
   private readonly cookieOrigins = new WeakMap<Cookie, string>();
-  private readonly serviceReads = new Map<string, Promise<SchoolPage>>();
+  private readonly serviceReads = new Map<string, Promise<unknown>>();
+  private ssoAccess = Promise.resolve();
 
   constructor(
     private readonly testOrigin: string | undefined,
     private readonly userAgent = schoolUserAgent,
   ) {}
 
-  async visit(start: URL, form?: FormPost, { serviceOrigin, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
+  async visit(start: URL, form?: FormPost, { enterSso, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
     let url = start;
-    const signal = AbortSignal.timeout(20_000);
+    const timeout = 20_000;
+    const deadline = performance.now() + timeout;
+    let signal = AbortSignal.timeout(timeout);
+    let crossedServiceOrigin = false;
     for (let redirects = 0; redirects <= 10; redirects += 1) {
       const response = await this.request(url, signal, form, checkSession);
       if (!redirectStatuses.has(response.status)) {
-        if (serviceOrigin && url.origin !== serviceOrigin) {
+        if (enterSso && url.origin !== start.origin && (url.origin !== ssoOrigin || response.status !== 200)) {
           await response.body?.cancel();
           throw new SchoolSessionExpired();
         }
@@ -80,14 +89,21 @@ export class SchoolHttp {
       const location = response.headers.get("location");
       await response.body?.cancel();
       // Never replay form data on a redirect, including on the same origin.
-      if (!location || (form && (response.status === 307 || response.status === 308))) break;
+      if (!location || (form && (response.status === 307 || response.status === 308))) throw new SchoolRequestError();
       url = new URL(location, url);
-      // A protected service can signal expiry by redirecting to an unlisted portal.
-      if (serviceOrigin && url.origin !== serviceOrigin && !schoolOrigins.has(url.origin)) {
-        throw new SchoolSessionExpired();
+      if (enterSso && url.origin !== start.origin) {
+        if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
+        if (!crossedServiceOrigin) {
+          // Preserve the remaining navigation budget while the first SSO acquisition waits.
+          const remaining = Math.floor(deadline - performance.now());
+          await enterSso();
+          crossedServiceOrigin = true;
+          signal = remaining > 0 ? AbortSignal.timeout(remaining) : AbortSignal.abort();
+        }
       }
       form = undefined;
     }
+    if (crossedServiceOrigin) throw new SchoolSessionExpired();
     throw new SchoolRequestError();
   }
 
@@ -101,45 +117,65 @@ export class SchoolHttp {
       target.pathname.toLowerCase() === "/home/index";
   }
 
-  async readCourseRoster() {
-    const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin));
-    if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
-      throw new SchoolSessionExpired();
-    }
-    return page;
-  }
-
-  async readServicePage(url: URL, { signIn, checkSession, requireExactUrl }: {
-    signIn: () => Promise<void>;
-    checkSession: () => void;
-    requireExactUrl: boolean;
-  }): Promise<SchoolPage> {
-    const read = async () => {
-      const page = await this.visit(url, undefined, { serviceOrigin: url.origin, checkSession });
-      if ((requireExactUrl && page.url.href !== url.href) ||
-          findLoginForm(readSchoolPage(page.html).forms)) {
+  async readCourseRoster(checkSession: () => void) {
+    return this.withSsoAccess(async (enterSso) => {
+      const page = await this.visit(new URL(courseRosterPath, courseSelectionOrigin), undefined, { enterSso, checkSession });
+      if (page.url.origin !== courseSelectionOrigin || readSchoolPage(page.html).forms.some(hasCredentialFields)) {
         throw new SchoolSessionExpired();
       }
       return page;
-    };
-    // Cookie removal and sign-in modify the same service session for concurrent reads.
+    });
+  }
+
+  async readServicePage<T>(url: URL, { signIn, checkSession, read }: {
+    signIn: (landing?: SchoolPage) => Promise<void>;
+    checkSession: () => void;
+    read: (page: SchoolPage) => T | undefined;
+  }): Promise<T> {
+    // A service read must not overlap another read resetting that service's cookies.
     const previous = this.serviceReads.get(url.origin);
-    const result = Promise.resolve(previous).catch(() => {}).then(async () => {
+    const result = Promise.resolve(previous).catch(() => {}).then(() => this.withSsoAccess(async (enterSso) => {
+      let landing: SchoolPage | undefined;
+      const readOnce = async () => {
+        landing = await this.visit(url, undefined, { enterSso, checkSession });
+        const data = landing.url.origin === url.origin ? read(landing) : undefined;
+        if (data === undefined) throw new SchoolSessionExpired();
+        return data;
+      };
       try {
-        return await read();
+        return await readOnce();
       } catch (error) {
         if (!(error instanceof SchoolSessionExpired)) throw error;
         checkSession();
       }
+      await enterSso();
+      checkSession();
       await this.clearServiceCookies(url);
-      await signIn();
-      return read();
-    });
+      await signIn(landing);
+      return readOnce();
+    }));
     this.serviceReads.set(url.origin, result);
     try {
       return await result;
     } finally {
       if (this.serviceReads.get(url.origin) === result) this.serviceReads.delete(url.origin);
+    }
+  }
+
+  private async withSsoAccess<T>(read: (enterSso: () => Promise<void>) => Promise<T>): Promise<T> {
+    let release: (() => void) | undefined;
+    try {
+      return await read(async () => {
+        if (release) return;
+        // Redirects through SSO can rotate the cookies used by a sign-in in flight.
+        const previous = this.ssoAccess;
+        const next = Promise.withResolvers<void>();
+        this.ssoAccess = next.promise;
+        release = next.resolve;
+        await previous;
+      });
+    } finally {
+      release?.();
     }
   }
 
@@ -150,8 +186,17 @@ export class SchoolHttp {
       .map(({ domain, path, key }) => this.cookies.store.removeCookie(domain, path, key)));
   }
 
+  async clearSsoCookies() {
+    const sso = new URL(ssoOrigin);
+    const cookies = this.cookies.getCookiesSync(sso.href, { allPaths: true });
+    // Match the Mac reset scope and preserve cookies shared with other school hosts.
+    await Promise.all(cookies
+      .filter((cookie) => cookie.domain === sso.hostname)
+      .map(({ domain, path, key }) => this.cookies.store.removeCookie(domain, path, key)));
+  }
+
   private async request(url: URL, signal: AbortSignal, form?: FormPost, checkSession?: () => void) {
-    if (!schoolOrigins.has(url.origin) || url.username || url.password) throw new SchoolRequestError();
+    if (!isSchoolAddress(url)) throw new SchoolRequestError();
     if (form?.loginPage && (url.origin !== ssoOrigin || form.loginPage.origin !== ssoOrigin)) {
       throw new SchoolRequestError();
     }

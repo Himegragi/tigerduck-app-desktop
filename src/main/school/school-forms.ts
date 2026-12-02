@@ -32,10 +32,10 @@ function attr(element: Element, name: string) {
   return element.attrs.find((attribute) => attribute.name === name)?.value;
 }
 
-export function readSchoolPage(html: string) {
+export function readSchoolPage(html: string | DefaultTreeAdapterTypes.Document) {
   const forms: SchoolForm[] = [];
   let hasLoginError = false;
-  for (const element of elements(parse(html))) {
+  for (const element of elements(typeof html === "string" ? parse(html) : html)) {
     if (!hasLoginError && attr(element, "class")?.split(/\s+/).some((name) => loginErrorClasses.has(name))) {
       hasLoginError = element.childNodes.some((child) => "tagName" in child || ("value" in child && child.value.trim()));
     }

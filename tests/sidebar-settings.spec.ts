@@ -47,10 +47,11 @@ test("the Sidebar tab lists the pinned features in sidebar order and the rest as
   await expect(pinned.last().getByRole("button", { name: "Move down" })).toBeDisabled();
   await expect(pinned.last().getByRole("button", { name: "Remove from sidebar" })).toBeEnabled();
 
-  await availableList(settings).getByRole("button", { name: "Pin to sidebar" }).click();
+  await availableList(settings).getByRole("listitem").filter({ hasText: "Scores" })
+    .getByRole("button", { name: "Pin to sidebar" }).click();
   await expect(mainSidebar(page).getByRole("button", { name: "Scores", exact: true })).toBeVisible();
   await expect(pinned).toHaveText(["Home", "Class table", "Calendar", "Announcements", "Scores"]);
-  await expect(settings.getByText("Every feature is already pinned.")).toBeVisible();
+  await expect(availableList(settings).getByRole("listitem")).toHaveText(["Information System"]);
   await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getDeviceSettings()).sidebarFeatures))
     .toContain("gpa");
 
@@ -81,6 +82,10 @@ test("pinning, moving and removing in Settings update the main sidebar at once a
     await expect(mainSidebar(page).getByRole("button")).toHaveText([
       "Home", "Calendar", "Announcements", "Class table", "More", "Settings",
     ]);
+
+    await availableList(settings).getByRole("button", { name: "Pin to sidebar" }).click();
+    await expect(settings.getByText("Every feature is already pinned.")).toBeVisible();
+    await pinned.filter({ hasText: "Information System" }).getByRole("button", { name: "Remove from sidebar" }).click();
 
     await pinned.filter({ hasText: "Calendar" }).getByRole("button", { name: "Move up" }).click();
     await expect(pinned).toHaveText(["Calendar", "Home", "Announcements", "Class table"]);
