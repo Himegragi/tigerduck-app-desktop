@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
-import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
+import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { CourseOverrideDialog } from "./CourseOverrideDialog";
@@ -240,10 +240,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         </p>
       )}
       {!person && !loading && problem === "session-expired" && (
-        <p className="timetable-message" role="alert">
-          {messages.error_session_expired}{" "}
-          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
-        </p>
+        <SchoolSessionExpiredPrompt className="timetable-message" onLogin={onLogin} />
       )}
       {!person && overridesFailed && (
         <div className="timetable-message">
