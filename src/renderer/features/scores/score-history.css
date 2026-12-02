@@ -25,17 +25,41 @@
 
 .score-semester {
   min-width: 0;
-  padding: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
 
 .score-semester-header {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-  margin: 0 0 10px;
+  padding: 14px;
+  padding-inline-end: 42px;
+  border-radius: inherit;
+}
+
+.score-semester-toggle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.score-semester-toggle:hover {
+  color: inherit;
+}
+
+.score-semester-toggle:focus-visible {
+  outline-offset: -3px;
 }
 
 .score-semester h2 {
@@ -54,7 +78,8 @@
 }
 
 .score-semester table {
-  width: 100%;
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
   border-collapse: collapse;
 }
 

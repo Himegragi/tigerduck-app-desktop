@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { scoreSemesterHeading, type ScoreHistoryResult, type ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
@@ -39,13 +40,17 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
 
 function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
   const { locale, messages } = useLocalization();
+  const [expansionByTerm, setExpansionByTerm] = useState(() => new Map<string, boolean>());
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   return (
     <div className="score-history">
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
+        const tableId = `${headingId}-courses`;
         const { term, courses, gpa, classRank } = semester;
         const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
+        const expanded = expansionByTerm.get(term) ?? semesterIndex === 0;
+        const Chevron = expanded ? ChevronUp : ChevronDown;
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
             <header className="score-semester-header">
@@ -56,8 +61,18 @@ function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
                   {classRank !== null && <span>#{classRank}</span>}
                 </div>
               )}
+              <button
+                type="button"
+                className="score-semester-toggle"
+                aria-labelledby={headingId}
+                aria-expanded={expanded}
+                aria-controls={tableId}
+                onClick={() => setExpansionByTerm(previous => new Map(previous).set(term, !expanded))}
+              >
+                <Chevron size={16} aria-hidden="true" />
+              </button>
             </header>
-            <table aria-labelledby={headingId}>
+            <table id={tableId} aria-labelledby={headingId} hidden={!expanded}>
               <thead>
                 <tr>
                   <th scope="col">{messages.desktop_score_course_column}</th>
