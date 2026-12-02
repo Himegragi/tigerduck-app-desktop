@@ -101,6 +101,66 @@ for (const trigger of ["the toolbar button", "Ctrl+R"]) {
   });
 }
 
+test("shows the GPA trend card and latest published GPA above the score cards", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(`${rankingBox}
+    ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
+      <td>程式設計</td><td>3</td><td>A</td><td></td><td></td><td>否</td></tr></table>`)}`);
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(main.getByRole("heading", { level: 2 })).toHaveText(["GPA 趨勢", "114 學年度 · 第 2 學期"]);
+  await expect(trend.getByRole("group", { name: "學期 GPA 趨勢" })).toBeVisible();
+  await expect(trend.getByRole("button", { name: "1142 GPA 4.10" })).toBeVisible();
+  await expect(trend.getByRole("term").first()).toHaveText("最新 GPA");
+  await expect(trend.getByRole("definition").first()).toHaveText("4.10");
+});
+
+test("plots published GPA once per term in chronological order, including terms without courses", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const courses = ["1142", "1141", "1131"].map((term, index) => `
+    <tr><td>${index + 1}</td><td>${term}</td><td>CS101</td><td>程式設計</td><td>3</td>
+      <td>通過</td><td></td><td></td><td>否</td></tr>`).join("");
+  schoolHandler.respond = schoolWithTranscript(`
+    <div class="box">
+      <div class="box-header"><h2>排名資料</h2></div>
+      <table>
+        ${rankingColumns}
+        <tr><td>1142</td><td>2</td><td>5</td><td>4.1</td><td></td><td></td><td></td></tr>
+        <tr><td>1131</td><td>6</td><td>9</td><td>3.6</td><td></td><td></td><td></td></tr>
+        <tr><td>1141</td><td>3</td><td>8</td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>1132</td><td>7</td><td>10</td><td>0</td><td></td><td></td><td></td></tr>
+        <tr><td>1131</td><td>5</td><td>7</td><td>3.8</td><td></td><td></td><td></td></tr>
+      </table>
+    </div>
+    ${courseHeaderOnly.replace("</table>", `${courses}</table>`)}`);
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  await expect(chart.getByRole("button")).toHaveCount(3);
+  const labels = ["1131 GPA 3.60", "1132 GPA 0.00", "1142 GPA 4.10"];
+  for (const [index, label] of labels.entries()) {
+    await expect(chart.getByRole("button").nth(index)).toHaveAccessibleName(label);
+  }
+  const positions = await Promise.all(labels.map(name => chart.getByRole("button", { name }).boundingBox()));
+  const [oldest, middle, newest] = positions;
+  if (!oldest || !middle || !newest) throw new Error("Expected all three GPA points to be visible");
+  expect(oldest.x).toBeLessThan(middle.x);
+  expect(middle.x).toBeLessThan(newest.x);
+  expect(middle.y).toBeGreaterThan(oldest.y);
+
+  const firstPoint = chart.getByRole("button", { name: labels[0] });
+  await firstPoint.focus();
+  await expect(firstPoint).toHaveAttribute("aria-pressed", "true");
+  await expect(trend.getByRole("term")).toHaveText(["學期 GPA（113-上）", "班排", "系排名"]);
+  await expect(trend.getByRole("definition")).toHaveText(["3.60", "6", "9"]);
+});
+
 test("opens only the newest semester by default and lets students toggle each header", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -154,7 +214,7 @@ test("shows the school GPA and class rank in the matching semester card", async 
   const older = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
   await expect(latest.getByText("GPA 4.10", { exact: true })).toBeVisible();
   await expect(latest.getByText("#2", { exact: true })).toBeVisible();
-  await expect(main.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 4.10", "#2"]);
+  await expect(main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/)).toHaveText(["GPA 4.10", "#2"]);
   await older.getByRole("button").click();
   await expect(older.getByRole("table")).toBeVisible();
 });
@@ -186,7 +246,7 @@ test("shows each semester statistic only when the school supplies a valid value"
   const rankOnly = main.getByRole("region", { name: "114 學年度 · 第 1 學期" });
   await expect(gpaOnly.getByText("GPA 0.00", { exact: true })).toBeVisible();
   await expect(rankOnly.getByText("#4", { exact: true })).toBeVisible();
-  await expect(main.getByText(/^(?:#|GPA )/)).toHaveText(["GPA 0.00", "#4"]);
+  await expect(main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/)).toHaveText(["GPA 0.00", "#4"]);
   await main.getByRole("button", { name: "113 學年度 · 第 2 學期" }).click();
   await expect(main.getByRole("table", { name: "113 學年度 · 第 2 學期" })).toBeVisible();
 });
@@ -213,24 +273,54 @@ test("switches every score card between semester and cumulative rankings and res
   const scope = main.locator(":scope > header").getByRole("radiogroup", { name: "排名範圍" });
   const semester = scope.getByRole("radio", { name: "學期", exact: true });
   const cumulative = scope.getByRole("radio", { name: "累積", exact: true });
-  const stats = main.getByText(/^(?:#|GPA )/);
+  const stats = main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/);
   const semesterStats = ["GPA 4.10", "#2", "GPA 3.85", "#6"];
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const points = trend.getByRole("button");
 
   await expect(scope).toBeVisible();
   await expect(scope).toHaveAccessibleDescription("在學期排名與累計排名之間切換");
   await expect(semester).toBeChecked();
   await expect(stats).toHaveText(semesterStats);
+  await expect(points).toHaveCount(2);
+  await expect(points.nth(0)).toHaveAccessibleName("1141 GPA 3.85");
+  await expect(points.nth(1)).toHaveAccessibleName("1142 GPA 4.10");
 
   await cumulative.click();
   await expect(cumulative).toBeChecked();
   await expect(stats).toHaveText(["GPA 3.98", "#3", "GPA 3.92"]);
+  await expect(points).toHaveCount(2);
+  await expect(points.nth(0)).toHaveAccessibleName("1141 GPA 3.92");
+  await expect(points.nth(1)).toHaveAccessibleName("1142 GPA 3.98");
+  await expect(trend.getByRole("definition")).toHaveText(["3.98", "3", "7"]);
   await semester.click();
   await expect(stats).toHaveText(semesterStats);
+  await expect(points.nth(1)).toHaveAccessibleName("1142 GPA 4.10");
 
   await cumulative.click();
   await reopenScores(main);
   await expect(semester).toBeChecked();
   await expect(stats).toHaveText(semesterStats);
+});
+
+test("hides the GPA trend when the selected scope has no published GPA", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(`
+    ${rankingBox.replace("<td>4.1</td>", "<td>—</td>")}
+    ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
+      <td>程式設計</td><td>3</td><td>通過</td><td></td><td></td><td>否</td></tr></table>`)}`);
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  await expect(main.getByRole("cell", { name: "程式設計", exact: false })).toBeVisible();
+  await expect(trend).toHaveCount(0);
+  await main.getByRole("radio", { name: "累積", exact: true }).click();
+  await expect(trend.getByRole("button", { name: "1142 GPA 3.98" })).toBeVisible();
+  await main.getByRole("radio", { name: "學期", exact: true }).click();
+  await expect(trend).toHaveCount(0);
+  await expect(main.getByRole("cell", { name: "程式設計", exact: false })).toBeVisible();
 });
 
 for (const { language, more, academic, scores, title } of [
@@ -256,7 +346,7 @@ for (const { language, more, academic, scores, title } of [
   });
 }
 
-for (const { description, body, parseError } of [
+for (const { description, body, parseError, hasGpa } of [
   { description: "a header-only course table", body: courseHeaderOnly, parseError: true },
   ...transcriptRankingCases,
   {
@@ -309,6 +399,10 @@ for (const { description, body, parseError } of [
     const alert = main.getByRole("alert");
     if (parseError) {
       await expect(alert).toHaveText("無法解析成績資料。");
+    } else if (hasGpa) {
+      await expect(main.getByRole("region", { name: "GPA 趨勢" })
+        .getByRole("button", { name: "1142 GPA 4.12" })).toBeVisible();
+      await expect(alert).toHaveCount(0);
     } else {
       await expect(main.getByText("尚無成績資料", { exact: true })).toBeVisible();
       await expect(alert).toHaveCount(0);
