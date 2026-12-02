@@ -375,7 +375,7 @@ test("explains an empty academic record without showing score cards or a GPA tre
   await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
   await expect(main.getByRole("region", { name: /學年度/ })).toHaveCount(0);
   await expect(main.getByRole("table")).toHaveCount(0);
-  await expect(main.getByRole("heading", { name: "GPA 趨勢" })).toHaveCount(0);
+  await expect(main.getByRole("region", { name: "GPA 趨勢", exact: true })).toHaveCount(0);
 });
 
 for (const { description, body, parseError, hasGpa } of [
