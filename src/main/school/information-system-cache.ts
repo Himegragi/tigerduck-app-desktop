@@ -3,10 +3,9 @@ import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
 import { isInformationSystemDirectory, openingInformationSystemLink, UnreadableInformationSystemPage } from "./information-system";
+import { schoolCacheFreshnessMs } from "./school-cache-freshness";
 import { SchoolServiceRetryExpired, SchoolSessionExpired } from "./school-http";
 import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./school-login";
-
-const freshnessLifetime = 24 * 60 * 60 * 1_000;
 
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
@@ -28,9 +27,9 @@ export class SchoolInformationSystem {
     const saved = await cache.read().catch(() => undefined);
     this.checkSession(session);
     const now = Date.now();
-    const fresh = !!saved && !this.needsReload.has(cache) && now - Date.parse(saved.lastUpdatedAt) < freshnessLifetime;
+    const fresh = !!saved && !this.needsReload.has(cache) && now - Date.parse(saved.lastUpdatedAt) < schoolCacheFreshnessMs;
     const unreadable = this.unreadablePages.get(language);
-    const error = !fresh && unreadable?.session === session && now - unreadable.failedAt < freshnessLifetime
+    const error = !fresh && unreadable?.session === session && now - unreadable.failedAt < schoolCacheFreshnessMs
       ? "invalid-response" : undefined;
     if (!saved && !error) return;
     const snapshot = saved && { groups: this.openingLinks(saved.data), fetchedAt: saved.lastUpdatedAt };
