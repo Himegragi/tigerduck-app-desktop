@@ -111,6 +111,20 @@ main {
   flex-direction: column;
 }
 
+.school-service-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: center;
+  width: calc(100% - 2 * clamp(16px, 3vw, 28px));
+  max-width: 904px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff383c 12%, transparent);
+  color: light-dark(#9b261c, #ffb4aa);
+}
+
 .empty-state {
   display: grid;
   flex: 1;

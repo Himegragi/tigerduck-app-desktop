@@ -19,7 +19,7 @@ export function LoginRequired({ messageKey, onLogin }: Pick<SchoolPageProps, "on
   );
 }
 
-export function SchoolSessionExpiredPrompt({ onLogin, className }: Pick<SchoolPageProps, "onLogin"> & { className?: string }) {
+export function SchoolSessionExpiredPrompt({ onLogin, className = "school-service-error" }: Pick<SchoolPageProps, "onLogin"> & { className?: string }) {
   const messages = useMessages();
   return (
     <p className={className} role="alert">
