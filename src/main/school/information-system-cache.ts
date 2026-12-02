@@ -11,13 +11,15 @@ const freshnessLifetime = 24 * 60 * 60 * 1_000;
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
 
-  private readonly needsReload = new WeakSet<LocalCache<InformationSystemGroup[]>>();
+  private readonly needsReload = new Set<LocalCache<InformationSystemGroup[]>>();
 
   private readonly unreadablePages = new Map<InformationSystemLanguage, { session: SchoolSession; failedAt: number }>();
 
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
   clear() {
+    this.caches.clear();
+    this.needsReload.clear();
     this.unreadablePages.clear();
   }
 
@@ -70,7 +72,8 @@ export class SchoolInformationSystem {
 
   private cacheFor(studentId: string, language: InformationSystemLanguage) {
     const path = `information-system/${accountCacheKey(studentId)}/${language}.json`;
-    const cache = this.caches.get(path) ?? this.personalCaches.register(path, isInformationSystemDirectory);
+    const cache = this.caches.get(path) ??
+      this.personalCaches.register(path, isInformationSystemDirectory, { releaseOnClear: true });
     this.caches.set(path, cache);
     return cache;
   }
