@@ -1,7 +1,7 @@
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
-import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
+import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization, useMessages } from "../../localization";
@@ -33,30 +33,38 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
 
 function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
   const messages = useMessages();
-  const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
+  const [result, setResult] = useState<InformationSystemResult>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
     void window.tigerDuck.getInformationSystem(language).then(
-      (result) => { if (current) setGroups(result); },
-      () => { if (current) setGroups(null); },
+      (result) => { if (current) setResult(result); },
+      () => { if (current) setResult({ error: "invalid-response" }); },
     );
     return () => { current = false; };
-  }, [language]);
+  }, [language, attempt]);
 
-  if (groups === undefined) {
+  if (result === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
   }
-  if (groups === null) {
+  if ("error" in result) {
+    const message = result.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
     return (
-      <div className="empty-state">
-        <p role="alert">{messages.error_invalid_server_response}</p>
+      <div className="empty-state information-system-load-failure">
+        <TriangleAlert size={36} aria-hidden="true" />
+        <h2>{messages.information_system_load_failed}</h2>
+        <p role="alert">{message}</p>
+        <button type="button" onClick={() => {
+          setResult(undefined);
+          setAttempt((previous) => previous + 1);
+        }}>{messages.action_retry}</button>
       </div>
     );
   }
   return (
     <div className="information-system-page">
-      {groups.map(({ category, links }) => (
+      {result.map(({ category, links }) => (
         <section key={category} aria-labelledby={`portal-${category}`}>
           <h2 id={`portal-${category}`}>{messages[categoryLabels[category]]}</h2>
           <ul>

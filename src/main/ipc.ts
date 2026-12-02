@@ -15,6 +15,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
+import type { InformationSystemResult } from "../shared/information-system";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
@@ -43,7 +44,7 @@ import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import type { ScoreHistoryResult } from "../shared/score-history";
-import { moodleOrigin, SchoolSessionExpired } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -457,13 +458,17 @@ export function registerDesktopIpc(
       return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
     }
   });
-  windows.handle(IPC_CHANNELS.getInformationSystem, (args) => {
+  windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language] = args;
     const session = school.getSession();
     if (args.length !== 1 || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid school system request");
     }
-    return school.informationSystem(session, language);
+    try {
+      return await school.informationSystem(session, language);
+    } catch (error) {
+      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
+    }
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

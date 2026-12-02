@@ -1,3 +1,7 @@
+.information-system-load-failure > svg {
+  color: #c55b00;
+}
+
 .information-system-page {
   display: grid;
   gap: 24px;
