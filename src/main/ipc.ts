@@ -46,7 +46,7 @@ import { informationSystemLinkUrl, openingInformationSystemLink } from "./school
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
-import { moodleOrigin, SchoolRequestError, SchoolServiceRetryExpired } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -173,6 +173,7 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();
     syncStatus.reset();
@@ -480,7 +481,6 @@ export function registerDesktopIpc(
     try {
       return await informationSystem.read(session, language, forceRefresh);
     } catch (error) {
-      if (error instanceof SchoolServiceRetryExpired) return { error: "session-expired" };
       return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
     }
   });

@@ -21,19 +21,21 @@ async function bytesAt(path: string): Promise<number> {
 
 /** Owns account data snapshots and downloaded files for this app profile. */
 export class PersonalCaches {
-  private readonly caches = new Map<string, { clear(): Promise<void> }>();
+  private readonly caches = new Map<string, { clear(): Promise<void>; releaseOnClear?: boolean }>();
   private readonly directory: string;
 
   constructor(userData: string) {
     this.directory = join(userData, "feature-cache", "personal");
   }
 
-  register<T>(name: string, isValid: (data: unknown) => data is T): LocalCache<T> {
+  register<T>(
+    name: string, isValid: (data: unknown) => data is T, { releaseOnClear = false } = {},
+  ): LocalCache<T> {
     if (!/^(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/.test(name) || this.caches.has(name)) {
       throw new Error("Invalid or duplicate personal cache name");
     }
     const cache = new LocalCache(join(this.directory, name), isValid);
-    this.caches.set(name, cache);
+    this.caches.set(name, { clear: () => cache.clear(), releaseOnClear });
     return cache;
   }
 
@@ -61,7 +63,11 @@ export class PersonalCaches {
 
   async clear(): Promise<void> {
     // Queue behind writes accepted before the account session was invalidated.
-    await Promise.allSettled([...this.caches.values()].map((cache) => cache.clear()));
+    const registered = [...this.caches];
+    await Promise.allSettled(registered.map(([, cache]) => cache.clear()));
+    for (const [name, cache] of registered) {
+      if (cache.releaseOnClear) this.caches.delete(name);
+    }
     // Also remove snapshots for unopened or removed features and interrupted writes.
     await rm(this.directory, { recursive: true, force: true, maxRetries: 3 });
   }

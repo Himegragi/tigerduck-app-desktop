@@ -2,46 +2,63 @@ import type { CachedInformationSystem, InformationSystemGroup, InformationSystem
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { PersonalCaches } from "../personal-caches";
-import { isInformationSystemDirectory, openingInformationSystemLink } from "./information-system";
-import { SchoolSessionExpired } from "./school-http";
+import { isInformationSystemDirectory, openingInformationSystemLink, UnreadableInformationSystemPage } from "./information-system";
+import { schoolCacheFreshnessMs } from "./school-cache-freshness";
+import { SchoolServiceRetryExpired, SchoolSessionExpired } from "./school-http";
 import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./school-login";
-
-const freshnessLifetime = 24 * 60 * 60 * 1_000;
 
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
 
-  private readonly needsReload = new WeakSet<LocalCache<InformationSystemGroup[]>>();
+  private readonly needsReload = new Set<LocalCache<InformationSystemGroup[]>>();
+
+  private readonly unreadablePages = new Map<InformationSystemLanguage, { session: SchoolSession; failedAt: number }>();
 
   constructor(private readonly school: SchoolLogin, private readonly personalCaches: PersonalCaches) {}
 
+  clear() {
+    this.caches.clear();
+    this.needsReload.clear();
+    this.unreadablePages.clear();
+  }
+
   async readCached(session: SchoolSession, language: InformationSystemLanguage): Promise<CachedInformationSystem | undefined> {
     const cache = this.cacheFor(session.studentId, language);
-    const snapshot = await cache.read().catch(() => undefined);
+    const saved = await cache.read().catch(() => undefined);
     this.checkSession(session);
-    if (!snapshot) return;
-    return {
-      groups: this.openingLinks(snapshot.data),
-      fetchedAt: snapshot.lastUpdatedAt,
-      fresh: !this.needsReload.has(cache) && Date.now() - Date.parse(snapshot.lastUpdatedAt) < freshnessLifetime,
-    };
+    const now = Date.now();
+    const fresh = !!saved && !this.needsReload.has(cache) && now - Date.parse(saved.lastUpdatedAt) < schoolCacheFreshnessMs;
+    const unreadable = this.unreadablePages.get(language);
+    const error = !fresh && unreadable?.session === session && now - unreadable.failedAt < schoolCacheFreshnessMs
+      ? "invalid-response" : undefined;
+    if (!saved && !error) return;
+    const snapshot = saved && { groups: this.openingLinks(saved.data), fetchedAt: saved.lastUpdatedAt };
+    return { snapshot, fresh, error };
   }
 
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
     const cache = this.cacheFor(session.studentId, language);
-    const snapshot = forceRefresh ? undefined : await this.readCached(session, language);
-    if (snapshot?.fresh) return { groups: snapshot.groups, fetchedAt: snapshot.fetchedAt };
+    const cached = forceRefresh ? undefined : await this.readCached(session, language);
+    this.checkSession(session);
+    if (cached?.fresh && cached.snapshot) return cached.snapshot;
+    if (cached?.error) return { error: cached.error };
     try {
       const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
       this.needsReload.delete(cache);
+      this.unreadablePages.delete(language);
       return { groups: this.openingLinks(data), fetchedAt: lastUpdatedAt };
     } catch (error) {
       this.checkSession(session);
+      if (error instanceof UnreadableInformationSystemPage || error instanceof SchoolServiceRetryExpired) {
+        this.unreadablePages.set(language, { session, failedAt: Date.now() });
+        return { error: "invalid-response" };
+      }
       if (!(error instanceof SchoolPasswordRequired)) throw error;
       // The next successful sign-in must reload even if a forced refresh found the session expired.
       this.needsReload.add(cache);
-      const cached = snapshot ?? (forceRefresh ? await this.readCached(session, language) : undefined);
-      return { error: "sign-in-required", cachedGroups: cached?.groups };
+      const fallback = cached ?? (forceRefresh ? await this.readCached(session, language) : undefined);
+      this.checkSession(session);
+      return { error: "sign-in-required", cachedGroups: fallback?.snapshot?.groups };
     }
   }
 
@@ -54,7 +71,8 @@ export class SchoolInformationSystem {
 
   private cacheFor(studentId: string, language: InformationSystemLanguage) {
     const path = `information-system/${accountCacheKey(studentId)}/${language}.json`;
-    const cache = this.caches.get(path) ?? this.personalCaches.register(path, isInformationSystemDirectory);
+    const cache = this.caches.get(path) ??
+      this.personalCaches.register(path, isInformationSystemDirectory, { releaseOnClear: true });
     this.caches.set(path, cache);
     return cache;
   }

@@ -908,13 +908,16 @@ portalTest("an expired student page without the service block signs in again", a
   await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
 });
 
-for (const retryExpires of [false, true]) {
-  portalTest(retryExpires ? "an expired portal that cannot be recovered asks the student to sign in again" :
-    "an expired portal cookie is cleared before signing in again and reading the directory", async ({ desktop, page, schoolHandler }) => {
+for (const { title, retryExpires, savedDirectory } of [
+  { title: "an expired portal cookie is cleared before signing in again and reading the directory", retryExpires: false, savedDirectory: true },
+  { title: "a failed portal re-login retry keeps the saved directory and shows failed sync", retryExpires: true, savedDirectory: true },
+  { title: "a failed portal re-login retry without a saved directory shows load failure and Retry", retryExpires: true, savedDirectory: false },
+]) {
+  portalTest(title, async ({ desktop, page, schoolHandler }) => {
     const portal = "https://i.ntust.edu.tw";
     const sso = "https://ssoam2.ntust.edu.tw";
     const school = fakeSchoolLogin({ portalPage });
-    let expired = false;
+    let expired = !savedDirectory;
     let credentialPosts = 0;
     let outsideRequests = 0;
     const studentCookies: string[] = [];
@@ -925,10 +928,10 @@ for (const retryExpires of [false, true]) {
         const cookie = request.headers.cookie ?? "";
         if (origin === portal && request.url === "/student") {
           studentCookies.push(cookie);
-          if (studentCookies.length === 1) {
+          if (savedDirectory && studentCookies.length === 1) {
             return response.writeHead(302, { location: "https://expired.example.test/portal" }).end();
           }
-          if (retryExpires && studentCookies.length === 5) {
+          if (retryExpires && studentCookies.length === (savedDirectory ? 5 : 4)) {
             return response.writeHead(302, { location: sso + "/account/login?service=expired" }).end();
           }
         }
@@ -941,18 +944,29 @@ for (const retryExpires of [false, true]) {
 
     await openSchoolSystem(page);
     const service = page.getByText("學籍資料", { exact: true });
-    await expect(service).toBeVisible();
-    await advanceMainClock(desktop, 25);
-    expired = true;
-    await reopenChineseDirectory(page);
+    if (savedDirectory) {
+      await expect(service).toBeVisible();
+      await advanceMainClock(desktop, 25);
+      expired = true;
+      await reopenChineseDirectory(page);
+    }
 
     if (retryExpires) {
-      await expect(page.getByRole("alert")).toHaveText("登入已失效，請重新登入。");
-      await expect(service).toHaveCount(0);
-    } else {
-      await expect(service).toBeVisible();
+      await expect(page.getByRole("button", { name: "同步狀態", exact: true })).toHaveAccessibleDescription("失敗");
+      if (savedDirectory) {
+        await expect(page.getByRole("alert")).toHaveCount(0);
+      } else {
+        await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+        await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
+        await expect(page.getByRole("button", { name: "重試", exact: true })).toBeEnabled();
+      }
     }
-    expect(studentCookies).toEqual(["portal-session=yes", "", "", "portal-session=yes", "portal-session=yes"]);
+    // The saved links can appear before the portal has finished recovering.
+    await expect(page.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
+    if (savedDirectory) await expect(service).toBeVisible();
+    expect(studentCookies).toEqual([
+      ...(savedDirectory ? ["portal-session=yes"] : []), "", "", "portal-session=yes", "portal-session=yes",
+    ]);
     expect(callbackCookies).toEqual([""]);
     expect(credentialPosts).toBe(1);
     expect(outsideRequests).toBe(0);
@@ -1156,6 +1170,45 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await dot.click();
   await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });
+
+for (const recovery of ["Retry", "Refresh", "24 hours", "a new sign-in"] as const) {
+  portalTest(`an unreadable portal stays failed on reopen and can recover after ${recovery}`, async ({ desktop, page, schoolHandler }) => {
+    let studentReads = 0;
+    let school = fakeSchoolLogin({ portalPage: '<div id="service"></div>' });
+    schoolHandler.respond = (request, response) => {
+      if (request.url === "/student") studentReads += 1;
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const failure = page.getByRole("alert").filter({ hasText: "伺服器回應無效" });
+    await expect(failure).toBeVisible();
+    const failedReads = studentReads;
+    expect(failedReads).toBeGreaterThan(0);
+    await advanceMainClock(desktop, 23);
+
+    await reopenChineseDirectory(page);
+    await expect(failure).toBeVisible();
+    await expect(page.getByRole("button", { name: "同步狀態", exact: true })).toHaveAccessibleDescription("失敗");
+    expect(studentReads).toBe(failedReads);
+
+    school = fakeSchoolLogin({ portalPage });
+    if (recovery === "Retry") {
+      await page.getByRole("button", { name: "重試", exact: true }).click();
+    } else if (recovery === "Refresh") {
+      await page.getByRole("button", { name: "重新整理", exact: true }).click();
+    } else if (recovery === "24 hours") {
+      await advanceMainClock(desktop, 25);
+      await reopenChineseDirectory(page);
+    } else {
+      await signOutInSettings(desktop, page);
+      await expect(await loginScreen(page)).toBeVisible();
+      await openSchoolSystem(page);
+    }
+    await expect(page.getByRole("button", { name: "學籍資料", exact: true })).toBeVisible();
+    expect(studentReads).toBeGreaterThan(failedReads);
+  });
+}
 
 portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
