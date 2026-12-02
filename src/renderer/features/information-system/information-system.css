@@ -43,7 +43,7 @@
   border-block-start: 1px solid var(--border);
 }
 
-.information-system-page button {
+.information-system-page li button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -59,23 +59,50 @@
   cursor: pointer;
 }
 
-.information-system-page button:enabled:hover {
+.information-system-page li button:enabled:hover {
   background: var(--hover);
 }
 
-.information-system-page button:disabled {
+.information-system-page li button:disabled {
   color: var(--muted);
   cursor: default;
 }
 
-.information-system-page button:focus-visible {
+.information-system-page li button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.information-system-page button > svg {
+.information-system-page li button > svg {
   flex-shrink: 0;
   color: var(--muted);
+}
+
+.information-system-categories {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-block: 2px;
+}
+
+.information-system-categories button {
+  flex: none;
+  width: auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--hover);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.information-system-categories button:hover {
+  background: var(--border);
+}
+
+.information-system-categories button[aria-pressed="true"] {
+  background: var(--accent-fill);
+  color: white;
 }
 
 .information-system-campus-only {
