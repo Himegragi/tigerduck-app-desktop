@@ -11,14 +11,14 @@ interface CacheSnapshot<T> {
 const unfinished = new Set<Promise<void>>();
 
 /**
- * Waits for every cache write, update and clear already queued, so quitting right after a change
+ * Waits for queued cache operations, so quitting right after a change
  * (a switch flipped, then the app closed) does not lose it.
  */
 export async function finishCacheWrites(): Promise<void> {
   while (unfinished.size) await Promise.all(unfinished);
 }
 
-/** A disposable JSON snapshot. Share one instance per file for ordered updates and clears. */
+/** A disposable JSON snapshot. Share one instance per file for ordered access. */
 export class LocalCache<T> {
   private pending = Promise.resolve();
 
@@ -27,7 +27,12 @@ export class LocalCache<T> {
     private readonly isValid: (data: unknown) => data is T,
   ) {}
 
-  async read(): Promise<CacheSnapshot<T> | undefined> {
+  read(): Promise<CacheSnapshot<T> | undefined> {
+    // Windows cannot replace a snapshot while a read still has the destination open.
+    return this.enqueue(() => this.readSnapshot());
+  }
+
+  private async readSnapshot(): Promise<CacheSnapshot<T> | undefined> {
     try {
       const snapshot: unknown = JSON.parse(await readFile(this.path, "utf8"));
       if (typeof snapshot !== "object" || snapshot === null ||
@@ -52,7 +57,7 @@ export class LocalCache<T> {
   update(next: (previous: T | undefined, previousUpdatedAt?: string) => T | undefined,
     lastUpdatedAt?: string | ((previousUpdatedAt?: string) => string | undefined)): Promise<void> {
     return this.enqueue(async () => {
-      const previous = await this.read();
+      const previous = await this.readSnapshot();
       const data = next(previous?.data, previous?.lastUpdatedAt);
       if (data !== undefined) await this.writeSnapshot(data,
         typeof lastUpdatedAt === "function" ? lastUpdatedAt(previous?.lastUpdatedAt) : lastUpdatedAt);
@@ -76,9 +81,9 @@ export class LocalCache<T> {
     }
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
+  private enqueue<Result>(operation: () => Promise<Result>): Promise<Result> {
     const result = this.pending.then(operation);
-    const finished = result.catch(() => {});
+    const finished = result.then(() => {}, () => {});
     this.pending = finished;
     unfinished.add(finished);
     void finished.then(() => unfinished.delete(finished));
