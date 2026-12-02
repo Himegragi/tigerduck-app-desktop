@@ -17,4 +17,5 @@ export interface InformationSystemGroup {
 }
 
 export type InformationSystemResult = InformationSystemGroup[]
+  | { error: "session-expired" | "unreachable" | "invalid-response" }
   | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };

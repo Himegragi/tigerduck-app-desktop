@@ -36,7 +36,11 @@ export interface SchoolSession {
   connection?: SchoolConnection;
 }
 
-export class SchoolPasswordRequired extends SchoolSessionExpired {}
+export class SchoolPasswordRequired extends SchoolSessionExpired {
+  constructor(readonly landing?: SchoolPage) {
+    super();
+  }
+}
 
 function credentialFields(fields: URLSearchParams, { studentId, password }: Credentials) {
   if (!fields.get("__RequestVerificationToken")) throw new SchoolRequestError();
@@ -208,13 +212,15 @@ export class SchoolLogin {
       return await this.readServicePage(session, page, page, parseInformationSystem);
     } catch (error) {
       if (error instanceof SchoolPasswordRequired && this.session === session) {
+        // With no credentials for SSO recovery, use the final-read classification for a portal landing.
+        if (error.landing?.url.origin === page.origin) parseInformationSystem(error.landing, true);
         this.portalSignIn = { session, page };
       }
       throw error;
     }
   }
 
-  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage) => T | undefined) {
+  private async readServicePage<T>(session: SchoolSession, service: URL, url: URL, read: (page: SchoolPage, retried: boolean) => T | undefined) {
     if (service.origin !== url.origin) throw new SchoolRequestError();
     const connection = session.connection ?? await this.renewSession(session);
     const checkSession = () => {
@@ -229,7 +235,7 @@ export class SchoolLogin {
       signIn: async (landing) => {
         const saved = await this.credentials.read();
         checkSession();
-        if (saved?.studentId !== session.studentId) throw new SchoolPasswordRequired();
+        if (saved?.studentId !== session.studentId) throw new SchoolPasswordRequired(landing);
         await signInToService(http, saved, service, checkSession, landing);
       },
     });
