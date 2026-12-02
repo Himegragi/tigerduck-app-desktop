@@ -12,7 +12,7 @@ const dependencies = new Map([
   ["src/shared/desktop-api.ts", [boundary]],
   ["src/main/school/transcript.ts", [scores, timetable]],
   ["src/main/school/school-forms.ts", [
-    scores, timetable, "tests/timetable-link-login.spec.ts", "tests/school-login.spec.ts",
+    scores, timetable, "tests/information-system.spec.ts", "tests/timetable-link-login.spec.ts", "tests/school-login.spec.ts",
     "tests/school-password.spec.ts", "tests/course-downloads.spec.ts", "tests/moodle-forums.spec.ts",
   ]],
   ["tests/fixtures/transcript-rankings.ts", [scores]],

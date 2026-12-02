@@ -15,7 +15,7 @@ const boundary = "tests/renderer-boundary.spec.ts";
 const scores = "tests/scores.spec.ts";
 const timetable = "tests/timetable.spec.ts";
 const schoolConsumers = [
-  "tests/course-downloads.spec.ts", "tests/moodle-forums.spec.ts", "tests/school-login.spec.ts",
+  "tests/course-downloads.spec.ts", "tests/information-system.spec.ts", "tests/moodle-forums.spec.ts", "tests/school-login.spec.ts",
   "tests/school-password.spec.ts", scores, "tests/timetable-link-login.spec.ts", timetable,
 ];
 
