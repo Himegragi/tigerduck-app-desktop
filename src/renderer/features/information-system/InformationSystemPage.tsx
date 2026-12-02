@@ -1,9 +1,10 @@
 import { LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { InformationSystemCategory, InformationSystemGroup } from "../../../shared/information-system";
+import { courseLanguage } from "../../../shared/course-overrides";
+import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
-import { useLocalization, useMessages } from "../../localization";
+import { useLocalization } from "../../localization";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -16,7 +17,7 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
 };
 
 export function InformationSystemPage({ studentId }: SchoolPageProps) {
-  const messages = useMessages();
+  const { locale, messages } = useLocalization();
   if (!studentId) {
     return (
       <div className="empty-state">
@@ -26,22 +27,23 @@ export function InformationSystemPage({ studentId }: SchoolPageProps) {
       </div>
     );
   }
-  return <InformationSystemDirectory key={studentId} />;
+  const language = courseLanguage(locale);
+  return <InformationSystemDirectory key={`${studentId}:${language}`} language={language} />;
 }
 
-function InformationSystemDirectory() {
+function InformationSystemDirectory({ language }: { language: InformationSystemLanguage }) {
   const { locale, messages } = useLocalization();
   const [groups, setGroups] = useState<InformationSystemGroup[] | null>();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
     let current = true;
-    void window.tigerDuck.getInformationSystem("zh").then(
+    void window.tigerDuck.getInformationSystem(language).then(
       (result) => { if (current) setGroups(result); },
       () => { if (current) setGroups(null); },
     );
     return () => { current = false; };
-  }, []);
+  }, [language]);
 
   if (groups === undefined) {
     return <div className="empty-state"><progress aria-label={messages.feature_information_system} /></div>;
