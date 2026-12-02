@@ -1,4 +1,4 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, GraduationCap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
 import type { InformationSystemCategory, InformationSystemLanguage, InformationSystemResult } from "../../../shared/information-system";
@@ -15,6 +15,9 @@ const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
   "service-5": "information_system_category_activities",
   "service-6": "information_system_category_resources",
 };
+
+// Matches PortalLink.campusHosts in the Mac app.
+const campusOnlyHosts = new Set(["software.ntust.edu.tw", "ccdoc.ntust.edu.tw"]);
 
 export function InformationSystemPage({ studentId, onLogin }: SchoolPageProps) {
   const { locale } = useLocalization();
@@ -51,6 +54,7 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
       </div>
     );
   }
+  const campusOnlyLabel = messages.information_system_campus_network_only;
   return (
     <div className="information-system-page">
       {directory.map(({ category, links }) => (
@@ -61,6 +65,11 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
               <li key={index}>
                 <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
                   <span>{name}</span>
+                  {campusOnlyHosts.has(URL.parse(url)?.hostname ?? "") && (
+                    <span className="information-system-campus-only" role="img" aria-label={campusOnlyLabel} title={campusOnlyLabel}>
+                      <GraduationCap size={16} aria-hidden="true" />
+                    </span>
+                  )}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </button>
               </li>

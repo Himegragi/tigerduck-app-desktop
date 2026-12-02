@@ -54,3 +54,10 @@
   flex-shrink: 0;
   color: var(--muted);
 }
+
+.information-system-campus-only {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  color: var(--muted);
+}

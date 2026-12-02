@@ -188,7 +188,6 @@ portalTest("More displays the school directory in Mac category order after NTUST
     const section = page.getByRole("region", { name: category });
     await expect(section.getByRole("listitem").getByRole("button", { name, exact: true })).toBeVisible();
     await expect(section.getByRole("link")).toHaveCount(0);
-    await expect(section.getByRole("img")).toHaveCount(0);
   }
   await expect(page.getByText("常用連結")).toHaveCount(0);
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
@@ -198,6 +197,33 @@ portalTest("More displays the school directory in Mac category order after NTUST
     { name: "交換生選課", url: "https://ae.ntust.edu.tw/exchange" },
     { name: "授權軟體", url: "https://www.cc.ntust.edu.tw/p/412-1050-8352.php" },
   ]));
+});
+
+portalTest("marks campus-only services with the Mac label and help text", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({
+    portalPage: `<div id="service"><div id="service-6">
+      <a href="https://Software.ntust.edu.tw/websoftware/login.aspx">軟體下載</a>
+      <a href="https://ccdoc.ntust.edu.tw/docmgsystem/login.aspx">校園文件</a>
+      <a href="https://www.cc.ntust.edu.tw/">電算中心</a>
+      <a href="https://public.software.ntust.edu.tw/">公開說明</a>
+    </div></div>`,
+  });
+  await desktop.evaluate(({ shell }) => { shell.openExternal = async () => {}; });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("region", { name: "校園資訊" });
+  const campusLabel = "僅限校內網路";
+  for (const service of ["軟體下載", "校園文件"]) {
+    const row = directory.getByRole("listitem").filter({ hasText: service });
+    const marker = row.getByRole("img", { name: campusLabel, exact: true });
+    await expect(marker).toBeVisible();
+    await expect(marker).toHaveAttribute("title", campusLabel);
+  }
+  for (const service of ["電算中心", "公開說明"]) {
+    const row = directory.getByRole("listitem").filter({ hasText: service });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("img")).toHaveCount(0);
+  }
 });
 
 portalTest.describe("English interface", () => {
