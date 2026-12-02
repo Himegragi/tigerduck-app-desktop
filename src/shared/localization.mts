@@ -324,6 +324,7 @@ export const translationKeys = [
   "desktop_home_section_upcoming_assignments",
   "desktop_school_password_not_saved",
   "desktop_score_course_column",
+  "desktop_score_empty_hint",
   "desktop_score_empty_title",
   "desktop_score_gpa_label",
   "desktop_score_grade_column",

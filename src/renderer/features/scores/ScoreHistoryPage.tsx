@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { ChartNoAxesColumn, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreSemesterHeading, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreSemester } from "../../../shared/score-history";
@@ -103,7 +103,11 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
     {errorBanner}
     {snapshot && (snapshot.semesters.length
       ? <ScoreSemesters semesters={snapshot.semesters} scope={scope} />
-      : <p className="empty-state">{messages.desktop_score_empty_title}</p>)}
+      : <div className="empty-state">
+        <ChartNoAxesColumn size={30} aria-hidden="true" />
+        <h2>{messages.desktop_score_empty_title}</h2>
+        <p>{messages.desktop_score_empty_hint.replace(/⌘\s*/g, "Ctrl+")}</p>
+      </div>)}
   </>;
 }
 
