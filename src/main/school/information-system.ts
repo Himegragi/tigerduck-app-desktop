@@ -2,7 +2,7 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { informationSystemCategories, type InformationSystemGroup, type InformationSystemLanguage, type InformationSystemLink } from "../../shared/information-system";
 import { isRecord } from "../timetable/course-selection";
 import { attr, elements, findLoginForm, readSchoolPage, textContent } from "./school-forms";
-import { portalOrigin, type SchoolPage } from "./school-http";
+import { portalOrigin, type SchoolPage, SchoolRequestError } from "./school-http";
 
 export function informationSystemPage(language: InformationSystemLanguage) {
   return new URL(language === "en" ? "/EN/student" : "/student", portalOrigin);
@@ -48,15 +48,14 @@ function serviceBlock(document: DefaultTreeAdapterTypes.Document) {
   }
 }
 
-export function parseInformationSystem({ html, url: page }: SchoolPage): InformationSystemGroup[] | undefined {
+export function parseInformationSystem({ html, url: page }: SchoolPage, retried: boolean): InformationSystemGroup[] | undefined {
   const document = parse(html);
   if (findLoginForm(readSchoolPage(document).forms)) return;
   const root = serviceBlock(document);
-  if (!root) return;
   const pageAddress = page.href.split("#", 1)[0];
   const groups = informationSystemCategories.flatMap((category) => {
     const links: InformationSystemLink[] = [];
-    for (const group of root.childNodes) {
+    for (const group of root?.childNodes ?? []) {
       if (!("tagName" in group) || attr(group, "id") !== category) continue;
       for (const anchor of elements(group)) {
         if (anchor.tagName !== "a") continue;
@@ -68,5 +67,7 @@ export function parseInformationSystem({ html, url: page }: SchoolPage): Informa
     }
     return links.length ? [{ category, links }] : [];
   });
-  return groups.length ? groups : undefined;
+  if (groups.length) return groups;
+  // Give an unrecognized landing one chance to recover through SSO.
+  if (retried) throw new SchoolRequestError();
 }

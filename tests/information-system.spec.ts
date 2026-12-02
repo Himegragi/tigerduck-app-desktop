@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 const portalTest = test.extend({
@@ -36,7 +36,7 @@ const portalPage = `<html><head><title>Student</title></head><body>
   </div>
 </body></html>`;
 
-async function openChineseDirectory(page: Page) {
+async function navigateToSchoolSystem(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "更多", exact: true }).click();
   const feature = page.getByRole("region", { name: "學業" }).getByRole("button", { name: "校務系統", exact: true });
   await expect(feature).toBeVisible();
@@ -45,7 +45,7 @@ async function openChineseDirectory(page: Page) {
 
 async function openSchoolSystem(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await openChineseDirectory(page);
+  await navigateToSchoolSystem(page);
 }
 
 async function reopenChineseDirectory(page: Page) {
@@ -90,7 +90,7 @@ portalTest("the directory expires 24 hours after the successful read across app 
   await withDesktop(async restarted => {
     const reopened = await restarted.firstWindow();
     await advanceMainClock(restarted, 23);
-    await openChineseDirectory(reopened);
+    await navigateToSchoolSystem(reopened);
     await expect(reopened.getByText("學籍資料", { exact: true })).toBeVisible();
     expect(portalRequests).toBe(initialRequests);
 
@@ -109,6 +109,34 @@ portalTest("the directory expires 24 hours after the successful read across app 
 async function advanceMainClock(desktop: ElectronApplication, hours: number) {
   await desktop.evaluate((_electron, time) => { Date.now = () => time; }, Date.now() + hours * 60 * 60 * 1_000);
 }
+
+portalTest("the signed-out school directory offers sign-in and loads services after login", async ({ desktop, page, schoolHandler }) => {
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async () => { throw new Error("School sign-in should stay in the app"); };
+  });
+  const school = fakeSchoolLogin({ portalPage });
+  const portalRequests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    if (request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      portalRequests.push(request.url ?? "/");
+    }
+    return school(request, response);
+  };
+
+  await skipStartupLogin(page);
+  await navigateToSchoolSystem(page);
+  const directory = page.getByRole("main", { name: "校務系統" });
+  await expect(directory.getByRole("heading", { name: "尚未登入", exact: true })).toBeVisible();
+  await expect(directory.getByText("請先登入以使用這項功能", { exact: true })).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await directory.getByRole("button", { name: "登入", exact: true }).click();
+  await expect(await loginScreen(page)).toBeVisible();
+  expect(portalRequests).toEqual([]);
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect(directory.getByRole("region", { name: "課程資訊" }).getByText("選課系統", { exact: true })).toBeVisible();
+});
 
 portalTest("opening a school service hands only its URL to the default browser", async ({ desktop, page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
@@ -198,15 +226,92 @@ portalTest("More displays the school directory in Mac category order after NTUST
     const section = page.getByRole("region", { name: category });
     await expect(section.getByRole("listitem").getByRole("button", { name, exact: true })).toBeVisible();
     await expect(section.getByRole("link")).toHaveCount(0);
-    await expect(section.getByRole("img")).toHaveCount(0);
   }
   await expect(page.getByText("常用連結")).toHaveCount(0);
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.flatMap(({ links }) => links)).toEqual(expect.arrayContaining([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/student/record" },
     { name: "交換生選課", url: "https://ae.cge.ntust.edu.tw/exchange" },
     { name: "授權軟體", url: "https://software.ntust.edu.tw/websoftware/login.aspx" },
   ]));
+});
+
+portalTest("marks campus-only services with the Mac label and help text", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({
+    portalPage: `<div id="service"><div id="service-6">
+      <a href="https://Software.ntust.edu.tw/websoftware/login.aspx">軟體下載</a>
+      <a href="https://ccdoc.ntust.edu.tw/docmgsystem/login.aspx">校園文件</a>
+      <a href="https://www.cc.ntust.edu.tw/">電算中心</a>
+      <a href="https://public.software.ntust.edu.tw/">公開說明</a>
+    </div></div>`,
+  });
+  await desktop.evaluate(({ shell }) => { shell.openExternal = async () => {}; });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("region", { name: "校園資訊" });
+  const campusLabel = "僅限校內網路";
+  for (const service of ["軟體下載", "校園文件"]) {
+    const row = directory.getByRole("listitem").filter({ hasText: service });
+    const marker = row.getByRole("img", { name: campusLabel, exact: true });
+    await expect(marker).toBeVisible();
+    await expect(marker).toHaveAttribute("title", campusLabel);
+  }
+  for (const service of ["電算中心", "公開說明"]) {
+    const row = directory.getByRole("listitem").filter({ hasText: service });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("img")).toHaveCount(0);
+  }
+});
+
+portalTest("service search shows every service when the query matches a localized category title", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveCount(6);
+  await directory.getByRole("searchbox", { name: "搜尋服務" }).fill("  校園  ");
+
+  await expect(directory.getByRole("heading", { level: 2 })).toHaveText(["校園資訊"]);
+  await expect(directory.getByRole("listitem")).toHaveText(["授權軟體", "軟體下載"]);
+});
+
+portalTest("service search trims the query, matches names, and restores the directory when cleared", async ({ desktop, page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin({ portalPage: portalPage.replace("授權軟體", "Résumé Office") });
+  await desktop.evaluate(({ shell }) => {
+    Reflect.set(shell, "testOpenedUrls", []);
+    shell.openExternal = async url => {
+      (Reflect.get(shell, "testOpenedUrls") as string[]).push(url);
+    };
+  });
+
+  await openSchoolSystem(page);
+  const directory = page.getByRole("main");
+  const search = directory.getByRole("searchbox", { name: "搜尋服務" });
+  const headings = directory.getByRole("heading", { level: 2 });
+  const rows = directory.getByRole("listitem");
+  const categories = ["課程資訊", "個人資訊", "生活資訊", "助學資訊", "活動資訊", "校園資訊"];
+  const services = ["選課系統", "學籍資料", "宿舍申請", "獎助學金", "交換生選課", "Résumé Office", "軟體下載"];
+  await expect(headings).toHaveText(categories);
+  await expect(rows).toHaveText(services);
+  await expect(search).toHaveAttribute("placeholder", "搜尋服務");
+
+  await search.fill("  RESUME  ");
+  await expect(headings).toHaveText(["校園資訊"]);
+  await expect(rows).toHaveText(["Résumé Office"]);
+
+  await search.fill("選課");
+  await expect(headings).toHaveText(["課程資訊", "活動資訊"]);
+  await expect(rows).toHaveText(["選課系統", "交換生選課"]);
+
+  await search.fill("no matching service");
+  await expect(headings).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+
+  await search.clear();
+  await expect(headings).toHaveText(categories);
+  await expect(rows).toHaveText(services);
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls"))).toEqual([]);
 });
 
 portalTest.describe("English interface", () => {
@@ -261,6 +366,57 @@ portalTest("an expired student page without the service block signs in again", a
   await openSchoolSystem(page);
   await expect(page.getByText("學籍資料", { exact: true })).toBeVisible();
 });
+
+for (const retryExpires of [false, true]) {
+  portalTest(retryExpires ? "an expired portal that cannot be recovered asks the student to sign in again" :
+    "an expired portal cookie is cleared before signing in again and reading the directory", async ({ desktop, page, schoolHandler }) => {
+    const portal = "https://i.ntust.edu.tw";
+    const sso = "https://ssoam2.ntust.edu.tw";
+    const school = fakeSchoolLogin({ portalPage });
+    let expired = false;
+    let credentialPosts = 0;
+    let outsideRequests = 0;
+    const studentCookies: string[] = [];
+    const callbackCookies: string[] = [];
+    schoolHandler.respond = (request, response) => {
+      if (expired) {
+        const origin = request.headers["x-tigerduck-test-school-origin"];
+        const cookie = request.headers.cookie ?? "";
+        if (origin === portal && request.url === "/student") {
+          studentCookies.push(cookie);
+          if (studentCookies.length === 1) {
+            return response.writeHead(302, { location: "https://expired.example.test/portal" }).end();
+          }
+          if (retryExpires && studentCookies.length === 5) {
+            return response.writeHead(302, { location: sso + "/account/login?service=expired" }).end();
+          }
+        }
+        if (request.url === "/portal") outsideRequests += 1;
+        if (origin === sso && request.method === "POST" && request.url === "/account/login") credentialPosts += 1;
+        if (origin === portal && request.url === "/portal-callback") callbackCookies.push(cookie);
+      }
+      return school(request, response);
+    };
+
+    await openSchoolSystem(page);
+    const service = page.getByText("學籍資料", { exact: true });
+    await expect(service).toBeVisible();
+    await advanceMainClock(desktop, 25);
+    expired = true;
+    await reopenChineseDirectory(page);
+
+    if (retryExpires) {
+      await expect(page.getByRole("alert")).toHaveText("登入已失效，請重新登入。");
+      await expect(service).toHaveCount(0);
+    } else {
+      await expect(service).toBeVisible();
+    }
+    expect(studentCookies).toEqual(["portal-session=yes", "", "", "portal-session=yes", "portal-session=yes"]);
+    expect(callbackCookies).toEqual([""]);
+    expect(credentialPosts).toBe(1);
+    expect(outsideRequests).toBe(0);
+  });
+}
 
 portalTest("an empty directory triggers one school sign-in and then displays the recovered directory", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
@@ -409,7 +565,7 @@ portalTest("expired portal and historical timetable recover in the same school s
 
     const [groups, historical] = await Promise.all([directory, history]);
     const detail = events.join("\n");
-    expect(groups?.length, detail).toBe(6);
+    expect(groups, detail).toHaveLength(6);
     expect(historical, detail).toMatchObject({
       status: "updated",
       snapshot: { data: { semester: "1222", courses: [expect.objectContaining({ courseNo: "CS7654321" })] } },
@@ -436,13 +592,44 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   };
 
   await openSchoolSystem(page);
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("伺服器回應無效");
   // The first read already found the stale SSO form. Fetch a fresh form, complete the callback, then retry the read.
   expect(studentReads).toBe(4);
   expect(credentialPosts).toBe(1);
   await expect(page.getByText("未搜尋到任何服務")).toHaveCount(0);
-  await expect(page.getByRole("main").getByRole("button", { name: "重試" })).toHaveCount(0);
   expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+
+  schoolHandler.respond = fakeSchoolLogin({ portalPage });
+  await page.getByRole("button", { name: "重試", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
+  const school = fakeSchoolLogin({ portalPage });
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/student" && request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      response.destroy();
+      return;
+    }
+    return school(request, response);
+  };
+
+  await openSchoolSystem(page);
+  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+
+  schoolHandler.respond = school;
+  await page.getByRole("button", { name: "重試", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices"))).toEqual([]);
 });
 
 portalTest("accepts a redirected student page on the portal origin and resolves its relative links there", async ({ page, schoolHandler }) => {
@@ -458,6 +645,7 @@ portalTest("accepts a redirected student page on the portal origin and resolves 
   await openSchoolSystem(page);
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
   ]);
@@ -490,6 +678,7 @@ portalTest("the student directory follows a silent SSO return without submitting
   };
 
   const groups = await page.evaluate(() => window.tigerDuck.getInformationSystem("zh"));
+  if (!Array.isArray(groups)) throw new Error(groups.error);
   expect(groups).toHaveLength(6);
   expect(groups.find(({ category }) => category === "service-2")?.links).toEqual([
     { name: "學籍資料", url: "https://i.ntust.edu.tw/current/record" },
