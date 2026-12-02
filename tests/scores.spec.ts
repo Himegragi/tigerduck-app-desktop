@@ -1227,7 +1227,7 @@ test("a malformed score response shows an error without polling and recovers on 
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
-test("a failed score request recovers on reopening without a refresh action", async ({
+test("reopening scores retries a failed request after showing the empty state", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
