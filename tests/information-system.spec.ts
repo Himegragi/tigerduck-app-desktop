@@ -145,6 +145,56 @@ portalTest("opening a school service hands only its URL to the default browser",
   expect(credentialPosts).toBe(postsBeforeClick);
 });
 
+portalTest("the desktop API refuses the graduates' leaving form before opening the browser", async ({ desktop, page }) => {
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+
+  await expect(page.evaluate(() => window.tigerDuck.openInformationSystemLink(
+    "https://StuInfoSys.ntust.edu.tw/SAGraduatesServ/SAGraduates",
+  ))).rejects.toThrow("Invalid school service URL");
+  expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices"))).toEqual([]);
+});
+
+portalTest("the school directory disables only the Mac app's graduates' leaving form", async ({ desktop, page, schoolHandler }) => {
+  const services = [
+    ["Graduates' leaving form", "https://StuInfoSys.ntust.edu.tw/SAGraduatesServ/SAGraduates"],
+    ["Leaving form start page", "https://stuinfosys.ntust.edu.tw/sagraduatesserv/"],
+    ["Official scores", "https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/StuScoreQuery"],
+    ["Leaving form on another host", "https://example.ntust.edu.tw/SAGraduatesServ/SAGraduates"],
+    ["Leaving form information", "https://stuinfosys.ntust.edu.tw/info/SAGraduatesServ"],
+    ["Leaving form guide", "https://stuinfosys.ntust.edu.tw/SAGraduatesServGuide"],
+  ] as const;
+  schoolHandler.respond = fakeSchoolLogin({
+    portalPage: `<div id="service"><div id="service-2">
+      ${services.map(([name, url]) => `<a href="${url}">${name}</a>`).join("")}
+    </div></div>`,
+  });
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpenedServices", opened);
+    shell.openExternal = async (url) => { opened.push(url); };
+  });
+
+  await openSchoolSystem(page);
+  for (const [name] of services.slice(0, 2)) {
+    const service = page.getByRole("button", { name, exact: true });
+    await expect(service).toBeVisible();
+    await expect(service).toBeDisabled();
+    await service.click({ force: true });
+  }
+  const openable = services.slice(2);
+  for (const [name] of openable) {
+    const service = page.getByRole("button", { name, exact: true });
+    await expect(service).toBeEnabled();
+    await service.click();
+  }
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedServices")))
+    .toEqual(openable.map(([, url]) => url));
+});
+
 portalTest("More displays the school directory in Mac category order after NTUST SSO", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ portalPage });
 

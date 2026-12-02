@@ -1,7 +1,7 @@
 import { ArrowUpRight, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import { courseLanguage } from "../../../shared/course-overrides";
-import type { InformationSystemCategory, InformationSystemGroup, InformationSystemLanguage } from "../../../shared/information-system";
+import { informationSystemLinkOpens, type InformationSystemCategory, type InformationSystemGroup, type InformationSystemLanguage } from "../../../shared/information-system";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import type { SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization, useMessages } from "../../localization";
@@ -62,7 +62,11 @@ function InformationSystemDirectory({ language }: { language: InformationSystemL
           <ul>
             {links.map(({ name, url }, index) => (
               <li key={index}>
-                <button type="button" onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}>
+                <button
+                  type="button"
+                  disabled={!informationSystemLinkOpens(new URL(url))}
+                  onClick={() => void window.tigerDuck.openInformationSystemLink(url).catch(() => {})}
+                >
                   <span>{name}</span>
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </button>

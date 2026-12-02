@@ -41,8 +41,13 @@
   cursor: pointer;
 }
 
-.information-system-page button:hover {
+.information-system-page button:enabled:hover {
   background: var(--hover);
+}
+
+.information-system-page button:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 
 .information-system-page button:focus-visible {
