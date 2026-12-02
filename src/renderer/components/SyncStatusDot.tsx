@@ -12,10 +12,10 @@ const idleDelay = 1000;
 type Summary = "ok" | "failed" | "unknown";
 
 /** SyncStatusText.summary: a network error or any failed server is a failure, else any success is OK. */
-function summary(status: SyncStatus | undefined, services: readonly SyncService[]): Summary {
+function summary(status: SyncStatus | undefined, services: readonly SyncService[], offline: boolean): Summary {
   if (!status) return "unknown";
   const states = services.map((service) => status.services[service].state);
-  if (status.offline || states.includes("failed")) return "failed";
+  if (offline || states.includes("failed")) return "failed";
   return states.includes("ok") ? "ok" : "unknown";
 }
 
@@ -42,15 +42,22 @@ interface SyncStatusDotProps {
   services: readonly SyncService[];
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
+  /** A page with its own refresh reports activity and network errors for its own servers. */
+  scopeToServices?: boolean;
 }
 
-export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotProps) {
+export function SyncStatusDot({ status, services, lastSyncedAt, scopeToServices = false }: SyncStatusDotProps) {
   const { messages } = useLocalization();
   const popover = useId();
   const [open, setOpen] = useState(false);
   const [dimmed, setDimmed] = useState(false);
-  const syncing = status?.syncing ?? false;
-  const state = summary(status, services);
+  const syncing = scopeToServices
+    ? services.some((service) => status?.services[service].syncing)
+    : status?.syncing ?? false;
+  const offline = scopeToServices
+    ? services.some((service) => status?.services[service].error === "offline")
+    : status?.offline ?? false;
+  const state = summary(status, services, offline);
   // Mac's minimal sync: with TigerSync off, a reachable TigerSync server reads Minimal, and so does
   // the dot when that is the only server the page depends on.
   const onlyTigerSync = services.every((service) => service === "tigerSync");
@@ -89,7 +96,7 @@ export function SyncStatusDot({ status, services, lastSyncedAt }: SyncStatusDotP
           : <span className="sync-status-mark" data-state={state} aria-hidden="true" />}
       </button>
       <SyncStatusDetails id={popover} status={status} services={services} lastSyncedAt={lastSyncedAt}
-        tigerSyncEnabled={tigerSyncEnabled} onOpenChange={setOpen} />
+        syncing={syncing} offline={offline} tigerSyncEnabled={tigerSyncEnabled} onOpenChange={setOpen} />
     </>
   );
 }

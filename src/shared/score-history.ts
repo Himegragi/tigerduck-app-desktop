@@ -41,4 +41,11 @@ export interface ScoreHistorySnapshot extends ScoreHistoryData {
 }
 
 export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed";
+export const scoreHistoryErrorMessages = {
+  "session-expired": "error_session_expired",
+  offline: "error_network_unavailable",
+  "parse-failed": "score_error_parse_failed",
+  failed: "score_error_load_failed",
+} as const satisfies Record<ScoreHistoryError, string>;
+
 export type ScoreHistoryResult = ScoreHistorySnapshot | { error: ScoreHistoryError };

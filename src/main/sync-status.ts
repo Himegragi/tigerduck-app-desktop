@@ -100,12 +100,13 @@ export class SyncStatusSource {
       return;
     }
     const previous = this.services[service];
+    const lastAttemptAt = new Date(Date.now()).toISOString();
     // Without a reported time, a success syncs now and a failure keeps the last successful time.
     const lastSyncedAt = outcome.lastSyncedAt !== undefined ? outcome.lastSyncedAt ?? undefined
-      : "error" in outcome ? previous.lastSyncedAt : new Date().toISOString();
+      : "error" in outcome ? previous.lastSyncedAt : lastAttemptAt;
     this.services[service] = "error" in outcome
-      ? { state: "failed", syncing: false, lastSyncedAt, error: outcome.error, detail: outcome.detail }
-      : { state: "ok", syncing: false, lastSyncedAt };
+      ? { state: "failed", syncing: false, lastAttemptAt, lastSyncedAt, error: outcome.error, detail: outcome.detail }
+      : { state: "ok", syncing: false, lastAttemptAt, lastSyncedAt };
   }
 
   private setRegistration(registration: DeviceRegistration) {

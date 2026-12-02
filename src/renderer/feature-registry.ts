@@ -42,7 +42,7 @@ export const features = [
   { id: "home", label: "feature_home", Icon: House, category: "page", Page: HomePage, syncServices: ["moodle", "tigerSync"] },
   {
     id: "classTable", label: "feature_class_table", Icon: Table2, category: "page", Page: TimetablePage,
-    syncServices: ["courseSelection", "moodle", "tigerSync"],
+    syncServices: ["courseSelection", "scoreSystem", "moodle", "tigerSync"],
   },
   {
     id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage,
