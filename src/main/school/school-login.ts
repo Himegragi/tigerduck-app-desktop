@@ -45,7 +45,7 @@ function credentialFields(fields: URLSearchParams, { studentId, password }: Cred
 }
 
 async function signInToService(
-  http: SchoolHttp, credentials: Credentials, service?: URL, checkSession?: () => void, landing?: SchoolPage,
+  http: SchoolHttp, credentials: Credentials | undefined, service?: URL, checkSession?: () => void, landing?: SchoolPage,
 ) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
@@ -68,6 +68,7 @@ async function signInToService(
     }
     const login = findLoginForm(forms);
     if (login && page.url.origin === ssoOrigin) {
+      if (!credentials) throw new SchoolSessionExpired();
       if (posted) throw new SchoolRequestError("invalid-credentials");
       page = await http.visit(new URL(login.action || page.url, page.url), {
         fields: credentialFields(login.fields, credentials),
@@ -92,6 +93,7 @@ async function signInToService(
     if (posted && await http.hasSsoSession(checkSession)) return;
     break;
   }
+  if (!credentials) throw new SchoolSessionExpired();
   throw new SchoolRequestError();
 }
 
@@ -219,8 +221,10 @@ export class SchoolLogin {
       signIn: async (landing) => {
         const saved = await this.credentials.read();
         checkSession();
-        if (saved?.studentId !== session.studentId) throw new SchoolSessionExpired();
-        await signInToService(http, saved, service, checkSession, landing);
+        const credentials = saved?.studentId === session.studentId ? saved : undefined;
+        // Scores can establish their service session with the SSO cookies from manual sign-in.
+        if (!credentials && service !== scoreRoot) throw new SchoolSessionExpired();
+        await signInToService(http, credentials, service, checkSession, landing);
       },
     });
     checkSession();

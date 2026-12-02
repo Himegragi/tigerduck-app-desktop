@@ -90,17 +90,19 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost }: Pick<ScoreHistory
   if (!snapshot && !error) {
     return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
   }
-  const errorBanner = error === "session-expired"
-    ? <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />
-    : error && <p className="score-error" role="alert">
-      <TriangleAlert size={16} aria-hidden="true" />
-      {messages[scoreErrorMessages[error]]}
-    </p>;
   return <>
     {snapshot && subtitleHost && createPortal(
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
-    {errorBanner}
+    {error && (
+      <p className="score-error" role="alert">
+        <TriangleAlert size={16} aria-hidden="true" />
+        {error === "session-expired" ? <>
+          {messages.error_session_expired}{" "}
+          <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+        </> : messages[scoreErrorMessages[error]]}
+      </p>
+    )}
     {snapshot && (snapshot.semesters.length
       ? <ScoreSemesters semesters={snapshot.semesters} scope={scope} />
       : <p className="empty-state">{messages.desktop_score_empty_title}</p>)}
