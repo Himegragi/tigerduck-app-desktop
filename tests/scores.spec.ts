@@ -47,6 +47,15 @@ async function visitScores(page: Page, more = "更多", academic = "學業", sco
   return main;
 }
 
+async function hoverGpaTerm(trend: Locator, term: string) {
+  const plot = trend.locator(".score-gpa-plot");
+  const bounds = await plot.boundingBox();
+  const label = await plot.getByText(term, { exact: true }).boundingBox();
+  if (!bounds || !label) throw new Error(`Expected term ${term} to be visible in the GPA plot`);
+  const x = Math.max(bounds.x + 1, Math.min(bounds.x + bounds.width - 1, label.x + label.width / 2));
+  await trend.page().mouse.move(x, bounds.y + bounds.height / 2);
+}
+
 test("the score toolbar shows one status dot next to refresh with only the score system", async ({
   page, backendHandler, schoolHandler,
 }) => {
@@ -151,8 +160,10 @@ test("shows the GPA trend card and latest published GPA above the score cards", 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   await expect(main.getByRole("heading", { level: 2 })).toHaveText(["GPA 趨勢", "114 學年度 · 第 2 學期"]);
-  await expect(trend.getByRole("group", { name: "學期 GPA 趨勢" })).toBeVisible();
-  await expect(trend.getByRole("button", { name: "1142 GPA 4.10" })).toBeVisible();
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  await expect.soft(chart).toHaveAccessibleDescription("1142 GPA 4.10");
+  await expect.soft(chart.getByRole("button")).toHaveCount(0);
+  await expect(chart.getByRole("img", { name: "1142 GPA 4.10" })).toBeVisible();
   await expect(trend.getByRole("term").first()).toHaveText("最新 GPA");
   await expect(trend.getByRole("definition").first()).toHaveText("4.10");
 });
@@ -181,21 +192,26 @@ test("plots published GPA once per term in chronological order, including terms 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
-  await expect(chart.getByRole("button")).toHaveCount(3);
+  await hoverGpaTerm(trend, "1131");
+  await expect.soft(chart.locator(".score-gpa-point").first()).toHaveCSS("width", "14px");
+  await expect.soft(chart.locator(".score-gpa-point").last()).toHaveCSS("width", "9px");
+  await expect(chart.locator(".score-gpa-selection-line")).toHaveAttribute("x1", "0");
+  await expect(chart.locator(".score-gpa-selection-line")).toHaveCSS("stroke-dasharray", "3px, 3px");
+
+  const points = chart.getByRole("img");
+  await expect(points).toHaveCount(3);
   const labels = ["1131 GPA 3.60", "1132 GPA 0.00", "1142 GPA 4.10"];
   for (const [index, label] of labels.entries()) {
-    await expect(chart.getByRole("button").nth(index)).toHaveAccessibleName(label);
+    await expect(points.nth(index)).toHaveAccessibleName(label);
   }
-  const positions = await Promise.all(labels.map(name => chart.getByRole("button", { name }).boundingBox()));
+  const positions = await Promise.all(labels.map(name => chart.getByRole("img", { name }).boundingBox()));
   const [oldest, middle, newest] = positions;
   if (!oldest || !middle || !newest) throw new Error("Expected all three GPA points to be visible");
   expect(oldest.x).toBeLessThan(middle.x);
   expect(middle.x).toBeLessThan(newest.x);
   expect(middle.y).toBeGreaterThan(oldest.y);
 
-  const firstPoint = chart.getByRole("button", { name: labels[0] });
-  await firstPoint.focus();
-  await expect(firstPoint).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAccessibleDescription(labels[0]);
   await expect(trend.getByRole("term")).toHaveText(["學期 GPA（113-上）", "班排", "系排名"]);
   await expect(trend.getByRole("definition")).toHaveText(["3.60", "6", "9"]);
 });
@@ -242,8 +258,12 @@ for (const { scope, gpa } of [{ scope: "學期", gpa: "2.84" }, { scope: "累積
     await expect(semester.getByText(`GPA ${gpa} · 暫定`, { exact: true })).toBeVisible();
     await expect(semester.getByText(/^#/)).toHaveCount(0);
     const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-    const point = trend.getByRole("button", { name: `1142 GPA ${gpa} · 暫定`, exact: true });
-    await point.focus();
+    await hoverGpaTerm(trend, "1142");
+    const point = trend.getByRole("img", { name: `1142 GPA ${gpa} · 暫定`, exact: true });
+    await expect(point).toHaveCSS("width", "14px");
+    await expect(point).toHaveCSS("border-top-width", "2px");
+    await expect(trend.getByRole("group", { name: "學期 GPA 趨勢" }))
+      .toHaveAccessibleDescription(`1142 GPA ${gpa} · 暫定`);
     await expect(trend.getByText(/· 暫定$/)).toBeVisible();
     await expect(trend.getByRole("definition")).toHaveText([gpa, "—", "—"]);
   });
@@ -258,20 +278,21 @@ test("replaces provisional GPA with published values in both scopes after a refr
   const main = await openScores(page);
   const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  const provisional = trend.getByRole("button", { name: "1142 GPA 2.84 · 暫定", exact: true });
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  const provisional = chart.getByRole("img", { name: "1142 GPA 2.84 · 暫定", exact: true });
   await expect(provisional).toBeVisible();
-  await provisional.focus();
+  await hoverGpaTerm(trend, "1142");
   schoolHandler.respond = schoolWithProvisionalTranscript(true);
   await main.getByRole("button", { name: "重新整理", exact: true }).click();
 
   await expect(semester.getByText("GPA 4.10", { exact: true })).toBeVisible();
   await expect(semester.getByText("#2", { exact: true })).toBeVisible();
-  await expect(trend.getByRole("button", { name: "1142 GPA 4.10", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAccessibleDescription("1142 GPA 4.10");
   await expect(trend.getByRole("definition")).toHaveText(["4.10", "2", "5"]);
   await main.getByRole("radio", { name: "累積", exact: true }).check();
   await expect(semester.getByText("GPA 3.98", { exact: true })).toBeVisible();
   await expect(semester.getByText("#3", { exact: true })).toBeVisible();
-  await expect(trend.getByRole("button", { name: "1142 GPA 3.98", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart).toHaveAccessibleDescription("1142 GPA 3.98");
   await expect(trend.getByRole("definition")).toHaveText(["3.98", "3", "7"]);
   await expect(main.getByText(/暫定/)).toHaveCount(0);
 });
@@ -416,7 +437,7 @@ test("switches every score card between semester and cumulative rankings and res
   const stats = main.getByRole("region", { name: /學年度/ }).getByText(/^(?:#|GPA )/);
   const semesterStats = ["GPA 4.10", "#2", "GPA 3.85", "#6"];
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  const points = trend.getByRole("button");
+  const points = trend.getByRole("img");
 
   await expect(scope).toBeVisible();
   await expect(scope).toHaveAccessibleDescription("在學期排名與累計排名之間切換");
@@ -456,7 +477,7 @@ test("omits a term without published semester GPA or eligible grades from both t
 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  const points = trend.getByRole("button");
+  const points = trend.getByRole("img");
   await expect(main.getByRole("cell", { name: "程式設計", exact: false })).toBeVisible();
   await expect(points).toHaveAccessibleName("1141 GPA 3.60");
   await main.getByRole("radio", { name: "累積", exact: true }).click();
@@ -500,14 +521,14 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  await expect(trend.getByRole("button", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
+  await expect(trend.getByRole("img", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
   await main.getByRole("radio", { name: "累積", exact: true }).check();
   const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
   await expect(chart).toBeVisible();
   await expect(chart).toHaveAccessibleDescription("未選擇學期");
   await expect(chart.getByText("4.3", { exact: true })).toBeVisible();
   await expect(chart.locator(".score-gpa-point")).toHaveCount(0);
-  await expect(chart.getByRole("button", { name: "1142 GPA —", exact: true })).toBeVisible();
+  await expect(chart.getByText("1142", { exact: true })).toBeVisible();
   await expect(trend.getByRole("term")).toHaveText(["最新 GPA", "班排", "系排名"]);
   await expect(trend.getByRole("definition")).toHaveText(["—", "3", "7"]);
   const semester = main.getByRole("region", { name: "114 學年度 · 第 2 學期", exact: true });
@@ -549,10 +570,11 @@ test("defaults the GPA summary to the latest eligible term without cumulative GP
   await expect(trend.getByRole("definition")).toHaveText(["—", "3", "7"]);
   const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
   await expect(chart).toHaveAccessibleDescription("未選擇學期");
-  await expect(chart.getByRole("button", { name: "1141 GPA 3.50" })).toHaveAttribute("aria-pressed", "false");
+  await expect(chart.getByRole("img", { name: "1141 GPA 3.50" })).toHaveCSS("width", "9px");
+  await expect(chart.locator(".score-gpa-selection-line")).toHaveCount(0);
 });
 
-test("selects eligible terms with missing GPA by pointer and keyboard and across scopes", async ({
+test("selects eligible terms on hover and retains a missing GPA selection across scopes", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -568,27 +590,82 @@ test("selects eligible terms with missing GPA by pointer and keyboard and across
   const summaryTitle = trend.getByRole("term").first();
   const summaryValues = trend.getByRole("definition");
 
-  await trend.getByRole("button", { name: "1141 GPA 3.80" }).focus();
+  const chart = trend.getByRole("group", { name: "學期 GPA 趨勢" });
+  await hoverGpaTerm(trend, "1141");
   await expect(summaryTitle).toHaveText("學期 GPA（114-上）");
   await cumulative.check();
-  await expect.soft(summaryTitle).toHaveText("學期 GPA（114-上）", { timeout: 1000 });
-  await expect.soft(summaryValues).toHaveText(["—", "3", "7"], { timeout: 1000 });
+  await expect(summaryTitle).toHaveText("學期 GPA（114-上）");
+  await expect(summaryValues).toHaveText(["—", "3", "7"]);
+  await expect(chart).toHaveAccessibleDescription("未選擇學期");
+  await expect(chart.locator(".score-gpa-selection-line")).toHaveCount(0);
+  await expect.soft(chart.getByText("1141", { exact: true })).toHaveCSS("text-decoration-line", "none");
 
-  await trend.getByRole("button", { name: "1132 GPA 3.70" }).focus();
-  const plot = await trend.locator(".score-gpa-plot").boundingBox();
-  if (!plot) throw new Error("Expected a visible GPA plot");
-  await page.mouse.move(plot.x + plot.width / 2, plot.y + plot.height / 2);
-  await expect.soft(summaryTitle).toHaveText("學期 GPA（114-上）", { timeout: 1000 });
-  await expect.soft(summaryValues).toHaveText(["—", "3", "7"], { timeout: 1000 });
-
-  await trend.getByRole("button", { name: "1132 GPA 3.70" }).focus();
-  await page.keyboard.press("Tab");
-  const missing = trend.getByRole("button", { name: "1141 GPA —", exact: true });
-  await expect(missing).toBeFocused();
-  await expect(missing).toHaveAttribute("aria-pressed", "true");
+  await hoverGpaTerm(trend, "1132");
+  await expect(summaryValues).toHaveText(["3.70", "5", "8"]);
+  await hoverGpaTerm(trend, "1141");
+  await expect(summaryValues).toHaveText(["—", "3", "7"]);
   await semester.check();
   await expect(summaryValues).toHaveText(["3.80", "4", "6"]);
 });
+
+test("keeps tracking a pressed pointer beyond the GPA plot edges", { tag: "@mouse-drag" }, async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithTranscript(rankingBox.replace("</table>", `
+    <tr><td>1132</td><td>6</td><td>9</td><td>3.60</td><td>5</td><td>8</td><td>3.70</td></tr>
+    <tr><td>1141</td><td>4</td><td>6</td><td>3.80</td><td>3</td><td>7</td><td>3.90</td></tr>
+    </table>`));
+
+  const main = await openScores(page);
+  const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+  const gpa = trend.getByRole("definition").first();
+  await hoverGpaTerm(trend, "1141");
+  await expect(gpa).toHaveText("3.80");
+  const plot = await trend.locator(".score-gpa-plot").boundingBox();
+  if (!plot) throw new Error("Expected a visible GPA plot");
+  await page.mouse.down();
+  try {
+    await page.mouse.move(plot.x - 5, plot.y + plot.height / 2);
+    await expect(gpa).toHaveText("3.60");
+    await page.mouse.move(plot.x + plot.width + 5, plot.y + plot.height / 2);
+    await expect(gpa).toHaveText("4.10");
+  } finally {
+    await page.mouse.up();
+  }
+  await page.mouse.move(plot.x - 5, plot.y + plot.height / 2);
+  await expect(gpa).toHaveText("4.10");
+});
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`updates the GPA summary for selection and scope with motion preference ${reducedMotion}`, async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    schoolHandler.respond = schoolWithTranscript(rankingBox.replace("</table>", `
+      <tr><td>1141</td><td>4</td><td>8</td><td>3.60</td><td>5</td><td>9</td><td>3.50</td></tr>
+      </table>`));
+    await page.emulateMedia({ reducedMotion });
+
+    const main = await openScores(page);
+    const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
+    const gpa = trend.getByRole("definition").first();
+    await expect(gpa).toHaveText("4.10");
+    for (const [value, change] of [
+      ["3.60", () => hoverGpaTerm(trend, "1141")],
+      ["3.50", () => main.getByRole("radio", { name: "累積", exact: true }).check()],
+    ] as const) {
+      const observesAnimation = page.waitForFunction(({ value, animate }) => {
+        const summary = document.querySelector(".score-gpa-summary");
+        return summary?.querySelector("dd")?.textContent === value &&
+          (summary.getAnimations({ subtree: true }).length > 0) === animate;
+      }, { value, animate: reducedMotion === "no-preference" }, { timeout: 3000 });
+      const [animation] = await Promise.all([observesAnimation, change()]);
+      await animation.dispose();
+      await expect(gpa).toHaveText(value);
+    }
+  });
+}
 
 test("clears a GPA trend selection when a refresh removes its term", async ({
   page, backendHandler, schoolHandler,
@@ -601,9 +678,9 @@ test("clears a GPA trend selection when a refresh removes its term", async ({
 
   const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  const older = trend.getByRole("button", { name: "1141 GPA 3.60", exact: true });
+  const older = trend.getByRole("img", { name: "1141 GPA 3.60", exact: true });
   const summaryTitle = trend.getByRole("term").first();
-  await older.focus();
+  await hoverGpaTerm(trend, "1141");
   await expect(summaryTitle).toHaveText("學期 GPA（114-上）");
 
   const refresh = main.getByRole("button", { name: "重新整理", exact: true });
@@ -617,7 +694,7 @@ test("clears a GPA trend selection when a refresh removes its term", async ({
   await expect(older).toBeVisible();
   await expect(summaryTitle).toHaveText("最新 GPA");
   await expect(trend.getByRole("definition")).toHaveText(["4.10", "2", "5"]);
-  await expect(older).toHaveAttribute("aria-pressed", "false");
+  await expect(older).toHaveCSS("width", "9px");
 });
 
 test("bridges missing published GPA with a monotone line and keeps provisional dashes adjacent", async ({
@@ -647,8 +724,8 @@ test("bridges missing published GPA with a monotone line and keeps provisional d
   const main = await openScores(page);
   await main.getByRole("radio", { name: "累積", exact: true }).check();
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
-  await expect(trend.getByRole("button", { name: "1131 GPA 3.55", exact: true })).toBeVisible();
-  await expect(trend.getByRole("button", { name: "1122 GPA —", exact: true })).toBeVisible();
+  await expect(trend.getByRole("img", { name: "1131 GPA 3.55", exact: true })).toBeVisible();
+  await expect(trend.getByText("1122", { exact: true })).toBeVisible();
   const paths = trend.locator("svg path.score-gpa-line");
   const runs = await paths.evaluateAll((elements: SVGPathElement[]) => elements.map(path => {
     const length = path.getTotalLength();
@@ -779,7 +856,7 @@ for (const { description, body, parseError, hasGpa } of [
       await expect(alert).toHaveText("無法解析成績資料。");
     } else if (hasGpa) {
       await expect(main.getByRole("region", { name: "GPA 趨勢" })
-        .getByRole("button", { name: "1142 GPA 4.12" })).toBeVisible();
+        .getByRole("img", { name: "1142 GPA 4.12" })).toBeVisible();
       await expect(alert).toHaveCount(0);
     } else {
       await expect(main.getByText("尚無成績資料", { exact: true })).toBeVisible();

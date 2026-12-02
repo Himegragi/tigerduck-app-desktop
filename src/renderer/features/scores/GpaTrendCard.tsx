@@ -1,4 +1,5 @@
-import { useId, useState, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import type { ScoreRankingScope } from "../../../shared/score-history";
 import { formatMessage, useLocalization } from "../../localization";
 import type { ScoreGpaStats } from "./score-gpa";
 
@@ -51,12 +52,34 @@ function monotonePath(points: PlotPoint[]) {
   return [move, ...curves].join(" ");
 }
 
-export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string, ScoreGpaStats> }) {
+export function GpaTrendCard({ statsByTerm, scope }: {
+  statsByTerm: ReadonlyMap<string, ScoreGpaStats>;
+  scope: ScoreRankingScope;
+}) {
   const { locale, messages } = useLocalization();
   const title = useId();
   const [selectedTerm, setSelectedTerm] = useState<string>();
   const picked = selectedTerm === undefined ? undefined : statsByTerm.get(selectedTerm);
   if (selectedTerm !== undefined && !picked) setSelectedTerm(undefined);
+
+  const summary = useRef<HTMLDListElement>(null);
+  const previousSummary = useRef({ selectedTerm, scope });
+  useLayoutEffect(() => {
+    const previous = previousSummary.current;
+    previousSummary.current = { selectedTerm, scope };
+    if (previous.selectedTerm === selectedTerm && previous.scope === scope) return;
+
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches || !summary.current) return;
+    const animations = Array.from(summary.current.querySelectorAll("dd"), value =>
+      value.animate([{ opacity: 0.45 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }));
+    const cancel = () => animations.forEach(animation => animation.cancel());
+    motion.addEventListener("change", cancel);
+    return () => {
+      motion.removeEventListener("change", cancel);
+      cancel();
+    };
+  }, [selectedTerm, scope]);
 
   const gpaFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const axisFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
@@ -76,16 +99,24 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
   const selectedPoint = columns.find(point => point.term === selected?.term && point.y !== null);
   const ticks = [0, 1 / 3, 2 / 3, 1].map(fraction => bottom + (top - bottom) * fraction);
   const provisionalSuffix = ` · ${messages.score_gpa_provisional}`;
+  const describePoint = (point: ScoreGpaStats, gpa: number) =>
+    formatMessage(messages.a11y_rankings_trend_point, point.term, gpaFormat.format(gpa)) +
+    (point.isProvisional ? provisionalSuffix : "");
   const parts = selected?.headingParts;
   const shortTerm = parts
     ? `${parts.year}-${parts.season === "1" ? messages.score_semester_first_short
       : parts.season === "2" ? messages.score_semester_second_short : parts.season}`
     : selected?.term ?? "";
   const selectNearest = (event: PointerEvent<HTMLDivElement>) => {
-    if (!terms.length) return;
+    if (!event.isPrimary || !terms.length) return;
     const { left, width } = event.currentTarget.getBoundingClientRect();
     const fraction = width > 0 ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
     setSelectedTerm(terms[Math.round(fraction * (terms.length - 1))].term);
+  };
+  const beginSelection = (event: PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    selectNearest(event);
   };
 
   return (
@@ -95,7 +126,8 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
         className="score-gpa-scroll"
         role="group"
         aria-label={messages.a11y_rankings_trend_chart}
-        aria-description={selectedPoint ? undefined : messages.a11y_rankings_trend_no_selection}
+        aria-description={selected?.gpa == null
+          ? messages.a11y_rankings_trend_no_selection : describePoint(selected, selected.gpa)}
       >
         <div className="score-gpa-chart" style={{ minWidth: `${44 + terms.length * 42}px` }}>
           <div className="score-gpa-axis" aria-hidden="true">
@@ -103,7 +135,7 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
               <span key={index} style={{ top: `${y(tick)}%` }}>{axisFormat.format(tick)}</span>
             ))}
           </div>
-          <div className="score-gpa-plot" onPointerMove={selectNearest} onPointerDown={selectNearest}>
+          <div className="score-gpa-plot" onPointerMove={selectNearest} onPointerDown={beginSelection}>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               {ticks.map((tick, index) => (
                 <line key={index} x1="0" x2="100" y1={y(tick)} y2={y(tick)}
@@ -120,27 +152,23 @@ export function GpaTrendCard({ statsByTerm }: { statsByTerm: ReadonlyMap<string,
             </svg>
             {columns.map(point => (
               <div className="score-gpa-column" key={point.term} style={{ left: `${point.x}%` }}>
-                <button
-                  type="button"
-                  className={point.y === null ? "score-gpa-missing"
-                    : point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
-                  style={point.y === null ? undefined : { top: `${point.y}%` }}
-                  aria-label={formatMessage(messages.a11y_rankings_trend_point,
-                    point.term, point.gpa === null ? "—" : gpaFormat.format(point.gpa)) +
-                    (point.isProvisional ? provisionalSuffix : "")}
-                  aria-pressed={point.term === selected?.term}
-                  onClick={() => setSelectedTerm(point.term)}
-                  onFocus={() => setSelectedTerm(point.term)}
-                >
-                  {point.y === null && point.term}
-                </button>
-                {point.y !== null && <span aria-hidden="true">{point.term}</span>}
+                {point.y !== null && point.gpa !== null && (
+                  <span
+                    role="img"
+                    aria-label={describePoint(point, point.gpa)}
+                    className={point.isProvisional ? "score-gpa-point score-gpa-point-provisional" : "score-gpa-point"}
+                    data-picked={point.term === picked?.term || undefined}
+                    data-current={point === selectedPoint || undefined}
+                    style={{ top: `${point.y}%` }}
+                  />
+                )}
+                <span className="score-gpa-term-label" aria-hidden="true">{point.term}</span>
               </div>
             ))}
           </div>
         </div>
       </div>
-      <dl className="score-gpa-summary">
+      <dl className="score-gpa-summary" ref={summary}>
         <div>
           <dt>
             {picked ? formatMessage(messages.score_gpa_term_label, shortTerm) : messages.score_gpa_latest}
