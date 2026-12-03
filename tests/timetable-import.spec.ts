@@ -129,6 +129,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   const importedTile = page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ });
   await expect(importedTile).toBeVisible();
+  schoolHandler.respond = school;
   const header = page.getByRole("main").locator("header");
   await expect(header).toContainText("115-1 · 2 courses · 6 credits");
   await importedTile.click({ button: "right" });
@@ -140,6 +141,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(page.getByText("Compiler Design")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Share class table" })).toHaveCount(0);
   await choosePerson(page, ownId);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await desktop.evaluate(({ clipboard }) => {
     let copied = "";
     clipboard.writeText = async text => { copied = text; };
@@ -156,7 +158,6 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await share.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   await desktop.close();
-  schoolHandler.respond = school;
   await withDesktop(async app => {
     const reopened = await app.firstWindow();
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
@@ -195,6 +196,7 @@ test("person menu switches between own, direct and Other class tables", async ({
       await page.keyboard.press("Escape");
     }
   }
+  schoolHandler.respond = school;
   await picker.click();
   for (const name of [ownId, "Alex", "Beth", "Chen"]) {
     await expect(page.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
