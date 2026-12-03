@@ -104,20 +104,13 @@ test("confirmed classmate timetable uses school details and survives restart", a
     request.on("data", chunk => backendTraffic.push(chunk.toString()));
     return backend(request, response);
   };
-  const school = schoolHandler.respond;
-  schoolHandler.respond = async (req, res) => {
-    if (req.url !== "/QueryCourse/api//courses") return school(req, res);
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
-    if (req.headers.cookie || req.headers.authorization) {
-      return res.writeHead(400).end();
-    }
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
-      Semester, CourseNo, CourseName: Semester === "1151" && CourseNo === "CS5140701" ? "Compiler Design" : `${Semester} ${CourseNo}`,
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    studentIds: [ownId],
+    importedCourse: (semester, courseNo) => ({
+      CourseName: semester === "1151" && courseNo === "CS5140701" ? "Compiler Design" : `${semester} ${courseNo}`,
       Node: "W3", ClassRoomNo: "IB-405", CreditPoint: 3,
-    }]));
-  };
+    }),
+  });
   await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Import", exact: true });
@@ -129,7 +122,6 @@ test("confirmed classmate timetable uses school details and survives restart", a
   await expect(page.getByRole("button", { name: "Add course", exact: true })).toHaveCount(0);
   const importedTile = page.getByRole("row").filter({ hasText: "10:20" }).getByRole("button", { name: /Compiler Design.*IB-405/ });
   await expect(importedTile).toBeVisible();
-  schoolHandler.respond = school;
   const header = page.getByRole("main").locator("header");
   await expect(header).toContainText("115-1 · 2 courses · 6 credits");
   await importedTile.click({ button: "right" });
@@ -170,16 +162,11 @@ test("confirmed classmate timetable uses school details and survives restart", a
 test("person menu switches between own, direct and Other class tables", async ({ page, schoolHandler }) => {
   const ownTile = page.getByRole("button", { name: /Software Eng.*IB-301/ }).first();
   await expect(ownTile).toBeVisible();
-  const school = schoolHandler.respond;
-  schoolHandler.respond = async (req, res) => {
-    if (req.url !== "/QueryCourse/api//courses") return school(req, res);
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const { Semester, CourseNo } = JSON.parse(Buffer.concat(chunks).toString());
-    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([{
-      Semester, CourseNo, CourseName: CourseNo, Node: "W3", ClassRoomNo: "IB-405",
-    }]));
-  };
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    studentIds: [ownId],
+    importedCourse: (_semester, courseNo) => ({ CourseName: courseNo, Node: "W3", ClassRoomNo: "IB-405" }),
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   const picker = page.getByRole("button", { name: "Switch class table" });
   for (const [image, nickname] of [
     ["ONE_TERM", "Alex"], ["SEVERAL_TERMS_WITH_SUMMER", "Beth"],
@@ -196,7 +183,6 @@ test("person menu switches between own, direct and Other class tables", async ({
       await page.keyboard.press("Escape");
     }
   }
-  schoolHandler.respond = school;
   await picker.click();
   for (const name of [ownId, "Alex", "Beth", "Chen"]) {
     await expect(page.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
