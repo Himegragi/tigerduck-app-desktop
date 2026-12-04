@@ -1,7 +1,7 @@
-import { CookieJar } from "tough-cookie";
+import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
 import { schoolFetch } from "./school-fetch";
-import { hasCredentialFields, readSchoolPage } from "./school-forms";
+import { findLoginForm, hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
 export const courseSelectionOrigin = "https://courseselection.ntust.edu.tw";
@@ -34,6 +34,11 @@ interface FormPost {
   loginPage?: URL;
 }
 
+interface VisitOptions {
+  serviceOrigin?: string;
+  checkSession?: () => void;
+}
+
 function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
   const declared = contentType?.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1];
   for (const charset of new Set([declared, "utf-8", "big5"])) {
@@ -49,32 +54,46 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
 
 export class SchoolHttp {
   private readonly cookies = new CookieJar();
+  // The in-memory store keeps the accepted Cookie object, including when another
+  // origin replaces a cookie with the same domain, path and name.
+  private readonly cookieOrigins = new WeakMap<Cookie, string>();
+  private readonly serviceReads = new Map<string, Promise<SchoolPage>>();
 
   constructor(
     private readonly testOrigin: string | undefined,
     private readonly userAgent = schoolUserAgent,
   ) {}
 
-  async visit(start: URL, form?: FormPost): Promise<SchoolPage> {
+  async visit(start: URL, form?: FormPost, { serviceOrigin, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
     let url = start;
     const signal = AbortSignal.timeout(20_000);
     for (let redirects = 0; redirects <= 10; redirects += 1) {
-      const response = await this.request(url, signal, form);
-      if (!redirectStatuses.has(response.status)) return this.readPage(url, response);
+      const response = await this.request(url, signal, form, checkSession);
+      if (!redirectStatuses.has(response.status)) {
+        if (serviceOrigin && url.origin !== serviceOrigin) {
+          await response.body?.cancel();
+          throw new SchoolSessionExpired();
+        }
+        return this.readPage(url, response);
+      }
 
       const location = response.headers.get("location");
       await response.body?.cancel();
       // Never replay form data on a redirect, including on the same origin.
       if (!location || (form && (response.status === 307 || response.status === 308))) break;
       url = new URL(location, url);
+      // A protected service can signal expiry by redirecting to an unlisted portal.
+      if (serviceOrigin && url.origin !== serviceOrigin && !schoolOrigins.has(url.origin)) {
+        throw new SchoolSessionExpired();
+      }
       form = undefined;
     }
     throw new SchoolRequestError();
   }
 
-  async hasSsoSession() {
+  async hasSsoSession(checkSession?: () => void) {
     const probe = new URL(ssoOrigin);
-    const response = await this.request(probe, AbortSignal.timeout(20_000));
+    const response = await this.request(probe, AbortSignal.timeout(20_000), undefined, checkSession);
     const location = response.headers.get("location");
     await response.body?.cancel();
     const target = location && URL.parse(location, probe);
@@ -90,7 +109,48 @@ export class SchoolHttp {
     return page;
   }
 
-  private async request(url: URL, signal: AbortSignal, form?: FormPost) {
+  async readServicePage(url: URL, { signIn, checkSession, requireExactUrl }: {
+    signIn: () => Promise<void>;
+    checkSession: () => void;
+    requireExactUrl: boolean;
+  }): Promise<SchoolPage> {
+    const read = async () => {
+      const page = await this.visit(url, undefined, { serviceOrigin: url.origin, checkSession });
+      if ((requireExactUrl && page.url.href !== url.href) ||
+          findLoginForm(readSchoolPage(page.html).forms)) {
+        throw new SchoolSessionExpired();
+      }
+      return page;
+    };
+    // Cookie removal and sign-in modify the same service session for concurrent reads.
+    const previous = this.serviceReads.get(url.origin);
+    const result = Promise.resolve(previous).catch(() => {}).then(async () => {
+      try {
+        return await read();
+      } catch (error) {
+        if (!(error instanceof SchoolSessionExpired)) throw error;
+        checkSession();
+      }
+      await this.clearServiceCookies(url);
+      await signIn();
+      return read();
+    });
+    this.serviceReads.set(url.origin, result);
+    try {
+      return await result;
+    } finally {
+      if (this.serviceReads.get(url.origin) === result) this.serviceReads.delete(url.origin);
+    }
+  }
+
+  private async clearServiceCookies(url: URL) {
+    const cookies = this.cookies.getCookiesSync(url.href, { allPaths: true });
+    await Promise.all(cookies
+      .filter((cookie) => this.cookieOrigins.get(cookie) === url.origin)
+      .map(({ domain, path, key }) => this.cookies.store.removeCookie(domain, path, key)));
+  }
+
+  private async request(url: URL, signal: AbortSignal, form?: FormPost, checkSession?: () => void) {
     if (!schoolOrigins.has(url.origin) || url.username || url.password) throw new SchoolRequestError();
     if (form?.loginPage && (url.origin !== ssoOrigin || form.loginPage.origin !== ssoOrigin)) {
       throw new SchoolRequestError();
@@ -110,6 +170,7 @@ export class SchoolHttp {
       headers.set("referer", form.loginPage.href);
     }
 
+    checkSession?.();
     let response: Response;
     try {
       response = await schoolFetch(url, {
@@ -122,8 +183,9 @@ export class SchoolHttp {
     } catch {
       throw new SchoolRequestError("unreachable");
     }
-    for (const cookie of response.headers.getSetCookie()) {
-      await this.cookies.setCookie(cookie, url.href, { ignoreError: true });
+    for (const header of response.headers.getSetCookie()) {
+      const cookie = this.cookies.setCookieSync(header, url.href, { ignoreError: true });
+      if (cookie) this.cookieOrigins.set(cookie, url.origin);
     }
     return response;
   }
