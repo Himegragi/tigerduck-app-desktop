@@ -2,7 +2,7 @@ import { parseFragment } from "parse5";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-forums";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { moodlePersonName } from "./course-members";
-import { textContent } from "./timetable/course-selection";
+import { textContent } from "./school/school-forms";
 
 function plain(value: unknown) {
   return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";

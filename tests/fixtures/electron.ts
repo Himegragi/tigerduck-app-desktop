@@ -14,7 +14,7 @@ export const test = base.extend<{
   },
   page: async ({ desktop }, use) => {
     const page = await desktop.firstWindow();
-    await page.waitForLoadState();
+    await page.locator("#root > *").first().waitFor({ state: "attached" });
     await use(page);
   },
 });

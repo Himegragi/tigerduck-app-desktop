@@ -39,7 +39,7 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
       const snapshotUnread = unread;
       if (delayList) await new Promise<void>(resolve => { releaseList = resolve; });
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: snapshotUnread, userfullname: "Dr. Liu" },
+        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: snapshotUnread, numreplies: 0, userfullname: "Dr. Liu" },
         { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
       ] }));
     }

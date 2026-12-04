@@ -23,6 +23,11 @@ export function* elements(root: Node) {
   }
 }
 
+export function textContent(node: Node): string {
+  if ("value" in node) return node.value;
+  return "childNodes" in node ? node.childNodes.map(textContent).join("") : "";
+}
+
 function attr(element: Element, name: string) {
   return element.attrs.find((attribute) => attribute.name === name)?.value;
 }

@@ -116,13 +116,15 @@ test("course forums summarize discussions and unread posts and support back navi
   await search.fill("notebook");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();
   await expect.poll(() => !!finishPosts).toBe(true);
+  replies = 9;
   await page.keyboard.press("Escape");
   delayPosts = false;
   finishPosts!();
   await expect(pinned.getByRole("button")).toBeFocused();
-  replies = 9;
-  await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 9");
+  replies = 10;
+  await page.keyboard.press("Control+r");
+  await expect(pinned).toContainText("Reply 10");
   expect(viewAttempts).toBe(0);
   await expect(pinned).toContainText("Unread");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();

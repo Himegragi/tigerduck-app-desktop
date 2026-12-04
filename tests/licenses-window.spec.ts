@@ -63,7 +63,10 @@ test("授權清單列出隨 App 附上的套件，包含間接依賴與 Electron
   ]) {
     await expect(thirdParty.getByRole("button", { name: new RegExp(`^${name} `) }).first(), name).toBeVisible();
   }
-  for (const name of ["typescript", "esbuild", "eslint", "@playwright/test", "electron-builder"]) {
+  for (const name of [
+    "typescript", "esbuild", "eslint", "@playwright/test", "electron-builder",
+    "SwiftSoup", "Swift", "ICU", "LLVM runtime libraries", "WASI libc",
+  ]) {
     await expect(thirdParty.getByRole("button", { name: new RegExp(`^${name} `) }), name).toHaveCount(0);
   }
   // TigerDuck's own published material sits above the third-party section, as on Mac.

@@ -1,0 +1,76 @@
+.score-error,
+.score-history {
+  --score-page-inset: clamp(16px, 3vw, 28px);
+}
+
+.score-error {
+  align-self: center;
+  width: calc(100% - 2 * var(--score-page-inset));
+  max-width: 904px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff383c 12%, transparent);
+  color: light-dark(#9b261c, #ffb4aa);
+}
+
+.score-history {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+  padding: 18px var(--score-page-inset) 28px;
+}
+
+.score-semester {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.score-semester h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.score-semester table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.score-semester :is(th, td) {
+  padding: 8px 10px;
+  text-align: end;
+}
+
+.score-semester :is(th, td):first-child {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.score-semester thead {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.score-course-details {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.score-semester tbody tr {
+  border-top: 1px solid var(--border);
+}
+
+.score-semester td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
+}
+
+.score-grade-failed {
+  color: light-dark(#ff383c, #ff4245);
+}

@@ -42,7 +42,8 @@ import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { pinSchoolCertificates } from "./school/school-fetch";
-import { moodleOrigin } from "./school/school-http";
+import type { ScoreHistoryResult } from "../shared/score-history";
+import { moodleOrigin, SchoolSessionExpired } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -443,6 +444,18 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid school login status request");
     await restoringSchool;
     return school.getSession()?.studentId ?? null;
+  });
+  windows.handle(IPC_CHANNELS.getScoreHistory, async (args): Promise<ScoreHistoryResult> => {
+    if (args.length !== 0) throw new Error("Invalid score history request");
+    const session = school.getSession();
+    if (!session) return { error: "session-expired" };
+    try {
+      const semesters = await school.getScoreHistory(session);
+      if (session !== school.getSession()) return { error: "session-expired" };
+      return semesters === null ? { error: "parse-failed" } : { semesters };
+    } catch (error) {
+      return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
+    }
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

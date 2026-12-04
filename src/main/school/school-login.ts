@@ -4,6 +4,7 @@ import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, moodleHttp, moodleOrigin, SchoolHttp, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
   studentId: string;
@@ -163,6 +164,15 @@ export class SchoolLogin {
 
   transcript(session: SchoolSession) {
     return this.readServicePage(session, scoreRoot, scoreDisplay, { requireExactUrl: true });
+  }
+
+  async getScoreHistory(session: SchoolSession) {
+    const html = await this.transcript(session);
+    try {
+      return parseScoreHistory(html);
+    } catch {
+      return null;
+    }
   }
 
   async readServicePage(session: SchoolSession, service: URL, url: URL, { requireExactUrl = false } = {}) {

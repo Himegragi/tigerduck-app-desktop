@@ -37,6 +37,9 @@ export function fakeTimetable(
     language?: "en" | "zh";
     /** The student IDs the school accepts, as in `fakeSchoolLogin`. */
     studentIds?: readonly string[];
+    importedCourse?: (semester: string, courseNo: string) => {
+      CourseName: string; Node: string; ClassRoomNo: string; CreditPoint?: number;
+    };
   } = {},
 ): RequestListener {
   const courseNo = options.courseNo ?? timetableCourseNo;
@@ -98,6 +101,14 @@ export function fakeTimetable(
         ]));
       }
       const extra = extraCourses.find((course) => course.courseNo === body.CourseNo);
+      if (options.importedCourse && typeof body.Semester === "string" && typeof body.CourseNo === "string" &&
+          (body.Semester !== term || (body.CourseNo !== courseNo && !extra))) {
+        if (request.headers.cookie || request.headers.authorization) return response.writeHead(400).end();
+        const row = options.importedCourse(body.Semester, body.CourseNo);
+        return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
+          { Semester: body.Semester, CourseNo: body.CourseNo, ...row },
+        ]));
+      }
       if (request.headers["content-type"] !== "application/json" ||
           body.Semester !== term || (body.CourseNo !== courseNo && !extra) || body.Language !== (options.language ?? "en") ||
           body.OnleyNTUST !== 0) {
