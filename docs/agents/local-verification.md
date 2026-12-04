@@ -1,5 +1,11 @@
 # Local PR verification
 
+Use `npm run test:affected` in an initialized checkout to run changed desktop specs and the specs mapped to changes in the preload, desktop API, school HTML parsing and ranking fixtures. On Linux the command starts the managed X11 display automatically when it runs tests.
+
+The default compares the working tree to HEAD, including untracked files. Use `-- --staged` to select from the index and `-- --range <base>...<head>` to select from the range endpoint. Add `--list` after `--` to see the selection without building or starting a display. Electron always runs from the working tree, so staged and range runs require the checkout's test inputs to match the selected state. Selection checks changed submodule commits and skips inspection of dirty files inside submodules.
+
+The runner lists changes with incomplete mappings, such as shared fixtures, build configuration and deleted specs. It runs the selected specs when possible and exits with an error when coverage is incomplete. Run `npm test` on Windows or `bash scripts/verify-linux.sh npm test` on Linux for the full desktop suite. Full PR verification uses the commands below.
+
 Use a clean checkout of the full PR head on each supported platform. Disable sparse checkout and clear skip-worktree and assume-unchanged index flags in the checkout and its submodules. Use native Node.js 24 or newer, npm and Git, and initialize the pinned submodules before installing dependencies. Each checkout needs its own node_modules and writable build and test directories.
 
 On Linux use an x64 Linux environment with Bash, the Electron system libraries, Xvfb, xauth, Openbox and xprop. On Ubuntu the display tools come from the xvfb, xauth, openbox and x11-utils packages. Provide them in the runner image or on its PATH before starting. A user-local extraction of these packages also works when its shared libraries are on LD_LIBRARY_PATH and its usr/share is on XDG_DATA_DIRS. In WSL, check that node -p process.platform prints linux and that npm uses that installation. The test command checks the Electron runtime, starts a private X11 display, and waits for Openbox to manage it. Windows needs x64 Node.js and an interactive desktop available to Electron.
@@ -19,4 +25,18 @@ From a clean checkout at the current PR head, supply its full 40-character SHA. 
 npm run verify:ready -- <evidence-directory> <current-PR-head-SHA>
 ```
 
-Readiness checks both platform records and their run-specific suite reports. It requires zero Windows skips and exactly the two Linux skips for Windows DPAPI coverage. It prints the verified records when both passes observe the same completed attempts. Retry if an attempt changed during the check. Run npm run test:verifier for the focused evidence and concurrency regressions.
+Readiness checks both platform records and their run-specific suite reports. It requires zero Windows skips and exactly the two Linux skips for Windows DPAPI coverage. It prints the verified records when both passes observe the same completed attempts. Retry if an attempt changed during the check. Run `npm run test:verifier` for the evidence, concurrency and affected selection regressions.
+
+## Ticket handoff
+
+From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.
+
+```sh
+npm run test:handoff -- <base-ref> tests/course-announcements.spec.ts
+```
+
+The command requires a clean checkout with initialized submodules at their recorded commits. It checks HEAD and checkout cleanliness before and after testing, builds both Electron bundles and runs the selected files. Ordinary tests use up to two workers. Selected mouse-drag tests then run one at a time. On Linux run the command under `bash scripts/verify-linux.sh` for a private managed display. Include the command, reported commit SHA and outcome in the ticket handoff.
+
+Selection compares HEAD with the merge base. Changes under `src/preload/` or `src/shared/`, or to `src/renderer/desktop-api.d.ts`, `src/main/renderer-session.ts` or `src/main/desktop-windows.ts`, add `tests/renderer-boundary.spec.ts`. The shared directory includes DTOs used in the desktop API. Supply exact suite paths and explicitly include every affected suite when shared test fixtures change. The command rejects additional Playwright filters so they cannot exclude the boundary suite.
+
+Add `--list` immediately before the base to print the selection without building, or `--dev` to build and run while developing. Both include staged, unstaged and untracked paths in the selection. Use the default clean run for handoff evidence.

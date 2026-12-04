@@ -15,6 +15,7 @@ import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared
 import type { CalendarRefreshResult } from "../shared/calendar";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
+import { informationSystemLinkOpens, type InformationSystemResult } from "../shared/information-system";
 import type { SyncError, SyncStatus } from "../shared/sync-status";
 import { syncEnabled, tigerSyncSwitches, type TigerSyncPreferences } from "../shared/tigersync";
 import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
@@ -41,9 +42,11 @@ import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
+import { informationSystemLinkUrl, openingInformationSystemLink } from "./school/information-system";
+import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
-import type { ScoreHistoryResult } from "../shared/score-history";
-import { moodleOrigin, SchoolSessionExpired } from "./school/school-http";
+import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
+import { moodleOrigin, SchoolRequestError } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -94,9 +97,13 @@ export function registerDesktopIpc(
   const bulletins = new BulletinClient(backendHttp);
   const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
+  const syncStatus = new SyncStatusSource();
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
+  const informationSystem = new SchoolInformationSystem(school, personalCaches);
+  const scoreHistory = new SchoolScoreHistory(school,
+    personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
   const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
     windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
   });
@@ -114,7 +121,8 @@ export function registerDesktopIpc(
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
   const timetable = new SchoolTimetable(school, timetableCache,
-    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school, teachingTerms);
+    personalCaches.register("timetable/historical-rosters.json", isHistoricalRosters), cacheDirectory, endpoints.school,
+    teachingTerms, syncStatus);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
   const syncClient = new TigerSyncClient(backend, backendHttp);
@@ -136,7 +144,6 @@ export function registerDesktopIpc(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
-  const syncStatus = new SyncStatusSource();
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
   let changingEndpoint = false;
@@ -167,6 +174,8 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    informationSystem.clear();
+    scoreHistory.clear();
     tigerSync.clear();
     syncStatus.reset();
     assignments.clear(school.getSession());
@@ -445,17 +454,43 @@ export function registerDesktopIpc(
     await restoringSchool;
     return school.getSession()?.studentId ?? null;
   });
-  windows.handle(IPC_CHANNELS.getScoreHistory, async (args): Promise<ScoreHistoryResult> => {
+  windows.handle(IPC_CHANNELS.getCachedScoreHistory, (args) => {
+    if (args.length !== 0) throw new Error("Invalid cached score history request");
+    return scoreHistory.readCached();
+  });
+  windows.handle(IPC_CHANNELS.getScoreHistory, (args) => {
     if (args.length !== 0) throw new Error("Invalid score history request");
+    return scoreHistory.read();
+  });
+  windows.handle(IPC_CHANNELS.refreshScoreHistory, (args) => {
+    if (args.length !== 0) throw new Error("Invalid score history refresh request");
+    return scoreHistory.refresh();
+  });
+  windows.handle(IPC_CHANNELS.getCachedInformationSystem, ([language, ...rest]) => {
     const session = school.getSession();
-    if (!session) return { error: "session-expired" };
-    try {
-      const semesters = await school.getScoreHistory(session);
-      if (session !== school.getSession()) return { error: "session-expired" };
-      return semesters === null ? { error: "parse-failed" } : { semesters };
-    } catch (error) {
-      return { error: error instanceof SchoolSessionExpired ? "session-expired" : "failed" };
+    if (rest.length || !session || (language !== "zh" && language !== "en")) {
+      throw new Error("Invalid cached school system request");
     }
+    return informationSystem.readCached(session, language);
+  });
+  windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
+    const [language, forceRefresh = false] = args;
+    const session = school.getSession();
+    if (args.length > 2 || !session || (language !== "zh" && language !== "en") || typeof forceRefresh !== "boolean") {
+      throw new Error("Invalid school system request");
+    }
+    try {
+      return await informationSystem.read(session, language, forceRefresh);
+    } catch (error) {
+      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
+    }
+  });
+  windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
+    const url = args.length === 1 ? informationSystemLinkUrl(args[0]) : undefined;
+    if (!url) throw new Error("Invalid school service URL");
+    const target = new URL(openingInformationSystemLink(url.href));
+    if (!informationSystemLinkOpens(target)) throw new Error("Invalid school service URL");
+    return shell.openExternal(target.href);
   });
   windows.handle(IPC_CHANNELS.getCachedCalendar, (args) => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid cached calendar request");

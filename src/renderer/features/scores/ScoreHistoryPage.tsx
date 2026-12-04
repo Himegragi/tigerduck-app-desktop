@@ -1,55 +1,220 @@
+import { ChartNoAxesColumn, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { scoreSemesterHeading, type ScoreHistoryResult, type ScoreSemester } from "../../../shared/score-history";
-import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { useLocalization } from "../../localization";
+import { createPortal } from "react-dom";
+import { scoreHistoryErrorMessages, scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
+import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
+import { RefreshButton } from "../../components/RefreshButton";
+import { SyncStatusDot } from "../../components/SyncStatusDot";
+import { desktopShortcut, formatMessage, useLocalization } from "../../localization";
+import { useSyncStatus } from "../../sync-status";
+import { GpaTrendCard } from "./GpaTrendCard";
+import { scoreGpaStats } from "./score-gpa";
 import "./score-history.css";
 
-export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
-  if (!studentId) return <LoginRequired messageKey="score_sign_in_required_message" onLogin={onLogin} />;
-  return <ScoreHistory key={studentId} onLogin={onLogin} />;
+const relativeUnits = [
+  ["year", 365 * 86400], ["month", 30 * 86400], ["week", 7 * 86400], ["day", 86400],
+  ["hour", 3600], ["minute", 60], ["second", 1],
+] as const;
+
+function relativeUpdatedAt(lastUpdatedAt: string, locale: string) {
+  const seconds = (Date.parse(lastUpdatedAt) - Date.now()) / 1000;
+  const [unit, size] = relativeUnits.find(([, size]) => Math.abs(seconds) >= size) ?? ["second", 1];
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(Math.trunc(seconds / size), unit);
 }
 
-function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
+const rankingScopes: ScoreRankingScope[] = ["semester", "cumulative"];
+type ScoreHistoryPageProps = SchoolPageProps & { toolbarHost?: HTMLDivElement | null; subtitleHost?: HTMLDivElement | null };
+
+interface ScoreReportState {
+  snapshot?: ScoreHistorySnapshot;
+  collapsedTerms: Set<string>;
+}
+
+function applyScoreSnapshot(previous: ScoreReportState, snapshot?: ScoreHistorySnapshot): ScoreReportState {
+  const semesters = snapshot?.semesters;
+  if (!semesters?.length) return { ...previous, snapshot };
+  // Like the shared Swift view model, only seed the defaults when no terms are collapsed.
+  const collapsed = previous.collapsedTerms.size
+    ? semesters.filter(({ term }) => previous.collapsedTerms.has(term))
+    : semesters.slice(1);
+  return { snapshot, collapsedTerms: new Set(collapsed.map(({ term }) => term)) };
+}
+
+export function ScoreHistoryPage({ studentId, onLogin, toolbarHost, subtitleHost }: ScoreHistoryPageProps) {
+  if (!studentId) return <LoginRequired messageKey="score_sign_in_required_message" onLogin={onLogin} />;
+  return <ScoreHistory key={studentId} onLogin={onLogin} toolbarHost={toolbarHost} subtitleHost={subtitleHost} />;
+}
+
+function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryPageProps, "studentId">) {
   const { messages } = useLocalization();
-  const [history, setHistory] = useState<ScoreHistoryResult>();
+  const syncStatus = useSyncStatus();
+  const [scope, setScope] = useState<ScoreRankingScope>("semester");
+  const [{ snapshot, collapsedTerms }, setReport] = useState<ScoreReportState>(() => ({ collapsedTerms: new Set() }));
+  const [error, setError] = useState<ScoreHistoryError>();
+  const [request, setRequest] = useState<"open" | "refresh" | null>("open");
+  const help = messages.desktop_score_ranking_scope_help;
 
   useEffect(() => {
+    if (!request) return;
     let active = true;
-    void window.tigerDuck.getScoreHistory().then(
-      (result) => { if (active) setHistory(result); },
-      () => { if (active) setHistory({ error: "failed" }); },
-    );
-    return () => { active = false; };
-  }, []);
-
-  if (!history) {
-    return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
-  }
-  if ("error" in history) {
-    if (history.error === "session-expired") {
-      return <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />;
+    async function load() {
+      if (request === "open") {
+        const cached = await window.tigerDuck.getCachedScoreHistory().catch(() => undefined);
+        if (!active) return;
+        setReport(previous => applyScoreSnapshot(previous, cached));
+      }
+      const result = await (request === "refresh"
+        ? window.tigerDuck.refreshScoreHistory()
+        : window.tigerDuck.getScoreHistory()).catch(() => ({ error: "failed" } as const));
+      if (!active) return;
+      if ("error" in result) setError(result.error);
+      else setReport(previous => applyScoreSnapshot(previous, result));
+      setRequest(null);
     }
-    const message = history.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
-    return <p className="score-error" role="alert">{message}</p>;
-  }
-  return history.semesters.length
-    ? <ScoreSemesters semesters={history.semesters} />
-    : <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+    void load();
+    return () => { active = false; };
+  }, [request]);
+
+  return (
+    <>
+      {toolbarHost && createPortal(
+        <div className="sync-toolbar">
+          <div
+            className="score-ranking-scope"
+            role="radiogroup"
+            aria-label={messages.desktop_score_ranking_scope_label}
+            aria-description={help}
+            title={help}
+          >
+            {rankingScopes.map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="score-ranking-scope"
+                  checked={scope === value}
+                  onChange={() => setScope(value)}
+                />
+                <span>{messages[`score_scope_${value}`]}</span>
+              </label>
+            ))}
+          </div>
+          <SyncStatusDot status={syncStatus} services={["scoreSystem"]} lastSyncedAt={snapshot?.lastUpdatedAt} scopeToServices />
+          <RefreshButton
+            refreshing={request !== null}
+            help={desktopShortcut(messages.desktop_score_refresh_help)}
+            onRefresh={() => {
+              setError(undefined);
+              setRequest("refresh");
+            }}
+          />
+        </div>,
+        toolbarHost,
+      )}
+      <ScoreHistoryContent
+        onLogin={onLogin}
+        scope={scope}
+        subtitleHost={subtitleHost}
+        snapshot={snapshot}
+        error={error}
+        refreshing={request !== null}
+        collapsedTerms={collapsedTerms}
+        onToggleTerm={(term) => setReport(previous => {
+          const next = new Set(previous.collapsedTerms);
+          if (!next.delete(term)) next.add(term);
+          return { ...previous, collapsedTerms: next };
+        })}
+      />
+    </>
+  );
 }
 
-function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
+interface TermExpansionProps {
+  collapsedTerms: ReadonlySet<string>;
+  onToggleTerm: (term: string) => void;
+}
+
+function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, refreshing, collapsedTerms, onToggleTerm }:
+  Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & {
+    scope: ScoreRankingScope;
+    snapshot?: ScoreHistorySnapshot;
+    error?: ScoreHistoryError;
+    refreshing: boolean;
+  } & TermExpansionProps
+) {
+  const { locale, messages } = useLocalization();
+
+  const hasContent = snapshot && (snapshot.semesters.length > 0 || Boolean(snapshot.rankings?.length));
+  return <>
+    {snapshot && subtitleHost && createPortal(
+      <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
+        relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
+    {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
+      <p className="school-service-error" role="alert">
+        <TriangleAlert size={16} aria-hidden="true" />
+        {messages[scoreHistoryErrorMessages[error]]}
+      </p>
+    )}
+    {hasContent ? <ScoreSemesters data={snapshot} scope={scope} collapsedTerms={collapsedTerms} onToggleTerm={onToggleTerm} /> : refreshing ? (
+      <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>
+    ) : <ScoreEmptyState />}
+  </>;
+}
+
+function ScoreEmptyState() {
+  const { messages } = useLocalization();
+  return (
+    <div className="empty-state">
+      <ChartNoAxesColumn size={30} aria-hidden="true" />
+      <h2>{messages.desktop_score_empty_title}</h2>
+      <p>{desktopShortcut(messages.desktop_score_empty_hint)}</p>
+    </div>
+  );
+}
+
+function ScoreSemesters({ data, scope, collapsedTerms, onToggleTerm }:
+  { data: ScoreHistoryData; scope: ScoreRankingScope } & TermExpansionProps
+) {
   const { locale, messages } = useLocalization();
   const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
+  const { semesters } = data;
+  const statsByTerm = scoreGpaStats(data, scope);
   return (
     <div className="score-history">
+      {statsByTerm.size > 0 && <GpaTrendCard statsByTerm={statsByTerm} scope={scope} />}
       {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
+        const tableId = `${headingId}-courses`;
         const { term, courses } = semester;
+        const { gpa = null, classRank = null, isProvisional } = statsByTerm.get(term) ?? {};
         const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
+        const expanded = !collapsedTerms.has(term);
+        const Chevron = expanded ? ChevronUp : ChevronDown;
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
-            <h2 id={headingId}>{heading}</h2>
-            <table aria-labelledby={headingId}>
+            <header className="score-semester-header">
+              <h2 id={headingId}>{heading}</h2>
+              {(gpa !== null || classRank !== null) && (
+                <div className="score-semester-stats">
+                  {gpa !== null && (
+                    <span>{messages.desktop_score_gpa_label} {gpa.toFixed(2)}
+                      {isProvisional && ` · ${messages.score_gpa_provisional}`}
+                    </span>
+                  )}
+                  {classRank !== null && <span>#{classRank}</span>}
+                </div>
+              )}
+              <button
+                type="button"
+                className="score-semester-toggle"
+                aria-labelledby={headingId}
+                aria-expanded={expanded}
+                aria-controls={tableId}
+                onClick={() => onToggleTerm(term)}
+              >
+                <Chevron size={16} aria-hidden="true" />
+              </button>
+            </header>
+            <table id={tableId} aria-labelledby={headingId} hidden={!expanded}>
               <thead>
                 <tr>
                   <th scope="col">{messages.desktop_score_course_column}</th>
@@ -66,7 +231,7 @@ function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
                         <div className="score-course-details">
                           {code && <code>{code}</code>}
                           {code && remark && " "}
-                          {remark}
+                          {remark && <span className="score-course-remark">{remark}</span>}
                         </div>
                       )}
                     </td>

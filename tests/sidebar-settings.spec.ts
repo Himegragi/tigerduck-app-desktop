@@ -39,28 +39,22 @@ test("the Sidebar tab lists the pinned features in sidebar order and the rest as
     "Choose which features appear in the sidebar and what order they show in. Settings is always available at the bottom of the sidebar.",
   )).toBeVisible();
   const pinned = pinnedList(settings).getByRole("listitem");
-  await expect(pinned).toHaveText(["Home", "Class table", "Calendar", "Announcements"]);
-  await expect(availableList(settings).getByRole("listitem")).toHaveText(["Scores"]);
+  await expect(pinned).toHaveText(["Home", "Class table", "Calendar", "Scores", "Announcements"]);
+  await expect(availableList(settings).getByRole("listitem")).toHaveText(["Information System"]);
 
   await expect(pinned.first().getByRole("button", { name: "Move up" })).toBeDisabled();
   await expect(pinned.first().getByRole("button", { name: "Move down" })).toBeEnabled();
   await expect(pinned.last().getByRole("button", { name: "Move down" })).toBeDisabled();
   await expect(pinned.last().getByRole("button", { name: "Remove from sidebar" })).toBeEnabled();
 
-  await availableList(settings).getByRole("button", { name: "Pin to sidebar" }).click();
-  await expect(mainSidebar(page).getByRole("button", { name: "Scores", exact: true })).toBeVisible();
-  await expect(pinned).toHaveText(["Home", "Class table", "Calendar", "Announcements", "Scores"]);
-  await expect(settings.getByText("Every feature is already pinned.")).toBeVisible();
-  await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getDeviceSettings()).sidebarFeatures))
-    .toContain("gpa");
-
   await pinned.filter({ hasText: "Announcements" }).getByRole("button", { name: "Remove from sidebar" }).click();
-  await expect(availableList(settings).getByRole("listitem")).toHaveText(["Announcements"]);
-  await expect(availableList(settings).getByRole("button", { name: "Pin to sidebar" })).toBeEnabled();
+  await expect(availableList(settings).getByRole("listitem")).toHaveText(["Announcements", "Information System"]);
+  await expect(availableList(settings).getByRole("listitem").filter({ hasText: "Announcements" })
+    .getByRole("button", { name: "Pin to sidebar" })).toBeEnabled();
 });
 
-test("pinning, moving and removing in Settings update the main sidebar at once and survive a relaunch", async ({
-  systemLanguages,
+test("sidebar customizations survive relaunch and Scores can still be opened from More or pinned from Settings", async ({
+  desktopOptions,
 }, testInfo) => {
   const edited = ["Calendar", "Home", "Class table"];
   await withDesktop(async (desktop) => {
@@ -72,15 +66,22 @@ test("pinning, moving and removing in Settings update the main sidebar at once a
     // Pinning a previously removed feature adds it at the end.
     await pinned.filter({ hasText: "Class table" }).getByRole("button", { name: "Remove from sidebar" }).click();
     await expect(mainSidebar(page).getByRole("button")).toHaveText([
-      "Home", "Calendar", "Announcements", "More", "Settings",
+      "Home", "Calendar", "Scores", "Announcements", "More", "Settings",
     ]);
     await availableList(settings).getByRole("listitem").filter({ hasText: "Class table" })
       .getByRole("button", { name: "Pin to sidebar" }).click();
-    await expect(pinned).toHaveText(["Home", "Calendar", "Announcements", "Class table"]);
-    await expect(availableList(settings).getByRole("listitem")).toHaveText(["Scores"]);
+    await expect(pinned).toHaveText(["Home", "Calendar", "Scores", "Announcements", "Class table"]);
+    await expect(availableList(settings).getByRole("listitem")).toHaveText(["Information System"]);
     await expect(mainSidebar(page).getByRole("button")).toHaveText([
-      "Home", "Calendar", "Announcements", "Class table", "More", "Settings",
+      "Home", "Calendar", "Scores", "Announcements", "Class table", "More", "Settings",
     ]);
+
+    await availableList(settings).getByRole("listitem").filter({ hasText: "Information System" })
+      .getByRole("button", { name: "Pin to sidebar" }).click();
+    await expect(settings.getByText("Every feature is already pinned.")).toBeVisible();
+    for (const feature of ["Scores", "Information System"]) {
+      await pinned.filter({ hasText: feature }).getByRole("button", { name: "Remove from sidebar" }).click();
+    }
 
     await pinned.filter({ hasText: "Calendar" }).getByRole("button", { name: "Move up" }).click();
     await expect(pinned).toHaveText(["Calendar", "Home", "Announcements", "Class table"]);
@@ -91,17 +92,29 @@ test("pinning, moving and removing in Settings update the main sidebar at once a
     await expect(pinned).toHaveText(["Calendar", "Home", "Class table", "Announcements"]);
     await pinned.filter({ hasText: "Announcements" }).getByRole("button", { name: "Remove from sidebar" }).click();
     await expect(pinned).toHaveText(edited);
-    await expect(availableList(settings).getByRole("listitem")).toHaveText(["Scores", "Announcements"]);
+    await expect(availableList(settings).getByRole("listitem")).toHaveText(["Scores", "Announcements", "Information System"]);
     await expect(mainSidebar(page).getByRole("button")).toHaveText([...edited, "More", "Settings"]);
-  }, testInfo, { systemLanguages });
+  }, testInfo, desktopOptions);
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page);
-    await expect(mainSidebar(page).getByRole("button")).toHaveText([...edited, "More", "Settings"]);
+    const sidebar = mainSidebar(page);
+    await expect(sidebar.getByRole("button")).toHaveText([...edited, "More", "Settings"]);
+
+    await desktop.evaluate(({ shell }) => { shell.openExternal = async () => {}; });
+    const main = page.getByRole("main");
+    // Skipping sign-in opens the unpinned Announcements inside More.
+    await main.getByRole("button", { name: "Back", exact: true }).click();
+    await main.getByRole("region", { name: "Academic" }).getByRole("button", { name: "Scores", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Academic Record");
+
     const settings = await openSidebarSettings(desktop, page);
     await expect(pinnedList(settings).getByRole("listitem")).toHaveText(edited);
-  }, testInfo, { systemLanguages });
+    await availableList(settings).getByRole("listitem").filter({ hasText: "Scores" })
+      .getByRole("button", { name: "Pin to sidebar" }).click();
+    await expect(sidebar.getByRole("button")).toHaveText([...edited, "Scores", "More", "Settings"]);
+  }, testInfo, desktopOptions);
 });
 
 test("removing the page the main window shows selects the first pinned feature, or More once nothing is pinned", async ({
@@ -122,9 +135,10 @@ test("removing the page the main window shows selects the first pinned feature, 
 
   // Removing a page the main window is not showing leaves it where it is.
   await pinned.filter({ hasText: "Class table" }).getByRole("button", { name: "Remove from sidebar" }).click();
-  await expect(sidebar.getByRole("button")).toHaveText(["Home", "Announcements", "More", "Settings"]);
+  await expect(sidebar.getByRole("button")).toHaveText(["Home", "Scores", "Announcements", "More", "Settings"]);
   await expect(title).toHaveText("Home");
 
+  await pinned.filter({ hasText: "Scores" }).getByRole("button", { name: "Remove from sidebar" }).click();
   await pinned.filter({ hasText: "Home" }).getByRole("button", { name: "Remove from sidebar" }).click();
   await expect(title).toHaveText("Announcements");
   await pinned.filter({ hasText: "Announcements" }).getByRole("button", { name: "Remove from sidebar" }).click();
@@ -164,7 +178,7 @@ test.describe("at launch", () => {
       await pinnedList(settings).getByRole("listitem").filter({ hasText: "Class table" })
         .getByRole("button", { name: "Move up" }).click();
       await expect(mainSidebar(page).getByRole("button")).toHaveText([
-        "Class table", "Home", "Calendar", "Announcements", "More", "Settings",
+        "Class table", "Home", "Calendar", "Scores", "Announcements", "More", "Settings",
       ]);
     }, testInfo, options);
 
@@ -197,7 +211,7 @@ test.describe("at launch", () => {
       await expect(await signInToSchool(page)).toHaveCount(0);
       const settings = await openSidebarSettings(desktop, page);
       const pinned = pinnedList(settings).getByRole("listitem");
-      for (const feature of ["Home", "Class table", "Calendar", "Announcements"]) {
+      for (const feature of ["Home", "Class table", "Calendar", "Scores", "Announcements"]) {
         await pinned.filter({ hasText: feature }).getByRole("button", { name: "Remove from sidebar" }).click();
       }
       await expect(mainSidebar(page).getByRole("button")).toHaveText(["More", "Settings"]);
@@ -207,7 +221,7 @@ test.describe("at launch", () => {
       const page = await desktop.firstWindow();
       await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
       await expect(mainSidebar(page).getByRole("button")).toHaveText([
-        "Home", "Class table", "Calendar", "Announcements", "More", "Settings",
+        "Home", "Class table", "Calendar", "Scores", "Announcements", "More", "Settings",
       ]);
       await expect(shownPage(page)).toHaveText("Home");
 
@@ -220,7 +234,7 @@ test.describe("at launch", () => {
       await pinnedList(settings).getByRole("listitem").filter({ hasText: "Home" })
         .getByRole("button", { name: "Move down" }).click();
       await expect(mainSidebar(page).getByRole("button")).toHaveText([
-        "Class table", "Home", "Calendar", "Announcements", "More", "Settings",
+        "Class table", "Home", "Calendar", "Scores", "Announcements", "More", "Settings",
       ]);
     }, testInfo, options);
   });

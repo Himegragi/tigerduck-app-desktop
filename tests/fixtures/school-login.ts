@@ -26,6 +26,9 @@ export const fakePassword = " fake+密&=% ";
 const sso = "https://ssoam2.ntust.edu.tw";
 const courseSelection = "https://courseselection.ntust.edu.tw";
 const moodle = "https://moodle2.ntust.edu.tw";
+const portal = "https://i.ntust.edu.tw";
+const portalReturnUrl = "/connect/authorize/callback?client_id=portal&response_mode=form_post";
+const portalLoginPath = `/account/login?${new URLSearchParams({ ReturnUrl: portalReturnUrl })}`;
 const loginForm = `<form id="loginForm" action="/account/login">
   <input name="__RequestVerificationToken" value="token&amp;cookie">
   <input name="Username"><input name="Password" type="password">
@@ -41,11 +44,15 @@ interface FakeSchoolOptions {
   mobileToken?: string;
   credentialAction?: string;
   credentialRedirect?: { status: 307 | 308; location: string };
+  portalPage?: string;
+  englishPortalPage?: string;
 }
 
 export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListener {
+  const hasPortal = options.portalPage !== undefined || options.englishPortalPage !== undefined;
   return async (request, response) => {
     const url = new URL(request.url ?? "/", sso);
+    const origin = request.headers["x-tigerduck-test-school-origin"];
     const cookie = request.headers.cookie ?? "";
     const redirect = (location: string) => response.writeHead(302, { location }).end();
     const html = (body: string) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
@@ -55,7 +62,8 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
         case "/":
           if (!request.headers["user-agent"]?.includes("Mobile") ||
               !request.headers["user-agent"].includes("Safari")) break;
-          if (cookie.includes("sso-session=yes")) return redirect("/Home/Index");
+          if (cookie.includes("sso-session=yes") ||
+              (origin === sso && cookie.includes("sso-session=portal"))) return redirect("/Home/Index");
           return redirect(`${sso}/account/login?service=courses`);
         case "/admin/tool/mobile/launch.php":
           if (url.searchParams.get("service") !== "moodle_mobile_app" ||
@@ -65,9 +73,32 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
           response.setHeader("Set-Cookie", "moodle-launch=yes; Path=/; Secure; HttpOnly");
           return redirect(`${sso}/account/login?service=moodle`);
         case "/account/login":
+          if (url.searchParams.get("ReturnUrl") === portalReturnUrl) {
+            if (origin !== sso || !hasPortal) break;
+            response.setHeader("Set-Cookie", "portal-antiforgery=yes; Path=/account; Secure; HttpOnly");
+            return html(`<form id="loginForm" action="/account/login">
+              <input name="__RequestVerificationToken" value="portal&amp;token">
+              <input name="ReturnUrl" value="${portalReturnUrl.replaceAll("&", "&amp;")}">
+              <input name="Username"><input name="Password" type="password">
+            </form>`);
+          }
           response.setHeader("Set-Cookie", "antiforgery=yes; Path=/account; Secure; HttpOnly");
           return html(loginForm.replace('action="/account/login"',
             `action="${options.credentialAction ?? `/account/login${url.search}`}"`));
+        case "/student":
+        case "/EN/student": {
+          const page = url.pathname === "/EN/student" ? options.englishPortalPage : options.portalPage;
+          if (origin !== portal || page === undefined) break;
+          if (cookie === "portal-session=yes") return html(page);
+          return redirect(`${sso}${portalLoginPath}`);
+        }
+        case "/connect/authorize/callback":
+          if (origin !== sso || !hasPortal || !cookie.includes("sso-session=portal") ||
+              `${url.pathname}${url.search}` !== portalReturnUrl) break;
+          return html(`<form method="post" action="${portal}/portal-callback">
+            <input name="code" value="portal-code"><input name="state" value="portal-state">
+            <input name="iss" value="${sso}">
+          </form>`);
         case "/course-authorize":
           return html(`<form method="post" action="${courseSelection}/course-callback">
             <input name="code" value="course-code"><input name="state" value="course-state">
@@ -89,6 +120,24 @@ export function fakeSchoolLogin(options: FakeSchoolOptions = {}): RequestListene
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      if (url.pathname === "/account/login" && fields.get("ReturnUrl") === portalReturnUrl) {
+        if (origin !== sso || !hasPortal ||
+            !cookie.includes("portal-antiforgery=yes") ||
+            fields.get("__RequestVerificationToken") !== "portal&token" ||
+            !(options.studentIds ?? [fakeStudentId]).includes(fields.get("Username") ?? "") ||
+            fields.get("Password") !== fakePassword || fields.get("captcha") !== "" ||
+            request.headers.origin !== sso || request.headers.referer !== `${sso}${portalLoginPath}`) {
+          return response.writeHead(400).end();
+        }
+        response.setHeader("Set-Cookie", "sso-session=portal; Path=/; Secure; HttpOnly");
+        return redirect(portalReturnUrl);
+      }
+      if (url.pathname === "/portal-callback" && origin === portal && hasPortal && !cookie &&
+          fields.get("code") === "portal-code" && fields.get("state") === "portal-state" &&
+          fields.get("iss") === sso && !fields.has("Username") && !fields.has("Password")) {
+        response.setHeader("Set-Cookie", "portal-session=yes; Path=/; Secure; HttpOnly");
+        return redirect(options.portalPage === undefined ? "/EN/student" : "/student");
+      }
       if (url.pathname === "/account/login" &&
           cookie === "antiforgery=yes" &&
           fields.get("__RequestVerificationToken") === "token&cookie" &&

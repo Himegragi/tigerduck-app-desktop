@@ -1,4 +1,4 @@
-import { CalendarDays, ChartNoAxesColumn, House, Megaphone, Table2, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartNoAxesColumn, House, Landmark, Megaphone, Table2, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { TranslationKey } from "../shared/localization.mjs";
 import type { SyncService } from "../shared/sync-status";
@@ -6,6 +6,7 @@ import type { SchoolPageProps } from "./components/LoginRequired";
 import { AnnouncementsPage } from "./features/announcements/AnnouncementsPage";
 import { CalendarPage } from "./features/calendar/CalendarPage";
 import { HomePage } from "./features/home/HomePage";
+import { InformationSystemPage } from "./features/information-system/InformationSystemPage";
 import { ScoreHistoryPage } from "./features/scores/ScoreHistoryPage";
 import { TimetablePage } from "./features/timetable/TimetablePage";
 
@@ -41,7 +42,7 @@ export const features = [
   { id: "home", label: "feature_home", Icon: House, category: "page", Page: HomePage, syncServices: ["moodle", "tigerSync"] },
   {
     id: "classTable", label: "feature_class_table", Icon: Table2, category: "page", Page: TimetablePage,
-    syncServices: ["courseSelection", "moodle", "tigerSync"],
+    syncServices: ["courseSelection", "scoreSystem", "moodle", "tigerSync"],
   },
   {
     id: "calendar", label: "feature_calendar", Icon: CalendarDays, category: "page", Page: CalendarPage,
@@ -54,6 +55,10 @@ export const features = [
   {
     id: "announcements", label: "feature_announcements", Icon: Megaphone, category: "life", Page: AnnouncementsPage,
     syncServices: null,
+  },
+  {
+    id: "informationSystem", label: "feature_information_system", Icon: Landmark, category: "academic",
+    Page: InformationSystemPage, syncServices: null,
   },
 ] as const satisfies readonly FeatureDefinition[];
 

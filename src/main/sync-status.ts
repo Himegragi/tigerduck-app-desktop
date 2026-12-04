@@ -5,10 +5,9 @@ import { syncServices, type ServiceSyncStatus, type SyncError, type SyncService 
  * never), a failure, or nothing when the sync did not run to an outcome, for example because it was
  * cancelled.
  */
-export type SyncOutcome =
-  | { ok: true; lastSyncedAt?: string | null }
-  | { error: SyncError; detail?: string; lastSyncedAt?: string | null }
-  | null;
+export type SyncOutcome = (
+  { ok: true } | { error: SyncError; detail?: string }
+) & { lastSyncedAt?: string | null } | null;
 
 interface DeviceRegistration {
   registered: boolean;

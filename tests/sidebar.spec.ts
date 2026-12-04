@@ -3,14 +3,14 @@ import { skipStartupLogin } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("the default sidebar pins Home, Class table, Calendar and Announcements, then More, with Settings at the bottom", async ({
+test("the default sidebar pins Scores between Calendar and Announcements, with Settings at the bottom", async ({
   page,
 }) => {
   await skipStartupLogin(page);
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
 
   await expect(sidebar.getByRole("button")).toHaveText([
-    "Home", "Class table", "Calendar", "Announcements", "More", "Settings",
+    "Home", "Class table", "Calendar", "Scores", "Announcements", "More", "Settings",
   ]);
   const settings = await sidebar.getByRole("button", { name: "Settings", exact: true }).boundingBox();
   const more = await sidebar.getByRole("button", { name: "More", exact: true }).boundingBox();
@@ -34,7 +34,7 @@ test("More lists only the desktop features, grouped under the Mac categories, an
   await expect(content.getByRole("heading", { level: 2 })).toHaveText(["Pages", "Academic", "Life"]);
   await expect(content.getByRole("region", { name: "Pages" }).getByRole("button"))
     .toHaveText(["Home", "Class table", "Calendar"]);
-  await expect(content.getByRole("region", { name: "Academic" }).getByRole("button")).toHaveText(["Scores"]);
+  await expect(content.getByRole("region", { name: "Academic" }).getByRole("button")).toHaveText(["Scores", "Information System"]);
   await expect(content.getByRole("region", { name: "Life" }).getByRole("button")).toHaveText(["Announcements"]);
 
   await content.getByRole("region", { name: "Life" }).getByRole("button", { name: "Announcements" }).click();
@@ -75,7 +75,7 @@ test.describe("Traditional Chinese", () => {
   test("側邊欄與「更多」頁使用 Apple 版的繁體中文名稱", async ({ page }) => {
     await skipStartupLogin(page);
     const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
-    await expect(sidebar.getByRole("button")).toHaveText(["首頁", "課表", "行事曆", "公告", "更多", "設定"]);
+    await expect(sidebar.getByRole("button")).toHaveText(["首頁", "課表", "行事曆", "歷年成績", "公告", "更多", "設定"]);
 
     await sidebar.getByRole("button", { name: "更多", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("更多");

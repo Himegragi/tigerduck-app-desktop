@@ -1,20 +1,52 @@
-.score-error,
+.score-ranking-scope {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  font-size: .875rem;
+}
+
+.score-ranking-scope label {
+  position: relative;
+  cursor: pointer;
+}
+
+.score-ranking-scope input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.score-ranking-scope span {
+  display: block;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+}
+
+.score-ranking-scope input:checked + span {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.score-ranking-scope input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.score-subtitle {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .score-history {
   --score-page-inset: clamp(16px, 3vw, 28px);
-}
-
-.score-error {
-  align-self: center;
-  width: calc(100% - 2 * var(--score-page-inset));
-  max-width: 904px;
-  margin: 8px 0 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: color-mix(in srgb, #ff383c 12%, transparent);
-  color: light-dark(#9b261c, #ffb4aa);
-}
-
-.score-history {
   display: grid;
   gap: 18px;
   width: 100%;
@@ -25,19 +57,192 @@
 
 .score-semester {
   min-width: 0;
-  padding: 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
 
+.score-gpa-trend {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.score-gpa-trend h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.score-gpa-scroll {
+  overflow-x: auto;
+}
+
+.score-gpa-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  height: 160px;
+  padding: 10px 20px 24px 0;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  touch-action: pan-y;
+}
+
+.score-gpa-axis,
+.score-gpa-plot {
+  position: relative;
+  min-width: 2.5em;
+}
+
+.score-gpa-axis span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.score-gpa-plot svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.score-gpa-grid-line {
+  stroke: var(--border);
+}
+
+.score-gpa-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.score-gpa-selection-line {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+  opacity: .35;
+}
+
+.score-gpa-column {
+  position: absolute;
+  height: 100%;
+  pointer-events: none;
+}
+
+.score-gpa-term-label {
+  position: absolute;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.score-gpa-point {
+  position: absolute;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.score-gpa-point[data-picked] {
+  width: 14px;
+  height: 14px;
+}
+
+.score-gpa-point-provisional {
+  border: 2px solid var(--accent);
+  background: var(--surface);
+}
+
+.score-gpa-point[data-current] {
+  display: grid;
+  place-items: center;
+}
+
+.score-gpa-point[data-current]::after {
+  width: min(8.75px, 80%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--text);
+  content: "";
+}
+
+.score-gpa-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.score-gpa-summary dt {
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.score-gpa-summary dd {
+  margin: 2px 0 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-semester-header {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 14px;
+  padding-inline-end: 42px;
+  border-radius: inherit;
+}
+
+.score-semester-toggle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.score-semester-toggle:hover {
+  color: inherit;
+}
+
+.score-semester-toggle:focus-visible {
+  outline-offset: -3px;
+}
+
 .score-semester h2 {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 1.05rem;
   font-weight: 650;
 }
 
+.score-semester-stats {
+  display: flex;
+  gap: 12px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .score-semester table {
-  width: 100%;
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
   border-collapse: collapse;
 }
 
@@ -58,9 +263,23 @@
 }
 
 .score-course-details {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  contain: inline-size;
   margin-top: 2px;
   color: var(--muted);
   font-size: .875rem;
+}
+
+.score-course-details code {
+  flex: none;
+}
+
+.score-course-remark {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .score-semester tbody tr {

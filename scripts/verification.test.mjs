@@ -149,6 +149,9 @@ function checkoutFixture(t) {
   const root = fixture(t);
   const cwd = path.join(root, "checkout");
   const evidence = path.join(root, "evidence");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  env.GIT_CONFIG_GLOBAL = path.join(root, "empty-gitconfig");
   mkdirSync(path.join(cwd, "scripts"), { recursive: true });
   for (const file of ["verify-local.mjs", "verification.mjs"]) {
     copyFileSync(new URL(file, import.meta.url), path.join(cwd, "scripts", file));
@@ -158,16 +161,16 @@ function checkoutFixture(t) {
   mkdirSync(path.join(cwd, "tests"));
   const spec = path.join(cwd, "tests", "tracked.spec.ts");
   writeFileSync(spec, "// tracked test fixture");
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   git("init", "--quiet");
   git("add", ".");
   git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
     "commit", "--quiet", "-m", "fixture");
-  return { root, cwd, git, evidence, spec };
+  return { root, cwd, git, env, evidence, spec };
 }
 
 test("ready through a directory alias must report missing evidence", t => {
-  const { root, cwd, evidence, git } = checkoutFixture(t);
+  const { root, cwd, env, evidence, git } = checkoutFixture(t);
   const alias = path.join(root, "alias");
   symlinkSync(cwd, alias, process.platform === "win32" ? "junction" : "dir");
   try {
@@ -176,7 +179,7 @@ test("ready through a directory alias must report missing evidence", t => {
       [path.join(alias, "scripts", "verify-local.mjs"), "ready", evidence, head],
       [process.env.npm_execpath, "run", "verify:ready", "--", evidence, head],
     ]) {
-      const result = spawnSync(process.execPath, args, { cwd: alias, encoding: "utf8" });
+      const result = spawnSync(process.execPath, args, { cwd: alias, env, encoding: "utf8" });
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /ENOENT.*win32\.json/);
     }
@@ -187,7 +190,7 @@ test("ready through a directory alias must report missing evidence", t => {
 
 for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
   test("verify:local rejects a missing tracked test hidden by " + hazard, t => {
-    const { cwd, evidence, git, spec } = checkoutFixture(t);
+    const { cwd, env, evidence, git, spec } = checkoutFixture(t);
     if (hazard === "sparse checkout") {
       git("sparse-checkout", "set", "--no-cone", "/scripts/", "/package.json");
     } else {
@@ -197,7 +200,7 @@ for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
     assert.equal(existsSync(spec), false);
     assert.equal(git("status", "--porcelain"), "");
     const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:local", "--", evidence],
-      { cwd, encoding: "utf8" });
+      { cwd, env, encoding: "utf8" });
     assert.equal(result.status, 1, result.stderr);
     const record = JSON.parse(readFileSync(path.join(evidence, process.platform + ".json")));
     assert.equal(record.status, "failed");
@@ -205,3 +208,82 @@ for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
     assert.deepEqual(record.stages, {});
   });
 }
+
+function handoffFixture(t) {
+  const checkout = checkoutFixture(t);
+  const { cwd, root, git } = checkout;
+  const runner = path.join(root, "npm-fixture.cjs");
+  const entry = path.join(cwd, "scripts", "test-handoff.mjs");
+  copyFileSync(new URL("test-handoff.mjs", import.meta.url), entry);
+  writeFileSync(runner, `
+    console.log("Test command started.");
+    if (process.env.HANDOFF_MUTATION === "dirty") require("node:fs").writeFileSync("dirty.txt", "");
+    if (process.env.HANDOFF_MUTATION === "head") {
+      require("node:child_process").execFileSync("git", ["update-ref", "HEAD", process.env.OTHER_HEAD]);
+    }
+  `);
+  git("add", "scripts/test-handoff.mjs");
+  git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
+    "commit", "--quiet", "-m", "add handoff");
+  const run = (options = [], env = {}) => spawnSync(process.execPath,
+    [entry, ...options, "HEAD", "tests/tracked.spec.ts"],
+    { cwd, encoding: "utf8", env: { ...process.env, npm_execpath: runner, ...env } });
+  return { ...checkout, run };
+}
+
+test("handoff evidence requires a clean checkout and reports its tested commit", t => {
+  const { cwd, git, run, spec } = handoffFixture(t);
+  const clean = run();
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, new RegExp("Handoff passed for commit " + git("rev-parse", "HEAD")));
+
+  for (const file of [spec, path.join(cwd, "untracked.txt")]) {
+    writeFileSync(file, "changed");
+    const dirty = run();
+    assert.equal(dirty.status, 1, dirty.stderr);
+    assert.match(dirty.stderr, /requires a clean checkout/);
+    assert.doesNotMatch(dirty.stdout, /Test command started|Handoff passed/);
+    assert.equal(run(["--list"]).stdout.trim(), "tests/tracked.spec.ts");
+    const dev = run(["--dev"]);
+    assert.equal(dev.status, 0, dev.stderr);
+    assert.match(dev.stdout, /Development run.*\nTest command started/);
+    assert.doesNotMatch(dev.stdout, /Handoff passed/);
+  }
+  assert.match(run([], { npm_execpath: "" }).stderr, /Start handoff tests using npm run test:handoff/);
+});
+
+test("handoff evidence fails when the test command dirties the checkout or changes HEAD", t => {
+  const { cwd, git, run } = handoffFixture(t);
+  const dirty = run([], { HANDOFF_MUTATION: "dirty" });
+  assert.equal(dirty.status, 1, dirty.stderr);
+  assert.match(dirty.stderr, /Checkout changed during handoff testing.*clean checkout/);
+  assert.doesNotMatch(dirty.stdout, /Handoff passed/);
+  unlinkSync(path.join(cwd, "dirty.txt"));
+
+  const otherHead = git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid",
+    "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "different HEAD with identical files");
+  const changed = run([], { HANDOFF_MUTATION: "head", OTHER_HEAD: otherHead });
+  assert.equal(changed.status, 1, changed.stderr);
+  assert.match(changed.stderr, /Checkout changed during handoff testing.*HEAD no longer matches/);
+  assert.doesNotMatch(changed.stdout, /Handoff passed/);
+});
+
+test("either main-process renderer boundary file adds the boundary suite", t => {
+  const { cwd, git, run } = handoffFixture(t);
+  mkdirSync(path.join(cwd, "src", "main"), { recursive: true });
+  writeFileSync(path.join(cwd, "tests", "renderer-boundary.spec.ts"), "// boundary test fixture");
+  for (const name of ["renderer-session.ts", "desktop-windows.ts"]) {
+    const relative = "src/main/" + name;
+    const file = path.join(cwd, relative);
+    writeFileSync(file, "// untracked change");
+    for (const stage of [false, true]) {
+      if (stage) git("add", relative);
+      const result = run(["--list"]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ["tests/renderer-boundary.spec.ts", "tests/tracked.spec.ts"]);
+    }
+    git("reset", "--", relative);
+    unlinkSync(file);
+  }
+  assert.equal(run(["--list"]).stdout.trim(), "tests/tracked.spec.ts");
+});

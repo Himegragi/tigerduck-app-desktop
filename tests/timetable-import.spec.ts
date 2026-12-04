@@ -149,6 +149,8 @@ test("confirmed classmate timetable uses school details and survives restart", a
   });
   await share.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
+  // The reopened app can only show the classmate's courses from storage: this school refuses their lookups.
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [ownId] });
   await desktop.close();
   await withDesktop(async app => {
     const reopened = await app.firstWindow();

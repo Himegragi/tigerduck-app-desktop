@@ -101,8 +101,9 @@ export function fakeTimetable(
         ]));
       }
       const extra = extraCourses.find((course) => course.courseNo === body.CourseNo);
+      const isOtherCourse = body.Semester !== term || (body.CourseNo !== courseNo && !extra);
       if (options.importedCourse && typeof body.Semester === "string" && typeof body.CourseNo === "string" &&
-          (body.Semester !== term || (body.CourseNo !== courseNo && !extra))) {
+          isOtherCourse) {
         if (request.headers.cookie || request.headers.authorization) return response.writeHead(400).end();
         const row = options.importedCourse(body.Semester, body.CourseNo);
         return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify([
@@ -110,7 +111,7 @@ export function fakeTimetable(
         ]));
       }
       if (request.headers["content-type"] !== "application/json" ||
-          body.Semester !== term || (body.CourseNo !== courseNo && !extra) || body.Language !== (options.language ?? "en") ||
+          isOtherCourse || body.Language !== (options.language ?? "en") ||
           body.OnleyNTUST !== 0) {
         return response.writeHead(400).end();
       }

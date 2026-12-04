@@ -2,8 +2,9 @@ import { accountCacheKey } from "../account-cache-key";
 import type { CachedTimetable, TimetableRefresh } from "../../shared/timetable";
 import type { TeachingTerms } from "../calendar/teaching-terms";
 import type { LocalCache } from "../local-cache";
-import { SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
+import { schoolRequestFailure, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 import type { SchoolLogin } from "../school/school-login";
+import type { SyncStatusSource } from "../sync-status";
 import { CourseQuery, readEnrollment } from "./course-selection";
 import { transcriptRoster } from "./transcript-roster";
 import { SelectionTerm } from "./selection-term";
@@ -34,6 +35,7 @@ export class SchoolTimetable {
     cacheDirectory: string,
     schoolOrigin: string | undefined,
     teachingTerms: TeachingTerms,
+    private readonly status: SyncStatusSource,
   ) {
     this.query = new CourseQuery(schoolOrigin);
     this.selectionTerm = new SelectionTerm(cacheDirectory, this.query, teachingTerms);
@@ -63,7 +65,7 @@ export class SchoolTimetable {
     const session = this.school.getSession();
     if (!session) return { status: "unavailable" };
     try {
-      const codes = transcriptRoster(await this.school.transcript(session), semester);
+      const codes = await this.readHistoricalRoster(session, semester);
       const courses = await Promise.all(codes.map((code) => this.query.lookup(semester, code, language)));
       if (session !== this.school.getSession()) return { status: "unavailable" };
       const snapshot = { lastUpdatedAt: new Date().toISOString(),
@@ -85,6 +87,21 @@ export class SchoolTimetable {
     } catch (error) {
       return { status: error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
     }
+  }
+
+  private async readHistoricalRoster(session: SchoolSession, semester: string) {
+    const result = await this.status.track("scoreSystem", async () => {
+      try {
+        return { codes: transcriptRoster(await this.school.transcript(session), semester) };
+      } catch (error) {
+        return { error };
+      }
+    }, (outcome) => {
+      if (session !== this.school.getSession()) return null;
+      return "error" in outcome ? { error: schoolRequestFailure(outcome.error) } : { ok: true };
+    });
+    if ("error" in result) throw result.error;
+    return result.codes;
   }
 
   async refresh(language: "zh" | "en"): Promise<TimetableRefresh> {
@@ -109,11 +126,14 @@ export class SchoolTimetable {
     const connection = session.connection ?? await this.school.renewSession(session);
     if (session !== this.school.getSession()) return { status: "unavailable" };
     if (!connection) return { status: "session-expired" };
-    const courseNumbers = await readEnrollment(connection.courseSelection).catch(async (error: unknown) => {
+    const checkSession = () => {
+      if (session !== this.school.getSession()) throw new SchoolSessionExpired();
+    };
+    const courseNumbers = await readEnrollment(connection.courseSelection, checkSession).catch(async (error: unknown) => {
       if (!(error instanceof SchoolSessionExpired)) throw error;
       const renewed = await this.school.renewSession(session, connection);
       if (!renewed || session !== this.school.getSession()) throw error;
-      return readEnrollment(renewed.courseSelection);
+      return readEnrollment(renewed.courseSelection, checkSession);
     });
     if (session !== this.school.getSession()) return { status: "unavailable" };
     const semester = await this.selectionTerm.resolve();

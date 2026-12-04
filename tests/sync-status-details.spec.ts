@@ -44,7 +44,7 @@ test("each page lists the servers it depends on, in the Mac app's order", async 
   await signIn(page);
   const navigation = page.getByRole("navigation");
   for (const [name, servers] of [
-    ["Class table", ["Course selection", "Moodle", "TigerSync"]],
+    ["Class table", ["Course selection", "Grade system", "Moodle", "TigerSync"]],
     ["Calendar", ["Moodle", "Course selection", "TigerSync"]],
     ["Announcements", ["TigerSync"]],
   ] as const) {
