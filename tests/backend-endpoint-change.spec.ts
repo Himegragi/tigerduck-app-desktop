@@ -120,7 +120,7 @@ test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ deskt
   await expect.poll(syncStatus).toEqual({ registered: true, tigerSync: "ok" });
   await page.evaluate(() => window.tigerDuck.getScoreHistory());
   const before = await page.evaluate(() => window.tigerDuck.getSyncStatus());
-  expect(before.services.scoreSystem).toMatchObject({ state: "failed", error: "failed" });
+  expect(before.services.scoreSystem).toMatchObject({ state: "failed", error: "parse-failed" });
   const settings = await otherSettings(desktop, page);
 
   await changeEndpoint(settings, `${other.origin}/v4`);
