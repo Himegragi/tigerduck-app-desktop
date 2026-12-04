@@ -1,10 +1,26 @@
+.score-error,
+.score-history {
+  --score-page-inset: clamp(16px, 3vw, 28px);
+}
+
+.score-error {
+  align-self: center;
+  width: calc(100% - 2 * var(--score-page-inset));
+  max-width: 904px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff383c 12%, transparent);
+  color: light-dark(#9b261c, #ffb4aa);
+}
+
 .score-history {
   display: grid;
   gap: 18px;
   width: 100%;
   max-width: 960px;
   margin-inline: auto;
-  padding: 18px clamp(16px, 3vw, 28px) 28px;
+  padding: 18px var(--score-page-inset) 28px;
 }
 
 .score-semester {
@@ -53,4 +69,8 @@
 
 .score-semester td:not(:first-child) {
   font-variant-numeric: tabular-nums;
+}
+
+.score-grade-failed {
+  color: light-dark(#ff383c, #ff4245);
 }

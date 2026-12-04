@@ -3,12 +3,19 @@ export interface ScoreCourse {
   name: string;
   credits: number | null;
   grade: string;
+  passed: boolean;
   remark: string;
 }
 
 export interface ScoreSemester {
   term: string;
+  headingParts?: { year: string; season: string };
   courses: ScoreCourse[];
+}
+
+export function scoreSemesterHeading({ term, headingParts }: Pick<ScoreSemester, "term" | "headingParts">, template: string): string {
+  if (!headingParts) return term;
+  return template.replace(/%([12])\$s/g, (_, part) => part === "1" ? headingParts.year : headingParts.season);
 }
 
 export type ScoreHistoryResult = { semesters: ScoreSemester[] } | { error: "session-expired" | "parse-failed" | "failed" };

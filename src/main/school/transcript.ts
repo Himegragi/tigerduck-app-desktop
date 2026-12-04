@@ -86,48 +86,75 @@ function hasOtherTranscriptPart(root: Node): boolean {
   return false;
 }
 
-// NTUST wraps credit values to indicate how they count, including fractional credits.
+const failedGrades = new Set(["不通過", "未通過", "FAIL", "FAILED"]);
 const creditWrappers = new Set(["", "[]", "<>", "#", "()"]);
+const termSegmenter = new Intl.Segmenter();
 
-function parseCredits(raw: string): number | null {
-  const match = /^([[<#(]?)\s*(\d+(?:\.\d+)?)\s*([\]>)]?)$/.exec(raw);
-  if (!match || !creditWrappers.has(match[1] + match[3])) return null;
-  const credits = Number(match[2]);
-  return Number.isFinite(credits) ? credits : null;
+function scoreText(value: string): string {
+  return value.replace(/\s+/g, " ");
 }
 
-function termOrder(code: string): number {
-  const match = /^(\d+)\s*([12H])$/i.exec(code);
-  if (!match) return -1;
-  return Number(match[1]) * 3 + "12H".indexOf(match[2].toUpperCase());
+function parseCredits(raw: string): number | null {
+  // NTUST uses credit markers such as [0.5] to indicate how credits count.
+  const match = /^([[<#(]?)\s*(\d+(?:\.\d+)?)\s*([\]>)]?)$/.exec(raw);
+  return match && creditWrappers.has(match[1] + match[3]) ? Number(match[2]) : null;
+}
+
+function courseIndex(raw: string): bigint {
+  return /^[+-]?\d+$/.test(raw) ? BigInt(raw) : 0n;
+}
+
+function termOrder(term: string): bigint | undefined {
+  const match = /^([+-]?\d+)\s*([12Hh])$/.exec(term);
+  return match ? BigInt(match[1]) * 3n + BigInt("12H".indexOf(match[2].toUpperCase())) : undefined;
+}
+
+function compareTerms(a: string, b: string): number {
+  const left = termOrder(a);
+  const right = termOrder(b);
+  if (left === right) return a < b ? 1 : -1;
+  if (left === undefined) return 1;
+  if (right === undefined) return -1;
+  return left < right ? 1 : -1;
+}
+
+function headingParts(term: string): ScoreSemester["headingParts"] {
+  const parts = Array.from(termSegmenter.segment(term), ({ segment }) => segment);
+  if (parts.length === 4) return { year: parts.slice(0, 3).join(""), season: parts[3] };
 }
 
 export function parseScoreHistory(html: string): ScoreSemester[] | null {
   const root = parse(html);
   const table = boxTable(root, courseTableTitle);
   const rows = table ? courseRows(table) : [];
-  if (rows.length === 0 && !hasOtherTranscriptPart(root)) return null;
+  if (!rows.length && !hasOtherTranscriptPart(root)) return null;
 
-  const groups = new Map<string, { index: number; course: ScoreCourse }[]>();
-  for (const [index, term, code, name, credits, grade, remark] of rows) {
-    if (!term || !name) continue;
-    const courses = groups.get(term) ?? [];
-    courses.push({
-      index: Number(index) || 0,
+  const groups = new Map<string, { term: string; courses: { index: bigint; course: ScoreCourse }[] }>();
+  for (const [index, rawTerm, code, name, credits, rawGrade, remark] of rows) {
+    const term = scoreText(rawTerm);
+    const key = term.normalize();
+    const group = groups.get(key) ?? { term, courses: [] };
+    const grade = scoreText(rawGrade);
+    group.courses.push({
+      index: courseIndex(index),
       course: {
-        code: code.replace(/\s+/g, " "),
-        name: name.replace(/\s+/g, " "),
+        code: scoreText(code),
+        name: scoreText(name),
         credits: parseCredits(credits),
-        grade: grade.replace(/\s+/g, " "),
-        remark: remark.replace(/\s+/g, " "),
+        grade,
+        passed: !failedGrades.has(grade.toUpperCase()),
+        remark: scoreText(remark),
       },
     });
-    groups.set(term, courses);
+    groups.set(key, group);
   }
-  return [...groups]
-    .sort(([a], [b]) => termOrder(b) - termOrder(a) || b.localeCompare(a))
-    .map(([term, entries]) => ({
+
+  return [...groups.values()]
+    .sort((a, b) => compareTerms(a.term, b.term))
+    .map(({ term, courses }) => ({
       term,
-      courses: entries.sort((a, b) => a.index - b.index).map(({ course }) => course),
+      headingParts: headingParts(term),
+      courses: courses.sort((a, b) => a.index < b.index ? -1 : Number(a.index > b.index))
+        .map(({ course }) => course),
     }));
 }

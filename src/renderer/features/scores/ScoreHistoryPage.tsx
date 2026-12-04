@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ScoreHistoryResult } from "../../../shared/score-history";
+import { scoreSemesterHeading, type ScoreHistoryResult, type ScoreSemester } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
 import { useLocalization } from "../../localization";
 import "./score-history.css";
@@ -10,41 +10,42 @@ export function ScoreHistoryPage({ studentId, onLogin }: SchoolPageProps) {
 }
 
 function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
-  const { locale, messages } = useLocalization();
-  const [result, setResult] = useState<ScoreHistoryResult>();
+  const { messages } = useLocalization();
+  const [history, setHistory] = useState<ScoreHistoryResult>();
 
   useEffect(() => {
     let active = true;
     void window.tigerDuck.getScoreHistory().then(
-      (history) => { if (active) setResult(history); },
-      () => { if (active) setResult({ error: "failed" }); },
+      (result) => { if (active) setHistory(result); },
+      () => { if (active) setHistory({ error: "failed" }); },
     );
     return () => { active = false; };
   }, []);
 
-  if (!result) {
+  if (!history) {
     return <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>;
   }
-  if ("error" in result) {
-    if (result.error === "session-expired") {
+  if ("error" in history) {
+    if (history.error === "session-expired") {
       return <LoginRequired messageKey="score_error_sign_in_expired" onLogin={onLogin} />;
     }
-    const errorMessage = result.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
-    return <p className="empty-state" role="alert">{errorMessage}</p>;
+    const message = history.error === "parse-failed" ? messages.score_error_parse_failed : messages.score_error_load_failed;
+    return <p className="score-error" role="alert">{message}</p>;
   }
-  if (result.semesters.length === 0) {
-    return <p className="empty-state">{messages.desktop_score_empty_title}</p>;
-  }
+  return history.semesters.length
+    ? <ScoreSemesters semesters={history.semesters} />
+    : <p className="empty-state">{messages.desktop_score_empty_title}</p>;
+}
 
-  const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+function ScoreSemesters({ semesters }: { semesters: ScoreSemester[] }) {
+  const { locale, messages } = useLocalization();
+  const creditFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, roundingMode: "halfEven" });
   return (
     <div className="score-history">
-      {result.semesters.map(({ term, courses }, semesterIndex) => {
+      {semesters.map((semester, semesterIndex) => {
         const headingId = `score-semester-${semesterIndex}`;
-        const heading = term.length === 4
-          ? messages.desktop_score_term_value.replace(/%([12])\$s/g, (_, part) =>
-            part === "1" ? term.slice(0, 3) : term.slice(3))
-          : term;
+        const { term, courses } = semester;
+        const heading = scoreSemesterHeading(semester, messages.desktop_score_term_value);
         return (
           <section className="score-semester" key={term} aria-labelledby={headingId}>
             <h2 id={headingId}>{heading}</h2>
@@ -57,7 +58,7 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                 </tr>
               </thead>
               <tbody>
-                {courses.map(({ code, name, credits, grade, remark }, index) => (
+                {courses.map(({ code, name, credits, grade, passed, remark }, index) => (
                   <tr key={index}>
                     <td>
                       {name}
@@ -70,7 +71,9 @@ function ScoreHistory({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
                       )}
                     </td>
                     <td>{credits === null ? "—" : creditFormat.format(credits)}</td>
-                    <td>{grade || "—"}</td>
+                    <td className={passed ? undefined : "score-grade-failed"}>
+                      {grade || "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>

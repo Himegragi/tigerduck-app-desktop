@@ -1,15 +1,22 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
+const lightFailedGradeColor = "rgb(255, 56, 60)";
+
+const chineseCourseHeader = `<tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
+  <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr>`;
+
 const courseHeaderOnly = `
   <div class="box">
     <div class="box-header"><h2>歷年學業成績列表</h2></div>
-    <table><tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
-      <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr></table>
+    <table>${chineseCourseHeader}</table>
   </div>`;
 
 const rankingBox = `<div class="box">
@@ -22,8 +29,12 @@ const rankingBox = `<div class="box">
     </div>`;
 
 async function openScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
-  const main = page.getByRole("main");
   await expect(await signInToSchool(page)).toHaveCount(0);
+  return visitScores(page, more, academic, scores);
+}
+
+async function visitScores(page: Page, more = "更多", academic = "學業", scores = "歷年成績") {
+  const main = page.getByRole("main");
   await page.getByRole("navigation").getByRole("button", { name: more, exact: true }).click();
   await main.getByRole("region", { name: academic, exact: true })
     .getByRole("button", { name: scores, exact: true }).click();
@@ -198,38 +209,227 @@ test("shows course codes and nonempty remarks beneath course names in newest sem
   }
 });
 
-for (const { title, headerCell, indexCell, term, heading } of [
+async function reopenScores(main: Locator) {
+  await main.getByRole("button", { name: "返回", exact: true }).click();
+  await main.getByRole("region", { name: "學業", exact: true })
+    .getByRole("button", { name: "歷年成績", exact: true }).click();
+}
+
+function schoolWithTranscript(html: string): ReturnType<typeof fakeSchoolLogin> {
+  const school = fakeSchoolLogin();
+  return (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);
+  };
+}
+
+for (const { behavior, terms, check } of [
   {
-    title: "score history skips a transcript header made of data cells",
-    headerCell: "td", indexCell: "td", term: "114H", heading: "114 學年度 · 第 H 學期",
+    behavior: "combine canonically equivalent terms",
+    terms: ["11e\u03012", "11é2"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("table")).toHaveText([/Course 1.*Course 2/s]);
+    },
   },
   {
-    title: "score history keeps a course whose index is a header cell",
-    headerCell: "th", indexCell: "th", term: "1142", heading: "114 學年度 · 第 2 學期",
+    behavior: "order summer term spellings by case",
+    terms: ["114H", "114h"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText([
+        "114 學年度 · 第 h 學期", "114 學年度 · 第 H 學期",
+      ]);
+    },
+  },
+  {
+    behavior: "format a term heading with four graphemes",
+    terms: ["11🙂2"],
+    check: async (main: Locator) => {
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText("11🙂 學年度 · 第 2 學期");
+    },
   },
 ]) {
-  test(title, async ({ page, backendHandler, schoolHandler }) => {
+  test(`semester cards ${behavior}`, async ({ page, backendHandler, schoolHandler }) => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-    const school = fakeSchoolLogin();
-    const header = ["#", "學期", "課號", "課名", "學分", "成績", "備註", "向度", "遠距"]
-      .map((label) => `<${headerCell}>${label}</${headerCell}>`).join("");
-    schoolHandler.respond = (request, response) => {
-      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`
-        <div class="box">
-          <div class="box-header"><h2>歷年學業成績列表</h2></div>
-          <table>
-            <tr>${header}</tr>
-            <tr><${indexCell}>1</${indexCell}><td>${term}</td><td>GE3001301</td><td>藝術與人生</td>
-              <td>[0.5]</td><td>A</td><td>跨校選修</td><td>C</td><td>否</td></tr>
-          </table>
-        </div>`);
-    };
+    schoolHandler.respond = schoolWithCourseRows(terms.map((term) => ({ term, grade: "A" })));
 
-    const main = await openScores(page);
+    await check(await openScores(page));
+  });
+}
 
-    await expect(main.getByRole("heading", { level: 2 })).toHaveText([heading]);
-    await expect(main.getByRole("table", { name: heading }).getByRole("cell"))
-      .toHaveText([/^藝術與人生\nGE3001301[ \n]跨校選修$/, "0.5", "A"], { useInnerText: true });
+function schoolWithTranscriptRows(courses: {
+  index: string;
+  term: string;
+  code: string;
+  name: string;
+  credits: string;
+  grade: string;
+  remote: string;
+}[]) {
+  const rows = courses.map(({ index, term, code, name, credits, grade, remote }) => `
+    <tr><td>${index}</td><td>${term}</td><td>${code}</td><td>${name}</td>
+      <td>${credits}</td><td>${grade}</td><td></td><td></td><td>${remote}</td></tr>`).join("");
+  return schoolWithTranscript(courseHeaderOnly.replace("</table>", `${rows}</table>`));
+}
+
+function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
+  return schoolWithTranscriptRows(courses.map(({ term, grade }, index) => ({
+    index: String(index + 1),
+    term,
+    code: `CS1000${index}`,
+    name: `Course ${index + 1}`,
+    credits: "3",
+    grade,
+    remote: "否",
+  })));
+}
+
+function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
+  return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
+}
+
+test("a malformed score response shows an error without polling and recovers on reopening", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const malformed = schoolWithTranscript("<html><div>garbled response</div></html>");
+  const valid = schoolWithGradeRows(["FAIL"]);
+  let reads = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    return (++reads === 1 ? malformed : valid)(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const storedFiles = ["school-account.json", "school-credentials.json"]
+      .map((filename) => desktopProfilePath(testInfo, filename));
+    const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
+    const saved = await readStoredFiles();
+
+    const main = await visitScores(page);
+    const alert = main.getByRole("alert");
+    await expect(alert).toHaveText("無法解析成績資料。");
+    expect(await readStoredFiles()).toEqual(saved);
+    // Observe the school server past the old first two retry intervals.
+    await delay(5200);
+    expect(reads).toBe(1);
+
+    await reopenScores(main);
+    await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(await readStoredFiles()).toEqual(saved);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+test("a failed score request recovers on reopening without a refresh action", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const valid = schoolWithGradeRows(["FAIL"]);
+  let reads = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+    if (++reads === 1) return response.writeHead(503).end();
+    return valid(request, response);
+  };
+
+  const main = await openScores(page);
+  const alert = main.getByRole("alert");
+  await expect(alert).toHaveText("載入成績資料失敗。");
+  await expect.soft(main.getByRole("button", { name: "重新整理", exact: true })).toHaveCount(0, { timeout: 1000 });
+  await expect(main.getByText("尚無成績資料", { exact: true })).toHaveCount(0);
+  // Let the shortcut reach the page before reopening it.
+  await page.keyboard.press("Control+r");
+  await delay(500);
+  expect.soft(reads).toBe(1);
+
+  await reopenScores(main);
+  await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+function schoolWithCreditRows(courses: [index: string, code: string, credits: string][]) {
+  return schoolWithTranscriptRows(courses.map(([index, code, credits]) => ({
+    index,
+    term: "1142",
+    code,
+    name: "Course",
+    credits,
+    grade: "A",
+    remote: "No",
+  })));
+}
+
+test("uses Mac credit values and sorts by the padded course index", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithCreditRows([
+    [" 2 ", "CS102", " 3 "],
+    ["1", "CS101", " [ 2.5 ] "],
+    ["3", "CS103", "1".repeat(620)],
+  ]);
+  const main = await openScores(page);
+  const table = main.getByRole("table");
+  await expect.soft(table.locator("tbody code")).toHaveText(["CS101", "CS102", "CS103"]);
+  for (const [code, credits] of [["CS101", "2.5"], ["CS102", "3"], ["CS103", "∞"]]) {
+    await expect.soft(table.getByRole("row", { name: new RegExp(code) }).getByRole("cell").nth(1))
+      .toHaveText(credits);
+  }
+});
+
+test("formats fractional course credits with Mac tie rounding", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = schoolWithCreditRows(
+    ["1.125", "1.375", "1.145", "2.675", "1.005"].map((credits, index) => [
+      String(index + 1), `CS10${index}`, credits,
+    ]),
+  );
+
+  const main = await openScores(page);
+  await expect(main.getByRole("table").locator("tbody td:nth-child(2)"))
+    .toHaveText(["1.12", "1.38", "1.14", "2.68", "1"]);
+});
+
+for (const { colorScheme, red } of [
+  { colorScheme: "light", red: lightFailedGradeColor },
+  { colorScheme: "dark", red: "rgb(255, 66, 69)" },
+] as const) {
+  test(`shows failed score grades in Mac system red in ${colorScheme} appearance`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const failedGrades = ["不通過", "未通過", " fAiL ", "Failed"];
+    const otherGrades = ["通過", "A", "F", ""];
+    schoolHandler.respond = schoolWithGradeRows([...failedGrades, ...otherGrades]);
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.emulateMedia({ colorScheme });
+      const table = await test.step("Sign in and load the semester score table", async () => {
+        const main = await openScores(page);
+        const semester = main.getByRole("table", { name: "114 學年度 · 第 2 學期" });
+        await expect(semester.getByRole("row")).toHaveCount(9);
+        return semester;
+      });
+      const gradeCell = (grade: string) => table.getByRole("cell", { name: grade, exact: true });
+      await test.step("Passing grades, F, and the missing grade use the normal text color", async () => {
+        const normalColor = await table.getByRole("cell", { name: "Course 1", exact: false })
+          .evaluate((cell) => getComputedStyle(cell).color);
+        for (const grade of otherGrades) {
+          await expect(gradeCell(grade || "—")).toHaveCSS("color", normalColor);
+        }
+      });
+      await test.step("Mac failure markers use red text", async () => {
+        for (const grade of failedGrades) {
+          const cell = gradeCell(grade.trim());
+          await expect(cell).toBeVisible();
+          await expect.soft(cell, `red for ${grade.trim()} in ${colorScheme} appearance`).toHaveCSS("color", red);
+        }
+      });
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
