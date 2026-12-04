@@ -5,7 +5,7 @@ import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolErrorStatus, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -202,7 +202,14 @@ export class SchoolLogin {
 
   async getScoreHistory(session: SchoolSession) {
     // Scores can establish their service session with the SSO cookies from manual sign-in.
-    const html = await this.transcript(session, { allowCookieSignIn: true });
+    let html: string;
+    try {
+      html = await this.transcript(session, { allowCookieSignIn: true });
+    } catch (error) {
+      // Like Mac, an error status on the score page itself is a page without a transcript.
+      if (error instanceof SchoolErrorStatus && error.url.href === scoreDisplay.href) return null;
+      throw error;
+    }
     try {
       return parseScoreHistory(html);
     } catch {

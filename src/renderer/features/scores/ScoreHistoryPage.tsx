@@ -149,7 +149,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, re
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
     {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
-      <p className="school-service-error" role="alert">
+      <p className="school-service-error score-error" role="alert">
         <TriangleAlert size={16} aria-hidden="true" />
         {messages[scoreHistoryErrorMessages[error]]}
       </p>

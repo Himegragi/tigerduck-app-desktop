@@ -293,3 +293,14 @@
 .score-grade-failed {
   color: light-dark(#ff383c, #ff4245);
 }
+
+/* Mac's score error banner: a red warning triangle beside a message in the normal text color. */
+.school-service-error.score-error {
+  padding: 14px;
+  color: var(--text);
+}
+
+.score-error svg {
+  flex: none;
+  color: light-dark(#ff383c, #ff4245);
+}

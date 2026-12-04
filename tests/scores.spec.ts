@@ -809,7 +809,7 @@ test("shows a loading spinner during a cached empty score refresh and restores t
     releaseTranscript.resolve();
   }
 
-  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(main.getByRole("alert")).toHaveText("無法解析成績資料。");
   await expect(loading).toHaveCount(0);
   await expect(empty).toBeVisible();
   await expect(hint).toBeVisible();
@@ -1133,12 +1133,12 @@ test("keeps saved scores and their update time when the school is offline or ret
     response.writeHead(503).end();
   };
   await reopenScores(main);
-  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(main.getByRole("alert")).toHaveText("無法解析成績資料。");
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
   await expect(dot).toHaveAccessibleDescription("失敗");
   await dot.click();
-  await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
+  await expect(details.getByText("無法解析成績資料。", { exact: true })).toBeVisible();
   await expect(details.getByText("無法連線，請檢查網路連線", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
@@ -1146,7 +1146,7 @@ test("keeps saved scores and their update time when the school is offline or ret
   await dot.click();
   const scoreRow = details.getByText("成績系統", { exact: true }).locator("..");
   await expect(scoreRow.getByRole("definition")).toHaveText("失敗");
-  await expect(details.getByText("載入成績資料失敗。", { exact: true })).toBeVisible();
+  await expect(details.getByText("無法解析成績資料。", { exact: true })).toBeVisible();
 });
 
 test("shows an offline error with fresh saved scores without querying the school", async ({
@@ -1202,7 +1202,7 @@ test("ignores the score snapshot of another student on the same computer", async
     await mkdir(dirname(leftover), { recursive: true });
     await writeFile(leftover, original);
     const main = await visitScores(page);
-    await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+    await expect(main.getByRole("alert")).toHaveText("無法解析成績資料。");
     await expect(main.getByRole("table")).toHaveCount(0);
     await expect(main.getByText(/^已快取於 /)).toHaveCount(0);
   }, testInfo, { ...desktopOptions, profileName });
@@ -1286,7 +1286,7 @@ test("changing student deletes the saved score history and hides the previous sc
       response.writeHead(503).end();
     };
     await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
-    await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+    await expect(main.getByRole("alert")).toHaveText("無法解析成績資料。");
     await expect(main.getByRole("table")).toHaveCount(0);
     await expect(stat(snapshot)).rejects.toMatchObject({ code: "ENOENT" });
   }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
@@ -1422,40 +1422,58 @@ for (const { name, location, keepsExpiring } of [
   });
 }
 
-test("a malformed score response shows an error without polling and recovers on reopening", async ({
-  desktopOptions, backendHandler, schoolHandler,
-}, testInfo) => {
-  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const malformed = schoolWithTranscript("<html><div>garbled response</div></html>");
-  const valid = schoolWithGradeRows(["FAIL"]);
-  let reads = 0;
-  schoolHandler.respond = (request, response) => {
-    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
-    return (++reads === 1 ? malformed : valid)(request, response);
-  };
+for (const { description, failure } of [
+  { description: "an unreadable score page", failure: schoolWithTranscript("<html><div>garbled response</div></html>") },
+  {
+    description: "a blank HTTP 503",
+    failure: ((_request, response) => { response.writeHead(503).end(); }) as ReturnType<typeof fakeSchoolLogin>,
+  },
+]) {
+  test(`${description} shows the Mac parse error above the empty state without polling and recovers on reopening`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const valid = schoolWithGradeRows(["FAIL"]);
+    let reads = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return valid(request, response);
+      return (++reads === 1 ? failure : valid)(request, response);
+    };
 
-  await withDesktop(async (desktop) => {
-    const page = await desktop.firstWindow();
-    await expect(await signInToSchool(page)).toHaveCount(0);
-    const storedFiles = ["school-account.json", "school-credentials.json"]
-      .map((filename) => desktopProfilePath(testInfo, filename));
-    const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
-    const saved = await readStoredFiles();
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.emulateMedia({ colorScheme: "light" });
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const storedFiles = ["school-account.json", "school-credentials.json"]
+        .map((filename) => desktopProfilePath(testInfo, filename));
+      const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
+      const saved = await readStoredFiles();
 
-    const main = await visitScores(page);
-    const alert = main.getByRole("alert");
-    await expect(alert).toHaveText("無法解析成績資料。");
-    expect(await readStoredFiles()).toEqual(saved);
-    // Observe the school server past the old first two retry intervals.
-    await delay(5200);
-    expect(reads).toBe(1);
+      const main = await visitScores(page);
+      const alert = main.getByRole("alert");
+      const empty = main.getByRole("heading", { name: "尚無成績資料", exact: true });
+      await expect(alert).toHaveText("無法解析成績資料。");
+      await expect(empty).toBeVisible();
+      await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
+      await expect(main.getByRole("table")).toHaveCount(0);
+      const [alertBox, emptyBox] = await Promise.all([alert.boundingBox(), empty.boundingBox()]);
+      expect(alertBox!.y + alertBox!.height).toBeLessThanOrEqual(emptyBox!.y);
+      // Mac shows a red warning triangle beside the message in the normal text color.
+      await expect(alert.locator("svg")).toHaveCSS("color", lightFailedGradeColor);
+      const textColor = await page.locator("body").evaluate((body) => getComputedStyle(body).color);
+      await expect(alert).toHaveCSS("color", textColor);
+      expect(await readStoredFiles()).toEqual(saved);
+      // Observe the school server past the old first two retry intervals.
+      await delay(5200);
+      expect(reads).toBe(1);
 
-    await reopenScores(main);
-    await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
-    await expect(alert).toHaveCount(0);
-    expect(await readStoredFiles()).toEqual(saved);
-  }, testInfo, { ...desktopOptions, testKeystore: "available" });
-});
+      await reopenScores(main);
+      await expect(main.getByRole("cell", { name: "FAIL", exact: true })).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      expect(await readStoredFiles()).toEqual(saved);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
 
 test("reopening scores retries a failed request after showing the empty state", async ({
   page, backendHandler, schoolHandler,
@@ -1471,7 +1489,7 @@ test("reopening scores retries a failed request after showing the empty state", 
 
   const main = await openScores(page);
   const alert = main.getByRole("alert");
-  await expect(alert).toHaveText("載入成績資料失敗。");
+  await expect(alert).toHaveText("無法解析成績資料。");
   await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
   await expect(main.getByRole("heading", { name: "尚無成績資料", exact: true })).toBeVisible();
   await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();

@@ -23,6 +23,13 @@ export class SchoolRequestError extends Error {
   }
 }
 
+/** A school page that answered with an HTTP status other than 200. */
+export class SchoolErrorStatus extends SchoolRequestError {
+  constructor(readonly url: URL) {
+    super();
+  }
+}
+
 export class SchoolSessionExpired extends Error {}
 
 export class SchoolServiceRetryExpired extends SchoolSessionExpired {}
@@ -261,7 +268,7 @@ export class SchoolHttp {
       const error = JSON.parse(html) as { errorcode?: unknown } | null;
       if (error?.errorcode === "invalidlogin") throw new SchoolRequestError("invalid-credentials");
     }
-    if (response.status !== 200) throw new SchoolRequestError();
+    if (response.status !== 200) throw new SchoolErrorStatus(url);
     return { url, html };
   }
 }
