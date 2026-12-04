@@ -986,7 +986,7 @@ test("an expired timetable prompts for the school password again when the keysto
     const cachedCourse = table.getByText("Software Eng").first();
     await expect(cachedCourse).toBeVisible();
 
-    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+    schoolHandler.respond = fakeTimetable("Software Engineering", { selectionCookie: "selection=renewed" });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
     await expect(prompt).toBeVisible();
@@ -998,6 +998,7 @@ test("an expired timetable prompts for the school password again when the keysto
     const password = login.getByLabel("Password", { exact: true });
     await expect(password).toBeFocused();
     await expect(password).toHaveValue("");
+    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
     await password.fill(fakePassword);
     await login.getByRole("button", { name: "Sign in", exact: true }).click();
 

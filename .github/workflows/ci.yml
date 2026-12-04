@@ -14,7 +14,7 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 35 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,3 +46,11 @@ jobs:
         run: npm test
       - if: runner.os == 'Linux'
         run: bash scripts/verify-linux.sh npm test
+      - name: Save Windows test failure context
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-playwright-failures
+          path: test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 1
