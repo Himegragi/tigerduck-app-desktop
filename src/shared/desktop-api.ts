@@ -1,8 +1,13 @@
+import type { CourseDownloadProgress } from "./course-materials";
+import type { CourseMaterialsPage } from "./course-materials";
+import type { AnnouncementSummary, CourseAnnouncement } from "./course-announcements";
+import type { MoodleActivity, MoodleGradeReport } from "./moodle-grades";
+import type { CourseMember, MemberProfile } from "./course-members";
 import type { SharedTimetable } from "./timetable-share";
 import type { CourseSyllabus } from "./course-syllabus";
 import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
-import type { AssignmentRefresh, AssignmentSnapshot } from "./assignments";
+import type { AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "./assignments";
 import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
@@ -30,6 +35,8 @@ export const IPC_CHANNELS = {
   deviceSettingsChanged: "app:device-settings-changed",
   getUpdateRequired: "app:get-update-required",
   updateRequired: "app:update-required",
+  getMoodleCacheSize: "moodle:cache-size",
+  clearMoodleCache: "moodle:clear-cache",
   getBackendEndpoint: "app:get-backend-endpoint",
   saveBackendEndpoint: "app:save-backend-endpoint",
   resetBackendEndpoint: "app:reset-backend-endpoint",
@@ -80,7 +87,30 @@ export const IPC_CHANNELS = {
   timetableSemesters: "timetable:semesters",
   historicalTimetable: "timetable:historical",
   refreshTimetable: "timetable:refresh",
+  openCourseMaterial: "timetable:open-course-material",
+  courseDownloadsChanged: "timetable:course-downloads-changed",
+  getCourseDownloads: "timetable:get-course-downloads",
+  downloadedCourseFile: "timetable:downloaded-course-file",
+  dragCourseFile: "timetable:drag-course-file",
+  openCourseFile: "timetable:open-course-file",
+  getCourseMaterials: "timetable:get-course-materials",
+  getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
+  getAnnouncementSummary: "timetable:get-announcement-summary",
+  getCourseAnnouncements: "timetable:get-course-announcements",
+  getCourseForums: "timetable:get-course-forums",
+  markDiscussionViewed: "timetable:mark-discussion-viewed",
+  getDiscussionPosts: "timetable:get-discussion-posts",
+  getForumDiscussions: "timetable:get-forum-discussions",
+  getCourseMoodleGrades: "timetable:get-course-moodle-grades",
+  openMemberPicture: "timetable:open-member-picture",
+  getMemberProfile: "timetable:get-member-profile",
+  getCourseMembers: "timetable:get-course-members",
+  getCourseMoodleAssignments: "timetable:get-course-moodle-assignments",
+  openForumDiscussion: "timetable:open-forum-discussion",
+  openMoodleActivity: "timetable:open-moodle-activity",
+  openCourseMoodleAssignment: "timetable:open-course-moodle-assignment",
   hasMoodleCourse: "timetable:has-moodle-course",
+  getCourseMoodleSummary: "timetable:get-course-moodle-summary",
   openMoodleCourse: "timetable:open-moodle-course",
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
@@ -136,6 +166,8 @@ export interface DesktopApi {
   onDeviceSettingsChanged(listener: (settings: DeviceSettingsSnapshot) => void): () => void;
   getUpdateRequired(): Promise<boolean>;
   onUpdateRequired(listener: () => void): () => void;
+  getMoodleCacheSize(): Promise<number>;
+  clearMoodleCache(): Promise<number>;
   getBackendEndpoint(): Promise<BackendEndpointState>;
   /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
@@ -186,7 +218,30 @@ export interface DesktopApi {
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
   refreshTimetable(): Promise<TimetableRefresh>;
+  getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
+  getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
+  getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
+  getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
+  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+  getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
+  getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
+  getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
+  openMemberPicture(semester: string, courseNo: string, memberId: number): Promise<void>;
+  getMemberProfile(semester: string, courseNo: string, memberId: number): Promise<MoodlePageResult<MemberProfile>>;
+  getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
+  getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
+  openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
+  downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
+  onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
+  getCourseDownloads(): Promise<CourseDownloadProgress[]>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<void>;
+  dragCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
+  openForumDiscussion(id: number): Promise<void>;
+  openMoodleActivity(activity: MoodleActivity): Promise<void>;
+  openCourseMoodleAssignment(cmid: number): Promise<void>;
   hasMoodleCourse(semester: string, courseNo: string): Promise<boolean>;
+  getCourseMoodleSummary(semester: string, courseNo: string): Promise<MoodlePageResult<string>>;
   openMoodleCourse(semester: string, courseNo: string): Promise<void>;
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
@@ -206,3 +261,5 @@ export interface DesktopApi {
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
+
+export interface MoodlePageResult<T> { data?: T; snapshotAt?: string; error?: AssignmentError }

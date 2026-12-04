@@ -1,5 +1,5 @@
 import { semesterCode, type TeachingTerms } from "../calendar/teaching-terms";
-import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot } from "../../shared/assignments";
+import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "../../shared/assignments";
 import type { LocalCache } from "../local-cache";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SchoolTimetable } from "../timetable/timetable";
@@ -9,6 +9,7 @@ import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record
 
 export interface SavedAssignments {
   items: Assignment[];
+  weeklyStarts?: Record<number, number>;
   moodleCourseIds?: Record<string, number>;
   semester?: string;
 }
@@ -29,20 +30,31 @@ function savedDate(value: unknown) {
   return value === null || (id(value) && value <= 8_640_000_000_000_000);
 }
 
+function validSubmission(value: unknown) {
+  return object(value) && (value.status === "submitted" || value.status === "unsubmitted") &&
+    savedDate(value.submittedAt) && savedDate(value.extensionDueAt);
+}
+
+export function isCourseAssignmentList(value: unknown): value is CourseMoodleAssignment[] {
+  return Array.isArray(value) && value.every(item => object(item) && id(item.cmid) &&
+    typeof item.title === "string" && savedDate(item.dueAt) &&
+    (item.submission === null || validSubmission(item.submission)));
+}
+
 function validAssignment(item: unknown): item is Assignment {
   if (!object(item)) return false;
   const { submission } = item;
   return id(item.id) && id(item.cmid) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
-    object(submission) && (submission.status === "submitted" || submission.status === "unsubmitted") &&
-    savedDate(submission.submittedAt) && savedDate(submission.extensionDueAt);
+    validSubmission(submission);
 }
 
 export function isSavedAssignments(value: unknown): value is SavedAssignments {
   return object(value) &&
     (value.semester === undefined || isSemester(value.semester)) &&
     (value.moodleCourseIds === undefined || (object(value.moodleCourseIds) && Object.values(value.moodleCourseIds).every(id))) &&
+    (value.weeklyStarts === undefined || (object(value.weeklyStarts) && Object.values(value.weeklyStarts).every(start => date(start) !== null))) &&
     Array.isArray(value.items) && value.items.every(validAssignment);
 }
 
@@ -103,8 +115,9 @@ function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string |
 }
 
 export class Assignments {
+  private generation = 0;
   private running?: { session: SchoolSession; refresh: Promise<AssignmentRefresh> };
-  private readonly enrollmentIds = new WeakMap<SchoolSession, Record<string, number>>();
+  private readonly enrollments = new WeakMap<SchoolSession, Pick<SavedAssignments, "moodleCourseIds" | "weeklyStarts">>();
   private readonly latest = new WeakMap<SchoolSession, SavedAssignments>();
 
   constructor(
@@ -136,8 +149,45 @@ export class Assignments {
     }
   }
 
+  async forCourse(courseId: number, session: SchoolSession) {
+    const connection = session.connection ?? await this.school.renewSession(session);
+    if (!connection || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const read = (current: NonNullable<SchoolSession["connection"]>) =>
+      new AssignmentMoodleClient(current.moodleToken.wstoken, this.schoolOrigin).call("mod_assign_get_assignments", {
+        "courseids[0]": String(courseId), "capabilities[0]": "mod/assign:submit",
+      });
+    const result = await read(connection).catch(async error => {
+      if (assignmentError(error) !== "session-expired") throw error;
+      const renewed = await this.school.renewSession(session, connection);
+      if (!renewed || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+      return read(renewed);
+    });
+    if (this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const { courses } = record(result);
+    if (!Array.isArray(courses)) throw new AssignmentRequestError();
+    const course = courses.map(record).find(entry => entry.id === courseId);
+    if (!course) return [];
+    if (!Array.isArray(course.assignments)) throw new AssignmentRequestError();
+    const saved = this.latest.get(session) ?? (await this.cache(session.studentId).read())?.data;
+    if (this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
+    const listed = new Map(saved?.items.map(item => [item.id, item]));
+    return course.assignments.map(entry => {
+      const { id: assignmentId, cmid, name, duedate } = record(entry);
+      if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
+      const submission = listed.get(assignmentId)?.submission ?? null;
+      const dueAt = date(duedate);
+      const extension = submission?.extensionDueAt;
+      return { cmid, title: name, submission, dueAt: extension ? Math.max(extension, dueAt ?? 0) : dueAt };
+    });
+  }
+
   async courseIds(session: SchoolSession) {
-    return this.enrollmentIds.get(session) ?? (await this.cache(session.studentId).read())?.data.moodleCourseIds ?? {};
+    return this.enrollments.get(session)?.moodleCourseIds ?? (await this.cache(session.studentId).read())?.data.moodleCourseIds ?? {};
+  }
+
+  async weeklyStart(session: SchoolSession, courseId: number) {
+    const enrollment = this.enrollments.get(session) ?? (await this.cache(session.studentId).read())?.data;
+    return enrollment?.weeklyStarts?.[courseId];
   }
 
   async find(assignmentId: unknown, session: SchoolSession): Promise<Assignment | undefined> {
@@ -155,29 +205,30 @@ export class Assignments {
   }
 
   clear(session: SchoolSession | undefined) {
+    ++this.generation;
     if (session) {
       this.latest.delete(session);
-      this.enrollmentIds.delete(session);
+      this.enrollments.delete(session);
     }
     if (this.running?.session === session) this.running = undefined;
   }
 
-  private async fetchWithRenewal(session: SchoolSession): Promise<AssignmentRefresh> {
+  private async fetchWithRenewal(session: SchoolSession, generation = this.generation): Promise<AssignmentRefresh> {
     try {
       const connection = session.connection ?? await this.school.renewSession(session);
       if (!connection || this.school.getSession() !== session) return { error: "session-expired" };
-      const result = await this.fetch(session, connection);
+      const result = await this.fetch(session, connection, generation);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (!("error" in result) || result.error !== "session-expired") return result;
       const renewed = await this.school.renewSession(session, connection);
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      return renewed ? this.fetch(session, renewed) : result;
+      return renewed ? this.fetch(session, renewed, generation) : result;
     } catch (error) {
       return { error: assignmentError(error) };
     }
   }
 
-  private async fetch(session: SchoolSession, connection: NonNullable<SchoolSession["connection"]>): Promise<AssignmentRefresh> {
+  private async fetch(session: SchoolSession, connection: NonNullable<SchoolSession["connection"]>, generation: number): Promise<AssignmentRefresh> {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
@@ -198,8 +249,9 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const roster = timetable && semesterCode(timetable.data.semester) === term
         ? timetable.data.courses.map(({ courseNo }) => courseNo) : [];
-      const { relevant: courses, moodleCourseIds } = relevantCourses(enrolled, term, roster);
-      this.enrollmentIds.set(session, moodleCourseIds);
+      if (this.generation !== generation) return { error: "unavailable" };
+      const { relevant: courses, moodleCourseIds, weeklyStarts } = relevantCourses(enrolled, term, roster);
+      this.enrollments.set(session, { moodleCourseIds, weeklyStarts });
       const items = courses.size ? assignmentRows(await client.call("mod_assign_get_assignments", {
         ...Object.fromEntries([...courses.keys()].map((courseId, index) => [`courseids[${index}]`, String(courseId)])),
         "capabilities[0]": "mod/assign:submit",
@@ -236,7 +288,8 @@ export class Assignments {
         }
       }
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      const data = { items, semester: term, moodleCourseIds };
+      if (this.generation !== generation) return { error: "unavailable" };
+      const data = { items, semester: term, moodleCourseIds, weeklyStarts };
       if (error) {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
           this.latest.set(session, data);
@@ -247,6 +300,7 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
+      if (this.generation !== generation) return { error: "unavailable" };
       this.latest.set(session, data);
       return { snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
     } catch (error) {

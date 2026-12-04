@@ -1,3 +1,4 @@
+import type { CourseDownloadProgress } from "../shared/course-materials";
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { DeviceSettingsSnapshot } from "../shared/device-settings";
@@ -37,6 +38,8 @@ const api: DesktopApi = {
     ipcRenderer.on(IPC_CHANNELS.updateRequired, notify);
     return () => ipcRenderer.removeListener(IPC_CHANNELS.updateRequired, notify);
   },
+  getMoodleCacheSize: () => ipcRenderer.invoke(IPC_CHANNELS.getMoodleCacheSize),
+  clearMoodleCache: () => ipcRenderer.invoke(IPC_CHANNELS.clearMoodleCache),
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
   saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
   resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
@@ -105,7 +108,35 @@ const api: DesktopApi = {
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
+  onCourseDownloadsChanged: listener => {
+    const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.courseDownloadsChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.courseDownloadsChanged, notify);
+  },
+  getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
+  openCourseFile: (semester, courseNo, url, cancel = false, source = "materials") =>
+    ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel, source),
+  dragCourseFile: (semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url),
+  getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
+  getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
+  getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),
+  getCourseAnnouncements: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseAnnouncements, semester, courseNo),
+  getCourseForums: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseForums, semester, courseNo),
+  markDiscussionViewed: (id, ...course) => ipcRenderer.invoke(IPC_CHANNELS.markDiscussionViewed, id, ...course),
+  getDiscussionPosts: id => ipcRenderer.invoke(IPC_CHANNELS.getDiscussionPosts, id),
+  getForumDiscussions: forumId => ipcRenderer.invoke(IPC_CHANNELS.getForumDiscussions, forumId),
+  getCourseMoodleGrades: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleGrades, semester, courseNo),
+  openMemberPicture: (semester, courseNo, id) => ipcRenderer.invoke(IPC_CHANNELS.openMemberPicture, semester, courseNo, id),
+  getMemberProfile: (semester, courseNo, id) => ipcRenderer.invoke(IPC_CHANNELS.getMemberProfile, semester, courseNo, id),
+  getCourseMembers: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMembers, semester, courseNo),
+  openCourseMaterial: (module, cmid) => ipcRenderer.invoke(IPC_CHANNELS.openCourseMaterial, module, cmid),
+  getCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleAssignments, semester, courseNo),
+  openForumDiscussion: id => ipcRenderer.invoke(IPC_CHANNELS.openForumDiscussion, id),
+  openMoodleActivity: activity => ipcRenderer.invoke(IPC_CHANNELS.openMoodleActivity, activity),
+  openCourseMoodleAssignment: cmid => ipcRenderer.invoke(IPC_CHANNELS.openCourseMoodleAssignment, cmid),
   hasMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.hasMoodleCourse, semester, courseNo),
+  getCourseMoodleSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMoodleSummary, semester, courseNo),
   openMoodleCourse: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.openMoodleCourse, semester, courseNo),
   getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),

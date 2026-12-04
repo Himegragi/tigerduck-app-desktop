@@ -1,0 +1,164 @@
+import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { shell } from "electron";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
+import { accountCacheKey } from "./account-cache-key";
+import type { PersonalCaches } from "./personal-caches";
+import { schoolFetch } from "./school/school-fetch";
+import { moodleOrigin } from "./school/school-http";
+
+// Programs, scripts, shell shortcuts and installer packages must never be activated by the app.
+const revealExtensions = new Set((
+  "exe com msi msix msp mst msixbundle appx appxbundle appinstaller application gadget dll sys drv scr cpl " +
+  "bat cmd ps1 ps1xml psd1 psm1 psc1 ps2 vbs vbe vb js jse mjs cjs wsf wsh wsc sct hta chm reg inf ins isp " +
+  "lnk pif url website scf settingcontent-ms library-ms search-ms searchconnector-ms diagcab msc hlp workflow " +
+  "sh bash zsh fish ksh csh tcsh run bin appimage desktop service so deb rpm flatpak flatpakref snap " +
+  "py pyw pyz pyzw pl pm rb php tcl lua jar jnlp class apk command app pkg dmg applescript scpt action"
+).split(" "));
+
+function localName(filename: string) {
+  const name = filename.replace(/[<>:"/\\|?*\p{Cc}\p{Cf}]/gu, "_").replace(/[. ]+$/, "");
+  if (!name || name.length > 220 || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name))
+    throw new Error("Invalid material filename");
+  return name;
+}
+
+export class CourseDownloads {
+  private directory: string;
+  private pending = new Map<string, {
+    student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
+  }>();
+
+  constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
+    this.directory = caches.registerDirectory("moodle-downloads", async () => {
+      const transfers = [...this.pending.values()];
+      for (const transfer of transfers) transfer.controller.abort();
+      await Promise.allSettled(transfers.map(t => t.operation));
+    });
+  }
+
+  progress(student?: string) {
+    return [...this.pending.values()].filter(t => t.student === student).map(t => t.progress);
+  }
+
+  cancel(student: string, courseKey: string, url: string) {
+    this.pending.get(JSON.stringify([student, courseKey, url]))?.controller.abort();
+  }
+
+  private location(student: string, course: number, file: MoodleFile) {
+    const url = file.url;
+    const source = new URL(url);
+    if (source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
+      throw new Error("Unknown Moodle file");
+    const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
+    const path = join(folder, localName(file.name));
+    return { source, folder, path };
+  }
+
+  private async completed(path: string) {
+    try { return (await stat(path)).isFile(); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    }
+  }
+
+  async completedPath(student: string, course: number, file: MoodleFile) {
+    const { path } = this.location(student, course, file);
+    return await this.completed(path) ? path : undefined;
+  }
+
+  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: (renew: boolean) => Promise<string>, current: () => boolean) {
+    if (!current()) return;
+    const { source, folder, path } = this.location(student, course, file);
+    const url = file.url;
+    const key = JSON.stringify([student, courseKey, url]);
+    if (this.pending.has(key)) return;
+    const controller = new AbortController();
+    const progress: CourseDownloadProgress = { courseKey, url, percent: null };
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, () => token(renew), controller.signal, percent => {
+      if (progress.percent === percent) return;
+      progress.percent = percent;
+      this.changed();
+    });
+    const operation = transfer(false).catch(error => {
+      if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
+      throw error;
+    });
+    this.pending.set(key, { student, progress, controller, operation });
+    this.changed();
+    try {
+      await operation;
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      this.pending.delete(key);
+      this.changed();
+    }
+    if (controller.signal.aborted) return;
+    if (!current()) return;
+    const handle = await open(path, "r");
+    const prefix = Buffer.alloc(4);
+    try { await handle.read(prefix, 0, 4, 0); } finally { await handle.close(); }
+    if (!current()) return;
+    const signature = prefix.toString("latin1");
+    const extension = extname(path).slice(1).toLowerCase();
+    if (!extension || revealExtensions.has(extension) ||
+        signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {
+      shell.showItemInFolder(path);
+    } else if (await shell.openPath(path)) throw new Error("Unable to open material");
+  }
+
+  private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
+    if (await this.completed(path)) return;
+    source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
+    source.searchParams.delete("token");
+    const accessToken = await token();
+    const response = await schoolFetch(source, {
+      method: "POST",
+      body: new URLSearchParams({ token: accessToken }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+      redirect: "error",
+    }, this.schoolOrigin);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw new Error("Material unavailable");
+    }
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const partial = join(folder, randomUUID() + ".part");
+    try {
+      const handle = await open(partial, "wx", 0o600);
+      const total = response.headers.has("content-encoding") ? 0 : Number(response.headers.get("content-length"));
+      let received = 0;
+      const counter = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          received += chunk.length;
+          if (total > 0) update(Math.min(100, Math.floor(received * 100 / total)));
+          done(null, chunk);
+        },
+      });
+      try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
+      if (received <= 65536 && !response.headers.has("content-disposition") &&
+          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+        let value;
+        try { value = JSON.parse(await readFile(partial, "utf8")); }
+        catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+        if (value?.errorcode === "invalidtoken" && Object.keys(value).length === 1) {
+          // A genuine JSON file can have exactly this content. Probe with the download credential.
+          const client = new AssignmentMoodleClient(accessToken, this.schoolOrigin);
+          const info = record(await client.call("core_webservice_get_site_info", {}, signal));
+          if (typeof info.userid !== "number" || !Number.isSafeInteger(info.userid) || info.userid <= 0)
+            throw new AssignmentRequestError();
+        }
+        if (typeof value?.errorcode === "string" && typeof value.error === "string" &&
+            "stacktrace" in value && "debuginfo" in value)
+          throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
+      }
+      signal.throwIfAborted();
+      await rename(partial, path);
+    } finally { await rm(partial, { force: true }); }
+  }
+}

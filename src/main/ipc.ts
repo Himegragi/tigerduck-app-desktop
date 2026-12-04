@@ -1,7 +1,14 @@
+import { announcementSummary, type AnnouncementSummary } from "../shared/course-announcements";
+import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
+import { isMoodleActivity } from "../shared/moodle-grades";
+import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
+import { assignmentError, AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
-import type { AssignmentError, AssignmentRefresh } from "../shared/assignments";
+import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
@@ -14,7 +21,9 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
-import { Assignments, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
+import { announcements, newsForum } from "./course-announcements";
+import { fetchCourseMembers, fetchMemberProfile } from "./course-members";
+import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
@@ -34,6 +43,7 @@ import { isNetworkUnavailable } from "./network-unavailable";
 import { PersonalCaches } from "./personal-caches";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
+import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
@@ -47,6 +57,8 @@ import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetab
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
+import { courseMaterials } from "./course-materials";
+import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -84,6 +96,10 @@ export function registerDesktopIpc(
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
+  const downloads = new CourseDownloads(personalCaches, endpoints.school, () => {
+    windows.send("main", IPC_CHANNELS.courseDownloadsChanged, downloads.progress(school.getSession()?.studentId));
+  });
+  windows.handle(IPC_CHANNELS.getCourseDownloads, () => downloads.progress(school.getSession()?.studentId));
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
     // Like the Mac app, the school calendar link always comes from TigerDuck's own server.
@@ -226,6 +242,23 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getUpdateRequired, (args) => {
     if (args.length !== 0) throw new Error("Invalid update required request");
     return backendHttp.isUpdateRequired();
+  });
+  let moodleGeneration = 0;
+  let clearingMoodle: Promise<void> | undefined;
+  windows.handle(IPC_CHANNELS.getMoodleCacheSize, async args => {
+    if (args.length) throw new Error("Invalid Moodle cache size request");
+    await clearingMoodle;
+    return personalCaches.moodleSize();
+  });
+  windows.handle(IPC_CHANNELS.clearMoodleCache, async args => {
+    if (args.length) throw new Error("Invalid Moodle cache clear request");
+    if (!clearingMoodle) {
+      ++moodleGeneration;
+      assignments.clear(school.getSession());
+      clearingMoodle = personalCaches.clearMoodle().finally(() => { clearingMoodle = undefined; });
+    }
+    await clearingMoodle;
+    return personalCaches.moodleSize();
   });
   windows.handle(IPC_CHANNELS.getBackendEndpoint, (args) => {
     if (args.length !== 0) throw new Error("Invalid backend endpoint request");
@@ -435,6 +468,7 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshAssignments, async (args): Promise<AssignmentRefresh> => {
     if (args.length !== 0) throw new Error("Invalid assignment refresh request");
     const session = school.getSession();
+    if (clearingMoodle) return { error: "unavailable" };
     if (!session) return assignments.refresh();
     return syncStatus.track("moodle", async (): Promise<AssignmentRefresh> => {
       if (!net.isOnline()) return { error: "unreachable" };
@@ -454,10 +488,13 @@ export function registerDesktopIpc(
     if (args.length !== 1 || !session) throw new Error("Invalid Moodle assignment request");
     const assignment = await assignments.find(args[0], session);
     if (!assignment || school.getSession() !== session) throw new Error("Assignment unavailable");
-    const url = new URL("/mod/assign/view.php", endpoints.school ?? moodleOrigin);
-    url.searchParams.set("id", String(assignment.cmid));
-    await shell.openExternal(url.href);
+    await openMoodleModule("assign", assignment.cmid);
   });
+  async function openMoodleModule(module: string, cmid: number) {
+    const url = new URL(`/mod/${module}/view.php`, endpoints.school ?? moodleOrigin);
+    url.searchParams.set("id", String(cmid));
+    await shell.openExternal(url.href);
+  }
   windows.handle(IPC_CHANNELS.signOut, (args) => {
     if (args.length !== 0) throw new Error("Invalid sign-out request");
     return signOut();
@@ -646,16 +683,337 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid course changes refresh request");
     return courseChanges.refresh();
   });
-  async function moodleCourseId(args: unknown[]) {
+  function moodleCourseKey(args: unknown[]) {
     const [semester, courseNo] = args;
     if (args.length !== 2 || !isSemester(semester) || typeof courseNo !== "string" || !courseNumberPattern.test(courseNo)) {
       throw new Error("Invalid Moodle course request");
     }
+    return semesterCode(semester) + courseNo;
+  }
+  async function moodleCourseId(args: unknown[]) {
+    const key = moodleCourseKey(args);
     const session = school.getSession();
     if (!session) return;
     const ids = await assignments.courseIds(session);
-    if (school.getSession() === session) return ids[semesterCode(semester) + courseNo];
+    if (school.getSession() === session) return ids[key];
   }
+  async function courseFileContext(args: unknown[]) {
+    if (clearingMoodle) throw new Error("Clearing Moodle cache");
+    const generation = moodleGeneration;
+    const [semester, courseNo, url, source] = args;
+    const session = school.getSession();
+    const courseKey = moodleCourseKey([semester, courseNo]);
+    if (!session)
+      throw new Error("Invalid material request");
+    const id = await moodleCourseId([semester, courseNo]);
+    if (!id || args.length !== 4 || typeof url !== "string" ||
+        (source !== "materials" && source !== "news") || school.getSession() !== session)
+      throw new Error("Invalid material request");
+    const key = courseKey.toLowerCase();
+    const files = source === "news"
+      ? (await newsPage.cacheFor(session.studentId, key).read())?.data.flatMap(article => article.attachments ?? [])
+      : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
+    const file = files?.find(item => item.url === url);
+    if (!file) throw new Error("Unknown Moodle file");
+    return { session, courseKey, id, file, current: () => school.getSession() === session && generation === moodleGeneration };
+  }
+  windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
+    if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
+    const { session, id, file, current } = await courseFileContext([...args, "materials"]);
+    const path = await downloads.completedPath(session.studentId, id, file);
+    if (!path || !current()) return false;
+    if (action === "reveal") shell.showItemInFolder(path);
+    return true;
+  });
+  windows.handle(IPC_CHANNELS.dragCourseFile, async (args, sender) => {
+    const { session, id, file, current } = await courseFileContext([...args, "materials"]);
+    const path = await downloads.completedPath(session.studentId, id, file);
+    if (!path || !current()) return;
+    const icon = await app.getFileIcon(path);
+    if (current() && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
+  });
+  windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
+    if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
+    const args = [semester, courseNo, urlArg, source];
+    const { session, courseKey, id, file, current } = await courseFileContext(args);
+    if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+    let connection = session.connection;
+    await downloads.open(session.studentId, id, courseKey, file, async renew => {
+      if (renew || !connection) connection = await school.renewSession(session, connection);
+      if (!connection || school.getSession() !== session) throw new Error("Session expired");
+      return connection.moodleToken.wstoken;
+    }, current);
+  });
+  const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
+  function courseAssignmentCache(studentId: string, key: string) {
+    const path = `moodle/${accountCacheKey(studentId)}/assignments/${key.toLowerCase()}.json`;
+    const existing = courseAssignmentCaches.get(path);
+    if (existing) return existing;
+    const cache = personalCaches.register(path, isCourseAssignmentList);
+    courseAssignmentCaches.set(path, cache);
+    return cache;
+  }
+
+  windows.handle(IPC_CHANNELS.getCachedCourseMoodleAssignments, async args => {
+    const session = school.getSession();
+    const key = moodleCourseKey(args);
+    if (!session) return [];
+    const saved = await courseAssignmentCache(session.studentId, key).read();
+    return school.getSession() === session ? saved?.data ?? [] : [];
+  });
+  // Order observations even when multiple responses arrive in the same millisecond.
+  let observationTime = 0;
+  function nextObservation() {
+    observationTime = Math.max(Date.now(), observationTime + 1);
+    return new Date(observationTime).toISOString();
+  }
+  function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
+    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
+    observation?: "list" | "overview") {
+    const caches = new Map<string, LocalCache<T>>();
+    const revisions = new WeakMap<LocalCache<T>, number>();
+    const acceptedRead = new WeakMap<LocalCache<T>, string>();
+    function cacheFor(studentId: string, key: string) {
+      const path = `moodle/${accountCacheKey(studentId)}/${name}/${key}.json`;
+      const cache = caches.get(path) ?? personalCaches.register(path, valid);
+      caches.set(path, cache);
+      return cache;
+    }
+    async function read(args: unknown[]) {
+      if (clearingMoodle) return { error: "unavailable" };
+      const generation = moodleGeneration;
+      const session = school.getSession();
+      if (!session) return { error: "session-expired" };
+      const discussion = scope === "forum";
+      const memberId = scope === "member" ? args[2] : undefined;
+      if (scope === "member" && (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0))
+        throw new Error("Invalid Moodle member request");
+      const courseArgs = scope === "member" ? args.slice(0, 2) : args;
+      const forumId = args[0];
+      if (discussion && (args.length !== 1 || typeof forumId !== "number" || !Number.isSafeInteger(forumId) || forumId <= 0))
+        throw new Error("Invalid Moodle forum request");
+      const key = discussion ? String(forumId) : moodleCourseKey(courseArgs).toLowerCase() + (memberId ? "-" + memberId : "");
+      const cache = cacheFor(session.studentId, key);
+      const revision = revisions.get(cache);
+      // A list observes the forum before loading its discussions. An overview
+      // observes the total when its single request completes.
+      const startedAt = observation && nextObservation();
+      try {
+        const id = discussion ? Number(forumId) : await moodleCourseId(courseArgs);
+        if (!id) throw new AssignmentRequestError();
+        let connection = session.connection ?? await school.renewSession(session);
+        for (let attempt = 0; connection && school.getSession() === session; attempt++) {
+          try {
+            const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined,
+              async () => (await cache.read())?.data);
+            if (school.getSession() !== session) break;
+            if (generation !== moodleGeneration) return { error: "unavailable" };
+            if (revision !== revisions.get(cache)) return { error: "unavailable" };
+            if (startedAt) {
+              const snapshotAt = observation === "list" ? startedAt : nextObservation();
+              await cache.update(() => {
+                if (startedAt < (acceptedRead.get(cache) ?? "") || revision !== revisions.get(cache) ||
+                    school.getSession() !== session || generation !== moodleGeneration) return;
+                acceptedRead.set(cache, startedAt);
+                return data;
+              }, snapshotAt);
+              if (school.getSession() !== session) return { error: "session-expired" };
+              if (acceptedRead.get(cache) !== startedAt || revision !== revisions.get(cache) ||
+                  generation !== moodleGeneration) return { error: "unavailable" };
+              return { data, snapshotAt };
+            }
+            await cache.write(data);
+            return school.getSession() === session ? { data } : { error: "session-expired" };
+          } catch (error) {
+            if (attempt || assignmentError(error) !== "session-expired") throw error;
+            connection = await school.renewSession(session, connection);
+          }
+        }
+        throw new AssignmentRequestError("session-expired");
+      } catch (error) {
+        const saved = await cache.read();
+        if (school.getSession() !== session) return { error: "session-expired" };
+        if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
+        return { data: saved?.data, error: assignmentError(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
+      }
+    }
+    function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,
+      snapshotAt: string | ((storedAt?: string) => string | undefined)) {
+      const cache = cacheFor(student, key);
+      return cache.update((previous, storedAt) => {
+        const updated = change(previous, storedAt);
+        if (updated !== undefined) revisions.set(cache, (revisions.get(cache) ?? 0) + 1);
+        return updated;
+      }, snapshotAt);
+    }
+    return { read, cacheFor, update };
+  }
+  function moodlePage<T>(channel: string, name: string, valid: (value: unknown) => value is T,
+    fetch: (client: AssignmentMoodleClient, id: number, memberId?: number) => Promise<T>, scope: "course" | "forum" | "member" = "course") {
+    windows.handle(channel, cachedMoodlePage(name, valid, fetch, scope).read);
+  }
+  const materials = cachedMoodlePage("materials", isMaterials, courseMaterials);
+  windows.handle(IPC_CHANNELS.getCourseMaterials, async args => {
+    const session = school.getSession();
+    const result = await materials.read(args);
+    const id = session && await moodleCourseId(args);
+    const weeklyStart = session && id ? await assignments.weeklyStart(session, id) : undefined;
+    if (school.getSession() !== session) return { error: "session-expired" };
+    return { ...result, data: result.data && { sections: result.data, weeklyStart } };
+  });
+  const profiles = cachedMoodlePage("profiles", isMemberProfile, fetchMemberProfile, "member");
+  windows.handle(IPC_CHANNELS.getMemberProfile, profiles.read);
+  let pictureWrite = Promise.resolve();
+  const pictures = personalCaches.registerDirectory("member-pictures", () => pictureWrite);
+  windows.handle(IPC_CHANNELS.openMemberPicture, async args => {
+    const memberId = args[2];
+    if (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0)
+      throw new Error("Invalid Moodle member request");
+    const key = moodleCourseKey(args.slice(0, 2)).toLowerCase() + "-" + memberId;
+    const session = school.getSession();
+    if (!session || clearingMoodle) return;
+    const generation = moodleGeneration;
+    const current = () => school.getSession() === session && generation === moodleGeneration;
+    const saved = await profiles.cacheFor(session.studentId, key).read();
+    if (!current()) return;
+    const picture = saved?.data.picture;
+    if (!picture) throw new Error("Member picture unavailable");
+    // The profile cache validator accepts only PNG, JPEG, WebP and GIF data URLs.
+    const extension = picture.slice("data:image/".length, picture.indexOf(";"));
+    const folder = join(pictures, accountCacheKey(session.studentId));
+    const path = join(folder, memberId + "." + extension);
+    const write = pictureWrite.then(async () => {
+      if (!current()) return;
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      if (!current()) return;
+      await writeFile(path, Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"), { mode: 0o600 });
+    });
+    pictureWrite = write.catch(() => {});
+    await write;
+    if (current() && await shell.openPath(path)) throw new Error("Unable to open member picture");
+  });
+  moodlePage(IPC_CHANNELS.getCourseMembers, "members", isMembers, fetchCourseMembers);
+  moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
+  moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
+  moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");
+  moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, "forum");
+  windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
+    const [id] = args;
+    const session = school.getSession();
+    if (!session || (args.length !== 1 && args.length !== 5) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+      throw new Error("Invalid Moodle discussion request");
+    const key = args.length === 5 ? moodleCourseKey(args.slice(1, 3)).toLowerCase() : undefined;
+    const [, , , snapshotAt, live] = args;
+    if (key && (typeof snapshotAt !== "string" || typeof live !== "boolean")) throw new Error("Invalid announcement snapshot");
+    const generation = moodleGeneration;
+    const displayed = key ? await newsPage.cacheFor(session.studentId, key).read().catch(() => undefined) : undefined;
+    const opened = displayed?.lastUpdatedAt === snapshotAt ? displayed?.data.find(row => row.id === id) : undefined;
+    let connection = session.connection ?? await school.renewSession(session);
+    for (let attempt = 0; connection && school.getSession() === session; attempt++) {
+      const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+      try {
+        await markDiscussionViewed(client, id);
+      } catch (error) {
+        if (attempt || assignmentError(error) !== "session-expired") throw error;
+        connection = await school.renewSession(session, connection);
+        continue;
+      }
+      const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
+      if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
+      let summary: AnnouncementSummary | undefined;
+      let ambiguous: { snapshotAt: string; unread: number } | undefined;
+      await newsPage.update(session.studentId, key, (rows, storedAt) => {
+        const row = rows?.find(item => item.id === id);
+        if (!current() || !rows || !row || !storedAt) return;
+        if (storedAt !== snapshotAt) {
+          if (!opened || storedAt < snapshotAt) return;
+          // With no replies in either list, only the opened root post can be unread.
+          if (opened.replies !== 0 || row.replies !== 0) {
+            ambiguous = { snapshotAt: storedAt, unread: row.unread };
+            return;
+          }
+        }
+        const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
+        summary = announcementSummary(updated);
+        return updated;
+      }, storedAt => storedAt);
+      if (ambiguous && current()) {
+        // A reply may have arrived on either side of Moodle processing the view.
+        // Offline, retain the observed count until the next successful refresh.
+        const courseId = await moodleCourseId(args.slice(1, 3)).catch(() => undefined);
+        const authoritative = courseId && current() && (await fetchCourseAnnouncements(client, courseId)
+          .catch(() => undefined))?.find(item => item.id === id);
+        if (authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
+          if (!current() || storedAt !== ambiguous?.snapshotAt || !rows ||
+              rows.find(item => item.id === id)?.unread !== ambiguous?.unread) return;
+          const updated = rows.map(item => item.id === id ? { ...item, unread: authoritative.unread } : item);
+          summary = announcementSummary(updated);
+          return updated;
+        }, storedAt => storedAt);
+      }
+      if (summary && live && current())
+        await newsCount.update(session.studentId, key, (_, overviewAt) =>
+          !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
+      return;
+    }
+    throw new AssignmentRequestError("session-expired");
+  });
+  const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
+    await newsForum(client, id) ?? null, "course", "overview");
+  windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
+  async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
+    const news = await newsForum(client, id);
+    return news ? announcements(client, news.id) : [];
+  }
+  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list");
+  windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
+  moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
+  windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
+    if (clearingMoodle) return { error: "unavailable" };
+    const generation = moodleGeneration;
+    const session = school.getSession();
+    const id = await moodleCourseId(args);
+    if (!session || school.getSession() !== session) return { error: "session-expired" };
+    if (!id) return { error: "unavailable" };
+    try {
+      const items = await assignments.forCourse(id, session);
+      if (school.getSession() !== session) return { error: "session-expired" };
+      if (generation !== moodleGeneration) return { error: "unavailable" };
+      await courseAssignmentCache(session.studentId, moodleCourseKey(args)).write(items);
+      return school.getSession() === session ? { items } : { error: "session-expired" };
+    } catch (error) {
+      return { error: assignmentError(error) };
+    }
+  });
+  windows.handle(IPC_CHANNELS.openForumDiscussion, async args => {
+    const [id] = args;
+    if (args.length !== 1 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !school.getSession()) {
+      throw new Error("Invalid Moodle discussion request");
+    }
+    const url = new URL("/mod/forum/discuss.php", endpoints.school ?? moodleOrigin);
+    url.searchParams.set("d", String(id));
+    await shell.openExternal(url.href);
+  });
+  windows.handle(IPC_CHANNELS.openCourseMoodleAssignment, async args => {
+    const [cmid] = args;
+    if (args.length !== 1 || typeof cmid !== "number" || !Number.isSafeInteger(cmid) || cmid <= 0 || !school.getSession()) {
+      throw new Error("Invalid Moodle assignment request");
+    }
+    await openMoodleModule("assign", cmid);
+  });
+  windows.handle(IPC_CHANNELS.openCourseMaterial, async args => {
+    const [module, cmid] = args;
+    if (args.length !== 2 || (module !== "resource" && module !== "url" && module !== "folder") ||
+        typeof cmid !== "number" || !Number.isSafeInteger(cmid) || cmid <= 0 || !school.getSession()) {
+      throw new Error("Invalid Moodle material request");
+    }
+    await openMoodleModule(module, cmid);
+  });
+  windows.handle(IPC_CHANNELS.openMoodleActivity, async ([activity]) => {
+    if (!isMoodleActivity(activity) || !school.getSession()) throw new Error("Invalid Moodle activity");
+    await openMoodleModule(activity.module, activity.cmid);
+  });
   windows.handle(IPC_CHANNELS.hasMoodleCourse, async args => !!(await moodleCourseId(args)));
   windows.handle(IPC_CHANNELS.openMoodleCourse, async args => {
     const id = await moodleCourseId(args);

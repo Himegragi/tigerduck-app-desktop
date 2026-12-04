@@ -20,14 +20,14 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string | undefined): Promise<unknown> {
+async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string | undefined, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
     response = await schoolFetch(url, {
       method: "POST",
       body,
       redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
     }, testOrigin);
   } catch (error) {
     throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
@@ -43,16 +43,54 @@ async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string |
   }
 }
 
-type MoodleFunction = "core_webservice_get_site_info" | "core_enrol_get_users_courses" |
-  "mod_assign_get_assignments" | "mod_assign_get_submission_status";
+type MoodleFunction = "core_course_get_contents" |
+  "core_webservice_get_site_info" |
+  "core_enrol_get_users_courses" |
+  "mod_assign_get_assignments" |
+  "mod_assign_get_submission_status" |
+  "core_course_get_courses_by_field" |
+  "mod_forum_get_forums_by_courses" |
+  "mod_forum_get_forum_discussions" |
+  "mod_forum_get_discussion_posts" |
+  "mod_forum_view_forum_discussion" |
+  "gradereport_user_get_grade_items" |
+  "core_enrol_get_enrolled_users";
 
 export class AssignmentMoodleClient {
   constructor(private readonly token: string, private readonly testOrigin: string | undefined) {}
 
-  async call(operation: MoodleFunction, fields: Record<string, string> = {}) {
+  async memberPicture(source: unknown) {
+    if (typeof source !== "string" || !URL.canParse(source)) return;
+    const url = new URL(source);
+    if (url.origin !== moodleOrigin || url.username || url.password ||
+        !/^\/(?:webservice\/)?pluginfile\.php\/\d+\/user\/icon\//u.test(url.pathname)) return;
+    url.pathname = url.pathname.replace(/^\/pluginfile/u, "/webservice/pluginfile");
+    url.searchParams.delete("token");
+    const response = await schoolFetch(url, {
+      method: "POST", body: new URLSearchParams({ token: this.token }), redirect: "manual", signal: AbortSignal.timeout(15_000),
+    }, this.testOrigin);
+    const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (!response.ok || !mime || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) {
+      await response.body?.cancel();
+      if (response.status === 404 || response.status === 410) return;
+      throw new AssignmentRequestError();
+    }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (!response.body) throw new AssignmentRequestError();
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 4 * 1024 * 1024) throw new AssignmentRequestError();
+      chunks.push(chunk);
+    }
+    if (!size) throw new AssignmentRequestError();
+    return `data:${mime};base64,${Buffer.concat(chunks).toString("base64")}`;
+  }
+
+  async call(operation: MoodleFunction, fields: Record<string, string> = {}, signal?: AbortSignal) {
     const url = new URL("/webservice/rest/server.php", moodleOrigin);
     url.search = new URLSearchParams({ moodlewsrestformat: "json", wsfunction: operation }).toString();
-    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }), this.testOrigin);
+    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }), this.testOrigin, signal);
     if (typeof value === "object" && value !== null && ("exception" in value || "errorcode" in value)) {
       throw new AssignmentRequestError(
         "errorcode" in value && value.errorcode === "invalidtoken" ? "session-expired" : "unavailable",

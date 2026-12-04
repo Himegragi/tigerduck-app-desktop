@@ -61,6 +61,7 @@ test("the detail panel opens the selected semester's Moodle course when enrolled
   // Enrollment lookup is asynchronous. Catch a button that appears after the panel opens.
   await expect(imported.getByRole("button", { name: "Open in Moodle" })
     .waitFor({ state: "visible", timeout: 1000 })).rejects.toThrow(/Timeout/);
+  await expect(imported.getByRole("region", { name: "Moodle" })).toHaveCount(0);
   await expect(imported.getByRole("region", { name: /incomplete assignments/i })).toHaveCount(0);
   await page.keyboard.press("Escape");
 

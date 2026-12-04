@@ -14,15 +14,21 @@ export function fakeAssignmentSchool({
   enrollmentTerm = "1142",
   networkCourseTerm = "",
   networkCourseNo = "CS200001",
+  networkFormat = "topics",
+  networkStart = 1_755_000_000,
   rosterCourse = "CS200001",
   webserviceToken = "fixture-webservice-token",
+  replacementCourseToken = "",
   graphDueAt = 2_050_272_000,
   reportDueAt = 0,
+  memberCourses = new Map<number, { id: number; fullname: string }[]>(),
   extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
-  const mobileToken = Buffer.from(`fixture-signature:::${webserviceToken}:::`).toString("base64url");
-  const signIn = fakeSchoolLogin({ mobileToken });
+  let validToken = webserviceToken;
+  const signIn = () => fakeSchoolLogin({
+    mobileToken: Buffer.from(`fixture-signature:::${validToken}:::`).toString("base64url"),
+  });
   return async (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     const json = (value: unknown) =>
@@ -33,7 +39,7 @@ export function fakeAssignmentSchool({
     if (url.pathname === "/ChooseList/D01/D01") {
       return response.end(`<table><tr><td>${rosterCourse}</td></tr></table>`);
     }
-    if (url.pathname !== "/webservice/rest/server.php") return signIn(request, response);
+    if (url.pathname !== "/webservice/rest/server.php") return signIn()(request, response);
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const fields = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
@@ -41,18 +47,25 @@ export function fakeAssignmentSchool({
         url.searchParams.get("moodlewsrestformat") !== "json") {
       return response.writeHead(400).end();
     }
-    if (fields.get("wstoken") !== webserviceToken) {
+    const singleCourse = url.searchParams.get("wsfunction") === "mod_assign_get_assignments" &&
+      fields.has("courseids[0]") && !fields.has("courseids[1]");
+    if (singleCourse && replacementCourseToken) validToken = replacementCourseToken;
+    if (fields.get("wstoken") !== validToken) {
       return json({ exception: "moodle_exception", errorcode: "invalidtoken" });
     }
     switch (url.searchParams.get("wsfunction")) {
+      case "core_course_get_courses_by_field":
+        if (fields.get("field") !== "id" || fields.get("value") !== "3") break;
+        return json({ courses: [{ id: 3, summary: "<p>Course overview</p><p>Routing &amp; switching across networks.</p>" }] });
       case "core_webservice_get_site_info":
         return json({ userid: 42 });
       case "core_enrol_get_users_courses":
+        if (memberCourses.has(Number(fields.get("userid")))) return json(memberCourses.get(Number(fields.get("userid"))));
         if (fields.get("userid") !== "42") break;
         return json([
           course(1, `${enrollmentTerm}CS100001`, `${enrollmentTerm} CS100001 Algorithms`, 1_770_000_000),
           course(2, "1141CS100001", "1141 CS100001 Previous Algorithms"),
-          course(3, `${networksEnrollmentTerm}${networkCourseNo}`, `${networksEnrollmentTerm} ${networkCourseNo} Networks`, 1_755_000_000),
+          { ...course(3, `${networksEnrollmentTerm}${networkCourseNo}`, `${networksEnrollmentTerm} ${networkCourseNo} Networks`, networkStart), format: networkFormat },
           course(4, `1132${networkCourseNo}`, `1132 ${networkCourseNo} Previous Networks`, 1_740_000_000),
           course(5, "1141CS300001", "1141 CS300001 History"),
         ]);

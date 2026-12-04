@@ -10,6 +10,7 @@ import { CourseAbbreviationSettings } from "./general/CourseAbbreviationSettings
 import { HomeDisplaySettings } from "./general/HomeDisplaySettings";
 import { InterfaceSettings } from "./general/InterfaceSettings";
 import { TimetableDisplaySettings } from "./general/TimetableDisplaySettings";
+import { MoodleCacheSettings } from "./other/MoodleCacheSettings";
 import { ApiEndpointSettings } from "./other/ApiEndpointSettings";
 import { SidebarSettings } from "./sidebar/SidebarSettings";
 import { TigerSyncSettings } from "./tigersync/TigerSyncSettings";
@@ -38,6 +39,6 @@ export const settingsTabs: readonly SettingsTab[] = [
   { id: "sidebar", label: "desktop_settings_tab_sidebar", Icon: PanelLeft, sections: [SidebarSettings] },
   { id: "account", label: "settings_section_account", Icon: CircleUser, sections: [SchoolAccountSettings] },
   { id: "tigersync", label: "cloud_sync_title", Icon: CloudSync, sections: [TigerSyncSettings] },
-  { id: "other", label: "settings_section_other_settings", Icon: CircleEllipsis, sections: [ApiEndpointSettings] },
+  { id: "other", label: "settings_section_other_settings", Icon: CircleEllipsis, sections: [MoodleCacheSettings, ApiEndpointSettings] },
   { id: "about", label: "settings_section_about", Icon: Info, sections: [AboutSettings] },
 ];
