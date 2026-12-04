@@ -12,7 +12,8 @@ import { transcriptRankingCases } from "./fixtures/transcript-rankings";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
-const lightFailedGradeColor = "rgb(255, 56, 60)";
+// Mac system red in light appearance.
+const lightSystemRed = "rgb(255, 56, 60)";
 
 const chineseCourseHeader = `<tr><td>#</td><td>學期</td><td>課號</td><td>課名</td><td>學分</td>
   <td>成績</td><td>備註</td><td>向度</td><td>遠距</td></tr>`;
@@ -1458,10 +1459,17 @@ for (const { description, failure } of [
       await expect(main.getByRole("table")).toHaveCount(0);
       const [alertBox, emptyBox] = await Promise.all([alert.boundingBox(), empty.boundingBox()]);
       expect(alertBox!.y + alertBox!.height).toBeLessThanOrEqual(emptyBox!.y);
-      // Mac shows a red warning triangle beside the message in the normal text color.
-      await expect(alert.locator("svg")).toHaveCSS("color", lightFailedGradeColor);
+      // Mac shows a filled red warning triangle beside the message in the normal text color.
+      const triangle = alert.locator("svg path");
+      await expect(triangle).toHaveCSS("fill", lightSystemRed);
+      await expect(triangle).toHaveCSS("stroke", "none");
+      // The exclamation mark is cut out of the filled triangle.
+      await expect(triangle).toHaveCSS("fill-rule", "evenodd");
       const textColor = await page.locator("body").evaluate((body) => getComputedStyle(body).color);
       await expect(alert).toHaveCSS("color", textColor);
+      await expect(alert).toHaveCSS("border-radius", "12px");
+      const hintSize = await main.locator(".empty-state p").evaluate((hint) => getComputedStyle(hint).fontSize);
+      await expect(alert).toHaveCSS("font-size", hintSize);
       expect(await readStoredFiles()).toEqual(saved);
       // Observe the school server past the old first two retry intervals.
       await delay(5200);
@@ -1474,6 +1482,44 @@ for (const { description, failure } of [
     }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
+
+test("a score page with an error status still shows the transcript it carries", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchoolLogin();
+  schoolHandler.respond = (request, response) => {
+    if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    const row = `<tr><td>1</td><td>1142</td><td>CS10001</td><td>Course 1</td>
+      <td>3</td><td>A-</td><td></td><td></td><td>否</td></tr>`;
+    response.writeHead(503, { "content-type": "text/html; charset=utf-8" })
+      .end(courseHeaderOnly.replace("</table>", `${row}</table>`));
+  };
+
+  const main = await openScores(page);
+  await expect(main.getByRole("cell", { name: "A-", exact: true })).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
+test("an error status on the score sign-in hop shows the load failure", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchoolLogin();
+  schoolHandler.respond = (request, response) => {
+    const origin = request.headers["x-tigerduck-test-school-origin"];
+    if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+    }
+    // The score service entry page fails while signing in to the score service.
+    if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/") return response.writeHead(503).end();
+    return school(request, response);
+  };
+
+  const main = await openScores(page);
+  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
+  await expect(main.getByRole("heading", { name: "尚無成績資料", exact: true })).toBeVisible();
+});
 
 test("reopening scores retries a failed request after showing the empty state", async ({
   page, backendHandler, schoolHandler,
@@ -1548,7 +1594,7 @@ test("formats fractional course credits with Mac tie rounding", async ({
 });
 
 for (const { colorScheme, red } of [
-  { colorScheme: "light", red: lightFailedGradeColor },
+  { colorScheme: "light", red: lightSystemRed },
   { colorScheme: "dark", red: "rgb(255, 66, 69)" },
 ] as const) {
   test(`shows failed score grades in Mac system red in ${colorScheme} appearance`, async ({

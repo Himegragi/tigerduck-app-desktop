@@ -5,7 +5,7 @@ import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolErrorStatus, SchoolHttp, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -206,9 +206,9 @@ export class SchoolLogin {
     try {
       html = await this.transcript(session, { allowCookieSignIn: true });
     } catch (error) {
-      // Like Mac, an error status on the score page itself is a page without a transcript.
-      if (error instanceof SchoolErrorStatus && error.url.href === scoreDisplay.href) return null;
-      throw error;
+      // Like Mac, read the score page body whatever its status; a body without a transcript is a parse failure.
+      if (!(error instanceof SchoolPageStatusError) || error.page.url.href !== scoreDisplay.href) throw error;
+      html = error.page.html;
     }
     try {
       return parseScoreHistory(html);

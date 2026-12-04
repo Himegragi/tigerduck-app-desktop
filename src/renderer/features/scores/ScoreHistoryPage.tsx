@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
+import { ChartNoAxesColumn, ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { scoreHistoryErrorMessages, scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
@@ -150,7 +150,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, re
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
     {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
       <p className="school-service-error score-error" role="alert">
-        <TriangleAlert size={16} aria-hidden="true" />
+        <FilledWarningTriangle />
         {messages[scoreHistoryErrorMessages[error]]}
       </p>
     )}
@@ -158,6 +158,17 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, re
       <div className="empty-state"><progress aria-label={messages.desktop_score_title} /></div>
     ) : <ScoreEmptyState />}
   </>;
+}
+
+/** Like SF Symbol `exclamationmark.triangle.fill`: a filled triangle with the exclamation mark cut out. */
+function FilledWarningTriangle() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path fillRule="evenodd" d={"M10.27 3.01a2 2 0 0 1 3.46 0l8.66 15A2 2 0 0 1 20.66 21H3.34a2 2 0 0 1-1.73-3Z" +
+        "M12 7.5a1.25 1.25 0 0 1 1.25 1.25v4.5a1.25 1.25 0 0 1-2.5 0v-4.5A1.25 1.25 0 0 1 12 7.5Z" +
+        "M12 15.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3Z"} />
+    </svg>
+  );
 }
 
 function ScoreEmptyState() {

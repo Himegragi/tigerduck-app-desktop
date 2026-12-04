@@ -11,6 +11,8 @@
   --accent-fill: var(--accent);
   --selected: light-dark(#dbecff, #163253);
   --hover: light-dark(#e9edf3, #2e3846);
+  /* Mac system red. */
+  --system-red: light-dark(#ff383c, #ff4245);
   background: var(--surface);
   color: var(--text);
 }
@@ -121,7 +123,7 @@ main {
   margin: 8px 0 0;
   padding: 8px 12px;
   border-radius: 8px;
-  background: color-mix(in srgb, #ff383c 12%, transparent);
+  background: color-mix(in srgb, var(--system-red) 12%, transparent);
   color: light-dark(#9b261c, #ffb4aa);
 }
 
