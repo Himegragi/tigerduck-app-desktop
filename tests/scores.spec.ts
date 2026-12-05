@@ -1483,13 +1483,15 @@ for (const { description, failure } of [
   });
 }
 
-test("a score page with an error status still shows the transcript it carries", async ({
+test("a score page with an error status still shows and saves the transcript it carries", async ({
   page, backendHandler, schoolHandler,
-}) => {
+}, testInfo) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const school = fakeSchoolLogin();
+  let reads = 0;
   schoolHandler.respond = (request, response) => {
     if (request.url !== "/StuScoreQueryServ/StuScoreQuery/DisplayAll") return school(request, response);
+    if (++reads > 1) return response.destroy();
     const row = `<tr><td>1</td><td>1142</td><td>CS10001</td><td>Course 1</td>
       <td>3</td><td>A-</td><td></td><td></td><td>否</td></tr>`;
     response.writeHead(503, { "content-type": "text/html; charset=utf-8" })
@@ -1497,8 +1499,19 @@ test("a score page with an error status still shows the transcript it carries", 
   };
 
   const main = await openScores(page);
-  await expect(main.getByRole("cell", { name: "A-", exact: true })).toBeVisible();
+  const grade = main.getByRole("cell", { name: "A-", exact: true });
+  await expect(grade).toBeVisible();
   await expect(main.getByRole("alert")).toHaveCount(0);
+  const snapshot = desktopProfilePath(testInfo, "feature-cache", "personal", "scores", "history.json");
+  expect((await stat(snapshot)).isFile()).toBe(true);
+
+  // Like Mac, the transcript is saved, so reopening shows it from the fresh snapshot without asking the school.
+  await reopenScores(main);
+  await expect(grade).toBeVisible();
+  await expect(main.getByText("已快取於 現在", { exact: true })).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  await delay(750);
+  expect(reads).toBe(1);
 });
 
 test("an error status on the score sign-in hop shows the load failure", async ({
