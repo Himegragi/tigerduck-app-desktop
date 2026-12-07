@@ -1,13 +1,14 @@
 import { ChartNoAxesColumn, ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { scoreHistoryErrorMessages, scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryError, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
+import { scoreSemesterHeading, type ScoreHistoryData, type ScoreHistoryFailure, type ScoreHistorySnapshot, type ScoreRankingScope } from "../../../shared/score-history";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { RefreshButton } from "../../components/RefreshButton";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { desktopShortcut, formatMessage, useLocalization } from "../../localization";
 import { useSyncStatus } from "../../sync-status";
 import { GpaTrendCard } from "./GpaTrendCard";
+import { scoreErrorText } from "./score-error-text";
 import { scoreGpaStats } from "./score-gpa";
 import "./score-history.css";
 
@@ -50,7 +51,7 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
   const syncStatus = useSyncStatus();
   const [scope, setScope] = useState<ScoreRankingScope>("semester");
   const [{ snapshot, collapsedTerms }, setReport] = useState<ScoreReportState>(() => ({ collapsedTerms: new Set() }));
-  const [error, setError] = useState<ScoreHistoryError>();
+  const [error, setError] = useState<ScoreHistoryFailure>();
   const [request, setRequest] = useState<"open" | "refresh" | null>("open");
   const help = messages.desktop_score_ranking_scope_help;
 
@@ -67,7 +68,7 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
         ? window.tigerDuck.refreshScoreHistory()
         : window.tigerDuck.getScoreHistory()).catch(() => ({ error: "failed" } as const));
       if (!active) return;
-      if ("error" in result) setError(result.error);
+      if ("error" in result) setError(result);
       else setReport(previous => applyScoreSnapshot(previous, result));
       setRequest(null);
     }
@@ -137,7 +138,7 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, re
   Pick<ScoreHistoryPageProps, "onLogin" | "subtitleHost"> & {
     scope: ScoreRankingScope;
     snapshot?: ScoreHistorySnapshot;
-    error?: ScoreHistoryError;
+    error?: ScoreHistoryFailure;
     refreshing: boolean;
   } & TermExpansionProps
 ) {
@@ -148,10 +149,10 @@ function ScoreHistoryContent({ onLogin, scope, subtitleHost, snapshot, error, re
     {snapshot && subtitleHost && createPortal(
       <p className="score-subtitle">{formatMessage(messages.desktop_score_cached_value,
         relativeUpdatedAt(snapshot.lastUpdatedAt, locale))}</p>, subtitleHost)}
-    {error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
+    {error?.error === "session-expired" ? <SchoolSessionExpiredPrompt onLogin={onLogin} /> : error && (
       <p className="school-service-error score-error" role="alert">
         <FilledWarningTriangle />
-        {messages[scoreHistoryErrorMessages[error]]}
+        {scoreErrorText(messages, error.error, error.reason)}
       </p>
     )}
     {hasContent ? <ScoreSemesters data={snapshot} scope={scope} collapsedTerms={collapsedTerms} onToggleTerm={onToggleTerm} /> : refreshing ? (

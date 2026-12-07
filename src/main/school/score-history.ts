@@ -5,7 +5,7 @@ import type { LocalCache } from "../local-cache";
 import type { SyncStatusSource } from "../sync-status";
 import { isRecord } from "../timetable/course-selection";
 import { schoolCacheFreshnessMs } from "./school-cache-freshness";
-import { schoolRequestFailure } from "./school-http";
+import { schoolRequestFailure, SchoolResponseError } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
 
 // Preserve the transcript parser's overflow credit value through JSON round trips.
@@ -97,7 +97,7 @@ export class SchoolScoreHistory {
     const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
       if (!this.isCurrentSession(session)) return null;
       return "error" in outcome
-        ? { error: outcome.error }
+        ? { error: outcome.error, detail: outcome.reason }
         : { ok: true, lastSyncedAt: outcome.lastUpdatedAt };
     });
     this.pending = { session, result };
@@ -131,6 +131,8 @@ export class SchoolScoreHistory {
       return { ...data, lastUpdatedAt };
     } catch (cause) {
       if (!this.isCurrentSession(session)) return { error: "session-expired" };
+      // Mac shows its sign-in and response errors by name.
+      if (cause instanceof SchoolResponseError) return { error: cause.failure, reason: cause.reason };
       const error = schoolRequestFailure(cause);
       if (error === "session-expired") this.expiredSession = session;
       return { error };

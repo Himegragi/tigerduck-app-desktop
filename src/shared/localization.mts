@@ -363,6 +363,8 @@ export const translationKeys = [
   "error_session_expired",
   "error_sign_in_failed",
   "error_sso_sign_in_failed",
+  "error_sso_sign_in_failed_with_reason",
+  "error_sso_sign_in_form_not_found",
   "feature_announcements",
   "feature_calendar",
   "feature_category_academic",

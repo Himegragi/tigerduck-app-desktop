@@ -1,4 +1,5 @@
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
+import type { ServerResponse } from "node:http";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -1353,11 +1354,14 @@ test("asks for school sign-in again and keeps cached scores when the password ca
   }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
 });
 
-for (const { name, location, keepsExpiring } of [
+for (const { name, location, keepsExpiring, status = 200 } of [
   { name: "an inline SSO form with mixed-case fields silently renews the score session" },
   { name: "an SSO redirect silently renews the score session", location: ssoOrigin + scoreLogin },
   { name: "a redirect to another host silently renews the score session", location: "https://ssoam.ntust.edu.tw/" },
   { name: "a second expired response asks the student to sign in again", location: ssoOrigin + scoreLogin, keepsExpiring: true },
+  // Mac ignores the status of the score page and checks its body for an SSO form.
+  { name: "an SSO form with an error status silently renews the score session", status: 401 },
+  { name: "a second SSO form with an error status asks the student to sign in again", status: 503, keepsExpiring: true },
 ]) {
   test(name, async ({ desktopOptions, backendHandler, schoolHandler }, testInfo) => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -1374,7 +1378,7 @@ for (const { name, location, keepsExpiring } of [
         if (!keepsExpiring && cookies.includes("score-session=fresh")) return scores(request, response);
         response.setHeader("Set-Cookie", "score-session=expired; Path=/; Secure; HttpOnly");
         if (location) return response.writeHead(302, { location }).end();
-        return response.writeHead(200, { "Content-Type": "text/html" })
+        return response.writeHead(status, { "Content-Type": "text/html" })
           .end('<form action="/account/login"><input name="username"><input name="PASSWORD" type="password"></form>');
       }
       if (origin === scoreOrigin && request.url === scoreRoot) {
@@ -1514,25 +1518,109 @@ test("a score page with an error status still shows and saves the transcript it 
   expect(reads).toBe(1);
 });
 
-test("an error status on the score sign-in hop shows the load failure", async ({
-  page, backendHandler, schoolHandler,
-}) => {
-  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const school = fakeSchoolLogin();
-  schoolHandler.respond = (request, response) => {
-    const origin = request.headers["x-tigerduck-test-school-origin"];
-    if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
-      return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
-    }
-    // The score service entry page fails while signing in to the score service.
-    if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/") return response.writeHead(503).end();
-    return school(request, response);
-  };
+const scoreSignInForm = `<form id="loginForm" action="${scoreLogin}">
+  <input name="__RequestVerificationToken" value="score-token">
+  <input name="Username"><input name="Password" type="password">
+</form>`;
 
-  const main = await openScores(page);
-  await expect(main.getByRole("alert")).toHaveText("載入成績資料失敗。");
-  await expect(main.getByRole("heading", { name: "尚無成績資料", exact: true })).toBeVisible();
-});
+// Mac's messages for a failed score sign-in, from SSOLoginService.swift and NTUSTScoreService.swift.
+for (const { failure, message, ssoSessionLost, entry, signIn, scorePage } of [
+  {
+    failure: "an error status on the score service entry page while the SSO session lasts",
+    // Mac reads the blank page whatever its status, finds SSO signed in and is bounced again.
+    message: "登入階段已過期",
+    entry: (response: ServerResponse) => response.writeHead(503).end(),
+  },
+  {
+    failure: "an error status on the score service entry page after the SSO session ended",
+    message: "找不到 SSO 登入表單。",
+    ssoSessionLost: true,
+    entry: (response: ServerResponse) => response.writeHead(503).end(),
+  },
+  {
+    failure: "a rejected password with the school's reason",
+    message: "登入失敗：帳號或密碼錯誤",
+    signIn: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end(`<div class="validation-summary-errors"><ul>\n  <li>帳號或密碼錯誤</li>\n</ul></div>${scoreSignInForm}`),
+  },
+  {
+    failure: "a rejected password without a reason",
+    message: "登入失敗，請確認您的帳號與密碼。",
+    signIn: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end(scoreSignInForm),
+  },
+  {
+    failure: "a sign-in step that leaves the school",
+    message: "伺服器回應無效",
+    signIn: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end('<form method="post" action="https://example.com/callback"><input name="SAMLResponse" value="a"></form>'),
+  },
+  {
+    failure: "a score page in no known text encoding",
+    message: "伺服器回應無效",
+    scorePage: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html" })
+      .end(Buffer.from([0xff, 0xff])),
+  },
+]) {
+  test(`${failure} shows Mac's message, keeps the saved account and recovers on reopening`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const valid = schoolWithGradeRows(["A+"]);
+    let failing = false;
+    let recovered = false;
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (!failing || (recovered && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll")) {
+        return valid(request, response);
+      }
+      if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+        if (scorePage) return scorePage(response);
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/") {
+        if (entry) return entry(response);
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === ssoOrigin && request.url === scoreLogin) {
+        if (request.method === "GET") {
+          return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(scoreSignInForm);
+        }
+        request.resume();
+        if (signIn) return signIn(response);
+      }
+      if (origin === ssoOrigin && request.url === "/" && ssoSessionLost) {
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      return valid(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const storedFiles = ["school-account.json", "school-credentials.json"]
+        .map((filename) => desktopProfilePath(testInfo, filename));
+      const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
+      const saved = await readStoredFiles();
+
+      failing = true;
+      const main = await visitScores(page);
+      await expect(main.getByRole("alert")).toContainText(message);
+      await expect(main.getByRole("table")).toHaveCount(0);
+      await page.getByRole("button", { name: "同步狀態", exact: true }).click();
+      const details = page.getByRole("group", { name: "同步狀態" });
+      if (message !== "登入階段已過期") await expect(details.getByText(message, { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      expect(await readStoredFiles()).toEqual(saved);
+
+      recovered = true;
+      await reopenScores(main);
+      await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      expect(await readStoredFiles()).toEqual(saved);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
 
 test("reopening scores retries a failed request after showing the empty state", async ({
   page, backendHandler, schoolHandler,

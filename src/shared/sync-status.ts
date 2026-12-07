@@ -6,7 +6,8 @@
 export const syncServices = ["moodle", "courseSelection", "scoreSystem", "tigerSync"] as const;
 export type SyncService = (typeof syncServices)[number];
 
-export type SyncError = "offline" | "session-expired" | "parse-failed" | "failed";
+export type SyncError = "offline" | "session-expired" | "parse-failed" | "failed" |
+  "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
 
 /** Mac's ServerStatus: nothing known yet, or the result of the last finished sync. */
 export type SyncServiceState = "unknown" | "ok" | "failed";
@@ -20,7 +21,7 @@ export interface ServiceSyncStatus {
   lastSyncedAt?: string;
   /** Why the last sync failed, while `state` is "failed". */
   error?: SyncError;
-  /** The last failure's diagnostic text, where the sync gives one (TigerSync does). */
+  /** The last failure's diagnostic text, where the sync gives one (TigerSync and a rejected score sign-in do). */
   detail?: string;
 }
 

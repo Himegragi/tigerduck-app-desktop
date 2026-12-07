@@ -54,12 +54,22 @@ export interface ScoreHistorySnapshot extends ScoreHistoryData {
   lastUpdatedAt: string;
 }
 
-export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed";
+export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed" |
+  "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
 export const scoreHistoryErrorMessages = {
   "session-expired": "error_session_expired",
   offline: "error_network_unavailable",
   "parse-failed": "score_error_parse_failed",
   failed: "score_error_load_failed",
+  "sign-in-form-not-found": "error_sso_sign_in_form_not_found",
+  "sign-in-failed": "error_sso_sign_in_failed",
+  "invalid-response": "error_invalid_server_response",
 } as const satisfies Record<ScoreHistoryError, string>;
 
-export type ScoreHistoryResult = ScoreHistorySnapshot | { error: ScoreHistoryError };
+/** A failed score read; `reason` is the school's own text for a rejected sign-in. */
+export interface ScoreHistoryFailure {
+  error: ScoreHistoryError;
+  reason?: string;
+}
+
+export type ScoreHistoryResult = ScoreHistorySnapshot | ScoreHistoryFailure;

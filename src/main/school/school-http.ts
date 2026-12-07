@@ -30,6 +30,16 @@ export class SchoolPageStatusError extends SchoolRequestError {
   }
 }
 
+/** A failure Mac names for the student: its SSOLoginError and NTUSTScoreServiceError.invalidResponse. */
+export type SchoolResponseFailure = "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
+
+/** A school failure with Mac's wording; a rejected password keeps the `invalid-credentials` kind. */
+export class SchoolResponseError extends SchoolRequestError {
+  constructor(readonly failure: SchoolResponseFailure, readonly reason?: string) {
+    super(failure === "sign-in-failed" ? "invalid-credentials" : "school-unavailable");
+  }
+}
+
 export class SchoolSessionExpired extends Error {}
 
 export class SchoolServiceRetryExpired extends SchoolSessionExpired {}
@@ -65,7 +75,7 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
       // Legacy school responses may be Big5 despite an absent or incorrect charset.
     }
   }
-  throw new SchoolRequestError();
+  throw new SchoolResponseError("invalid-response");
 }
 
 function isSchoolAddress(url: URL) {
@@ -142,17 +152,24 @@ export class SchoolHttp {
     });
   }
 
-  async readServicePage<T>(url: URL, { signIn, checkSession, read }: {
+  async readServicePage<T>(url: URL, { signIn, checkSession, read, readAnyStatus = false }: {
     signIn: (landing?: SchoolPage) => Promise<void>;
     checkSession: () => void;
     read: (page: SchoolPage, retried: boolean) => T | undefined;
+    /** Like Mac's score read, pass a service page to `read` whatever its HTTP status. */
+    readAnyStatus?: boolean;
   }): Promise<T> {
     // A service read must not overlap another read resetting that service's cookies.
     const previous = this.serviceReads.get(url.origin);
     const result = Promise.resolve(previous).catch(() => {}).then(() => this.withSsoAccess(async (enterSso) => {
       let landing: SchoolPage | undefined;
       const readOnce = async (retried: boolean) => {
-        landing = await this.visit(url, undefined, { enterSso, checkSession });
+        landing = await this.visit(url, undefined, { enterSso, checkSession }).catch((error: unknown) => {
+          if (readAnyStatus && error instanceof SchoolPageStatusError && error.page.url.origin === url.origin) {
+            return error.page;
+          }
+          throw error;
+        });
         const data = landing.url.origin === url.origin ? read(landing, retried) : undefined;
         if (data === undefined) throw new SchoolSessionExpired();
         return data;

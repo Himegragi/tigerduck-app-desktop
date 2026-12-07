@@ -2,7 +2,9 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
 
 type Node = DefaultTreeAdapterTypes.Node;
 type Element = DefaultTreeAdapterTypes.Element;
-const loginErrorClasses = new Set(["field-validation-error", "validation-summary-errors", "alert-danger", "text-danger"]);
+// Mac's loginErrorClassNames, in the order Mac looks for a sign-in error message.
+const loginErrorClassOrder = ["field-validation-error", "validation-summary-errors", "alert-danger", "text-danger"];
+const loginErrorClasses = new Set(loginErrorClassOrder);
 
 interface SchoolForm {
   id: string | undefined;
@@ -49,6 +51,18 @@ export function readSchoolPage(html: string | DefaultTreeAdapterTypes.Document) 
     forms.push({ id: attr(element, "id"), action: attr(element, "action"), fields });
   }
   return { forms, hasLoginError };
+}
+
+/** Like Mac's `HTMLParser.loginErrorMessage`: the first nonblank error text, by class priority. */
+export function loginErrorMessage(html: string) {
+  const document = parse(html);
+  for (const name of loginErrorClassOrder) {
+    for (const element of elements(document)) {
+      if (!attr(element, "class")?.split(/\s+/).includes(name)) continue;
+      const text = textContent(element).replace(/\s+/g, " ").trim();
+      if (text) return text;
+    }
+  }
 }
 
 export function hasCredentialFields({ fields }: SchoolForm) {

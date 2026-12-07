@@ -1,8 +1,8 @@
 import { ChartNoAxesColumn, ClipboardList, Clock, Cloud, GraduationCap, RefreshCw, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Messages } from "../../shared/localization.mjs";
-import { scoreHistoryErrorMessages } from "../../shared/score-history";
 import type { SyncService, SyncServiceState, SyncStatus } from "../../shared/sync-status";
+import { scoreErrorText } from "../features/scores/score-error-text";
 import { useLocalization } from "../localization";
 import "./sync-status-details.css";
 
@@ -61,7 +61,8 @@ export function SyncStatusDetails({
   const { messages, locale } = useLocalization();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const scoreError = services.includes("scoreSystem") ? status?.services.scoreSystem.error : undefined;
+  const scoreStatus = services.includes("scoreSystem") ? status?.services.scoreSystem : undefined;
+  const scoreError = scoreStatus?.error;
 
   // The Mac popover re-renders its age text every 30 seconds.
   useEffect(() => {
@@ -119,7 +120,7 @@ export function SyncStatusDetails({
       </dl>
       {offline && <p className="sync-status-error">{messages.error_network_unavailable}</p>}
       {scoreError && scoreError !== "offline" && (
-        <p className="sync-status-error">{messages[scoreHistoryErrorMessages[scoreError]]}</p>
+        <p className="sync-status-error">{scoreErrorText(messages, scoreError, scoreStatus?.detail)}</p>
       )}
     </div>
   );
