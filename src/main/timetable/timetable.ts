@@ -85,6 +85,7 @@ export class SchoolTimetable {
       this.historicalTables.set(session, tables);
       return { status: "updated", snapshot };
     } catch (error) {
+      if (isRefusedSignIn(error)) return { status: "sign-in-failed" };
       return { status: error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
     }
   }

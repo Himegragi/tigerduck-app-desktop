@@ -51,6 +51,13 @@ export function advanceMainClock(desktop: ElectronApplication, milliseconds: num
   }, milliseconds);
 }
 
+/** Time passes with no held timer making progress, as in the moment before a due timer runs. */
+export function passTimeBeforeTimers(desktop: ElectronApplication, milliseconds: number) {
+  return desktop.evaluate((_electron, by) => {
+    (Reflect.get(globalThis, "TIGERDUCK_TEST_CLOCK") as MainClock).sleep(by);
+  }, milliseconds);
+}
+
 /** The computer sleeps: time passes, held timers make no progress, and then it wakes. */
 export function sleepAndResume(desktop: ElectronApplication, milliseconds: number) {
   return desktop.evaluate(({ powerMonitor }, by) => {

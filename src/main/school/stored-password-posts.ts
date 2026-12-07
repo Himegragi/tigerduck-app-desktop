@@ -27,6 +27,19 @@ function dueAt({ count, refusedAt }: Refusals) {
   return refusedAt > Date.now() ? Date.now() : refusedAt + waitAfter(count);
 }
 
+/** What one sign-in tells `StoredPasswordPosts` about its posts of the password. */
+export interface PasswordPosting {
+  /** Throws the refused sign-in while the app is waiting. */
+  checkWait(): void;
+  /** Call right before each post: checks the wait, and notes that the password is going out. */
+  beforePost(): void;
+  /** The school took the password. Like Mac, the count starts over at once, except in a retry. */
+  schoolAccepted(): Promise<void>;
+}
+
+/** For a password the student has just typed, which goes out whatever the saved one was refused for. */
+export const typedPassword: PasswordPosting = { checkWait() {}, beforePost() {}, async schoolAccepted() {} };
+
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
  * school's last refusal has the app waiting, and the refusals are counted per account on disk.
@@ -51,12 +64,12 @@ export class StoredPasswordPosts {
   }
 
   /**
-   * Runs one automatic sign-in after those already waiting. `signIn` calls `claim` right before
-   * each post of the saved password; while the app is waiting, `claim` throws the refused sign-in
-   * instead. A refusal after a claim is counted, and a sign-in that posted clears the count.
+   * Runs one automatic sign-in after those already waiting. A refusal after a post is counted, and a
+   * sign-in that posted and went through clears the count. `isRetry` marks the try made when a wait
+   * is over, which like Mac's keeps the count until all of it has gone through.
    */
-  send<T>(studentId: string, signIn: (claim: () => void) => Promise<T>): Promise<T> {
-    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn));
+  send<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry = false): Promise<T> {
+    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
     this.queue = result.catch(() => {});
     return result;
   }
@@ -64,25 +77,43 @@ export class StoredPasswordPosts {
   /** Forgets every refusal, as a sign-out or an accepted typed password does. */
   async forget(): Promise<void> {
     this.generation += 1;
+    await this.clear();
+  }
+
+  private async clear() {
     this.refusals = Promise.resolve(undefined);
     this.stopTimer();
     await this.file.clear();
   }
 
-  private async run<T>(owner: string, signIn: (claim: () => void) => Promise<T>) {
+  private async run<T>(owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
     const generation = this.generation;
-    const refusals = await this.read(owner);
+    let refusals = await this.read(owner);
     let posted = false;
-    const claim = () => {
+    const checkWait = () => {
       if (generation === this.generation && refusals && dueAt(refusals) > Date.now()) {
         this.schedule(refusals);
         throw new SchoolResponseError("sign-in-failed");
       }
-      posted = true;
+    };
+    const startOver = async () => {
+      if (!posted || generation !== this.generation) return;
+      refusals = undefined;
+      // The school has taken the password, so a record that cannot be deleted does not fail the sign-in.
+      await this.clear().catch(() => {});
     };
     try {
-      const result = await signIn(claim);
-      if (posted && generation === this.generation) await this.forget();
+      const result = await signIn({
+        checkWait,
+        beforePost: () => {
+          checkWait();
+          posted = true;
+        },
+        schoolAccepted: async () => {
+          if (!isRetry) await startOver();
+        },
+      });
+      await startOver();
       return result;
     } catch (error) {
       if (posted && generation === this.generation &&

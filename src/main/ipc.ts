@@ -154,6 +154,8 @@ export function registerDesktopIpc(
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
+  // Like Mac, a retry that gets back into the school signs in to TigerDuck too.
+  school.onSignedInAgain(() => void tigerSync.request());
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
     assignmentPersonalMarks, manualCourses, assignmentMarkSync);
   registerSignOutCheckIpc(windows, signOutCheck);

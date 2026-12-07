@@ -1,9 +1,9 @@
 import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import type { RequestListener, ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
-import { advanceMainClock, mainClockWaits, sleepAndResume } from "./fixtures/main-clock";
+import { advanceMainClock, mainClockWaits, passTimeBeforeTimers, sleepAndResume } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
@@ -125,6 +125,62 @@ test("a saved password only Moodle refuses is counted, though the school sign-in
     expect(school.passwordPosts).toBe(4);
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
+
+test("an accepted school sign-in starts the count over, even when Moodle then refuses the password", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  const refusedAt = await refuse(testInfo, options, school, 1);
+  schoolHandler.respond = fakeSchoolLogin({ rejectMoodleLogin: true });
+
+  await withDesktop(async (desktop) => {
+    await expectSignedIn(await desktop.firstWindow());
+    await expectNextTryIn(desktop, 10 * second);
+  }, testInfo, { ...options, mainClockStartsAt: refusedAt + 10 * second });
+});
+
+for (const record of ["deleted", "left behind because it cannot be deleted"]) {
+  test(`a retry the school accepts signs in to TigerDuck too, with the refusal record ${record}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    let backendSignIns = 0;
+    const backendLogin = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    backendHandler.respond = (request, response) => {
+      if (request.url?.startsWith("/v4/auth/")) backendSignIns += 1;
+      backendLogin(request, response);
+    };
+    const school = fakeSchool();
+    schoolHandler.respond = school.respond;
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    await savePassword(testInfo, options);
+    // With no TigerDuck session left, one can only come from signing in with a school connection.
+    await rm(desktopProfilePath(testInfo, "tigerduck-session.json"));
+    school.refuses = true;
+    backendSignIns = 0;
+
+    await withDesktop(async (desktop) => {
+      await expectSignedIn(await desktop.firstWindow());
+      await expectNextTryIn(desktop, 10 * second);
+      if (record !== "deleted") {
+        await desktop.evaluate(() => {
+          const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+          const { rm } = fs;
+          fs.rm = (path, options) => String(path).endsWith("school-password-refusals.json")
+            ? Promise.reject(new Error("EPERM")) : rm(path, options);
+        });
+      }
+      // With no school connection yet, nothing has gone to TigerDuck.
+      expect(backendSignIns).toBe(0);
+      school.refuses = false;
+      await advanceMainClock(desktop, 10 * second);
+      await expect.poll(() => backendSignIns).toBeGreaterThan(0);
+    }, testInfo, { ...options, mainClockStartsAt: startsAt });
+  });
+}
 
 test("time the computer spends asleep counts towards the wait", async ({
   desktopOptions, backendHandler, schoolHandler,
@@ -418,6 +474,73 @@ test("a refusal that arrives after signing out is not recorded", async ({
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
 });
 
+test("signing out while a sign-in is still on its way posts no password", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const accepting = fakeSchoolLogin();
+  let expired = false;
+  let passwordPosts = 0;
+  let release: (() => void) | undefined;
+  schoolHandler.respond = (request, response) => {
+    if (!expired) return void accepting(request, response);
+    const url = new URL(request.url ?? "/", "https://school");
+    if (request.method === "POST" && url.pathname === "/account/login") passwordPosts += 1;
+    if (url.pathname === "/ChooseList/D01/D01") return void response.writeHead(302, { location: ssoLogin }).end();
+    // The renewal's first visit is answered only after the sign-out.
+    if (url.pathname === "/") release = () => void accepting(request, response);
+    else void accepting(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    expired = true;
+    const answer = page.evaluate(() => window.tigerDuck.refreshTimetable().catch(() => undefined));
+    await expect.poll(() => release).toBeDefined();
+    await signOutInSettings(desktop, page);
+    release!();
+    await answer;
+    await delay(500);
+    expect(passwordPosts).toBe(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+test("opening the information system during a wait keeps the school's SSO session", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const accepting = fakeSchoolLogin({ portalPage });
+  let expired = false;
+  const scoreSignInCookies: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "https://school");
+    if (expired && request.method === "POST" && url.pathname === "/account/login") {
+      request.resume();
+      return refusalPage(response);
+    }
+    if (expired && url.pathname === "/ChooseList/D01/D01") {
+      return void response.writeHead(302, { location: ssoLogin }).end();
+    }
+    if (url.pathname.startsWith("/StuScoreQueryServ/")) {
+      return void response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw/account/login?service=scores" }).end();
+    }
+    if (url.searchParams.get("service") === "scores") scoreSignInCookies.push(request.headers.cookie ?? "");
+    void accepting(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    expired = true;
+    expect(await page.evaluate(() => window.tigerDuck.refreshTimetable())).toEqual({ status: "sign-in-failed" });
+    expect(await page.evaluate(() => window.tigerDuck.getInformationSystem("zh", true)))
+      .toMatchObject({ error: "sign-in-failed" });
+    await page.evaluate(() => window.tigerDuck.refreshScoreHistory());
+    expect(scoreSignInCookies.at(-1)).toContain("sso-session=yes");
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
+});
+
 test("while the app waits, each screen shows what Mac shows", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -447,6 +570,9 @@ test("while the app waits, each screen shows what Mac shows", async ({
     await expect(more.getByRole("alert")).toHaveText(refusedText);
     await more.getByRole("button", { name: "重試", exact: true }).click();
     await expect(more.getByRole("alert")).toHaveText(refusedText);
+    // Mac drops what a past term's refresh reports, so the class table says nothing about it.
+    expect(await page.evaluate(() => window.tigerDuck.historicalTimetable("1141")))
+      .toEqual({ status: "sign-in-failed" });
     expect(school.passwordPosts).toBe(0);
   }, testInfo, { ...options, mainClockStartsAt: refusedAt });
 });
@@ -481,7 +607,9 @@ test("a retry sends nothing once a sign-in that was ahead of it has been accepte
 
     refuses = false;
     passwordPosts = 0;
-    // The portal answers its second visit, the one inside the sign-in, only after the wait is over.
+    // The wait is over but its timer has yet to run: a sign-in starts first, and the portal answers
+    // its second visit, the one inside the sign-in, only after the timer has run.
+    await passTimeBeforeTimers(desktop, 10 * second);
     holdVisit = portalVisits + 2;
     const answer = readInformationSystem();
     await expect.poll(() => release).toBeDefined();
