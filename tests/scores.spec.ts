@@ -1524,7 +1524,9 @@ const scoreSignInForm = `<form id="loginForm" action="${scoreLogin}">
 </form>`;
 
 // Mac's messages for a failed score sign-in, from SSOLoginService.swift and NTUSTScoreService.swift.
-for (const { failure, message, ssoSessionLost, entry, signIn, scorePage } of [
+const scoreCallback = "/StuScoreQueryServ/SamlCallback";
+
+for (const { failure, message, ssoSessionLost, entry, signInForm = scoreSignInForm, signIn, scorePage } of [
   {
     failure: "an error status on the score service entry page while the SSO session lasts",
     // Mac reads the blank page whatever its status, finds SSO signed in and is bounced again.
@@ -1556,6 +1558,18 @@ for (const { failure, message, ssoSessionLost, entry, signIn, scorePage } of [
       .end('<form method="post" action="https://example.com/callback"><input name="SAMLResponse" value="a"></form>'),
   },
   {
+    failure: "a sign-in form that posts the password off the SSO host",
+    message: "伺服器回應無效",
+    signInForm: scoreSignInForm.replace(`action="${scoreLogin}"`, 'action="https://example.com/account/login"'),
+  },
+  {
+    failure: "an accepted password that leaves no SSO session",
+    message: "伺服器回應無效",
+    ssoSessionLost: true,
+    signIn: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+      .end(`<form method="post" action="${scoreOrigin + scoreCallback}"><input name="SAMLResponse" value="a"></form>`),
+  },
+  {
     failure: "a score page in no known text encoding",
     message: "伺服器回應無效",
     scorePage: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html" })
@@ -1584,10 +1598,14 @@ for (const { failure, message, ssoSessionLost, entry, signIn, scorePage } of [
       }
       if (origin === ssoOrigin && request.url === scoreLogin) {
         if (request.method === "GET") {
-          return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(scoreSignInForm);
+          return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(signInForm);
         }
         request.resume();
         if (signIn) return signIn(response);
+      }
+      if (origin === scoreOrigin && request.url === scoreCallback && request.method === "POST") {
+        request.resume();
+        return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("Score home");
       }
       if (origin === ssoOrigin && request.url === "/" && ssoSessionLost) {
         return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
@@ -1609,7 +1627,7 @@ for (const { failure, message, ssoSessionLost, entry, signIn, scorePage } of [
       await expect(main.getByRole("table")).toHaveCount(0);
       await page.getByRole("button", { name: "同步狀態", exact: true }).click();
       const details = page.getByRole("group", { name: "同步狀態" });
-      if (message !== "登入階段已過期") await expect(details.getByText(message, { exact: true })).toBeVisible();
+      await expect(details.getByText(message, { exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       expect(await readStoredFiles()).toEqual(saved);
 

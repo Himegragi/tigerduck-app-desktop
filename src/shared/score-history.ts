@@ -1,3 +1,5 @@
+import type { SchoolResponseFailure } from "./sync-status";
+
 export interface ScoreCourse {
   code: string;
   name: string;
@@ -54,8 +56,7 @@ export interface ScoreHistorySnapshot extends ScoreHistoryData {
   lastUpdatedAt: string;
 }
 
-export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed" |
-  "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
+export type ScoreHistoryError = "session-expired" | "offline" | "parse-failed" | "failed" | SchoolResponseFailure;
 export const scoreHistoryErrorMessages = {
   "session-expired": "error_session_expired",
   offline: "error_network_unavailable",

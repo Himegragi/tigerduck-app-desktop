@@ -55,10 +55,10 @@ async function signInToService(
 ) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
-  // Like Mac, a service sign-in reads each page whatever its HTTP status.
+  // Like Mac, the score sign-in reads each page whatever its HTTP status.
   const visit = (url: URL, form?: Parameters<SchoolHttp["visit"]>[1]) =>
     http.visit(url, form, options).catch((error: unknown) => {
-      if (service && error instanceof SchoolPageStatusError) return error.page;
+      if (service?.origin === scoreRoot.origin && error instanceof SchoolPageStatusError) return error.page;
       throw error;
     });
   const isPortalLogin = (page: SchoolPage) => destination.origin === portalOrigin &&
@@ -82,7 +82,10 @@ async function signInToService(
     if (login && page.url.origin === ssoOrigin) {
       if (!credentials) throw new SchoolSessionExpired();
       if (posted) throw new SchoolResponseError("sign-in-failed", loginErrorMessage(page.html));
-      page = await visit(new URL(login.action || page.url, page.url), {
+      const action = new URL(login.action || page.url, page.url);
+      // Like Mac, post the password only to the SSO sign-in host.
+      if (action.origin !== ssoOrigin) throw new SchoolResponseError("invalid-response");
+      page = await visit(action, {
         fields: credentialFields(login.fields, credentials),
         loginPage: page.url,
       });

@@ -1,5 +1,6 @@
 import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
+import type { SchoolResponseFailure } from "../../shared/sync-status";
 import { schoolFetch } from "./school-fetch";
 import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
@@ -29,9 +30,6 @@ export class SchoolPageStatusError extends SchoolRequestError {
     super();
   }
 }
-
-/** A failure Mac names for the student: its SSOLoginError and NTUSTScoreServiceError.invalidResponse. */
-export type SchoolResponseFailure = "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
 
 /** A school failure with Mac's wording; a rejected password keeps the `invalid-credentials` kind. */
 export class SchoolResponseError extends SchoolRequestError {
