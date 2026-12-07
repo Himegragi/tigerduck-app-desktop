@@ -294,7 +294,7 @@ persistedSessionTest("historical timetable clears score-issued shared-domain coo
   expect(rosterCookies).toEqual(["selection=yes"]);
 });
 
-persistedSessionTest("historical timetable retries once when redirected to an unlisted host", async ({
+persistedSessionTest("historical timetable retries once when redirected to another NTUST host", async ({
   page, schoolHandler,
 }) => {
   const { respond, requests } = fakeScoreSession({ bounce: "other-host", expiresAgain: true });
@@ -302,8 +302,10 @@ persistedSessionTest("historical timetable retries once when redirected to an un
   await openHistoricalSemester(page);
   const prompt = page.getByRole("alert").filter({ hasText: "Session expired" });
   await expect(prompt.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  // Like Mac, the score read follows a redirect to any https host under ntust.edu.tw before signing in again.
   expect(requests).toEqual([
-    ["transcript", ""], ["score login", ""], ["submit login", ""], ["score login", ""], ["transcript", "score=fresh"],
+    ["transcript", ""], ["unlisted host", ""], ["score login", ""], ["submit login", ""], ["score login", ""],
+    ["transcript", "score=fresh"],
   ]);
 });
 

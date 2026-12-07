@@ -6,8 +6,11 @@
 export const syncServices = ["moodle", "courseSelection", "scoreSystem", "tigerSync"] as const;
 export type SyncService = (typeof syncServices)[number];
 
-/** A school failure Mac names for the student: its SSOLoginError and invalid-response errors. */
-export type SchoolResponseFailure = "sign-in-form-not-found" | "sign-in-failed" | "invalid-response";
+/**
+ * A school failure Mac names for the student: its SSOLoginError, invalid-response and
+ * redirectedToSSO errors. Mac shows each as text, with no sign-in button.
+ */
+export type SchoolResponseFailure = "sign-in-form-not-found" | "sign-in-failed" | "invalid-response" | "redirected-to-sso";
 
 export type SyncError = "offline" | "session-expired" | "parse-failed" | "failed" | SchoolResponseFailure;
 

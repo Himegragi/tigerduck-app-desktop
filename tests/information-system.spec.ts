@@ -1426,7 +1426,7 @@ portalTest("an SSO bridge landing does not count as a login when the SSO probe f
   await expect(page.getByText("學籍資料", { exact: true })).toHaveCount(0);
 });
 
-portalTest("portal sign-in refuses a redirect to an unlisted NTUST origin", async ({ page, schoolHandler }) => {
+portalTest("portal sign-in follows a redirect to another NTUST host like Mac and still fails", async ({ page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   let unlistedRequests = 0;
   schoolHandler.respond = (request, response) => {
@@ -1444,5 +1444,7 @@ portalTest("portal sign-in refuses a redirect to an unlisted NTUST origin", asyn
 
   await openSchoolSystem(page);
   await expect(page.getByRole("alert")).toBeVisible();
-  expect(unlistedRequests).toBe(0);
+  // Mac's CredentialPost follows a 302 after the password post as a GET to any https host; the
+  // desktop app follows it within the hosts the school TLS pins cover.
+  expect(unlistedRequests).toBe(1);
 });

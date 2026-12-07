@@ -7,6 +7,11 @@ export function pinSchoolCertificates(schoolPins: SchoolTlsPins) {
   pins = schoolPins;
 }
 
+/** An https address under ntust.edu.tw, any port: the hosts the school pins cover, like Mac's `isSchoolTarget`. */
+export function isSchoolHost(url: URL) {
+  return url.protocol === "https:" && (url.hostname === "ntust.edu.tw" || url.hostname.endsWith(".ntust.edu.tw"));
+}
+
 /**
  * Every request to a school server goes through here, so one TLS policy covers every
  * school host. The Mac app pins these hosts' certificates and leaves the TigerDuck
@@ -16,7 +21,7 @@ export function pinSchoolCertificates(schoolPins: SchoolTlsPins) {
  * sends the request to the fake school server at `testOrigin` with the same path and query.
  */
 export function schoolFetch(url: URL, init: RequestInit, testOrigin: string | undefined): Promise<Response> {
-  if (url.protocol !== "https:" || (url.hostname !== "ntust.edu.tw" && !url.hostname.endsWith(".ntust.edu.tw"))) {
+  if (!isSchoolHost(url)) {
     return Promise.reject(new TypeError("Not a school address"));
   }
   if (!pins) return Promise.reject(new Error("School certificate pins are not ready"));

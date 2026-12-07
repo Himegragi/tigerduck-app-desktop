@@ -1,7 +1,7 @@
 import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
 import type { SchoolResponseFailure } from "../../shared/sync-status";
-import { schoolFetch } from "./school-fetch";
+import { isSchoolHost, schoolFetch } from "./school-fetch";
 import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
 export const ssoOrigin = "https://ssoam2.ntust.edu.tw";
@@ -11,7 +11,6 @@ export const courseRosterPath = "/ChooseList/D01/D01";
 export const scoreRoot = new URL("https://stuinfosys.ntust.edu.tw/StuScoreQueryServ/");
 export const scoreDisplay = new URL("StuScoreQuery/DisplayAll", scoreRoot);
 export const portalOrigin = "https://i.ntust.edu.tw";
-const schoolOrigins = new Set([ssoOrigin, courseSelectionOrigin, moodleOrigin, scoreRoot.origin, portalOrigin]);
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const iphoneUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) " +
   "AppleWebKit/605.1.15 (KHTML, like Gecko)";
@@ -76,8 +75,9 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string | null) {
   throw new SchoolResponseError("invalid-response");
 }
 
-function isSchoolAddress(url: URL) {
-  return schoolOrigins.has(url.origin) && !url.username && !url.password;
+/** A school host without user info in the address, which no school link carries. */
+export function isSchoolAddress(url: URL) {
+  return isSchoolHost(url) && !url.username && !url.password;
 }
 
 export class SchoolHttp {
@@ -111,9 +111,13 @@ export class SchoolHttp {
 
       const location = response.headers.get("location");
       await response.body?.cancel();
-      // Never replay form data on a redirect, including on the same origin.
-      if (!location || (form && (response.status === 307 || response.status === 308))) throw new SchoolRequestError();
+      // Never replay form data on a redirect, including on the same origin. Like Mac, a 307 or 308
+      // answer to a form post is an invalid response.
+      if (form && (response.status === 307 || response.status === 308)) throw new SchoolResponseError("invalid-response");
+      if (!location) throw new SchoolRequestError();
       url = new URL(location, url);
+      // Like Mac's CredentialPost, a form post stops at a redirect off https: an invalid response.
+      if (form && url.protocol !== "https:") throw new SchoolResponseError("invalid-response");
       if (enterSso && url.origin !== start.origin) {
         if (!isSchoolAddress(url)) throw new SchoolSessionExpired();
         if (!crossedServiceOrigin) {

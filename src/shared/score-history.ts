@@ -65,6 +65,7 @@ export const scoreHistoryErrorMessages = {
   "sign-in-form-not-found": "error_sso_sign_in_form_not_found",
   "sign-in-failed": "error_sso_sign_in_failed",
   "invalid-response": "error_invalid_server_response",
+  "redirected-to-sso": "error_session_expired",
 } as const satisfies Record<ScoreHistoryError, string>;
 
 /** A failed score read; `reason` is the school's own text for a rejected sign-in. */

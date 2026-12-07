@@ -5,7 +5,7 @@ import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, isSchoolAddress, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -42,8 +42,8 @@ export class SchoolPasswordRequired extends SchoolSessionExpired {
   }
 }
 
+// Like Mac's SSOLoginService and Moodle sign-in, post the form even without an antiforgery token.
 function credentialFields(fields: URLSearchParams, { studentId, password }: Credentials) {
-  if (!fields.get("__RequestVerificationToken")) throw new SchoolRequestError();
   fields.set("Username", studentId);
   fields.set("Password", password);
   if (!fields.has("captcha")) fields.set("captcha", "");
@@ -55,10 +55,11 @@ async function signInToService(
 ) {
   const destination = service ?? new URL(courseSelectionOrigin);
   const options = { checkSession };
+  const isScoreSignIn = service?.origin === scoreRoot.origin;
   // Like Mac, the score sign-in reads each page whatever its HTTP status.
   const visit = (url: URL, form?: Parameters<SchoolHttp["visit"]>[1]) =>
     http.visit(url, form, options).catch((error: unknown) => {
-      if (service?.origin === scoreRoot.origin && error instanceof SchoolPageStatusError) return error.page;
+      if (isScoreSignIn && error instanceof SchoolPageStatusError) return error.page;
       throw error;
     });
   const isPortalLogin = (page: SchoolPage) => destination.origin === portalOrigin &&
@@ -96,7 +97,8 @@ async function signInToService(
     const bridge = forms.find(isServiceBridge);
     if (bridge?.action) {
       const action = new URL(bridge.action, page.url);
-      if (![ssoOrigin, destination.origin].includes(action.origin)) throw new SchoolResponseError("invalid-response");
+      // Like Mac's SSOForms, a bridge may post to any school host.
+      if (!isSchoolAddress(action)) throw new SchoolResponseError("invalid-response");
       page = await visit(action, { fields: bridge.fields });
       continue;
     }
@@ -214,12 +216,26 @@ export class SchoolLogin {
   async getScoreHistory(session: SchoolSession) {
     // Scores can establish their service session with the SSO cookies from manual sign-in. Like Mac,
     // read the score page whatever its status: an SSO form signs in again, any other body is parsed.
-    const html = await this.transcript(session, { allowCookieSignIn: true, readAnyStatus: true });
+    let html: string;
+    try {
+      html = await this.transcript(session, { allowCookieSignIn: true, readAnyStatus: true });
+    } catch (error) {
+      // With the saved password Mac shows its redirectedToSSO text; without it, the student signs in again.
+      if (error instanceof SchoolServiceRetryExpired && await this.hasSavedPassword(session)) {
+        throw new SchoolResponseError("redirected-to-sso");
+      }
+      throw error;
+    }
     try {
       return parseScoreHistory(html);
     } catch {
       return null;
     }
+  }
+
+  private async hasSavedPassword(session: SchoolSession) {
+    const saved = await this.credentials.read().catch(() => undefined);
+    return saved?.studentId === session.studentId;
   }
 
   async informationSystem(session: SchoolSession, language: InformationSystemLanguage) {

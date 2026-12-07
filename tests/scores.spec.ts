@@ -1358,10 +1358,10 @@ for (const { name, location, keepsExpiring, status = 200 } of [
   { name: "an inline SSO form with mixed-case fields silently renews the score session" },
   { name: "an SSO redirect silently renews the score session", location: ssoOrigin + scoreLogin },
   { name: "a redirect to another host silently renews the score session", location: "https://ssoam.ntust.edu.tw/" },
-  { name: "a second expired response asks the student to sign in again", location: ssoOrigin + scoreLogin, keepsExpiring: true },
+  { name: "a second expired response shows Mac's session expired error", location: ssoOrigin + scoreLogin, keepsExpiring: true },
   // Mac ignores the status of the score page and checks its body for an SSO form.
   { name: "an SSO form with an error status silently renews the score session", status: 401 },
-  { name: "a second SSO form with an error status asks the student to sign in again", status: 503, keepsExpiring: true },
+  { name: "a second SSO form with an error status shows Mac's session expired error", status: 503, keepsExpiring: true },
 ]) {
   test(name, async ({ desktopOptions, backendHandler, schoolHandler }, testInfo) => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -1370,12 +1370,13 @@ for (const { name, location, keepsExpiring, status = 200 } of [
     const callback = scoreRoot + "SamlCallback";
     let reads = 0;
     let logins = 0;
+    let bouncing = keepsExpiring;
     schoolHandler.respond = async (request, response) => {
       const origin = request.headers["x-tigerduck-test-school-origin"];
       const cookies = (request.headers.cookie ?? "").split("; ");
       if (origin === scoreOrigin && request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
         reads += 1;
-        if (!keepsExpiring && cookies.includes("score-session=fresh")) return scores(request, response);
+        if (!bouncing && cookies.includes("score-session=fresh")) return scores(request, response);
         response.setHeader("Set-Cookie", "score-session=expired; Path=/; Secure; HttpOnly");
         if (location) return response.writeHead(302, { location }).end();
         return response.writeHead(status, { "Content-Type": "text/html" })
@@ -1412,10 +1413,16 @@ for (const { name, location, keepsExpiring, status = 200 } of [
     };
 
     await withDesktop(async (desktop) => {
-      const main = await openScores(await desktop.firstWindow());
+      const page = await desktop.firstWindow();
+      const main = await openScores(page);
+      const storedFiles = ["school-account.json", "school-credentials.json"]
+        .map((filename) => desktopProfilePath(testInfo, filename));
+      const readStoredFiles = () => Promise.all(storedFiles.map((path) => readFile(path, "utf8")));
+      const saved = await readStoredFiles();
       if (keepsExpiring) {
-        const prompt = main.getByRole("alert").filter({ hasText: "登入階段已過期" });
-        await expect(prompt.getByRole("button", { name: "重新登入", exact: true })).toBeVisible();
+        // With the saved password, Mac shows only its redirectedToSSO text: there is nothing to sign in with.
+        await expect(main.getByRole("alert")).toHaveText("登入階段已過期");
+        await expect(main.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
         // Observe the request count beyond the old score page's retry intervals.
         await delay(5200);
       } else {
@@ -1423,6 +1430,18 @@ for (const { name, location, keepsExpiring, status = 200 } of [
         await expect(main.getByRole("alert")).toHaveCount(0);
       }
       expect({ reads, logins }).toEqual({ reads: 2, logins: 1 });
+      if (!keepsExpiring) return;
+
+      // Mac shows the same text in the sync status, keeps the account and recovers on the next read.
+      await page.getByRole("button", { name: "同步狀態", exact: true }).click();
+      await expect(page.getByRole("group", { name: "同步狀態" }).getByText("登入階段已過期", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      expect(await readStoredFiles()).toEqual(saved);
+      bouncing = false;
+      await reopenScores(main);
+      await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      expect(await readStoredFiles()).toEqual(saved);
     }, testInfo, { ...desktopOptions, testKeystore: "available" });
   });
 }
@@ -1525,6 +1544,96 @@ const scoreSignInForm = `<form id="loginForm" action="${scoreLogin}">
 
 // Mac's messages for a failed score sign-in, from SSOLoginService.swift and NTUSTScoreService.swift.
 const scoreCallback = "/StuScoreQueryServ/SamlCallback";
+const netIqOrigin = "https://ssoam.ntust.edu.tw";
+const netIqLogin = `${netIqOrigin}/nidp/idff/sso?id=ntust`;
+
+for (const target of ["https://ntust.edu.tw.example.com/score", "http://stuinfosys.ntust.edu.tw/score"]) {
+  test(`the score sign-in never requests ${new URL(target).origin}, outside the pinned school hosts`, async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const valid = schoolWithGradeRows(["A+"]);
+    let failing = false;
+    let outside = 0;
+    schoolHandler.respond = (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      if (origin === new URL(target).origin) outside += 1;
+      if (failing && origin === scoreOrigin && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+        return response.writeHead(302, { location: target }).end();
+      }
+      return valid(request, response);
+    };
+
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    failing = true;
+    const main = await visitScores(page);
+    await expect(main.getByRole("alert")).toBeVisible();
+    expect(outside).toBe(0);
+  });
+}
+
+// Sign-ins Mac completes: it posts a form without an antiforgery token and follows a bridge
+// through any https host under ntust.edu.tw (SSOLoginService.swift, CredentialPost.isSchoolTarget).
+for (const { name, signInForm, bridgeHost } of [
+  {
+    name: "a score sign-in form without an antiforgery token",
+    signInForm: scoreSignInForm.replace('<input name="__RequestVerificationToken" value="score-token">', ""),
+  },
+  { name: "a score sign-in bridge through another school host", bridgeHost: "https://relay.ntust.edu.tw" },
+]) {
+  test(`${name} signs in like Mac and shows the transcript`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const valid = schoolWithGradeRows(["A+"]);
+    let failing = false;
+    let posts = 0;
+    const html = (response: ServerResponse, body: string) =>
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(body);
+    const toScore = `<form method="post" action="${scoreOrigin + scoreCallback}"><input name="SAMLResponse" value="score"></form>`;
+    schoolHandler.respond = async (request, response) => {
+      const origin = request.headers["x-tigerduck-test-school-origin"];
+      const cookies = (request.headers.cookie ?? "").split("; ");
+      if (!failing) return valid(request, response);
+      if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+        if (cookies.includes("score-session=fresh")) return valid(request, response);
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === scoreOrigin && request.url === "/StuScoreQueryServ/") {
+        return response.writeHead(302, { location: ssoOrigin + scoreLogin }).end();
+      }
+      if (origin === ssoOrigin && request.url === scoreLogin) {
+        if (request.method === "GET") return html(response, signInForm ?? scoreSignInForm);
+        posts += 1;
+        const fields = new URLSearchParams(await text(request));
+        if (fields.get("Username") !== fakeStudentId || fields.get("Password") !== fakePassword) {
+          return response.writeHead(400).end();
+        }
+        if (!bridgeHost) return html(response, toScore);
+        return html(response, `<form method="post" action="${bridgeHost}/saml"><input name="SAMLResponse" value="relay"></form>`);
+      }
+      if (bridgeHost && origin === bridgeHost && request.url === "/saml" && request.method === "POST") {
+        request.resume();
+        return html(response, toScore);
+      }
+      if (origin === scoreOrigin && request.url === scoreCallback && request.method === "POST") {
+        request.resume();
+        return response.writeHead(200, { "Set-Cookie": "score-session=fresh; Path=/; Secure; HttpOnly" }).end("Score home");
+      }
+      return valid(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      failing = true;
+      const main = await visitScores(page);
+      await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      expect(posts).toBe(1);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
 
 for (const { failure, message, ssoSessionLost, entry, signInForm = scoreSignInForm, signIn, scorePage } of [
   {
@@ -1556,6 +1665,21 @@ for (const { failure, message, ssoSessionLost, entry, signInForm = scoreSignInFo
     message: "伺服器回應無效",
     signIn: (response: ServerResponse) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
       .end('<form method="post" action="https://example.com/callback"><input name="SAMLResponse" value="a"></form>'),
+  },
+  {
+    failure: "a sign-in sent to the NetIQ form of the other SSO host",
+    message: "找不到 SSO 登入表單。",
+    entry: (response: ServerResponse) => response.writeHead(302, { location: netIqLogin }).end(),
+  },
+  {
+    failure: "a password post redirected off https",
+    message: "伺服器回應無效",
+    signIn: (response: ServerResponse) => response.writeHead(302, { location: "http://ssoam2.ntust.edu.tw/account/done" }).end(),
+  },
+  {
+    failure: "a password post answered with a 307 redirect",
+    message: "伺服器回應無效",
+    signIn: (response: ServerResponse) => response.writeHead(307, { location: ssoOrigin + scoreLogin }).end(),
   },
   {
     failure: "a sign-in form that posts the password off the SSO host",
@@ -1603,6 +1727,11 @@ for (const { failure, message, ssoSessionLost, entry, signInForm = scoreSignInFo
         request.resume();
         if (signIn) return signIn(response);
       }
+      if (origin === netIqOrigin) {
+        return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<form id="IDPLogin" method="post">
+          <input name="Ecom_User_ID"><input name="Ecom_Password" type="password">
+        </form>`);
+      }
       if (origin === scoreOrigin && request.url === scoreCallback && request.method === "POST") {
         request.resume();
         return response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("Score home");
@@ -1624,6 +1753,8 @@ for (const { failure, message, ssoSessionLost, entry, signInForm = scoreSignInFo
       failing = true;
       const main = await visitScores(page);
       await expect(main.getByRole("alert")).toContainText(message);
+      // The saved password is there, so Mac offers no sign-in button.
+      await expect(main.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
       await expect(main.getByRole("table")).toHaveCount(0);
       await page.getByRole("button", { name: "同步狀態", exact: true }).click();
       const details = page.getByRole("group", { name: "同步狀態" });
