@@ -8,6 +8,7 @@ import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from 
 import { RefreshButton } from "../../components/RefreshButton";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { formatMessage, useLocalization, useMessages } from "../../localization";
+import { scoreErrorText } from "../scores/score-error-text";
 import "./information-system.css";
 
 const categoryLabels: Record<InformationSystemCategory, TranslationKey> = {
@@ -111,6 +112,7 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
 function InformationSystemLoadFailure({ failure, onRetry }: { failure: DirectoryFailure; onRetry: () => void }) {
   const messages = useMessages();
   const message = failure.error === "not-signed-in" ? messages.common_not_signed_in
+    : failure.error === "sign-in-failed" ? scoreErrorText(messages, "sign-in-failed", failure.reason)
     : failure.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response;
   return (
     <div className="empty-state information-system-load-failure">

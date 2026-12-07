@@ -1,7 +1,7 @@
 import type { AssignmentError } from "../../shared/assignments";
 import { isNetworkUnavailable } from "../network-unavailable";
 import { schoolFetch } from "../school/school-fetch";
-import { moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
+import { isRefusedSignIn, moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 
 export class AssignmentRequestError extends Error {
   constructor(readonly kind: AssignmentError = "unavailable") {
@@ -12,6 +12,7 @@ export class AssignmentRequestError extends Error {
 export function assignmentError(error: unknown): AssignmentError {
   if (error instanceof AssignmentRequestError) return error.kind;
   if (error instanceof SchoolSessionExpired) return "session-expired";
+  if (isRefusedSignIn(error)) return "sign-in-failed";
   return error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "unavailable";
 }
 

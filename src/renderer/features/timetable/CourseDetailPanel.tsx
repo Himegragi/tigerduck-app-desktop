@@ -1,6 +1,6 @@
 import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
@@ -16,6 +16,11 @@ import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
+
+/** The Moodle errors this panel answers with the sign-in again notice. */
+function needsSignIn(error: AssignmentError | undefined): error is "session-expired" | "sign-in-failed" {
+  return error === "session-expired" || error === "sign-in-failed";
+}
 
 export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;
@@ -82,7 +87,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       const found = await api.hasMoodleCourse(semester, courseNo);
       if (!active) return;
       setAvailable(found);
-      setExpired("error" in result && result.error === "session-expired");
+      setExpired("error" in result && needsSignIn(result.error));
       setReady(found || "error" in result);
       if (!found && !("error" in result)) setCached([]);
     }
@@ -218,8 +223,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
           grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
           profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page]}</h2>
-        {refreshError === "session-expired" && expiredNotice}
-        {refreshError && refreshError !== "session-expired" && <p role="alert">{{
+        {needsSignIn(refreshError) && expiredNotice}
+        {refreshError && !needsSignIn(refreshError) && <p role="alert">{{
           unreachable: messages.error_network_unavailable,
           unavailable: messages.error_invalid_server_response,
         }[refreshError]}</p>}
@@ -287,7 +292,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         </header>
         <hr style={{ backgroundColor: color }} />
         {children}
-        {showsMoodle && (expired || [...Object.values(pages), newsCountPage, summaryPage].some(value => value.error === "session-expired")) && expiredNotice}
+        {showsMoodle && (expired || [...Object.values(pages), newsCountPage, summaryPage].some(value => needsSignIn(value.error))) && expiredNotice}
         {showsMoodle && (newsCount || fileCount > 0 || assignments.length > 0 || gradeCount > 0 || showsMembers || forums.length > 0 || summary) &&
           <section className="course-assignments" aria-labelledby="course-moodle-title">
             <h3 id="course-moodle-title">{messages.calendar_source_moodle}</h3>
@@ -329,7 +334,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
                 <strong>{messages.course_detail_summary_label}</strong>
                 <span>{summary}</span>
               </summary>
-              {summaryPage.error && summaryPage.error !== "session-expired" &&
+              {summaryPage.error && !needsSignIn(summaryPage.error) &&
                 <p role="alert">{summaryPage.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response}</p>}
               <div>{summary.split(/\n+/).filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}</div>
             </details>}

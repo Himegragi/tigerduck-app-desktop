@@ -1,0 +1,154 @@
+import { powerMonitor } from "electron";
+import { accountCacheKey } from "../account-cache-key";
+import { LocalCache } from "../local-cache";
+import { SchoolRequestError, SchoolResponseError } from "./school-http";
+
+// Mac's StoredPasswordLockoutBackoff: the school locks an account after repeated wrong passwords, so
+// after it refuses the saved one the app posts it again only after 10 seconds, 60 seconds, 5 minutes
+// and then every 6 hours.
+const quickRetries = [10_000, 60_000, 300_000];
+const retryInterval = 6 * 3_600_000;
+const waitAfter = (refusals: number) => quickRetries[refusals - 1] ?? retryInterval;
+
+interface Refusals {
+  owner: string;
+  count: number;
+  refusedAt: number;
+}
+
+function isRefusals(value: unknown): value is Refusals {
+  if (typeof value !== "object" || value === null) return false;
+  const { owner, count, refusedAt } = value as Partial<Refusals>;
+  return typeof owner === "string" && Number.isSafeInteger(count) && count! > 0 && Number.isFinite(refusedAt);
+}
+
+/** When the next post is due: at once when the clock has since moved back past the refusal. */
+function dueAt({ count, refusedAt }: Refusals) {
+  return refusedAt > Date.now() ? Date.now() : refusedAt + waitAfter(count);
+}
+
+/**
+ * The one way the app posts the saved password by itself. Posts run one at a time, none while the
+ * school's last refusal has the app waiting, and the refusals are counted per account on disk.
+ * `retry` is called when a wait is over.
+ */
+export class StoredPasswordPosts {
+  private readonly file: LocalCache<Refusals>;
+  private refusals?: Promise<Refusals | undefined>;
+  private queue: Promise<unknown> = Promise.resolve();
+  private timer?: NodeJS.Timeout;
+  private timerDue = 0;
+  private misses = 0;
+  // A sign-out or a typed sign-in starts over: what posts already running report no longer counts.
+  private generation = 0;
+
+  constructor(path: string, private readonly retry: () => Promise<unknown>) {
+    this.file = new LocalCache(path, isRefusals);
+    // Timers can stand still while the computer sleeps. Like Mac's clock, count that time too.
+    powerMonitor.on("resume", () => {
+      if (this.timer) this.startTimer(Math.max(0, this.timerDue - Date.now()));
+    });
+  }
+
+  /**
+   * Runs one automatic sign-in after those already waiting. `signIn` calls `claim` right before
+   * each post of the saved password; while the app is waiting, `claim` throws the refused sign-in
+   * instead. A refusal after a claim is counted, and a sign-in that posted clears the count.
+   */
+  send<T>(studentId: string, signIn: (claim: () => void) => Promise<T>): Promise<T> {
+    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn));
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  /** Forgets every refusal, as a sign-out or an accepted typed password does. */
+  async forget(): Promise<void> {
+    this.generation += 1;
+    this.refusals = Promise.resolve(undefined);
+    this.stopTimer();
+    await this.file.clear();
+  }
+
+  private async run<T>(owner: string, signIn: (claim: () => void) => Promise<T>) {
+    const generation = this.generation;
+    const refusals = await this.read(owner);
+    let posted = false;
+    const claim = () => {
+      if (generation === this.generation && refusals && dueAt(refusals) > Date.now()) {
+        this.schedule(refusals);
+        throw new SchoolResponseError("sign-in-failed");
+      }
+      posted = true;
+    };
+    try {
+      const result = await signIn(claim);
+      if (posted && generation === this.generation) await this.forget();
+      return result;
+    } catch (error) {
+      if (posted && generation === this.generation &&
+          error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
+        await this.record({ owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() });
+      }
+      throw error;
+    }
+  }
+
+  private async idle() {
+    let last;
+    do {
+      last = this.queue;
+      await last;
+    } while (last !== this.queue);
+  }
+
+  private async read(owner: string) {
+    this.refusals ??= this.file.read().then((snapshot) => snapshot?.data);
+    // A file that cannot be read holds the post back, and is read again next time.
+    const refusals = await this.refusals.catch((error: unknown) => {
+      this.refusals = undefined;
+      throw error;
+    });
+    return refusals?.owner === owner ? refusals : undefined;
+  }
+
+  private async record(refusals: Refusals) {
+    this.refusals = Promise.resolve(refusals);
+    this.schedule(refusals);
+    await this.file.write(refusals).catch(() => {
+      // The count still holds until the app quits.
+    });
+  }
+
+  private schedule(refusals: Refusals) {
+    this.misses = 0;
+    this.startTimer(dueAt(refusals) - Date.now());
+  }
+
+  private startTimer(wait: number) {
+    this.stopTimer();
+    this.timerDue = Date.now() + wait;
+    this.timer = setTimeout(() => void this.retryNow(), wait);
+    this.timer.unref();
+  }
+
+  private stopTimer() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private async retryNow() {
+    this.timer = undefined;
+    const before = await this.refusals;
+    if (!before) return;
+    if (dueAt(before) > Date.now()) return this.schedule(before);
+    // Like Mac, post nothing if a sign-in already running settles the refusal first.
+    await this.idle();
+    if (await this.refusals !== before) return;
+    await this.retry().catch(() => {});
+    // Like Mac, a try that settled nothing, such as one that could not reach the school, waits as
+    // long as another refusal would. A refusal or a success has already moved the record on.
+    if (await this.refusals !== before) return;
+    this.misses += 1;
+    this.startTimer(waitAfter(before.count + this.misses));
+  }
+}

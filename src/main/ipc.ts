@@ -76,6 +76,7 @@ const serverStatusPage = "https://status.tigerduck.app/";
 const assignmentSyncErrors: Record<AssignmentError, SyncError> = {
   unreachable: "offline",
   "session-expired": "session-expired",
+  "sign-in-failed": "sign-in-failed",
   unavailable: "failed",
 };
 

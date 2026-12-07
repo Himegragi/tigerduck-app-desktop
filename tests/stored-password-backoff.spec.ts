@@ -1,0 +1,494 @@
+import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import { readFile, stat } from "node:fs/promises";
+import type { RequestListener, ServerResponse } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { advanceMainClock, mainClockWaits, sleepAndResume } from "./fixtures/main-clock";
+import { expect, test } from "./fixtures/network";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+
+test.use({ systemLanguages: ["zh-TW"] });
+
+const otherStudentId = "FIXTURE-OTHER";
+const startsAt = Date.parse("2027-03-01T09:00:00+08:00");
+const second = 1000;
+const minute = 60 * second;
+const hour = 60 * minute;
+
+/** A school that can start refusing every password, and counts the posts that carry one. */
+function fakeSchool() {
+  const accepting = fakeSchoolLogin({ studentIds: [fakeStudentId, otherStudentId] });
+  const refusing = fakeSchoolLogin({ studentIds: [] });
+  const school = {
+    refuses: false,
+    passwordPosts: 0,
+    respond: ((request, response) => {
+      if (request.method === "POST" && new URL(request.url ?? "/", "https://school").pathname === "/account/login") {
+        school.passwordPosts += 1;
+      }
+      return (school.refuses ? refusing : accepting)(request, response);
+    }) as RequestListener,
+  };
+  return school;
+}
+
+type Options = Parameters<typeof withDesktop>[2];
+
+/** Signs in with a password the school accepts, so the next launch has one saved. */
+async function savePassword(testInfo: TestInfo, options: Options) {
+  await withDesktop(async (desktop) => {
+    await expect(await signInToSchool(await desktop.firstWindow())).toHaveCount(0);
+  }, testInfo, options);
+}
+
+async function expectSignedIn(page: Page) {
+  await expect(page.getByRole("status").filter({ hasText: "已登入台科大 SSO" })).toBeVisible();
+  await expect(await loginScreen(page)).toHaveCount(0);
+}
+
+/** Waits for the app to schedule its next try, `wait` from now. */
+async function expectNextTryIn(desktop: ElectronApplication, wait: number) {
+  await expect.poll(() => mainClockWaits(desktop)).toContain(wait);
+}
+
+/** Passes `wait`, and checks that nothing is posted until all of it has passed. */
+async function expectPostAfter(desktop: ElectronApplication, school: ReturnType<typeof fakeSchool>, wait: number) {
+  const posts = school.passwordPosts;
+  await expectNextTryIn(desktop, wait);
+  await advanceMainClock(desktop, wait - 1);
+  await delay(300);
+  expect(school.passwordPosts).toBe(posts);
+  await advanceMainClock(desktop, 1);
+  await expect.poll(() => school.passwordPosts).toBeGreaterThan(posts);
+}
+
+const savedCredentials = (testInfo: TestInfo) => readFile(desktopProfilePath(testInfo, "school-credentials.json"), "utf8");
+
+test("a refused saved password is kept and retried after 10 seconds, 60 seconds, 5 minutes, then every 6 hours", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  const saved = await savedCredentials(testInfo);
+  school.refuses = true;
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    expect(school.passwordPosts).toBe(1);
+
+    for (const wait of [10 * second, minute, 5 * minute, 6 * hour, 6 * hour]) {
+      const posts = school.passwordPosts;
+      await expectPostAfter(desktop, school, wait);
+      expect(school.passwordPosts).toBe(posts + 1);
+    }
+    expect(await savedCredentials(testInfo)).toBe(saved);
+
+    // The password works again: the next try signs in to the school and to Moodle, and stops there.
+    school.refuses = false;
+    school.passwordPosts = 0;
+    await expectPostAfter(desktop, school, 6 * hour);
+    await expect.poll(() => school.passwordPosts).toBe(2);
+    await advanceMainClock(desktop, 24 * hour);
+    await delay(300);
+    expect(school.passwordPosts).toBe(2);
+    expect(await savedCredentials(testInfo)).toBe(saved);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("a saved password only Moodle refuses is counted, though the school sign-in before it succeeded", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  const refusingMoodle = fakeSchoolLogin({ rejectMoodleLogin: true });
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) school.passwordPosts += 1;
+    return refusingMoodle(request, response);
+  };
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    await expectSignedIn(await desktop.firstWindow());
+    expect(school.passwordPosts).toBe(2);
+    await expectPostAfter(desktop, school, 10 * second);
+    await expectNextTryIn(desktop, minute);
+    expect(school.passwordPosts).toBe(4);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("time the computer spends asleep counts towards the wait", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  school.refuses = true;
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    await expectSignedIn(await desktop.firstWindow());
+    await expectNextTryIn(desktop, 10 * second);
+    await sleepAndResume(desktop, 4 * second);
+    // Six seconds are left, which the test clock holds like any wait of five seconds or more.
+    await expectNextTryIn(desktop, 6 * second);
+    expect(school.passwordPosts).toBe(1);
+    await sleepAndResume(desktop, hour);
+    await expect.poll(() => school.passwordPosts).toBe(2);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("the sign-in page counts as a refusal whatever HTTP status it comes with", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  schoolHandler.respond = (request, response) => {
+    if (request.method !== "POST") return school.respond(request, response);
+    request.resume();
+    refusalPage(response, 401);
+  };
+
+  await withDesktop(async (desktop) => {
+    await expectSignedIn(await desktop.firstWindow());
+    await expectNextTryIn(desktop, 10 * second);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+const refusedText = "登入失敗，請確認您的帳號與密碼。";
+
+async function visit(page: Page, feature: string) {
+  await page.getByRole("button", { name: feature, exact: true }).click();
+  return page.getByRole("main");
+}
+
+/** One launch that finds the saved password refused `times` times. Returns when the last one came. */
+async function refuse(testInfo: TestInfo, options: Options, school: ReturnType<typeof fakeSchool>, times: number) {
+  school.refuses = true;
+  await withDesktop(async (desktop) => {
+    await expectSignedIn(await desktop.firstWindow());
+    for (const wait of [10 * second, minute, 5 * minute].slice(0, times - 1)) {
+      await expectPostAfter(desktop, school, wait);
+    }
+    await expectNextTryIn(desktop, [10 * second, minute, 5 * minute][times - 1]);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+  return startsAt + [0, 10 * second, 10 * second + minute][times - 1];
+}
+
+test("the wait survives a restart, and nothing is posted until it is over", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  const refusedAt = await refuse(testInfo, options, school, 2);
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    const scores = await visit(page, "歷年成績");
+    await expect(scores.getByRole("alert")).toHaveText(refusedText);
+    await expect(scores.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "同步狀態", exact: true }).click();
+    await expect(page.getByRole("group", { name: "同步狀態" }).getByText(refusedText, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(school.passwordPosts).toBe(0);
+
+    await expectPostAfter(desktop, school, 40 * second);
+    await expectNextTryIn(desktop, 5 * minute);
+  }, testInfo, { ...options, mainClockStartsAt: refusedAt + 20 * second });
+});
+
+const refusalRecord = (testInfo: TestInfo) => stat(desktopProfilePath(testInfo, "school-password-refusals.json"));
+
+const typeIn = (page: Page, studentId: string, password = fakePassword) => page.evaluate(
+  ([id, typed]) => window.tigerDuck.signInToSchool(id, typed, false), [studentId, password]);
+
+for (const { way, clear } of [
+  {
+    way: "an automatic sign-in the school accepts",
+    clear: async (desktop: ElectronApplication, school: ReturnType<typeof fakeSchool>) => {
+      school.refuses = false;
+      await expectPostAfter(desktop, school, 5 * minute);
+    },
+  },
+  {
+    way: "a typed sign-in the school accepts",
+    clear: async (desktop: ElectronApplication, school: ReturnType<typeof fakeSchool>) => {
+      school.refuses = false;
+      expect(await typeIn(await desktop.firstWindow(), fakeStudentId)).toMatchObject({ ok: true });
+    },
+  },
+  {
+    way: "a typed sign-in as another student",
+    clear: async (desktop: ElectronApplication, school: ReturnType<typeof fakeSchool>) => {
+      school.refuses = false;
+      expect(await typeIn(await desktop.firstWindow(), otherStudentId)).toMatchObject({ ok: true });
+    },
+  },
+  {
+    way: "signing out",
+    clear: async (desktop: ElectronApplication) => {
+      const page = await desktop.firstWindow();
+      await signOutInSettings(desktop, page);
+      await expect(await loginScreen(page)).toBeVisible();
+    },
+  },
+]) {
+  test(`${way} deletes the refusal record, and the next refusal waits 10 seconds again`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+    const school = fakeSchool();
+    schoolHandler.respond = school.respond;
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    await savePassword(testInfo, options);
+    const refusedAt = await refuse(testInfo, options, school, 3);
+    await expect(refusalRecord(testInfo)).resolves.toBeDefined();
+
+    await withDesktop(async (desktop) => {
+      await expectSignedIn(await desktop.firstWindow());
+      await expectNextTryIn(desktop, 5 * minute);
+      await clear(desktop, school);
+      await expect.poll(() => refusalRecord(testInfo).then(() => "kept", () => "deleted")).toBe("deleted");
+      // Nothing is left to retry.
+      const posts = school.passwordPosts;
+      await advanceMainClock(desktop, 24 * hour);
+      await delay(300);
+      expect(school.passwordPosts).toBe(posts);
+    }, testInfo, { ...options, mainClockStartsAt: refusedAt });
+
+    // Start over from a saved password: the count begins at one.
+    school.refuses = false;
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      if (way === "signing out") await expect(await signInToSchool(page)).toHaveCount(0);
+      else await expectSignedIn(page);
+    }, testInfo, options);
+    await refuse(testInfo, options, school, 1);
+  });
+}
+
+test("a refused typed password is not counted", async ({ desktopOptions, backendHandler, schoolHandler }, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  await refuse(testInfo, options, school, 1);
+  const record = () => readFile(desktopProfilePath(testInfo, "school-password-refusals.json"), "utf8");
+  const counted = await record();
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    // Typed passwords go out during a wait, whatever the saved one was refused for.
+    expect(await typeIn(page, fakeStudentId, "mistyped")).toMatchObject({ ok: false, error: "invalid-credentials" });
+    expect(school.passwordPosts).toBe(1);
+    expect(await record()).toBe(counted);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+const portalPage = `<div id="service"><div id="service-1"><a href="https://stuinfosys.ntust.edu.tw/records">學籍資料</a></div></div>`;
+const ssoLogin = "https://ssoam2.ntust.edu.tw/account/login?service=courses";
+
+/** The sign-in page the school answers a wrong password with. */
+function refusalPage(response: ServerResponse, status = 200) {
+  response.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(
+    '<div class="validation-summary-errors">帳號或密碼錯誤</div>' +
+    '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>');
+}
+
+/**
+ * A signed-in app's school after every session ran out: the class table, scores and Moodle all
+ * send the app back to sign in, and the portal still asks for the password. Password posts are
+ * held until `release`, and every one is refused.
+ */
+function expiringSchool() {
+  const accepting = fakeSchoolLogin({ portalPage });
+  const refusing = fakeSchoolLogin({ portalPage, studentIds: [] });
+  const held: (() => void)[] = [];
+  const school = {
+    expired: false,
+    passwordPosts: 0,
+    release: () => held.splice(0).forEach((answer) => answer()),
+    respond: ((request, response) => {
+      const url = new URL(request.url ?? "/", "https://school");
+      if (!school.expired) return accepting(request, response);
+      if (request.method === "POST" && url.pathname === "/account/login") {
+        school.passwordPosts += 1;
+        request.resume();
+        held.push(() => refusalPage(response));
+        return;
+      }
+      if (["/ChooseList/D01/D01", "/StuScoreQueryServ/", "/StuScoreQueryServ/StuScoreQuery/DisplayAll"].includes(url.pathname)) {
+        return response.writeHead(302, { location: ssoLogin }).end();
+      }
+      if (url.pathname === "/webservice/rest/server.php") {
+        request.resume();
+        return response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ exception: "moodle_exception", errorcode: "invalidtoken" }));
+      }
+      return refusing(request, response);
+    }) as RequestListener,
+  };
+  return school;
+}
+
+const teachingTermsBackend = withFakeTigerDuckLogin((request, response) => {
+  if (request.url?.startsWith("/v3/semesters")) {
+    return response.writeHead(200, { "content-type": "application/json" }).end("[]");
+  }
+  response.writeHead(404).end();
+});
+
+test("automatic sign-ins from every screen post the password one at a time, and stop at the first refusal", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const school = expiringSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const saved = await savedCredentials(testInfo);
+    school.expired = true;
+    const answers = page.evaluate(() => Promise.all([
+      window.tigerDuck.getInformationSystem("zh", true),
+      window.tigerDuck.refreshScoreHistory(),
+      window.tigerDuck.refreshTimetable(),
+      window.tigerDuck.refreshAssignments(),
+    ]));
+    await expect.poll(() => school.passwordPosts).toBe(1);
+    // Every other sign-in waits for this one.
+    await delay(1000);
+    expect(school.passwordPosts).toBe(1);
+    school.release();
+
+    expect(await answers).toMatchObject([
+      { error: "sign-in-failed" },
+      { error: "sign-in-failed" },
+      { status: "sign-in-failed" },
+      { error: "sign-in-failed" },
+    ]);
+    expect(school.passwordPosts).toBe(1);
+    expect(await savedCredentials(testInfo)).toBe(saved);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("a refusal that arrives after signing out is not recorded", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const school = expiringSchool();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    school.expired = true;
+    const answer = page.evaluate(() => window.tigerDuck.refreshTimetable().catch(() => undefined));
+    await expect.poll(() => school.passwordPosts).toBe(1);
+    await signOutInSettings(desktop, page);
+    school.release();
+    await answer;
+    await delay(500);
+    await expect(stat(desktopProfilePath(testInfo, "school-password-refusals.json")))
+      .rejects.toMatchObject({ code: "ENOENT" });
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
+});
+
+test("while the app waits, each screen shows what Mac shows", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const school = fakeSchool();
+  schoolHandler.respond = school.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  const refusedAt = await refuse(testInfo, options, school, 3);
+  school.passwordPosts = 0;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    // Mac keeps its class table, calendar and home quiet: cached data, with no sign-in prompt.
+    for (const feature of ["首頁", "課表", "行事曆"]) {
+      const main = await visit(page, feature);
+      await expect(main.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
+      await delay(500);
+      // The calendar page also reports the public school calendar, which this test does not serve.
+      await expect(main.getByRole("alert").filter({ hasNotText: "伺服器回應無效" })).toHaveCount(0);
+      await expect(main.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+    }
+    const more = await visit(page, "更多");
+    await more.getByRole("button", { name: "校務系統", exact: true }).click();
+    await expect(more.getByRole("heading", { name: "無法載入資訊系統", exact: true })).toBeVisible();
+    await expect(more.getByRole("alert")).toHaveText(refusedText);
+    await more.getByRole("button", { name: "重試", exact: true }).click();
+    await expect(more.getByRole("alert")).toHaveText(refusedText);
+    expect(school.passwordPosts).toBe(0);
+  }, testInfo, { ...options, mainClockStartsAt: refusedAt });
+});
+
+test("a retry sends nothing once a sign-in that was ahead of it has been accepted", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const accepting = fakeSchoolLogin({ portalPage });
+  let refuses = false;
+  let passwordPosts = 0;
+  let portalVisits = 0;
+  let holdVisit = 0;
+  let release: (() => void) | undefined;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "https://school");
+    const password = request.method === "POST" && url.pathname === "/account/login";
+    if (password) passwordPosts += 1;
+    const answer = () => password && refuses
+      ? (request.resume(), refusalPage(response)) : void accepting(request, response);
+    if (url.pathname === "/student" && ++portalVisits === holdVisit) release = answer;
+    else answer();
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const readInformationSystem = () => page.evaluate(() => window.tigerDuck.getInformationSystem("zh", true));
+    refuses = true;
+    expect(await readInformationSystem()).toEqual({ error: "sign-in-failed", reason: "帳號或密碼錯誤" });
+    await expectNextTryIn(desktop, 10 * second);
+
+    refuses = false;
+    passwordPosts = 0;
+    // The portal answers its second visit, the one inside the sign-in, only after the wait is over.
+    holdVisit = portalVisits + 2;
+    const answer = readInformationSystem();
+    await expect.poll(() => release).toBeDefined();
+    await advanceMainClock(desktop, 10 * second);
+    release!();
+    expect(await answer).not.toHaveProperty("error");
+    await delay(500);
+    expect(passwordPosts).toBe(1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
+});

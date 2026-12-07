@@ -2,6 +2,7 @@ import { _electron, test as base, type ElectronApplication, type Page, type Test
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { main, name, productName, version } from "../../package.json";
+import { mainClockScript } from "./main-clock";
 
 export const test = base.extend<{
   desktop: ElectronApplication;
@@ -36,9 +37,11 @@ export async function withDesktop(
   testInfo: TestInfo,
   {
     profileName = "user-data", launchArgs = [], systemLanguages = null, testEndpoints, testKeystore, testCertificateAuthority, testPinKey,
-    recordContentProtection = false, build = testEndpoints ? "test" : "production",
+    recordContentProtection = false, build = testEndpoints ? "test" : "production", mainClockStartsAt,
   }: {
     recordContentProtection?: boolean;
+    /** Holds the main process clock at this time until the test advances it. */
+    mainClockStartsAt?: number;
     profileName?: string;
     launchArgs?: string[];
     systemLanguages?: string[] | null;
@@ -90,6 +93,7 @@ export async function withDesktop(
         if (url.hostname === "127.0.0.1") return fetchNetwork(input, init);
         return Promise.reject(new Error("External HTTP is disabled in ordinary tests"));
       };`,
+      mainClockStartsAt !== undefined && mainClockScript(mainClockStartsAt),
       `require(${JSON.stringify(entry)});`,
     ].filter(Boolean).join("\n")),
   ]);

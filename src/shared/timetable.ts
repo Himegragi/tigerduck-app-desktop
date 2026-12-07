@@ -79,7 +79,8 @@ export interface CachedTimetable {
 
 export type TimetableRefresh =
   | { status: "updated"; snapshot: CachedTimetable }
-  | { status: "offline" | "session-expired" | "unavailable" };
+  /** `sign-in-failed` shows nothing beyond the sync status, as on Mac. */
+  | { status: "offline" | "session-expired" | "sign-in-failed" | "unavailable" };
 
 export function isWeekday(value: unknown): value is Weekday {
   return weekdays.some((day) => day === value);

@@ -37,6 +37,11 @@ export class SchoolResponseError extends SchoolRequestError {
   }
 }
 
+/** The school refused the password, or the app is waiting before posting it again. */
+export function isRefusedSignIn(error: unknown): error is SchoolResponseError {
+  return error instanceof SchoolResponseError && error.failure === "sign-in-failed";
+}
+
 export class SchoolSessionExpired extends Error {}
 
 export class SchoolServiceRetryExpired extends SchoolSessionExpired {}

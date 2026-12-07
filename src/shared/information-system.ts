@@ -29,6 +29,8 @@ export interface CachedInformationSystem {
 
 export type InformationSystemResult = InformationSystemSnapshot
   | { error: "unreachable" | "invalid-response" | "not-signed-in" }
+  /** The saved password was refused, with the school's reason, or the app is waiting to post it again. */
+  | { error: "sign-in-failed"; reason?: string }
   | { error: "sign-in-required"; cachedGroups?: InformationSystemGroup[] };
 
 /** Mac PortalLink.opens checks the graduates' leaving form on the final URL. */

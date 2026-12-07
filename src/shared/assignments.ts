@@ -21,7 +21,8 @@ export interface AssignmentSnapshot {
   lastUpdatedAt: string | null;
 }
 
-export type AssignmentError = "unreachable" | "session-expired" | "unavailable";
+/** `sign-in-failed`: the saved password was refused, or the app is waiting before posting it again. */
+export type AssignmentError = "unreachable" | "session-expired" | "sign-in-failed" | "unavailable";
 export type AssignmentRefresh =
   | { snapshot: AssignmentSnapshot }
   | { error: AssignmentError; snapshot?: AssignmentSnapshot };

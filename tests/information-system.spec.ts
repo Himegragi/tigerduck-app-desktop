@@ -861,7 +861,8 @@ portalTest.describe("discarding the saved school directory", () => {
 
     const otherStudentId = "OTHER-STUDENT";
     const newSchool = fakeSchoolLogin({
-      studentIds: [otherStudentId],
+      // A refused saved password would be waited out quietly, so the old student's still works here.
+      studentIds: [fakeStudentId, otherStudentId],
       portalPage: portalPage.replace("學籍資料", "新的學籍資料"),
       englishPortalPage: englishPortalPage.replace("Student Record", "New Student Record"),
     });
