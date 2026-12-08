@@ -1,5 +1,5 @@
 .information-system-load-failure > svg {
-  color: #c55b00;
+  color: var(--warning-sign);
 }
 
 .information-system-page {

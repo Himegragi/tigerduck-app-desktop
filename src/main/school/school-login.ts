@@ -196,6 +196,10 @@ async function obtainMoodleToken(
   throw new SchoolRequestError();
 }
 
+/** Posts the saved password for one sign-in, through `StoredPasswordPosts`. */
+type SendPassword = (signIn: (posting: PasswordPosting) => Promise<SchoolConnection | undefined>)
+  => Promise<SchoolConnection | undefined>;
+
 export class SchoolLogin {
   private readonly credentials: SecureStore<Credentials>;
   private readonly rememberedAccount: LocalCache<string>;
@@ -205,7 +209,7 @@ export class SchoolLogin {
   private pending = false;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
-  private signedInAgain: () => void = () => {};
+  private readonly signedInAgainListeners = new Set<() => void>();
 
   constructor(profile: string, private readonly testOrigin?: string) {
     this.rememberedAccount = new LocalCache(join(profile, "school-account.json"),
@@ -213,13 +217,17 @@ export class SchoolLogin {
     this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
     this.posts = new StoredPasswordPosts(join(profile, "school-password-refusals.json"), async () => {
       const session = this.session;
-      if (session && await this.renewSession(session, session.connection, true)) this.signedInAgain();
+      if (!session) return;
+      const retry: SendPassword = (signIn) => this.posts.sendRetry(session.studentId, signIn);
+      if (await this.renew(session, session.connection, retry)) {
+        for (const listener of this.signedInAgainListeners) listener();
+      }
     });
   }
 
-  /** `listener` runs after the try that ends a wait has signed in to the school again. */
+  /** `listener` runs each time the try that ends a wait has signed in to the school again. */
   onSignedInAgain(listener: () => void) {
-    this.signedInAgain = listener;
+    this.signedInAgainListeners.add(listener);
   }
 
   getSession(): SchoolSession | undefined {
@@ -335,27 +343,31 @@ export class SchoolLogin {
     return this.session;
   }
 
-  renewSession(
-    session: SchoolSession, expired = session.connection, isRetry = false,
+  renewSession(session: SchoolSession, expired = session.connection): Promise<SchoolConnection | undefined> {
+    return this.renew(session, expired, (signIn) => this.posts.send(session.studentId, signIn));
+  }
+
+  private renew(
+    session: SchoolSession, expired: SchoolConnection | undefined, send: SendPassword,
   ): Promise<SchoolConnection | undefined> {
     if (this.session !== session || this.pending) return Promise.resolve(undefined);
     if (session.connection !== expired) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
 
-    const result = this.reconnect(session, isRetry).finally(() => {
+    const result = this.reconnect(session, send).finally(() => {
       if (this.renewal?.result === result) this.renewal = undefined;
     });
     this.renewal = { session, result };
     return result;
   }
 
-  private async reconnect(session: SchoolSession, isRetry: boolean): Promise<SchoolConnection | undefined> {
+  private async reconnect(session: SchoolSession, send: SendPassword): Promise<SchoolConnection | undefined> {
     try {
-      const connection = await this.posts.send(session.studentId, async (posting) => {
+      const connection = await send(async (posting) => {
         const saved = await this.credentials.read();
         if (this.session !== session || saved?.studentId !== session.studentId) return undefined;
         return this.authenticate(saved, posting, this.sessionGeneration);
-      }, isRetry);
+      });
       if (!connection || this.session !== session) return undefined;
       session.connection = connection;
       return connection;

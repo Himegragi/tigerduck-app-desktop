@@ -16,7 +16,8 @@ import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
-import { MoodleRefreshFailureNote, MoodleSignInFailure } from "./MoodleSignInFailure";
+import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
+import { MoodleSignInFailure } from "./MoodleSignInFailure";
 
 export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;

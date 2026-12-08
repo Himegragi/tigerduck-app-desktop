@@ -13,6 +13,8 @@
   --hover: light-dark(#e9edf3, #2e3846);
   /* Mac system red. */
   --system-red: light-dark(#ff383c, #ff4245);
+  /* The orange of the warning sign over a failed load. */
+  --warning-sign: #c55b00;
   background: var(--surface);
   color: var(--text);
 }

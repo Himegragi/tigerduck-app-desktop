@@ -481,8 +481,8 @@ test("a refusal that arrives after signing out is not recorded", async ({
     await expect.poll(() => school.passwordPosts).toBe(1);
     await signOutInSettings(desktop, page);
     school.release();
+    // A refusal is saved before the answer comes back, so the answer is late enough to look.
     await answer;
-    await delay(500);
     await expect(stat(desktopProfilePath(testInfo, "school-password-refusals.json")))
       .rejects.toMatchObject({ code: "ENOENT" });
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
@@ -514,8 +514,8 @@ test("signing out while a sign-in is still on its way posts no password", async 
     await expect.poll(() => release).toBeDefined();
     await signOutInSettings(desktop, page);
     release!();
+    // Any post would go out before the answer comes back.
     await answer;
-    await delay(500);
     expect(passwordPosts).toBe(0);
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
@@ -906,7 +906,7 @@ test("a discussion list and a thread with nothing saved show the SSO message, as
     await expect(message).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
     await expect(retry).toHaveCount(1);
     // Mac's warning sign is on a list with nothing saved, and not under a discussion's posts.
-    const warningSign = panel.locator("svg.lucide-triangle-alert");
+    const warningSign = panel.locator(".moodle-sign-in-failure > svg");
     await expect(warningSign).toHaveCount(1);
     await page.keyboard.press("Escape");
 

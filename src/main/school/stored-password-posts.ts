@@ -64,11 +64,22 @@ export class StoredPasswordPosts {
   }
 
   /**
-   * Runs one automatic sign-in after those already waiting. A refusal after a post is counted, and a
-   * sign-in that posted and went through clears the count. `isRetry` marks the try made when a wait
-   * is over, which like Mac's keeps the count until all of it has gone through.
+   * Runs one automatic sign-in after those already waiting. A refusal after a post is counted, and
+   * the count starts over once the school takes the password.
    */
-  send<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry = false): Promise<T> {
+  send<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>): Promise<T> {
+    return this.enqueue(studentId, signIn, false);
+  }
+
+  /**
+   * Runs the try made when a wait is over. Like Mac's, it keeps the count until all of the sign-in
+   * has gone through, not just the school's part.
+   */
+  sendRetry<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>): Promise<T> {
+    return this.enqueue(studentId, signIn, true);
+  }
+
+  private enqueue<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
     const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
     this.queue = result.catch(() => {});
     return result;

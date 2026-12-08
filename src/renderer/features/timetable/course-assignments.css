@@ -124,7 +124,7 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.moodle-sign-in-failure > svg { width: 36px; height: 36px; color: #c55b00; }
+.moodle-sign-in-failure > svg { width: 36px; height: 36px; color: var(--warning-sign); }
 .moodle-sign-in-failure p { margin: 0; }
 .moodle-sign-in-failure button.unseen { opacity: 0; pointer-events: none; }
 
@@ -145,4 +145,4 @@
   font-weight: 600;
   cursor: pointer;
 }
-.moodle-refresh-note button > svg { color: #c55b00; }
+.moodle-refresh-note button > svg { color: var(--warning-sign); }

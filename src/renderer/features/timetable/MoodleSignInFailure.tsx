@@ -1,25 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { TriangleAlert } from "lucide-react";
 import { formatMessage, useMessages } from "../../localization";
-
-/**
- * Hands the focus to `returnTo` when what holds it goes away, so that the panel's shortcuts keep
- * reaching it.
- */
-function FocusReturn({ returnTo, className, children }: {
-  returnTo: RefObject<HTMLElement | null>;
-  className: string;
-  children: ReactNode;
-}) {
-  const container = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = container.current;
-    return () => {
-      if (element?.contains(document.activeElement)) returnTo.current?.focus({ preventScroll: true });
-    };
-  }, [returnTo]);
-  return <div ref={container} className={className}>{children}</div>;
-}
+import { FocusReturn } from "./FocusReturn";
 
 /**
  * What Mac shows a Moodle page with nothing saved when the school refused the password, or the app is
@@ -51,30 +33,4 @@ export function MoodleSignInFailure({ reason, icon, progressLabel, retry, return
       void retry().finally(() => setRetrying(false));
     }}>{messages.action_retry}</button>
   </FocusReturn>;
-}
-
-/**
- * What Mac shows over a Moodle page's saved content when updating it fails: a short note for three
- * seconds, closed by clicking it. Only a failure that comes while the page is open raises it.
- */
-export function MoodleRefreshFailureNote({ failures, returnFocus }: {
-  /** How many updates of this page have failed. */
-  failures: number;
-  returnFocus: RefObject<HTMLElement | null>;
-}) {
-  const messages = useMessages();
-  const [dismissed, setDismissed] = useState(failures);
-  const shown = failures > dismissed;
-  useEffect(() => {
-    if (!shown) return;
-    const timer = window.setTimeout(() => setDismissed(failures), 3000);
-    return () => window.clearTimeout(timer);
-  }, [shown, failures]);
-  return <div className="moodle-refresh-note" aria-live="polite">
-    {shown && <FocusReturn returnTo={returnFocus} className="moodle-refresh-note-card">
-      <button type="button" onClick={() => setDismissed(failures)}>
-        <TriangleAlert size={16} aria-hidden="true" />{messages.course_moodle_refresh_failed}
-      </button>
-    </FocusReturn>}
-  </div>;
 }
