@@ -276,4 +276,10 @@ export interface DesktopApi {
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
 
-export interface MoodlePageResult<T> { data?: T; snapshotAt?: string; error?: AssignmentError }
+export interface MoodlePageResult<T> {
+  data?: T;
+  snapshotAt?: string;
+  error?: AssignmentError;
+  /** The school's own words for refusing the password, when `error` is `sign-in-failed`. */
+  reason?: string;
+}

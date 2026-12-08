@@ -359,6 +359,8 @@ export const translationKeys = [
   "error_invalid_server_response",
   "error_moodle_invalid_token",
   "error_moodle_site_maintenance",
+  "error_moodle_sso_rejected",
+  "error_moodle_sso_rejected_with_reason",
   "error_network_unavailable",
   "error_session_expired",
   "error_sign_in_failed",

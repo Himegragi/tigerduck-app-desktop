@@ -1,9 +1,11 @@
-import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { readFile, rm, stat } from "node:fs/promises";
 import type { RequestListener, ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock, mainClockWaits, passTimeBeforeTimers, sleepAndResume } from "./fixtures/main-clock";
+import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
@@ -54,7 +56,7 @@ async function expectNextTryIn(desktop: ElectronApplication, wait: number) {
 }
 
 /** Passes `wait`, and checks that nothing is posted until all of it has passed. */
-async function expectPostAfter(desktop: ElectronApplication, school: ReturnType<typeof fakeSchool>, wait: number) {
+async function expectPostAfter(desktop: ElectronApplication, school: { passwordPosts: number }, wait: number) {
   const posts = school.passwordPosts;
   await expectNextTryIn(desktop, wait);
   await advanceMainClock(desktop, wait - 1);
@@ -619,4 +621,264 @@ test("a retry sends nothing once a sign-in that was ahead of it has been accepte
     await delay(500);
     expect(passwordPosts).toBe(1);
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
+});
+
+// Inside the term `fakeTeachingTerm` serves, so that the class table has the course.
+const inCourseTerm = Date.parse("2026-03-02T09:00:00+08:00");
+const ssoRejected = "校務系統 SSO 拒絕了 Moodle 授權，請確認您的帳號密碼。";
+const ssoRejectedWith = (reason: string) => `校務系統 SSO 拒絕了 Moodle 授權：${reason}`;
+
+/** The Moodle course, whose token can run out while the school refuses the saved password. */
+function refusingCourse() {
+  const course = fakeMoodleCourse({ language: "zh" });
+  const school = {
+    refuses: undefined as "every sign-in" | "Moodle's sign-in" | undefined,
+    passwordPosts: 0,
+    expireToken: () => { course.state.token = "expired-token-replacement"; },
+    respond: ((request, response) => {
+      const url = new URL(request.url ?? "/", "https://school");
+      if (request.method === "POST" && url.pathname === "/account/login") {
+        school.passwordPosts += 1;
+        if (school.refuses === "every sign-in" ||
+            (school.refuses && url.searchParams.get("service") === "moodle")) {
+          request.resume();
+          return refusalPage(response);
+        }
+      }
+      return course.respond(request, response);
+    }) as RequestListener,
+  };
+  return school;
+}
+
+/** Opens the course from the class table, once its overview has everything it asks Moodle for. */
+async function openCourse(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "課表", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const panel = page.getByRole("dialog");
+  for (const entry of [/公告 1/, /教材 1/, /成績 1/, /成員 1/, /討論區 2/]) {
+    await expect(panel.getByRole("button", { name: entry })).toBeVisible();
+  }
+  await expect(panel.getByText("課程簡介", { exact: true })).toBeVisible();
+  return panel;
+}
+
+test("a Moodle page with nothing saved shows Mac's SSO message, and retrying during the wait posts nothing", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = refusingCourse();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openCourse(page);
+    school.expireToken();
+    school.refuses = "every sign-in";
+    school.passwordPosts = 0;
+
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+    await expect(panel.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("progressbar")).toHaveCount(0);
+    expect(school.passwordPosts).toBe(1);
+
+    // Like Mac, a retry the wait holds back has no reason of the school's to quote.
+    await panel.getByRole("button", { name: "重試", exact: true }).click();
+    await expect(panel.getByRole("alert")).toHaveText(ssoRejected);
+    expect(school.passwordPosts).toBe(1);
+
+    school.refuses = undefined;
+    await expectPostAfter(desktop, school, 10 * second);
+    await expect.poll(() => school.passwordPosts).toBe(3);
+    await panel.getByRole("button", { name: "重試", exact: true }).click();
+    await expect(panel).toContainText("Bulletin 1");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
+test("the SSO message quotes the reason Moodle's own sign-in was refused with", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = refusingCourse();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openCourse(page);
+    school.expireToken();
+    school.refuses = "Moodle's sign-in";
+
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
+/** No message about the refused password: not the old sign-in prompt, and not the SSO text. */
+async function expectNoSignInMessage(panel: Locator) {
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "重試", exact: true })).toHaveCount(0);
+  await expect(panel).not.toContainText("SSO");
+}
+
+test("the course panel, assignment list, announcement and member profile say nothing, as on Mac", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = refusingCourse();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    let panel = await openCourse(page);
+    // Save the announcement list, so that its article can be opened during the wait.
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await expect(panel).toContainText("Bulletin 1");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    school.expireToken();
+    school.refuses = "every sign-in";
+    school.passwordPosts = 0;
+
+    // Opening the course again asks Moodle for everything, which finds the token run out.
+    panel = await openCourse(page);
+    await expect.poll(() => school.passwordPosts).toBe(1);
+    await delay(1000);
+    await expectNoSignInMessage(panel);
+
+    await panel.getByRole("button", { name: /作業/ }).click();
+    await page.keyboard.press("Control+r");
+    await delay(500);
+    await expectNoSignInMessage(panel);
+    await page.keyboard.press("Escape");
+
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await panel.getByRole("button", { name: /Bulletin 1/ }).click();
+    await page.keyboard.press("Control+r");
+    await delay(500);
+    await expect(panel).toContainText("Article 1");
+    await expectNoSignInMessage(panel);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+
+    // The profile was never saved. Mac still shows what the member list knows.
+    await panel.getByRole("button", { name: /成員 1/ }).click();
+    await panel.getByRole("button", { name: /Student 1/ }).click();
+    await expect(panel.getByRole("definition").first()).toHaveText("B11015001");
+    await delay(500);
+    await expectNoSignInMessage(panel);
+    expect(school.passwordPosts).toBe(1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
+test("a Moodle page with saved content keeps it and notes the failed update for 3 seconds, as on Mac", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = refusingCourse();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await page.clock.install();
+    const panel = await openCourse(page);
+    const pages = [
+      { path: [/教材 1/], content: "Section 1" },
+      { path: [/成績 1/], content: "Quiz 1" },
+      { path: [/成員 1/], content: "Student 1" },
+      { path: [/討論區 2/], content: "General 1" },
+      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1" },
+      { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1" },
+      { path: [/公告 1/], content: "Bulletin 1" },
+    ];
+    async function open({ path, content }: (typeof pages)[number]) {
+      for (const name of path) await panel.getByRole("button", { name }).click();
+      await expect(panel).toContainText(content);
+    }
+    async function close({ path }: (typeof pages)[number]) {
+      for (let depth = 0; depth < path.length; depth += 1) await page.keyboard.press("Escape");
+      await expect(panel.getByRole("button", { name: /教材 1/ })).toBeVisible();
+    }
+    for (const entry of pages) {
+      await open(entry);
+      await close(entry);
+    }
+    school.expireToken();
+    school.refuses = "every sign-in";
+    school.passwordPosts = 0;
+    // Hold the page's timers, so that only the test moves the note's three seconds on.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+
+    const note = panel.getByRole("button", { name: "無法更新", exact: true });
+    for (const entry of pages) {
+      await test.step(entry.content, async () => {
+        await open(entry);
+        await page.keyboard.press("Control+r");
+        await expect(note).toBeVisible();
+        await expect(panel).toContainText(entry.content);
+        await expectNoSignInMessage(panel);
+
+        await note.click();
+        await expect(note).toHaveCount(0);
+
+        await page.keyboard.press("Control+r");
+        await expect(note).toBeVisible();
+        await page.clock.runFor(2999);
+        await expect(note).toBeVisible();
+        await page.clock.runFor(1);
+        await expect(note).toHaveCount(0);
+        await close(entry);
+      });
+    }
+    // A failure that came before the page was opened raises no note.
+    await open(pages[0]);
+    await delay(500);
+    await expect(note).toHaveCount(0);
+    // Every one of these refreshes found the token run out, and only the first posted the password.
+    expect(school.passwordPosts).toBe(1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
+test("a discussion list and a thread with nothing saved show the SSO message, as on Mac", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const school = refusingCourse();
+  schoolHandler.respond = school.respond;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openCourse(page);
+    // Save one forum's discussion list, but none of its threads and nothing of the other forum.
+    await panel.getByRole("button", { name: /討論區 2/ }).click();
+    await panel.getByRole("button", { name: /Lab forum/ }).click();
+    await expect(panel).toContainText("Discussion 1");
+    await page.keyboard.press("Escape");
+    school.expireToken();
+    school.refuses = "every sign-in";
+    school.passwordPosts = 0;
+
+    const message = panel.getByRole("alert");
+    const retry = panel.getByRole("button", { name: "重試", exact: true });
+    await panel.getByRole("button", { name: /General 1/ }).click();
+    await expect(message).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+    await expect(retry).toHaveCount(1);
+    await page.keyboard.press("Escape");
+
+    await panel.getByRole("button", { name: /Lab forum/ }).click();
+    await panel.getByRole("button", { name: /Discussion 1/ }).click();
+    await expect(message).toHaveText(ssoRejected);
+    await retry.click();
+    await expect(message).toHaveText(ssoRejected);
+    await expect(panel.getByRole("progressbar")).toHaveCount(0);
+    expect(school.passwordPosts).toBe(1);
+    await expect(panel.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });

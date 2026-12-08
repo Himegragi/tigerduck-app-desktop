@@ -6,7 +6,7 @@ import { app, clipboard, net, shell } from "electron";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
-import { assignmentError, AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
+import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
@@ -886,7 +886,7 @@ export function registerDesktopIpc(
         const saved = await cache.read();
         if (school.getSession() !== session) return { error: "session-expired" };
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
-        return { data: saved?.data, error: assignmentError(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
+        return { data: saved?.data, ...moodleFailure(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
       }
     }
     function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,

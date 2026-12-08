@@ -16,6 +16,11 @@ export function assignmentError(error: unknown): AssignmentError {
   return error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "unavailable";
 }
 
+/** `assignmentError`, with the school's own words when it refused the password. */
+export function moodleFailure(error: unknown) {
+  return { error: assignmentError(error), ...(isRefusedSignIn(error) && { reason: error.reason }) };
+}
+
 export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AssignmentRequestError();
   return value as Record<string, unknown>;

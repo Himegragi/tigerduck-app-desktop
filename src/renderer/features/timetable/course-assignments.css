@@ -115,3 +115,33 @@
   .course-download-ring:not([aria-valuenow]) { animation: course-download-spin 1s linear infinite; }
   @keyframes course-download-spin { to { transform: rotate(270deg); } }
 }
+
+.moodle-sign-in-failure {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 48px 24px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.moodle-sign-in-failure > svg { width: 36px; height: 36px; color: #c55b00; }
+.moodle-sign-in-failure p { margin: 0; }
+
+/* Over the page's content, without moving it. */
+.moodle-refresh-note { position: sticky; top: 8px; z-index: 1; height: 0; display: flex; justify-content: center; }
+.moodle-refresh-note-card { align-self: start; }
+.moodle-refresh-note button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.moodle-refresh-note button > svg { color: #c55b00; }

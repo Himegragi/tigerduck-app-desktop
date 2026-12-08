@@ -173,7 +173,7 @@ async function obtainMoodleToken(
     const login = forms.find(hasCredentialFields);
     // Like Mac's Moodle sign-in, a post that lands back on the sign-in address was refused.
     if (posted && page.url.origin === ssoOrigin && (login || page.url.pathname.toLowerCase() === "/account/login")) {
-      throw new SchoolResponseError("sign-in-failed");
+      throw new SchoolResponseError("sign-in-failed", loginErrorMessage(page.html));
     }
     if (login && page.url.origin === ssoOrigin) {
       const fields = new URLSearchParams();
