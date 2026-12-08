@@ -83,7 +83,9 @@ export class StoredPasswordPosts {
   private async clear() {
     this.refusals = Promise.resolve(undefined);
     this.stopTimer();
-    await this.file.clear();
+    // A record that cannot be deleted is written over with one that `isRefusals` turns down, so a
+    // restart does not bring the old count back.
+    await this.file.clear().catch(() => this.file.write({ owner: "", count: 0, refusedAt: 0 }));
   }
 
   private async run<T>(owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {

@@ -181,6 +181,18 @@ for (const record of ["deleted", "left behind because it cannot be deleted"]) {
       await advanceMainClock(desktop, 10 * second);
       await expect.poll(() => backendSignIns).toBeGreaterThan(0);
     }, testInfo, { ...options, mainClockStartsAt: startsAt });
+
+    // The accepted retry started the count over, on disk too: after a restart, the next refusal is
+    // again the first.
+    school.refuses = true;
+    await withDesktop(async (desktop) => {
+      await expectSignedIn(await desktop.firstWindow());
+      await expect.poll(async () => {
+        const saved = await readFile(desktopProfilePath(testInfo, "school-password-refusals.json"), "utf8")
+          .catch(() => undefined);
+        return saved && (JSON.parse(saved) as { data: { count: number } }).data.count;
+      }).toBe(1);
+    }, testInfo, { ...options, mainClockStartsAt: startsAt + hour });
   });
 }
 
@@ -635,10 +647,15 @@ function refusingCourse() {
     refuses: undefined as "every sign-in" | "Moodle's sign-in" | undefined,
     passwordPosts: 0,
     moodleCalls: 0,
+    /** While set, Moodle answers only once it settles. */
+    holdMoodle: undefined as Promise<void> | undefined,
     expireToken: () => { course.state.token = "expired-token-replacement"; },
     respond: ((request, response) => {
       const url = new URL(request.url ?? "/", "https://school");
-      if (url.pathname === "/webservice/rest/server.php") school.moodleCalls += 1;
+      if (url.pathname === "/webservice/rest/server.php") {
+        school.moodleCalls += 1;
+        if (school.holdMoodle) return void school.holdMoodle.then(() => course.respond(request, response));
+      }
       if (request.method === "POST" && url.pathname === "/account/login") {
         school.passwordPosts += 1;
         if (school.refuses === "every sign-in" ||
@@ -694,9 +711,20 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
     school.refuses = undefined;
     await expectPostAfter(desktop, school, 10 * second);
     await expect.poll(() => school.passwordPosts).toBe(3);
-    await panel.getByRole("button", { name: "重試", exact: true }).click();
+    let answerMoodle!: () => void;
+    school.holdMoodle = new Promise((resolve) => { answerMoodle = resolve; });
+    const retry = panel.getByRole("button", { name: "重試", exact: true });
+    await retry.click();
+    // Like Mac, only the progress shows while the retry runs. The unseen button keeps the focus.
+    await expect(panel.getByRole("progressbar")).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(retry).toBeFocused();
+    school.holdMoodle = undefined;
+    answerMoodle();
     await expect(panel).toContainText("Bulletin 1");
     await expect(panel.getByRole("alert")).toHaveCount(0);
+    // The focus goes back to the panel, so that its shortcuts still reach it.
+    await expect(panel.getByRole("button", { name: "返回", exact: true })).toBeFocused();
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });
 
