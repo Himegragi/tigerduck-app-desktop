@@ -126,6 +126,7 @@
 }
 .moodle-sign-in-failure > svg { width: 36px; height: 36px; color: #c55b00; }
 .moodle-sign-in-failure p { margin: 0; }
+.moodle-sign-in-failure button.unseen { opacity: 0; pointer-events: none; }
 
 /* Over the page's content, without moving it. */
 .moodle-refresh-note { position: sticky; top: 8px; z-index: 1; height: 0; display: flex; justify-content: center; }

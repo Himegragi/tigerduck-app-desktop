@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MoodlePageResult } from "../../../shared/desktop-api";
 import { useMoodleAutoRefresh } from "./useMoodleAutoRefresh";
 
+/** The failures counted so far for `source`. */
+function failuresOf(snapshot: { source: object; failures: number } | undefined, source: object) {
+  return snapshot?.source === source ? snapshot.failures : 0;
+}
+
 export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePageResult<T>>,
   initial: boolean, visible: boolean, interval = 300_000) {
   // `failures` counts the refreshes of `source` that ended in an error.
@@ -16,13 +21,13 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
         setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason,
-          failures: (previous?.source === read ? previous.failures : 0) + (result.error ? 1 : 0),
+          failures: failuresOf(previous, read) + (result.error ? 1 : 0),
           snapshotAt: result.data !== undefined ? result.snapshotAt : previous?.source === read ? previous.snapshotAt : undefined,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
           setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", data: previous?.source === read ? previous.data : undefined,
-            failures: (previous?.source === read ? previous.failures : 0) + 1 }));
+            failures: failuresOf(previous, read) + 1 }));
         }
       } finally {
         if (current === generation.current) {

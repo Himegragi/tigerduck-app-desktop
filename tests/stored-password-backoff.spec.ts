@@ -634,9 +634,11 @@ function refusingCourse() {
   const school = {
     refuses: undefined as "every sign-in" | "Moodle's sign-in" | undefined,
     passwordPosts: 0,
+    moodleCalls: 0,
     expireToken: () => { course.state.token = "expired-token-replacement"; },
     respond: ((request, response) => {
       const url = new URL(request.url ?? "/", "https://school");
+      if (url.pathname === "/webservice/rest/server.php") school.moodleCalls += 1;
       if (request.method === "POST" && url.pathname === "/account/login") {
         school.passwordPosts += 1;
         if (school.refuses === "every sign-in" ||
@@ -751,16 +753,21 @@ test("the course panel, assignment list, announcement and member profile say not
     await delay(1000);
     await expectNoSignInMessage(panel);
 
+    // Refreshes the open page, and lets Moodle's answer reach it.
+    async function refresh() {
+      const calls = school.moodleCalls;
+      await page.keyboard.press("Control+r");
+      await expect.poll(() => school.moodleCalls).toBeGreaterThan(calls);
+      await delay(500);
+    }
     await panel.getByRole("button", { name: /作業/ }).click();
-    await page.keyboard.press("Control+r");
-    await delay(500);
+    await refresh();
     await expectNoSignInMessage(panel);
     await page.keyboard.press("Escape");
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
     await panel.getByRole("button", { name: /Bulletin 1/ }).click();
-    await page.keyboard.press("Control+r");
-    await delay(500);
+    await refresh();
     await expect(panel).toContainText("Article 1");
     await expectNoSignInMessage(panel);
     await page.keyboard.press("Escape");
@@ -870,11 +877,15 @@ test("a discussion list and a thread with nothing saved show the SSO message, as
     await panel.getByRole("button", { name: /General 1/ }).click();
     await expect(message).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
     await expect(retry).toHaveCount(1);
+    // Mac's warning sign is on a list with nothing saved, and not under a discussion's posts.
+    const warningSign = panel.locator("svg.lucide-triangle-alert");
+    await expect(warningSign).toHaveCount(1);
     await page.keyboard.press("Escape");
 
     await panel.getByRole("button", { name: /Lab forum/ }).click();
     await panel.getByRole("button", { name: /Discussion 1/ }).click();
     await expect(message).toHaveText(ssoRejected);
+    await expect(warningSign).toHaveCount(0);
     await retry.click();
     await expect(message).toHaveText(ssoRejected);
     await expect(panel.getByRole("progressbar")).toHaveCount(0);

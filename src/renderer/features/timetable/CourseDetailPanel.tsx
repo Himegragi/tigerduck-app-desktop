@@ -1,6 +1,6 @@
 import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CourseMoodleAssignment } from "../../../shared/assignments";
+import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
@@ -97,7 +97,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const membersPage = useMoodlePage(reads.members, ready, overview || page === "members", 1_800_000);
   const readProfile = useCallback(() => api.getMemberProfile(semester, courseNo, member!.id), [api, semester, courseNo, member]);
   const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000);
-  // Like Mac, a refused password still leaves the profile what the member list knows.
+  // Like Mac, a refused password still shows the profile what the member list holds: here the name,
+  // student ID and department.
   const profile = profilePage.data ??
     (profilePage.error === "sign-in-failed" ? { groups: [], courses: [], email: "" } : undefined);
   const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
@@ -142,8 +143,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   // A refused saved password is shown as Mac shows it, page by page. The panel itself, the assignment
   // list, an announcement and a member's profile say nothing about it.
   const refused = refreshError === "sign-in-failed";
-  const listsMoodle = page !== "assignments" && page !== "article" && page !== "profile";
-  const showsSignInFailure = refused && listsMoodle && current?.data === undefined;
+  const reportsRefusal = page !== "assignments" && page !== "article" && page !== "profile";
+  const showsSignInFailure = refused && reportsRefusal && current?.data === undefined;
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -204,6 +205,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
     grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
     profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page];
+  /** The notice for a request that failed for a reason other than the sign-in. */
+  function requestFailure(error: AssignmentError | undefined) {
+    if (error !== "unreachable" && error !== "unavailable") return null;
+    return <p role="alert">{error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response}</p>;
+  }
   const expiredNotice = <p role="alert">
     {messages.error_session_expired}{" "}
     <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
@@ -228,13 +234,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {refreshError === "session-expired" && expiredNotice}
-        {(refreshError === "unreachable" || refreshError === "unavailable") && <p role="alert">{{
-          unreachable: messages.error_network_unavailable,
-          unavailable: messages.error_invalid_server_response,
-        }[refreshError]}</p>}
-        {showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason} loading={title}
+        {requestFailure(refreshError)}
+        {showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason} progressLabel={title} icon={page !== "posts"}
           retry={() => current!.refresh()} returnFocus={back} />}
-        {current && listsMoodle && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
+        {current && reportsRefusal && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={refused && current.data !== undefined ? current.failures : 0} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
@@ -342,8 +345,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
                 <strong>{messages.course_detail_summary_label}</strong>
                 <span>{summary}</span>
               </summary>
-              {(summaryPage.error === "unreachable" || summaryPage.error === "unavailable") &&
-                <p role="alert">{summaryPage.error === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response}</p>}
+              {requestFailure(summaryPage.error)}
               <div>{summary.split(/\n+/).filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}</div>
             </details>}
           </section>}
