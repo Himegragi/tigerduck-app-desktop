@@ -200,7 +200,8 @@ test("confirmed classmate timetable uses school details and survives restart", a
 }, testInfo) => {
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   const backendTraffic: string[] = [];
-  const backend = backendHandler.respond;
+  // This imported table contains only past terms, so even its course numbers stay local.
+  const backend = withTeachingTerm(timetableSemester, backendHandler.respond);
   backendHandler.respond = (request, response) => {
     backendTraffic.push(request.url ?? "");
     request.on("data", chunk => backendTraffic.push(chunk.toString()));
