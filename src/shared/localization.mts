@@ -176,6 +176,7 @@ export const translationKeys = [
   "action_search",
   "bulletin_search_prompt",
   "bulletin_show_unread_only_action",
+  "bulletin_sign_in_required_message",
   "bulletin_source_link_label",
   "bulletin_taxonomy_clear_selection",
   "bulletin_unread_dot_label",

@@ -5,6 +5,8 @@ import { developmentLocale, systemFallbackLocale, translationKeys } from "../src
 const minimumLocales = 60;
 const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "live_activity_status_assignment_short", "settings_sync_toggle_label"]);
 const pendingDesktopKeys = new Set([
+  // Mac's app-translation 97a46d12 already ships this key.
+  "bulletin_sign_in_required_message",
   "desktop_show_in_folder", "desktop_forum_reply_hint", "desktop_school_password_not_saved", "desktop_sign_out_failed",
   // SwiftUI supplies these strings to the Mac app through ContentUnavailableView.search.
   "information_system_no_results", "information_system_no_results_hint", "information_system_no_results_query",

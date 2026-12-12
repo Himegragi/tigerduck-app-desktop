@@ -1,8 +1,8 @@
 import type { ServerResponse } from "node:http";
-import { expect, test } from "./fixtures/network";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
-import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -11,9 +11,9 @@ function respondJson(response: ServerResponse, status: number, body: unknown) {
 }
 
 test("a retired app version asks the student to update from the TigerDuck website", async ({
-  desktop, page, backendHandler,
+  desktop, page, bulletinHandler,
 }) => {
-  backendHandler.respond = (_request, response) => respondJson(response, 410, {
+  bulletinHandler.respond = (_request, response) => respondJson(response, 410, {
     error: "app_version_retired",
     message: "This app version is no longer supported.",
   });
@@ -23,7 +23,7 @@ test("a retired app version asks the student to update from the TigerDuck websit
     };
   });
 
-  await skipStartupLogin(page, "Skip for now");
+  await signInAndShowBulletins(page);
   const alert = page.getByRole("alertdialog", { name: "Update Required" });
   await expect(alert).toBeVisible({ timeout: 3000 });
   await expect(alert).toContainText(
@@ -35,13 +35,13 @@ test("a retired app version asks the student to update from the TigerDuck websit
   await expect(alert).toHaveCount(0);
 });
 
-test("only the main window asks to update, not the settings window", async ({ desktop, page, backendHandler }) => {
-  backendHandler.respond = (_request, response) => respondJson(response, 410, {
+test("only the main window asks to update, not the settings window", async ({ desktop, page, bulletinHandler }) => {
+  bulletinHandler.respond = (_request, response) => respondJson(response, 410, {
     error: "app_version_retired",
     message: "This app version is no longer supported.",
   });
 
-  await skipStartupLogin(page, "Skip for now");
+  await signInAndShowBulletins(page);
   const alert = page.getByRole("alertdialog", { name: "Update Required" });
   await expect(alert).toBeVisible({ timeout: 3000 });
 
@@ -74,10 +74,10 @@ for (const [reason, body] of [
     current_api: "/v3",
   }],
 ] as const) {
-  test(`${reason} also asks the student to update`, async ({ page, backendHandler }) => {
-    backendHandler.respond = (_request, response) => respondJson(response, 410, body);
+  test(`${reason} also asks the student to update`, async ({ page, bulletinHandler }) => {
+    bulletinHandler.respond = (_request, response) => respondJson(response, 410, body);
 
-    await skipStartupLogin(page, "Skip for now");
+    await signInAndShowBulletins(page);
     await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 3000 });
   });
 }
@@ -86,10 +86,10 @@ for (const [reason, status, body] of [
   ["a server error", 500, { error: "internal_error", message: "Something went wrong." }],
   ["a 410 for another reason", 410, { error: "sync_revision_expired", message: "Revision expired." }],
 ] as const) {
-  test(`${reason} shows the ordinary failure instead of the update prompt`, async ({ page, backendHandler }) => {
-    backendHandler.respond = (_request, response) => respondJson(response, status, body);
+  test(`${reason} shows the ordinary failure instead of the update prompt`, async ({ page, bulletinHandler }) => {
+    bulletinHandler.respond = (_request, response) => respondJson(response, status, body);
 
-    await skipStartupLogin(page, "Skip for now");
+    await signInAndShowBulletins(page);
     const list = page.getByRole("region", { name: "Announcements", exact: true });
     await expect(list.getByRole("alert")).toHaveText("Failed to load bulletins", { timeout: 3000 });
     expect(await page.evaluate(() => window.tigerDuck.getUpdateRequired())).toBe(false);
@@ -97,9 +97,9 @@ for (const [reason, status, body] of [
   });
 }
 
-test("after Got it the app stays usable and later retirements do not ask again", async ({ page, backendHandler }) => {
+test("after Got it the app stays usable and later retirements do not ask again", async ({ page, bulletinHandler }) => {
   let retired = true;
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     if (retired || path === "/v4/bulletins/105") {
       respondJson(response, 410, { error: "app_version_retired", message: "Retired." });
@@ -110,7 +110,7 @@ test("after Got it the app stays usable and later retirements do not ask again",
     }
   };
 
-  await skipStartupLogin(page, "Skip for now");
+  await signInAndShowBulletins(page);
   const alert = page.getByRole("alertdialog", { name: "Update Required" });
   await alert.getByRole("button", { name: "Got it", exact: true }).click({ timeout: 3000 });
   await expect(alert).toHaveCount(0);

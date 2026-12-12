@@ -1,6 +1,6 @@
 import type { TLSSocket } from "node:tls";
-import { expect, test } from "./fixtures/network";
-import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
+import { signInToSchool } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 
@@ -21,14 +21,14 @@ test("a test build signs in to the school over HTTPS", async ({ page, schoolHand
   expect(encrypted.length).toBeGreaterThan(0);
 });
 
-test("a test build browses bulletins from an HTTPS TigerDuck server", async ({ page, backendHandler }) => {
+test("a test build browses bulletins from an HTTPS TigerDuck server", async ({ page, bulletinHandler }) => {
   const bulletin = {
     id: 105, external_id: "131404", title: "Scholarship", title_clean: "Scholarship applications",
     canonical_org: "student_affairs", content_tags: [], importance: "normal", summary: "",
     source_url: "https://bulletin.ntust.edu.tw/p/bulletin-105", posted_at: "2026-11-25T16:30:00Z",
     is_deleted: false, source: "ntust_general",
   };
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     if (!(request.socket as TLSSocket).encrypted || path !== "/v4/bulletins") {
       response.writeHead(404).end();
@@ -38,7 +38,7 @@ test("a test build browses bulletins from an HTTPS TigerDuck server", async ({ p
       .end(JSON.stringify({ items: [bulletin], next_cursor: null }));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
 });
 

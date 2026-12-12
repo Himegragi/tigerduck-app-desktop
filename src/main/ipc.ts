@@ -95,8 +95,6 @@ export function registerDesktopIpc(
   app.on("browser-window-focus", () => void schoolPins.fetchIfDue());
   const backendHttp = new BackendHttp(() => backendEndpoint.root());
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
-  const bulletins = new BulletinClient(backendHttp);
-  const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const syncStatus = new SyncStatusSource();
   const cacheDirectory = join(userData, "feature-cache");
@@ -140,7 +138,12 @@ export function registerDesktopIpc(
     return cache;
   }, school, endpoints.school, teachingTerms, timetable);
   const bulletinSources = new Map<number, string>();
-  const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
+  const bulletinStores = new Map<string, { cache: BulletinCache; history: BulletinReadState }>();
+  const historyDirectory = personalCaches.registerDirectory("bulletin-history", async () => {
+    const stores = [...bulletinStores.values()];
+    bulletinStores.clear();
+    await Promise.all(stores.map(({ history }) => history.drain()));
+  });
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
@@ -149,8 +152,6 @@ export function registerDesktopIpc(
   let signingIn = false;
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
-  /** Bumped when the backend changes, so a bulletin answer from the old backend is not cached. */
-  let endpointGeneration = 0;
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
@@ -170,13 +171,15 @@ export function registerDesktopIpc(
   // Mac's endpointDidChange: what the old backend served is not shown as the new one's.
   backendEndpoint.onChange(() => {
     bulletinRefresh = {};
-    endpointGeneration += 1;
-    void Promise.all([bulletinCache.clear(), courseChanges.forget(), teachingTerms.forget(), calendar.forget()]);
+    bulletinSources.clear();
+    void Promise.all([courseChanges.forget(), teachingTerms.forget(), calendar.forget()]);
   });
 
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    bulletinRefresh = {};
+    bulletinSources.clear();
     informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();
@@ -185,7 +188,8 @@ export function registerDesktopIpc(
     const outcomes = await Promise.allSettled([
       school.signOut(),
       personalCaches.clear(),
-      bulletinReadState.clear(),
+      // Older builds stored read IDs without an account or backend. Only ever delete that file.
+      new BulletinReadState(join(userData, "bulletin-read-ids.json")).clear(),
       backend.signOut(),
       deviceSettings.set("cloudSyncEnabled", false),
     ]);
@@ -340,38 +344,70 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid server status request");
     return shell.openExternal(serverStatusPage);
   });
-  windows.handle(IPC_CHANNELS.getCachedBulletinList, (args) => {
+
+  function currentBulletins() {
+    const session = school.getSession();
+    if (!session) return;
+    const root = backendHttp.currentRoot();
+    const owner = accountCacheKey(JSON.stringify([root, session.studentId]));
+    let stores = bulletinStores.get(owner);
+    if (!stores) {
+      stores = {
+        cache: new BulletinCache(personalCaches, `bulletins/${owner}`),
+        history: new BulletinReadState(join(historyDirectory, `${owner}.json`)),
+      };
+      bulletinStores.set(owner, stores);
+    }
+    // Reopening the same account can reuse its files, but never an in-flight request.
+    const isCurrent = () => school.getSession() === session && backendHttp.currentRoot() === root;
+    const client = new BulletinClient(path => syncClient.request({
+      studentId: session.studentId, signal: AbortSignal.timeout(15_000), isCurrent,
+    }, path));
+    return { ...stores, client, isCurrent };
+  }
+
+  windows.handle(IPC_CHANNELS.getCachedBulletinList, async (args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
-    return bulletinCache.readList();
+    const feed = currentBulletins();
+    const snapshot = await feed?.cache.readList();
+    return feed?.isCurrent() ? snapshot : undefined;
   });
   windows.handle(IPC_CHANNELS.listBulletins, async (args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
     }
+    const feed = currentBulletins();
+    if (!feed) return { ok: false, reason: "failed" };
     if (cursor === null) bulletinRefresh = {};
     const refresh = bulletinRefresh;
     if (!net.isOnline()) return { ok: false, reason: "offline" };
     let page: BulletinPage;
     try {
-      page = await bulletins.list(cursor);
+      page = await feed.client.list(cursor);
     } catch (error) {
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
     }
+    if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     const lastUpdatedAt = refresh.lastUpdatedAt ??= new Date().toISOString();
-    if (refresh === bulletinRefresh) await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
+    if (refresh === bulletinRefresh) await feed.cache.recordPage(cursor, page, lastUpdatedAt);
+    if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     return { ok: true, data: page, lastUpdatedAt };
   });
   windows.handle(IPC_CHANNELS.getBulletinTaxonomy, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
+    const feed = currentBulletins();
+    if (!feed) throw new Error("Not signed in");
     try {
-      const generation = endpointGeneration;
-      const taxonomy = await bulletins.taxonomy();
-      if (generation === endpointGeneration) await bulletinCache.recordTaxonomy(taxonomy);
+      const taxonomy = await feed.client.taxonomy();
+      if (!feed.isCurrent()) throw new Error("School session changed");
+      await feed.cache.recordTaxonomy(taxonomy);
+      if (!feed.isCurrent()) throw new Error("School session changed");
       return taxonomy;
     } catch (error) {
-      const cached = await bulletinCache.readTaxonomy();
-      if (cached) return cached;
+      if (!feed.isCurrent()) throw error;
+      const cached = await feed.cache.readTaxonomy();
+      if (cached && feed.isCurrent()) return cached;
       throw error;
     }
   });
@@ -384,20 +420,24 @@ export function registerDesktopIpc(
 
   windows.handle(IPC_CHANNELS.getCachedBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid cached bulletin detail request");
-    const detail = await bulletinCache.readDetail(args[0]);
-    return detail && toDesktopDetail(detail);
+    const feed = currentBulletins();
+    const detail = await feed?.cache.readDetail(args[0]);
+    return detail && feed?.isCurrent() ? toDesktopDetail(detail) : undefined;
   });
   windows.handle(IPC_CHANNELS.getBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
-    const generation = endpointGeneration;
-    const detail = await bulletins.detail(args[0]);
-    if (generation === endpointGeneration) await bulletinCache.recordDetail(detail);
+    const feed = currentBulletins();
+    if (!feed) throw new Error("Not signed in");
+    const detail = await feed.client.detail(args[0]);
+    if (!feed.isCurrent()) throw new Error("School session changed");
+    await feed.cache.recordDetail(detail);
+    if (!feed.isCurrent()) throw new Error("School session changed");
     return toDesktopDetail(detail);
   });
   windows.handle(IPC_CHANNELS.openBulletinSource, (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin source request");
     const source = bulletinSources.get(args[0]);
-    if (!source) throw new Error("No school source URL for bulletin");
+    if (!source || !school.getSession()) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
   });
   windows.handle(IPC_CHANNELS.openBulletinLink, (args) => {
@@ -405,18 +445,20 @@ export function registerDesktopIpc(
     if (!url) throw new Error("Invalid bulletin link request");
     return shell.openExternal(url);
   });
-  windows.handle(IPC_CHANNELS.getReadBulletinIds, (args) => {
+  windows.handle(IPC_CHANNELS.getReadBulletinIds, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
-    if (signingOut) return [];
-    return bulletinReadState.getReadIds();
+    const feed = currentBulletins();
+    const result = await feed?.history.getReadIds();
+    return feed?.isCurrent() ? result ?? [] : [];
   });
-  windows.handle(IPC_CHANNELS.setBulletinsRead, (args) => {
+  windows.handle(IPC_CHANNELS.setBulletinsRead, async (args) => {
     const [ids, isRead] = args;
     if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
       throw new Error("Invalid bulletin read state update");
     }
-    if (signingOut) return [];
-    return bulletinReadState.setRead(ids, isRead);
+    const feed = currentBulletins();
+    const result = await feed?.history.setRead(ids, isRead);
+    return feed?.isCurrent() ? result ?? [] : [];
   });
   windows.handle(IPC_CHANNELS.signInToSchool, async (args) => {
     const [studentId, password, tigerSyncEnabled] = args;

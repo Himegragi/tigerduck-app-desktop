@@ -1,3 +1,4 @@
+import { LockKeyhole } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   mergeBulletinPages,
@@ -28,6 +29,37 @@ const maxPrefetchFailures = 3;
 const visibleTailRetryDelay = 10_000;
 
 export function AnnouncementsPage({ studentId }: SchoolPageProps) {
+  return studentId ? <BulletinFeed key={studentId} /> : <SignedOutBulletins />;
+}
+
+function SignedOutBulletins() {
+  const messages = useMessages();
+  const search = useBulletinSearch();
+  const paneWidth = useBulletinPaneWidth();
+  return (
+    <div className="bulletins" style={paneWidth.style}>
+      <div className="bulletin-toolbar">
+        <div className="sync-toolbar">
+          <RefreshButton disabled onRefresh={() => {}} />
+        </div>
+      </div>
+      <section className="bulletin-list" aria-label={messages.feature_announcements}>
+        <BulletinSearchField value={search.query} onChange={search.setQuery} />
+        <div className="empty-state">
+          <LockKeyhole size={30} aria-hidden="true" />
+          <h2>{messages.common_not_signed_in}</h2>
+          <p>{messages.bulletin_sign_in_required_message}</p>
+        </div>
+      </section>
+      <BulletinPaneDivider listWidth={paneWidth.listWidth} onChange={paneWidth.setListWidth} />
+      <section className="bulletin-detail" aria-label={messages.desktop_bulletins_select_one}>
+        <p>{messages.desktop_bulletins_select_one}</p>
+      </section>
+    </div>
+  );
+}
+
+function BulletinFeed() {
   const messages = useMessages();
   const syncStatus = useSyncStatus();
   const [page, setPage] = useState<BulletinPage>();
@@ -152,7 +184,7 @@ export function AnnouncementsPage({ studentId }: SchoolPageProps) {
         {failure === "offline" && <p className="bulletin-offline" role="alert">{messages.error_network_unavailable}</p>}
         {/* Like the Mac app's Announcements: its own dot for the TigerDuck server and its own refresh. */}
         <div className="sync-toolbar">
-          {studentId && <SyncStatusDot status={syncStatus} services={["tigerSync"]} lastSyncedAt={lastUpdatedAt} />}
+          <SyncStatusDot status={syncStatus} services={["tigerSync"]} lastSyncedAt={lastUpdatedAt} />
           <RefreshButton disabled={refreshing} onRefresh={refresh} />
         </div>
       </div>

@@ -18,10 +18,11 @@ personal directory, including snapshots from features that were never opened
 in that run. Clear any feature-owned in-memory account data when its session
 ends as well.
 
-Use a separate `LocalCache` for account-independent data. The public bulletin
-feed uses `userData/feature-cache/bulletins/` and stays available after sign-out.
-Bulletin reading history uses its existing separate store and is cleared on
-sign-out.
+Use a separate `LocalCache` for account-independent data. Campus bulletins
+belong to the signed-in student and backend. Register their list, taxonomy
+and details under `personal/bulletins/` and drain reading history under
+`personal/bulletin-history/` on sign-out. Do not display the old unowned
+`feature-cache/bulletins/` snapshots or reading history.
 
 ## Course display names
 

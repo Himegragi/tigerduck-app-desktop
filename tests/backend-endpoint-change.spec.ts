@@ -5,6 +5,7 @@ import {
   changeEndpoint, confirmEndpointChange, endpointChangeAlert, endpointChangeSection, otherBackend, saveEndpoint,
   tigerDuckMeta,
 } from "./fixtures/backend-endpoint";
+import { signInAndShowBulletins } from "./fixtures/bulletins";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
@@ -84,7 +85,8 @@ test("確認更換後先登出，再改用新位址，登入憑證不會送到�
   expect(logout?.headers.authorization).toBe(bearer);
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await skipStartupLogin(page);
-  await expect.poll(() => other.paths).toContain("/v4/bulletins");
+  await expect(page.getByText("尚未登入，無法查看公告")).toBeVisible();
+  expect(other.paths).not.toContain("/v4/bulletins");
   expect(other.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
   expect(backendOrigin).not.toBe(other.origin);
 });
@@ -212,19 +214,20 @@ test.describe("確認視窗列出登出會造成的影響", () => {
   });
 });
 
-test("儲存的位址不再符合規則時，說明原因並改用預設位址", async ({ backendOrigin, schoolOrigin, backendHandler }, testInfo) => {
+test("儲存的位址不再符合規則時，說明原因並改用預設位址", async ({ backendOrigin, schoolOrigin, backendHandler, schoolHandler }, testInfo) => {
+  schoolHandler.respond = fakeSchoolLogin();
   const requests: string[] = [];
-  backendHandler.respond = (request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     requests.push(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
     response.writeHead(404).end();
-  };
+  });
   await mkdir(desktopProfilePath(testInfo), { recursive: true });
   await writeFile(desktopProfilePath(testInfo, "backend-endpoint.json"),
     JSON.stringify({ data: "http://api.example.com/v4", lastUpdatedAt: new Date().toISOString() }));
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await skipStartupLogin(page);
+    await signInAndShowBulletins(page);
     await expect.poll(() => requests).toContain("/v4/bulletins");
     const settings = await otherSettings(desktop, page);
 
@@ -280,21 +283,22 @@ for (const [keystore, title] of [
   });
 }
 
-test("換到另一個後端後，舊後端的公告與課程異動快取不再使用", async ({ desktop, page, backendHandler }) => {
+test("換到另一個後端後，舊後端的公告與課程異動快取不再使用", async ({ desktop, page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin();
   const bulletin = {
     id: 105, title: "舊後端的公告", title_clean: null, canonical_org: null, content_tags: [], summary: null,
     posted_at: "2026-11-26T00:00:00Z", is_deleted: false,
   };
-  backendHandler.respond = (request, response) => {
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     const body = path === "/v4/bulletins" ? { items: [bulletin], next_cursor: null }
       : path === "/v4/calendar/course-changes" ? { term: "1142", changes: [] }
         : undefined;
     if (!body) return response.writeHead(404).end();
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
-  };
-  await using other = await otherBackend();
-  await skipStartupLogin(page);
+  });
+  await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
+  await signInAndShowBulletins(page);
   await expect(page.getByRole("button", { name: /舊後端的公告/ })).toBeVisible();
   await page.evaluate(() => window.tigerDuck.refreshCourseChanges());
   expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeTruthy();
@@ -306,6 +310,9 @@ test("換到另一個後端後，舊後端的公告與課程異動快取不再�
 
   expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeUndefined();
   expect(await page.evaluate(() => window.tigerDuck.getCachedCourseChanges())).toBeUndefined();
+  await signInAndShowBulletins(page);
+  await expect(page.getByText("公告載入失敗", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /舊後端的公告/ })).toHaveCount(0);
 });
 
 test("行事曆的學校行事曆連結仍向 TigerDuck 預設伺服器取得，不跟著自訂位址", async ({

@@ -1,8 +1,8 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { version } from "../package.json";
-import { loginScreen, skipStartupLogin } from "./fixtures/sign-in";
-import { expect, test } from "./fixtures/network";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { expect, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -58,8 +58,8 @@ async function openAnotherDesktopWindow(desktop: ElectronApplication) {
   return window;
 }
 
-test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得資料", async ({ desktop, page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得資料", async ({ desktop, page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     if (request.url?.split("?")[0] !== "/v4/bulletins") return response.writeHead(404).end();
     response.writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ items: [bulletin], next_cursor: null }));
@@ -68,6 +68,8 @@ test("第二個桌面版視窗可以呼叫與主視窗相同的介面並取得�
 
   const second = await openAnotherDesktopWindow(desktop);
   expect(await second.evaluate(() => window.tigerDuck.getAppVersion())).toBe(version);
+  expect((await second.evaluate(() => window.tigerDuck.listBulletins(null))).ok).toBe(false);
+  await expect(await signInToSchool(page)).toHaveCount(0);
   const result = await second.evaluate(() => window.tigerDuck.listBulletins(null));
   expect(result.ok && result.data.items.map(({ title }) => title)).toEqual(["生活助學金申請"]);
 });

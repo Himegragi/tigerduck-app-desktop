@@ -1,5 +1,4 @@
-import { skipStartupLogin } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -27,14 +26,14 @@ const firstPage = {
   next_cursor: null,
 };
 
-test("公告可複選發布單位與內容標籤", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("公告可複選發布單位與內容標籤", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     const data = path === "/v4/bulletins" ? firstPage : path === "/v4/bulletins/taxonomy" ? taxonomy : null;
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const rows = page.getByRole("region", { name: "公告", exact: true }).locator(".bulletin-row");
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/]);
   await page.getByText("類別", { exact: true }).click({ timeout: 3000 });
@@ -51,8 +50,8 @@ test("公告可複選發布單位與內容標籤", async ({ page, backendHandler
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^辦公時間異動/]);
 });
 
-test("公告自動載入更多，並可清除各類篩選", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("公告自動載入更多，並可清除各類篩選", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const nextPage = {
       items: [{ id: 10, title: "圖書借閱須知", title_clean: null, canonical_org: "library", content_tags: [],
@@ -67,7 +66,7 @@ test("公告自動載入更多，並可清除各類篩選", async ({ page, backe
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByText("處室", { exact: true }).click();
   await page.getByText("類別", { exact: true }).click();
   const library = page.getByRole("checkbox", { name: "圖書館" });
@@ -86,9 +85,9 @@ test("公告自動載入更多，並可清除各類篩選", async ({ page, backe
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/, /^圖書借閱須知/]);
 });
 
-test("篩選選項載入失敗時仍可瀏覽公告並重試", async ({ page, backendHandler }) => {
+test("篩選選項載入失敗時仍可瀏覽公告並重試", async ({ page, bulletinHandler }) => {
   let taxonomyAvailable = false;
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     if (path === "/v4/bulletins/taxonomy" && !taxonomyAvailable) {
       response.writeHead(503).end();
@@ -98,7 +97,7 @@ test("篩選選項載入失敗時仍可瀏覽公告並重試", async ({ page, ba
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByText("類別", { exact: true }).click();
   const error = page.getByRole("status").filter({ hasText: "載入失敗" });
   await expect(error).toBeVisible();

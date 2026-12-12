@@ -63,16 +63,19 @@ test("signing out in Settings returns to an empty sign-in form and survives a re
   }, testInfo, options);
 });
 
-test("signing out removes a feature's saved personal data and preserves offline public bulletins", async ({
+test("signing out removes a feature's saved personal data including cached bulletins", async ({
   backendHandler, backendOrigin, schoolHandler, schoolOrigin,
 }, testInfo) => {
   schoolHandler.respond = fakeSchoolLogin();
-  const bulletinTitle = "Public fixture bulletin";
+  test.slow(); // Two launches and two school sign-ins.
+  const bulletinTitle = "Private fixture bulletin";
+  let offline = false;
   backendHandler.respond = (request, response) => {
     if (request.method === "POST" && request.url === "/v4/auth/login") {
       replyWithSession(response);
       return;
     }
+    if (offline) return response.writeHead(503).end();
     if (!request.url?.startsWith("/v4/bulletins?")) {
       response.writeHead(404).end();
       return;
@@ -100,12 +103,12 @@ test("signing out removes a feature's saved personal data and preserves offline 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    await expect(bulletin(page)).toBeVisible();
+    await expect(bulletin(page)).toHaveCount(0);
     const login = await signInWithSettings(desktop, page);
     await page.getByRole("button", { name: "Announcements", exact: true }).click();
     await page.getByRole("button", { name: "Mark as read", exact: true }).click();
     await expect(bulletin(page)).toHaveAccessibleDescription("");
-    backendHandler.respond = (request) => request.socket.destroy();
+    offline = true;
     await signOutInSettings(desktop, page);
     await expect(login).toBeVisible();
   }, testInfo, options);
@@ -113,9 +116,16 @@ test("signing out removes a feature's saved personal data and preserves offline 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    await expect(bulletin(page)).toBeVisible();
-    await expect(bulletin(page)).toHaveAccessibleDescription("Unread");
+    await expect(page.getByText("Sign in to view bulletins")).toBeVisible();
+    await expect(bulletin(page)).toHaveCount(0);
+    await signInWithSettings(desktop, page);
+    await page.getByRole("button", { name: "Announcements", exact: true }).click();
+    await expect(page.getByText("Failed to load bulletins", { exact: true })).toBeVisible();
+    await expect(bulletin(page)).toHaveCount(0);
     expect(await previousCache.read()).toBeUndefined();
+    offline = false;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(bulletin(page)).toHaveAccessibleDescription("Unread");
   }, testInfo, options);
 });
 

@@ -55,6 +55,10 @@ export class BulletinReadState {
     });
   }
 
+  drain() {
+    return this.pending;
+  }
+
   clear(): Promise<void> {
     return this.run(async () => {
       this.readIds = [];
