@@ -22,8 +22,9 @@ let running: Promise<void> | undefined;
 /**
  * The Mac app's global Refresh (⌘R), for every page that has no refresh of its own: a TigerSync pass
  * (pull, then send the edits waiting on this device), Moodle assignments, the school calendar and the
- * current term's class table, including changes for its courses. Each part reports into the sync
- * status, so the dot spins until the last one ends. A refresh asked for while one runs joins it.
+ * current term's class table, including changes for its courses. School and sync work reports into
+ * the sync status. The public Home greeting revalidates even when signed out.
+ * A refresh asked for while one runs joins it.
  */
 export function refreshEverything(signedIn: boolean) {
   running ??= refresh(signedIn).finally(() => {
@@ -47,6 +48,7 @@ async function refresh(signedIn: boolean) {
   window.dispatchEvent(new CustomEvent<GlobalRefresh>(refreshEvent, { detail: parts }));
   await Promise.allSettled([
     ...Object.values(parts),
+    window.tigerDuck.refreshHomeGreeting(),
     signedIn ? window.tigerDuck.requestTigerSync() : undefined,
   ]);
 }

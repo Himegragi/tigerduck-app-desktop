@@ -29,7 +29,7 @@ function windowDay(rule: GreetingRule, today: string, minute: number): string | 
 function matchesDate(rule: GreetingRule, day: string): boolean {
   const weekday = new Date(day).getUTCDay() || 7;
   return (!rule.weekdays.length || rule.weekdays.includes(weekday)) &&
-    (!rule.date_from || day >= rule.date_from) && (!rule.date_to || day <= rule.date_to);
+    (rule.date_from == null || day >= rule.date_from) && (rule.date_to == null || day <= rule.date_to);
 }
 
 function drawGreeting(copy: HomeGreetingCopy, now: Date, minute: number): GreetingRule | undefined {
