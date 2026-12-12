@@ -54,7 +54,7 @@ export class CourseChangesFeed {
     private readonly client: TigerSyncClient,
     private readonly cache: LocalCache<SavedCourseChanges>,
     private readonly backend: () => string,
-    private readonly list: (session: SchoolSession) => Promise<CourseList | undefined>,
+    private readonly list: (session: SchoolSession, isCurrent: () => boolean) => Promise<CourseList | undefined>,
   ) {}
 
   private async current(): Promise<Query | undefined> {
@@ -62,8 +62,8 @@ export class CourseChangesFeed {
     if (!session) return;
     const root = this.backend();
     const isCurrent = () => this.school.getSession() === session && this.backend() === root;
-    const list = await this.list(session);
-    if (!list || !isCurrent()) return;
+    const list = await this.list(session, isCurrent);
+    if (!isCurrent() || !list) return;
     const { term, courses } = list;
     const key = createHash("sha256").update(JSON.stringify([session.studentId, root, term, courses])).digest("hex");
     return { key, term, courses, session, isCurrent };
@@ -76,7 +76,9 @@ export class CourseChangesFeed {
 
   async readCached() {
     const query = await this.current();
-    if (query) return (await this.saved(query))?.feed;
+    if (!query?.isCurrent()) return;
+    const saved = await this.saved(query);
+    if (query.isCurrent()) return saved?.feed;
   }
 
   forget() {
@@ -86,18 +88,19 @@ export class CourseChangesFeed {
 
   async refresh() {
     const query = await this.current();
-    if (!query) return;
-    if (this.pending?.query.session === query.session && this.pending.query.key === query.key) {
-      return this.pending.result;
+    if (!query?.isCurrent()) return;
+    let pending = this.pending;
+    if (pending?.query.session !== query.session || pending.query.key !== query.key) {
+      this.forget();
+      const controller = new AbortController();
+      pending = { query, controller, result: this.fetchFeed(query, controller.signal) };
+      this.pending = pending;
     }
-    this.forget();
-    const controller = new AbortController();
-    const result = this.fetchFeed(query, controller.signal);
-    this.pending = { query, controller, result };
     try {
-      return await result;
+      const feed = await pending.result;
+      if (query.isCurrent() && !pending.controller.signal.aborted) return feed;
     } finally {
-      if (this.pending?.result === result) this.pending = undefined;
+      if (this.pending === pending) this.pending = undefined;
     }
   }
 

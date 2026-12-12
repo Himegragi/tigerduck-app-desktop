@@ -1,4 +1,4 @@
-import type { ImportedTimetable, Timetable } from "./timetable";
+import type { ImportedTimetable } from "./timetable";
 
 export interface CourseChange {
   id: number;
@@ -19,11 +19,11 @@ export interface CourseChanges {
 }
 
 /** Mac's CourseChangeList gives the student's own courses priority at the server limit. */
-export function courseChangeList(own: Timetable, imports: ImportedTimetable[] = []) {
-  const numbers = new Set(own.courses.map(course => course.courseNo));
+export function courseChangeList(term: string, own: string[], imports: ImportedTimetable[]) {
+  const numbers = new Set(own);
   for (const person of imports) {
-    const current = person.terms.find(term => term.semester === own.semester);
+    const current = person.terms.find(table => table.semester === term);
     for (const course of current?.courses ?? []) numbers.add(course.courseNo);
   }
-  return { term: own.semester, courses: [...numbers].slice(0, 2000).sort() };
+  return { term, courses: [...numbers].slice(0, 2000).sort() };
 }

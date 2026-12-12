@@ -2,6 +2,7 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingHttpHeaders, RequestListener } from "node:http";
 import { text } from "node:stream/consumers";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 import {
   changeEndpoint, confirmEndpointChange, endpointChangeAlert, endpointChangeSection, otherBackend, saveEndpoint,
@@ -11,7 +12,8 @@ import { signInAndShowBulletins } from "./fixtures/bulletins";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { switchAwayAndBack } from "./fixtures/window-return";
 import { openSettings, signInFromSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
@@ -312,12 +314,65 @@ test("換到另一個後端後，舊後端的公告快取不再使用", async ({
   await expect(page.getByRole("button", { name: /舊後端的公告/ })).toHaveCount(0);
 });
 
+test("switching backend and student cancels an in-flight course change before showing the new room", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  const next = "NEW-STUDENT";
+  schoolHandler.respond = fakeTimetable("Networks", { language: "zh", studentIds: [fakeStudentId, next] });
+  const path = "/v4/calendar/course-changes";
+  const room = (value: string) => JSON.stringify({
+    term: timetableSemester, version: value, unchanged: false,
+    changes: [{ id: 1, course_no: timetableCourseNo, kind: "room", room: value, class_days: ["2026-07-20"] }],
+  });
+  const release = Promise.withResolvers<void>();
+  let hold = false;
+  let pending = false;
+  let cancelled = false;
+  backendHandler.respond = withTeachingTerm(timetableSemester, async (request, response) => {
+    if (request.url !== path) return response.writeHead(404).end();
+    request.resume();
+    if (!hold) return response.end(room("IB-707"));
+    response.on("close", () => { cancelled = !response.writableEnded; });
+    pending = true;
+    await release.promise;
+    return response.end(room("IB-708"));
+  });
+  const queries: unknown[] = [];
+  await using other = await otherBackend(withTeachingTerm(timetableSemester, async (request, response) => {
+    if (request.url !== path) return tigerDuckMeta(request, response);
+    queries.push(JSON.parse(await text(request)));
+    return response.end(room("IB-709"));
+  }));
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  await expect(page.getByText("IB-707").first()).toBeVisible();
+  const settings = await otherSettings(desktop, page);
+  await saveEndpoint(settings, `${other.origin}/v4`);
+  await expect(await endpointChangeAlert(settings)).toBeVisible();
+  try {
+    hold = true;
+    await switchAwayAndBack(page, 2);
+    await expect.poll(() => pending).toBe(true);
+    await confirmEndpointChange(settings);
+    await expect(effectiveEndpoint(settings)).toContainText(other.origin);
+    await expect.poll(() => cancelled, { timeout: 2000 }).toBe(true);
+    await expect(await signInToSchool(page, { studentId: next })).toHaveCount(0);
+    await expect(page.getByText("IB-709").first()).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  expect(queries[0]).toEqual({
+    term: timetableSemester, courses: [timetableCourseNo], kinds: ["assessment", "online"],
+  });
+  await expect(page.getByText(/IB-70[78]/)).toHaveCount(0);
+});
+
 test("換到另一個後端再登入時，不沿用先前的課程異動和版本", async ({
   desktop, page, backendHandler, schoolHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Networks", { language: "zh" });
   const path = "/v4/calendar/course-changes";
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = withTeachingTerm(timetableSemester, (request, response) => {
     if (request.url !== path) return response.writeHead(404).end();
     return response.end(JSON.stringify({
       term: timetableSemester, version: "old", unchanged: false,
@@ -325,7 +380,7 @@ test("換到另一個後端再登入時，不沿用先前的課程異動和版�
     }));
   });
   const queries: unknown[] = [];
-  await using other = await otherBackend(withFakeTigerDuckLogin(async (request, response) => {
+  await using other = await otherBackend(withTeachingTerm(timetableSemester, async (request, response) => {
     if (request.url !== path) return tigerDuckMeta(request, response);
     queries.push(JSON.parse(await text(request)));
     return response.destroy();

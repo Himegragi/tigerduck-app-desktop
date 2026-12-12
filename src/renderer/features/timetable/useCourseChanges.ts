@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImportedTimetable, Timetable } from "../../../shared/timetable";
-import { courseChangeList, type CourseChanges } from "../../../shared/course-changes";
+import type { CourseChanges } from "../../../shared/course-changes";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useWindowReturn } from "../../window-return";
 
+function roster(table: Timetable) {
+  return [table.semester, table.courses.map(course => course.courseNo).sort()];
+}
+
 export function useCourseChanges(own?: Timetable, imports?: ImportedTimetable[]) {
-  // With only imports the main process chooses the term from the academic calendar.
-  const key = own ? JSON.stringify(courseChangeList(own, imports))
-    : imports?.length ? JSON.stringify(imports.map(person => person.terms)) : undefined;
+  // The teaching term can differ from the open selection term. Watch imports in every term.
+  const key = own || imports?.length
+    ? JSON.stringify([own && roster(own), imports?.flatMap(person => person.terms.map(roster))]) : undefined;
   const [result, setResult] = useState<{ key: string; feed: CourseChanges }>();
   const latest = useRef(0);
   const refresh = useCallback(async (refreshing = window.tigerDuck.refreshCourseChanges()) => {

@@ -12,6 +12,7 @@ import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { decodeTimetableShare } from "../src/shared/timetable-share";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({
@@ -94,6 +95,56 @@ for (const [image, message] of [
   });
 }
 
+test("current teaching term changes reach an imported table while selection is open for next term", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  await page.clock.setFixedTime("2026-12-07T07:00:00+08:00");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("Software Eng");
+  schoolHandler.respond = fakeTimetable("Next semester", {
+    term: "1152", courseNo: "CS5140701", studentIds: [ownId],
+    importedCourse: (_term, number) => ({
+      CourseName: number === "CS5140701" ? "Engineering" : "Databases",
+      Node: number === "CS5140701" ? "M1" : "W3", ClassRoomNo: "IB-405",
+    }),
+  });
+  const requests: { method?: string; body: { term: string; courses: string[] } }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      return response.end(JSON.stringify({ semesters: [{ code: "1151", start: "2026-09-01" }] }));
+    }
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = JSON.parse(await text(request));
+    requests.push({ method: request.method, body });
+    const imported = body.term === "1151" && body.courses.includes("CS5140701");
+    return response.end(JSON.stringify({
+      term: body.term, version: imported ? "imported" : "empty", unchanged: false,
+      changes: imported ? [
+        { id: 1, course_no: "CS5140701", kind: "room", room: "IB-709", class_days: ["2026-12-07"] },
+      ] : [],
+    }));
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table).toContainText("Next semester");
+  await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill("Alex");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await expect(table).toContainText("Engineering");
+  await expect.poll(() => requests).toContainEqual({
+    method: "POST", body: { term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"] },
+  });
+  await expect(table).toContainText("IB-709");
+  await choosePerson(page, ownId);
+  await expect(page.getByRole("button", { name: "Semester 1152" })).toBeVisible();
+  await expect(table).toContainText("IB-301");
+  await expect(table).not.toContainText("IB-709");
+  await choosePerson(page, "Alex");
+  await expect(table).toContainText("IB-709");
+  expect(requests.map(({ body }) => body.term)).not.toContain("1152");
+});
+
 test("an imported timetable shares current changes without sharing identity or past courses", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -105,7 +156,7 @@ test("an imported timetable shares current changes without sharing identity or p
     importedCourse: () => ({ CourseName: "Engineering", Node: "W3", ClassRoomNo: "IB-405" }),
   });
   const bodies: unknown[] = [];
-  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+  backendHandler.respond = withTeachingTerm("1151", async (request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     const query = JSON.parse(await text(request));
     bodies.push(query);
