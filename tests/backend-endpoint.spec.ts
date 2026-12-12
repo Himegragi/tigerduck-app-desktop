@@ -34,7 +34,8 @@ test("改成另一個 TigerDuck 後端後，之後的請求都送到新位址", 
   const change = await changeEndpoint(settings, `${other.origin}/v4`);
   await expect(change.getByRole("status")).toHaveText("已儲存。");
   await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`${other.origin}/v4`);
-  expect(other.paths).toEqual(["/health", "/version"]);
+  expect(other.paths.slice(0, 2)).toEqual(["/health", "/version"]);
+  await expect.poll(() => other.paths).toContain("/v4/app-home");
 
   const oldRequests = oldPaths.length;
   await page.getByRole("button", { name: "重新整理", exact: true }).click();

@@ -29,6 +29,7 @@ import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssi
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
+import { registerHomeGreeting } from "./home-greeting";
 import { BulletinCache } from "./bulletin-cache";
 import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
@@ -117,6 +118,7 @@ export function registerDesktopIpc(
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
+  registerHomeGreeting(windows, backendHttp, backend, backendEndpoint);
   const imports = new ImportedTimetables(school, endpoints.school,
     personalCaches.register("timetable/imported.json", isSavedImports));
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
