@@ -38,6 +38,9 @@ function recorded(servers: Servers, respond: RequestListener): RequestListener {
 function fakeSchool(servers: Servers): RequestListener {
   const moodle = fakeAssignmentSchool();
   return recorded(servers, async (request, response) => {
+    if (request.url === "/QueryCourse/api//courses") {
+      return response.end(JSON.stringify([{ Semester: "1142", CourseNo: "CS200001", CourseName: "Networks", Node: "M3" }]));
+    }
     if (request.url === calendarPage) {
       const [year, month] = new Intl.DateTimeFormat("sv-SE", {
         year: "numeric", month: "2-digit", timeZone: "Asia/Taipei",
@@ -150,7 +153,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
       "/ChooseList/D01/D01",
       "/links/ntust-calendar",
       calendarFile,
-      // The public course-change feed, as the Mac app's refresh does.
+      // Changes for the refreshed timetable, as the Mac app's refresh does.
       "/v4/calendar/course-changes",
     ]));
     await expect(syncStatus(page)).toHaveAccessibleDescription("Syncing…");

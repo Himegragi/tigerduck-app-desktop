@@ -1,6 +1,7 @@
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { text } from "node:stream/consumers";
 import { dirname, join } from "node:path";
 import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -8,7 +9,7 @@ import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
-import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { openCourseEditor, fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
@@ -42,7 +43,16 @@ async function expectOffline(page: Page) {
   await page.keyboard.press("Escape");
 }
 
-test("an empty timetable shows loading until the school answers each roster query", async ({ page, schoolHandler }) => {
+test("an empty timetable shows loading until the school answers each roster query", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const queries: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = await text(request);
+    queries.push(body && JSON.parse(body));
+    return response.end(JSON.stringify({ term: semester, version: "empty", unchanged: false, changes: [] }));
+  });
   const school = fakeTimetable("Distributed Systems");
   let emptyRoster = true;
   let gate = Promise.withResolvers<void>();
@@ -63,6 +73,7 @@ test("an empty timetable shows loading until the school answers each roster quer
     await expect(empty).toBeVisible();
     await expect(loading).toBeHidden();
 
+    await expect.poll(() => queries[0]).toEqual({ term: semester, courses: [], kinds: ["assessment", "online"] });
     emptyRoster = false;
     gate = Promise.withResolvers<void>();
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -70,6 +81,9 @@ test("an empty timetable shows loading until the school answers each roster quer
     await expect(empty).toBeHidden();
     gate.resolve();
     await expect(page.getByRole("table").getByText("Distributed Systems").first()).toBeVisible();
+    await expect.poll(() => queries).toContainEqual({
+      term: semester, courses: [courseNo], kinds: ["assessment", "online"],
+    });
     await expect(loading).toBeHidden();
   } finally {
     gate.resolve();
@@ -1131,29 +1145,174 @@ test("signing out clears the timetable", async ({ desktop, page, schoolHandler }
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
 });
 
-test("the upcoming cancelled class stays on the timetable without its room", async ({
+test("a current imported course gets changes even if the school roster is unavailable", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = fakeTimetable("Own", {
+    importedCourse: (_term, number) => ({
+      CourseName: number, Node: number === "CS5140701" ? "W3" : "F4", ClassRoomNo: "IB-405",
+    }),
+  });
+  schoolHandler.respond = (request, response) => request.url === "/ChooseList/D01/D01"
+    ? response.writeHead(503).end() : school(request, response);
+  const queries: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      return response.end(JSON.stringify({ semesters: [{ code: "1151", start: "2026-02-01" }] }));
+    }
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    queries.push(JSON.parse(await text(request)));
+    return response.end(JSON.stringify({
+      term: "1151", version: "import", unchanged: false,
+      changes: [{ id: 1, course_no: "CS5140701", kind: "room", room: "IB-709", class_days: ["2026-07-22"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add class table" }).click();
+  const png = await readFile(join(__dirname, "fixtures/share-codes/SEVERAL_TERMS_WITH_SUMMER.png.base64"), "ascii");
+  await (await chooser).setFiles({ name: "import.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }).click();
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("CS5140701");
+  await expect.poll(() => queries).toContainEqual({
+    term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-709");
+});
+
+test("signing out stops course queries and the next student sees no changes from the previous account", async ({
+  page, desktop, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [fakeStudentId, "NEW-STUDENT"] });
+  const requests: { at: number; body: unknown }[] = [];
+  let offline = false;
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = await text(request);
+    requests.push({ at: Date.now(), body: body && JSON.parse(body) });
+    if (offline) return response.destroy();
+    return response.end(JSON.stringify({
+      term: semester, version: "previous", unchanged: false,
+      changes: [{ id: 1, course_no: courseNo, kind: "room", room: "IB-707", class_days: ["2026-07-20"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("IB-707");
+  await signOutInSettings(desktop, page);
+  await expect(await loginScreen(page)).toBeVisible();
+  offline = true;
+  requests.length = 0;
+  await skipStartupLogin(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  await page.keyboard.press("Control+R");
+  await quiet(requests);
+  expect(requests).toEqual([]);
+  await expect(page.getByText("IB-707")).toHaveCount(0);
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(await signInToSchool(page, { studentId: "NEW-STUDENT" })).toHaveCount(0);
+  await openClassTable(page);
+  await expect(table).toContainText("IB-301");
+  await expect.poll(() => requests[0]?.body).toEqual({
+    term: semester, courses: [courseNo], kinds: ["assessment", "online"],
+  });
+  await expect(table).not.toContainText("IB-707");
+});
+
+test("with TigerSync off the signed-in timetable asks only for its courses and shows the cancellation without a room", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+  const requests: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (!request.url?.startsWith("/v4/calendar/course-changes")) return response.writeHead(404).end();
+    const body = await text(request);
+    requests.push({ method: request.method, url: request.url, authorization: request.headers.authorization,
+      body: body && JSON.parse(body) });
+    if (!request.headers.authorization || request.method !== "POST") return response.writeHead(401).end();
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "cancelled", unchanged: false,
       changes: [
         { id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] },
       ],
     }));
   });
   await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await (await loginScreen(page)).getByRole("switch", { name: "Enable TigerSync" }).uncheck();
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toBeVisible();
+  await expect.poll(() => requests[0]).toEqual({
+    method: "POST", url: "/v4/calendar/course-changes", authorization: "Bearer fixture-access-token",
+    body: { term: semester, courses: [courseNo], kinds: ["assessment", "online"] },
+  });
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("Cancelled");
   await expect(monday).toContainText("Software Eng");
   await expect(monday).not.toContainText("IB-301");
   await expect(table.getByRole("row").filter({ hasText: "09:10" }).getByRole("cell").nth(5))
     .toContainText("TR-202");
+});
+
+test("a late response for the school roster cannot replace changes after a manual addition", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const manual = "AC1013711";
+  const queries: { at: number; courses: string[]; version?: string }[] = [];
+  let hold = false;
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url?.startsWith("/v4/course-catalog/")) return response.end(JSON.stringify({
+      courses: [{ Semester: semester, CourseNo: manual, CourseName: "Calculus", Node: "M3", ClassRoomNo: "IB-202" }],
+    }));
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const query = JSON.parse(await text(request));
+    queries.push({ at: Date.now(), ...query });
+    const added = query.courses.includes(manual);
+    if (hold && !added) {
+      started.resolve();
+      await gate.promise;
+    }
+    return response.end(JSON.stringify({
+      term: semester, version: added ? "two" : "one", unchanged: false,
+      changes: [{ id: 1, course_no: added ? manual : courseNo, kind: "room",
+        room: added ? "IB-888" : "IB-555", class_days: ["2026-07-20"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("IB-555");
+  try {
+    hold = true;
+    await switchAwayAndBack(page);
+    await started.promise;
+    await page.getByRole("button", { name: "Add course", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add course" });
+    await dialog.getByRole("searchbox").fill("Calculus");
+    const course = dialog.getByRole("button", { name: /Calculus/ });
+    await course.click();
+    await expect(course).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(table).toContainText("IB-888");
+    await expect(table).not.toContainText("IB-555");
+    const first = queries.find(query => query.courses.includes(manual));
+    expect(first?.courses).toEqual([manual, courseNo]);
+    expect(first?.version).toBeUndefined();
+  } finally {
+    gate.resolve();
+  }
+  await quiet(queries);
+  queries.length = 0;
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Today", exact: true })).toContainText("IB-888");
+  await expect.poll(() => queries[0]?.version).toBe("two");
 });
 
 test("returning to the window shows a class cancelled in the meantime", async ({
@@ -1165,7 +1324,7 @@ test("returning to the window shows a class cancelled in the meantime", async ({
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     requests.push({ at: Date.now() });
-    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, changes }));
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, version: "fixture", unchanged: false, changes }));
   });
   await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
   await signIn(page);
@@ -1190,7 +1349,7 @@ test("the timetable resolves overlapping room, time, assessment, online and note
     const monday = { course_no: courseNo, class_days: ["2026-07-20"] };
     const saturday = { course_no: courseNo, class_days: ["2026-07-25"] };
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "fixture", unchanged: false,
       changes: [
         { ...monday, id: 1, kind: "room", room: "IB-401", periods: null },
         { ...monday, id: 8, kind: "room", room: "IB-502", periods: ["2"] },
@@ -1279,15 +1438,15 @@ test("saved course changes remain available offline and disappear when the curre
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
     testKeystore: "unavailable" as const,
   };
-  const etag = 'W/"first-feed"';
+  const version = "first-feed";
   const path = "/v4/calendar/course-changes";
   const monday = (page: Page) => page.getByRole("table", { name: "Class table" })
     .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   schoolHandler.respond = fakeTimetable("Software Engineering");
   backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-    if (request.url !== path || request.headers.authorization) return response.writeHead(404).end();
-    return response.writeHead(200, { "content-type": "application/json", etag }).end(JSON.stringify({
-      term: semester,
+    if (request.url !== path || !request.headers.authorization) return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: semester, version, unchanged: false,
       changes: [{ id: 1, course_no: courseNo, kind: "room", room: "IB-502", class_days: ["2026-07-20"] }],
     }));
   });
@@ -1299,34 +1458,40 @@ test("saved course changes remain available offline and disappear when the curre
     await expect(monday(page)).toContainText("IB-502");
   }, testInfo, options);
 
-  let observedTag: string | undefined;
-  let feedStatus = 304;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  let observedVersion: string | undefined;
+  let mode = "unchanged";
+  const requests: { at: number }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
     if (request.url !== path) return response.writeHead(404).end();
-    observedTag = request.headers["if-none-match"];
-    if (feedStatus === 503) return request.destroy();
-    if (feedStatus === 304 && observedTag === etag) return response.writeHead(304).end();
-    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: "1241",
+    observedVersion = JSON.parse(await text(request)).version;
+    requests.push({ at: Date.now() });
+    if (mode === "wrong-term") return response.end(JSON.stringify({
+      term: "1241", version: "different-term", unchanged: false,
       changes: [{ id: 2, course_no: courseNo, kind: "room", room: "IB-777", class_days: ["2026-07-20"] }],
     }));
+    if (mode === "offline") return response.destroy();
+    if (mode === "unchanged") return response.end(JSON.stringify({ version, unchanged: true }));
+    return response.end(JSON.stringify({ term: semester, version: "next", unchanged: false, changes: [] }));
   });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
     await signIn(page);
-    await expect.poll(() => observedTag).toBe(etag);
+    await expect.poll(() => observedVersion).toBe(version);
     await expect(monday(page)).toContainText("IB-502");
 
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    feedStatus = 503;
-    observedTag = undefined;
-    await refresh.click();
-    await expect.poll(() => observedTag).toBe(etag);
-    await expect(monday(page)).toContainText("IB-502");
+    for (mode of ["offline", "wrong-term"]) {
+      await quiet(requests);
+      observedVersion = undefined;
+      await refresh.click();
+      await expect.poll(() => observedVersion).toBe(version);
+      await expect(monday(page)).toContainText("IB-502");
+    }
 
-    feedStatus = 200;
+    await quiet(requests);
+    mode = "cleared";
     await refresh.click();
     await expect(monday(page)).toContainText("IB-301");
     await expect(monday(page)).not.toContainText(/IB-502|IB-777/);
@@ -1341,7 +1506,7 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     const meeting = { course_no: courseNo, class_days: ["2026-07-20"], periods: ["1"] };
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "fixture", unchanged: false,
       changes: [
         { ...meeting, id: 1, kind: "room", room: "IB-502" },
         { ...meeting, id: 2, kind: "assessment", note_zh: "小考" },

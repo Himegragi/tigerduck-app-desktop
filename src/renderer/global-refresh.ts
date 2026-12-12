@@ -6,7 +6,7 @@ import type { TimetableRefresh } from "../shared/timetable";
 import { refreshAssignments } from "./window-return";
 
 /**
- * The parts of one global refresh, all started together. The page on screen shows the parts it needs
+ * The parts of one global refresh. The page on screen shows the parts it needs
  * from here instead of asking again. The school parts are missing while signed out.
  */
 export interface GlobalRefresh {
@@ -22,7 +22,7 @@ let running: Promise<void> | undefined;
 /**
  * The Mac app's global Refresh (⌘R), for every page that has no refresh of its own: a TigerSync pass
  * (pull, then send the edits waiting on this device), Moodle assignments, the school calendar and the
- * current term's class table, plus the public course-change feed. Each part reports into the sync
+ * current term's class table, including changes for its courses. Each part reports into the sync
  * status, so the dot spins until the last one ends. A refresh asked for while one runs joins it.
  */
 export function refreshEverything(signedIn: boolean) {
@@ -33,12 +33,15 @@ export function refreshEverything(signedIn: boolean) {
 }
 
 async function refresh(signedIn: boolean) {
+  const timetable = signedIn ? window.tigerDuck.refreshTimetable() : undefined;
   const parts: GlobalRefresh = {
-    courseChanges: window.tigerDuck.refreshCourseChanges(),
+    courseChanges: timetable
+      ? timetable.then(() => window.tigerDuck.refreshCourseChanges())
+      : Promise.resolve(undefined),
     ...signedIn && {
       assignments: refreshAssignments(),
       calendar: window.tigerDuck.refreshCalendar(),
-      timetable: window.tigerDuck.refreshTimetable(),
+      timetable,
     },
   };
   window.dispatchEvent(new CustomEvent<GlobalRefresh>(refreshEvent, { detail: parts }));

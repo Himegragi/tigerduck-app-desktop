@@ -1,13 +1,9 @@
-import { join } from "node:path";
+import { createHash } from "node:crypto";
 import type { CourseChange, CourseChanges } from "../../shared/course-changes";
-import type { BackendHttp } from "../backend-http";
-import { LocalCache } from "../local-cache";
+import type { LocalCache } from "../local-cache";
+import type { SchoolLogin, SchoolSession } from "../school/school-login";
+import type { TigerSyncClient } from "../tigersync/client";
 import { isRecord, isSemester } from "./course-selection";
-
-interface SavedCourseChanges {
-  feed: CourseChanges;
-  etag: string | null;
-}
 
 function isOptionalText(value: unknown) {
   return value == null || typeof value === "string";
@@ -28,61 +24,97 @@ function isFeed(value: unknown): value is CourseChanges {
   return isRecord(value) && isSemester(value.term) && Array.isArray(value.changes) && value.changes.every(isChange);
 }
 
-function isSavedFeed(value: unknown): value is SavedCourseChanges {
-  return isRecord(value) && (value.etag === null || typeof value.etag === "string") && isFeed(value.feed);
+interface SavedCourseChanges {
+  key: string;
+  version: string;
+  feed: CourseChanges;
+}
+
+export function isSavedCourseChanges(value: unknown): value is SavedCourseChanges {
+  return isRecord(value) && typeof value.key === "string" && typeof value.version === "string" &&
+    !!value.version && isFeed(value.feed);
+}
+
+interface CourseList {
+  term: string;
+  courses: string[];
+}
+
+interface Query extends CourseList {
+  key: string;
+  session: SchoolSession;
+  isCurrent(): boolean;
 }
 
 export class CourseChangesFeed {
-  private readonly cache: LocalCache<SavedCourseChanges>;
-  private pending?: Promise<CourseChanges | undefined>;
-  /** Bumped when the backend changes, so an answer from the old backend is not kept. */
-  private generation = 0;
+  private pending?: { query: Query; controller: AbortController; result: Promise<CourseChanges | undefined> };
 
-  constructor(cacheDirectory: string, private readonly backend: BackendHttp) {
-    this.cache = new LocalCache(join(cacheDirectory, "course-changes", "current.json"), isSavedFeed);
+  constructor(
+    private readonly school: SchoolLogin,
+    private readonly client: TigerSyncClient,
+    private readonly cache: LocalCache<SavedCourseChanges>,
+    private readonly backend: () => string,
+    private readonly list: (session: SchoolSession) => Promise<CourseList | undefined>,
+  ) {}
+
+  private async current(): Promise<Query | undefined> {
+    const session = this.school.getSession();
+    if (!session) return;
+    const root = this.backend();
+    const isCurrent = () => this.school.getSession() === session && this.backend() === root;
+    const list = await this.list(session);
+    if (!list || !isCurrent()) return;
+    const { term, courses } = list;
+    const key = createHash("sha256").update(JSON.stringify([session.studentId, root, term, courses])).digest("hex");
+    return { key, term, courses, session, isCurrent };
+  }
+
+  private async saved(query: Query) {
+    const saved = (await this.cache.read().catch(() => undefined))?.data;
+    if (query.isCurrent() && saved?.key === query.key && saved.feed.term === query.term) return saved;
   }
 
   async readCached() {
-    return (await this.cache.read().catch(() => undefined))?.data.feed;
+    const query = await this.current();
+    if (query) return (await this.saved(query))?.feed;
+  }
+
+  forget() {
+    this.pending?.controller.abort();
+    this.pending = undefined;
   }
 
   async refresh() {
-    if (this.pending) return this.pending;
-    this.pending = this.fetchFeed();
+    const query = await this.current();
+    if (!query) return;
+    if (this.pending?.query.session === query.session && this.pending.query.key === query.key) {
+      return this.pending.result;
+    }
+    this.forget();
+    const controller = new AbortController();
+    const result = this.fetchFeed(query, controller.signal);
+    this.pending = { query, controller, result };
     try {
-      return await this.pending;
+      return await result;
     } finally {
-      this.pending = undefined;
+      if (this.pending?.result === result) this.pending = undefined;
     }
   }
 
-  /** Mac's CourseChangeStore.endpointDidChange: the next refresh asks the new backend afresh. */
-  async forget() {
-    this.generation += 1;
-    this.pending = undefined;
-    await this.cache.clear().catch(() => {});
-  }
-
-  private async fetchFeed() {
-    const generation = this.generation;
-    const saved = (await this.cache.read().catch(() => undefined))?.data;
-    try {
-      const response = await this.backend.fetch("/v4/calendar/course-changes", {
-        headers: saved?.etag ? { "If-None-Match": saved.etag } : undefined,
-        redirect: "manual",
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return saved?.feed;
-      }
-      const feed: unknown = await response.json();
-      if (!isFeed(feed)) return saved?.feed;
-      if (generation !== this.generation) return undefined;
-      await this.cache.write({ feed, etag: response.headers.get("etag") }).catch(() => {});
-      return feed;
-    } catch {
-      return saved?.feed;
-    }
+  private async fetchFeed(query: Query, signal: AbortSignal) {
+    const { session, key, term, courses } = query;
+    const isCurrent = () => !signal.aborted && query.isCurrent();
+    const saved = await this.saved(query);
+    if (!isCurrent()) return;
+    const reply = await this.client.request({ studentId: session.studentId, isCurrent, signal }, "/calendar/course-changes", {
+      method: "POST", body: () => ({ term, courses, kinds: ["assessment", "online"], version: saved?.version }),
+    }).catch(() => undefined);
+    // A roster edit can finish while the request is out, before a window asks for its new list.
+    if (!isCurrent() || (await this.current())?.key !== key || !isCurrent()) return;
+    if (!reply || reply.unchanged !== false || typeof reply.version !== "string" || !reply.version ||
+        !isFeed(reply) || reply.term !== term) return saved?.feed;
+    const feed = { term, changes: reply.changes };
+    await this.cache.write({ key, version: reply.version, feed }).catch(() => {});
+    if (isCurrent()) return feed;
   }
 }

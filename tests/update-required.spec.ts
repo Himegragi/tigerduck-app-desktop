@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
+import { fakeTimetable } from "./fixtures/timetable";
 import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 
@@ -137,7 +138,7 @@ for (const { request, retires, signsOut } of [
   test(`a retirement answered to ${request} asks the student to update`, async ({
     desktop, page, backendHandler, schoolHandler,
   }) => {
-    schoolHandler.respond = fakeSchoolLogin();
+    schoolHandler.respond = retires("/v4/calendar/course-changes") ? fakeTimetable("Networks") : fakeSchoolLogin();
     backendHandler.respond = (incoming, response) => {
       incoming.resume();
       const path = new URL(incoming.url ?? "/", "http://127.0.0.1").pathname;
