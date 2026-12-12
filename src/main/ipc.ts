@@ -31,7 +31,7 @@ import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
 import { registerHomeGreeting } from "./home-greeting";
 import { BulletinCache } from "./bulletin-cache";
-import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
+import { BulletinClient, BulletinDecodingError, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
@@ -412,11 +412,16 @@ export function registerDesktopIpc(
       if (cursor === null && error instanceof TigerSyncError && error.status >= 300) {
         return { ok: false, reason: "http", status: error.status, snippet: error.snippet };
       }
+      // A successful response can fail JSON decoding in TigerSync or schema validation in BulletinClient.
+      if (cursor === null && (error instanceof BulletinDecodingError ||
+          (error instanceof TigerSyncError && error.status >= 200 && error.status < 300))) {
+        return { ok: false, reason: "decoding" };
+      }
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
     }
     if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     const lastUpdatedAt = refresh.lastUpdatedAt ??= new Date().toISOString();
-    if (refresh === bulletinRefresh) await feed.cache.recordPage(cursor, page, lastUpdatedAt);
+    if (refresh === bulletinRefresh) await feed.cache.recordPage(cursor, page, lastUpdatedAt, feed.isCurrent);
     if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     return { ok: true, data: page, lastUpdatedAt };
   });
@@ -427,7 +432,7 @@ export function registerDesktopIpc(
     try {
       const taxonomy = await feed.client.taxonomy();
       if (!feed.isCurrent()) throw new Error("School session changed");
-      await feed.cache.recordTaxonomy(taxonomy);
+      await feed.cache.recordTaxonomy(taxonomy, feed.isCurrent);
       if (!feed.isCurrent()) throw new Error("School session changed");
       return taxonomy;
     } catch (error) {
@@ -456,7 +461,7 @@ export function registerDesktopIpc(
     if (!feed) throw new Error("Not signed in");
     const detail = await feed.client.detail(args[0]);
     if (!feed.isCurrent()) throw new Error("School session changed");
-    await feed.cache.recordDetail(detail);
+    await feed.cache.recordDetail(detail, feed.isCurrent);
     if (!feed.isCurrent()) throw new Error("School session changed");
     return toDesktopDetail(detail);
   });
@@ -474,7 +479,7 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getReadBulletinIds, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
     const feed = currentBulletins();
-    const result = await feed?.history.getReadIds();
+    const result = await feed?.history.getReadIds(feed.isCurrent);
     return feed?.isCurrent() ? result ?? [] : [];
   });
   windows.handle(IPC_CHANNELS.setBulletinsRead, async (args) => {
@@ -483,7 +488,7 @@ export function registerDesktopIpc(
       throw new Error("Invalid bulletin read state update");
     }
     const feed = currentBulletins();
-    const result = await feed?.history.setRead(ids, isRead);
+    const result = await feed?.history.setRead(ids, isRead, feed.isCurrent);
     return feed?.isCurrent() ? result ?? [] : [];
   });
   windows.handle(IPC_CHANNELS.signInToSchool, async (args) => {

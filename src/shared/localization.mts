@@ -357,6 +357,7 @@ export const translationKeys = [
   "desktop_widget_more_count",
   "desktop_widget_now",
   "desktop_widget_starts_in",
+  "error_bulletin_decoding_failed_format",
   "error_bulletin_http_status_format",
   "error_bulletin_invalid_response",
   "error_invalid_server_response",

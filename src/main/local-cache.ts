@@ -50,16 +50,19 @@ export class LocalCache<T> {
     }
   }
 
-  write(data: T): Promise<void> {
-    return this.enqueue(() => this.writeSnapshot(data));
+  write(data: T, isCurrent = () => true): Promise<void> {
+    return this.enqueue(() => this.writeSnapshot(data, isCurrent));
   }
 
   update(next: (previous: T | undefined, previousUpdatedAt?: string) => T | undefined,
-    lastUpdatedAt?: string | ((previousUpdatedAt?: string) => string | undefined)): Promise<void> {
+    lastUpdatedAt?: string | ((previousUpdatedAt?: string) => string | undefined),
+    isCurrent = () => true): Promise<void> {
     return this.enqueue(async () => {
+      if (!isCurrent()) return;
       const previous = await this.readSnapshot();
+      if (!isCurrent()) return;
       const data = next(previous?.data, previous?.lastUpdatedAt);
-      if (data !== undefined) await this.writeSnapshot(data,
+      if (data !== undefined) await this.writeSnapshot(data, isCurrent,
         typeof lastUpdatedAt === "function" ? lastUpdatedAt(previous?.lastUpdatedAt) : lastUpdatedAt);
     });
   }
@@ -68,12 +71,15 @@ export class LocalCache<T> {
     return this.enqueue(() => rm(this.path, { force: true }));
   }
 
-  private async writeSnapshot(data: T, lastUpdatedAt = new Date().toISOString()): Promise<void> {
+  private async writeSnapshot(data: T, isCurrent: () => boolean, lastUpdatedAt = new Date().toISOString()): Promise<void> {
+    if (!isCurrent()) return;
     const snapshot: CacheSnapshot<T> = { data, lastUpdatedAt };
     const temporaryPath = `${this.path}.${randomUUID()}.tmp`;
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
+    if (!isCurrent()) return;
     try {
       await writeFile(temporaryPath, JSON.stringify(snapshot), { flag: "wx", mode: 0o600 });
+      if (!isCurrent()) return rm(temporaryPath, { force: true }).catch(() => {});
       await rename(temporaryPath, this.path);
     } catch (error) {
       await rm(temporaryPath, { force: true }).catch(() => {});

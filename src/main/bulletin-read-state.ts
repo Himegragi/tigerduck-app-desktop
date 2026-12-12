@@ -26,18 +26,20 @@ export class BulletinReadState {
 
   constructor(private readonly file: string) {}
 
-  getReadIds() {
+  getReadIds(isCurrent = () => true) {
     return this.run(async () => {
-      const loaded = await this.loadIfNeeded();
+      const loaded = await this.loadIfNeeded(isCurrent);
+      if (!isCurrent()) return [];
       if (!loaded) return this.sessionReadIds;
-      await this.save();
-      return loaded;
+      await this.save(isCurrent);
+      return isCurrent() ? loaded : [];
     });
   }
 
-  setRead(ids: number[], isRead: boolean) {
+  setRead(ids: number[], isRead: boolean, isCurrent = () => true) {
     return this.run(async () => {
-      const previous = await this.loadIfNeeded();
+      const previous = await this.loadIfNeeded(isCurrent);
+      if (!isCurrent()) return [];
       if (!previous) {
         this.rememberReadChange(ids, isRead);
         this.sessionReadIds = applyReadChange(this.sessionReadIds, ids, isRead);
@@ -50,8 +52,8 @@ export class BulletinReadState {
 
       this.readIds = next;
       this.needsSave = true;
-      await this.save();
-      return next;
+      await this.save(isCurrent);
+      return isCurrent() ? next : [];
     });
   }
 
@@ -105,10 +107,11 @@ export class BulletinReadState {
     }
   }
 
-  private async loadIfNeeded() {
+  private async loadIfNeeded(isCurrent: () => boolean) {
+    if (!isCurrent()) return;
     if (this.readIds !== undefined) return this.readIds;
     const stored = await this.load();
-    if (stored === undefined) return undefined;
+    if (!isCurrent() || stored === undefined) return;
 
     // Apply each cap before its unmarks so evicted stored IDs stay evicted.
     this.readIds = this.pendingReadChanges.reduce(
@@ -122,14 +125,16 @@ export class BulletinReadState {
     return this.readIds;
   }
 
-  private async save() {
-    if (!this.needsSave) return;
+  private async save(isCurrent: () => boolean) {
+    if (!this.needsSave || !isCurrent()) return;
     const temporary = `${this.file}.${process.pid}.tmp`;
     try {
       await mkdir(dirname(this.file), { recursive: true });
+      if (!isCurrent()) return;
       await writeFile(temporary, JSON.stringify(this.readIds));
+      if (!isCurrent()) return rm(temporary, { force: true }).catch(() => {});
       await rename(temporary, this.file);
-      this.needsSave = false;
+      if (isCurrent()) this.needsSave = false;
     } catch {
       console.warn("Unable to save bulletin read state");
       await rm(temporary, { force: true }).catch(() => {});
