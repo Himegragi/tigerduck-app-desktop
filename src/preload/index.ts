@@ -43,6 +43,7 @@ const api: DesktopApi = {
   clearMoodleCache: () => ipcRenderer.invoke(IPC_CHANNELS.clearMoodleCache),
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
   getHomeGreeting: () => ipcRenderer.invoke(IPC_CHANNELS.getHomeGreeting),
+  refreshHomeGreeting: () => ipcRenderer.invoke(IPC_CHANNELS.refreshHomeGreeting),
   onHomeGreetingChanged: (listener) => {
     const notify = (_event: unknown, copy: HomeGreetingCopy | undefined) => listener(copy);
     ipcRenderer.on(IPC_CHANNELS.homeGreetingChanged, notify);

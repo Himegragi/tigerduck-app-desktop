@@ -47,11 +47,15 @@ export function registerHomeGreeting(
   let root = http.currentRoot();
   let readSavedCopy = true;
   let stored: StoredCopy | undefined;
-  let pending: AbortController | undefined;
+  let pending: { controller: AbortController; result: Promise<void> } | undefined;
   let copy: HomeGreetingCopy | undefined;
   windows.handle(IPC_CHANNELS.getHomeGreeting, (args) => {
     if (args.length !== 0) throw new Error("Invalid Home greeting request");
     return copy;
+  });
+  windows.handle(IPC_CHANNELS.refreshHomeGreeting, (args) => {
+    if (args.length !== 0) throw new Error("Invalid Home greeting refresh");
+    return refresh();
   });
 
   function publish(value: StoredCopy, deviceSeed: number) {
@@ -96,21 +100,22 @@ export function registerHomeGreeting(
   }
 
   function refresh() {
-    if (pending) return;
+    if (pending) return pending.result;
     const controller = new AbortController();
-    pending = controller;
-    void fetchCopy(root, controller).catch(() => {
+    const result = fetchCopy(root, controller).catch(() => {
       // Offline or unavailable: the last successful copy keeps its original freshness.
     }).finally(() => {
-      if (pending === controller) pending = undefined;
+      if (pending?.controller === controller) pending = undefined;
     });
+    pending = { controller, result };
+    return result;
   }
 
   endpoint.onChange(() => {
     const nextRoot = http.currentRoot();
     if (root === nextRoot) return;
     root = nextRoot;
-    pending?.abort();
+    pending?.controller.abort();
     pending = undefined;
     stored = undefined;
     copy = undefined;

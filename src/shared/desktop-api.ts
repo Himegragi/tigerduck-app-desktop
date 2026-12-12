@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   clearMoodleCache: "moodle:clear-cache",
   getBackendEndpoint: "app:get-backend-endpoint",
   getHomeGreeting: "home:get-greeting",
+  refreshHomeGreeting: "home:refresh-greeting",
   homeGreetingChanged: "home:greeting-changed",
   saveBackendEndpoint: "app:save-backend-endpoint",
   resetBackendEndpoint: "app:reset-backend-endpoint",
@@ -181,6 +182,7 @@ export interface DesktopApi {
   clearMoodleCache(): Promise<number>;
   getBackendEndpoint(): Promise<BackendEndpointState>;
   getHomeGreeting(): Promise<HomeGreetingCopy | undefined>;
+  refreshHomeGreeting(): Promise<void>;
   onHomeGreetingChanged(listener: (copy: HomeGreetingCopy | undefined) => void): () => void;
   /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;

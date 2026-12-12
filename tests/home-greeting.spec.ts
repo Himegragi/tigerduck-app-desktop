@@ -4,8 +4,11 @@ import { version } from "../package.json";
 import { changeEndpoint, otherBackend, tigerDuckMeta } from "./fixtures/backend-endpoint";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
-import { skipStartupLogin } from "./fixtures/sign-in";
+import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+import { quiet } from "./fixtures/window-return";
 
 const deviceId = "8f14e45f-ceea-467a-9575-6a5b1c2d3e4f";
 const morning = "2026-12-02T06:00:00+08:00";
@@ -56,6 +59,77 @@ test("Home displays the Mac vector's weighted Taipei greeting from the public ba
     systemLanguages: ["en-US"], testEndpoints: { backend: backendOrigin, school: schoolOrigin },
     mainClockStartsAt: Date.parse(morning),
   });
+});
+
+test("Ctrl+R on focused Home revalidates the greeting and displays the new text", async ({
+  backendHandler, schoolHandler, desktopOptions,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Distributed Systems");
+  let text = "Morning Alpha";
+  let etag = '"home-v1"';
+  const requests: { at: number; method: string | undefined; validator: string | undefined }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (!request.url?.startsWith("/v4/app-home?")) return response.writeHead(404).end();
+    const validator = request.headers["if-none-match"];
+    requests.push({ at: Date.now(), method: request.method, validator });
+    if (validator === etag) return response.writeHead(304).end();
+    return response.writeHead(200, { "Content-Type": "application/json", ETag: etag }).end(JSON.stringify({
+      greetings: [{ ...rules[0], start: "00:00", end: "00:00", text_en: text }],
+      icon_order: [],
+    }));
+  });
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+    const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+    await expect(greeting).toHaveText("Morning Alpha");
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    await quiet(requests);
+
+    const start = requests.length;
+    text = "Morning Beta";
+    etag = '"home-v2"';
+    await page.keyboard.press("Control+R");
+    await expect(greeting).toHaveText("Morning Beta");
+    await quiet(requests);
+    // Another Electron window may return focus here after the new greeting has already arrived.
+    // Its revalidation uses the new ETag. Count the requests that could have brought in that copy.
+    expect(requests.slice(start).filter(({ validator }) => validator !== '"home-v2"')).toEqual([
+      { at: expect.any(Number), method: "GET", validator: '"home-v1"' },
+    ]);
+  }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"] });
+});
+
+test("Home falls back to the built-in greeting when a rule has an empty end date", async ({
+  backendHandler, desktopOptions,
+}, testInfo) => {
+  backendHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/v4/app-home?")) return response.writeHead(404).end();
+    return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+      greetings: [
+        { ...rules[0], start: "05:00", end: "06:00", text_en: "Early greeting" },
+        { ...rules[1], date_to: "", text_en: "Invalid end date greeting" },
+      ],
+      icon_order: [],
+    }));
+  };
+
+  const beforeMorning = Date.parse(morning) - 60_000;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.install({ time: beforeMorning - 1000 });
+    await page.clock.pauseAt(beforeMorning);
+    await skipStartupLogin(page, "Skip for now");
+    await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+    const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+    await expect(greeting).toHaveText("Early greeting");
+
+    await page.clock.fastForward(60_000);
+    await expect(greeting).toHaveText("Good morning");
+  }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"], mainClockStartsAt: beforeMorning });
 });
 
 test("changing the app language updates the greeting and uses built-in text when needed", async ({

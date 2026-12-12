@@ -109,6 +109,7 @@ networkTest("設定透過桌面介面顯示版本", async ({ desktop, page }) =>
       "refreshAssignments",
       "refreshCalendar",
       "refreshCourseChanges",
+      "refreshHomeGreeting",
       "refreshScoreHistory",
       "refreshTimetable",
       "renameImportedTimetable",
