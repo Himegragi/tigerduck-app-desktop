@@ -14,8 +14,8 @@ const calendarPage = "/p/404-1048-78935.php";
 const calendarFile = "/var/file/48/1048/img/calendar.ics";
 
 interface Servers {
-  /** Every refresh request either fake server received, as `<path>` with the time it arrived. */
-  requests: { at: number; path: string }[];
+  /** Every refresh request either fake server received, with the time it arrived. */
+  requests: { at: number; method: string | undefined; path: string }[];
   /** While set, both servers drop every connection, as when the network is gone. */
   offline: boolean;
   /** While set, TigerSync answers 503, so marks made meanwhile wait on this device. */
@@ -28,7 +28,7 @@ function recorded(servers: Servers, respond: RequestListener): RequestListener {
   return (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     // The certificate pin document follows school connections on its own schedule, not a refresh.
-    if (!path.startsWith("/.well-known/")) servers.requests.push({ at: Date.now(), path });
+    if (!path.startsWith("/.well-known/")) servers.requests.push({ at: Date.now(), method: request.method, path });
     if (servers.offline) return request.socket.destroy();
     return respond(request, response);
   };
@@ -164,23 +164,33 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
 });
 
-test("Ctrl+R on Announcements refreshes only the announcements", async ({ page, backendHandler, schoolHandler }) => {
+test("Ctrl+R on Announcements refreshes only the announcements", async ({ desktop, page, backendHandler, schoolHandler }) => {
   const servers = useFakeServers({ backendHandler, schoolHandler });
   await signIn(page, servers);
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
   await quiet(servers.requests);
-  await page.evaluate(() => {
-    window.addEventListener("focus", () => Reflect.set(window, "testWindowRegainedFocus", true), { once: true });
+  // Another test window can return native focus without a DOM focus event.
+  const focusTimes = await desktop.evaluateHandle(({ app }) => {
+    const times: number[] = [];
+    app.on("browser-window-focus", () => times.push(Date.now()));
+    return times;
   });
 
   const start = servers.requests.length;
   await page.keyboard.press("Control+R");
   await expect.poll(() => pathsSince(servers, start)).toContain("/v4/bulletins");
   await quiet(servers.requests);
-  const regainedFocus = await page.evaluate(() => Reflect.get(window, "testWindowRegainedFocus") === true);
-  // Another test window can steal and return OS focus, which also revalidates the public greeting.
-  const paths = pathsSince(servers, start).filter((path) => !(regainedFocus && path === "/v4/app-home"));
+  const requests = servers.requests.slice(start);
+  const focuses = await focusTimes.jsonValue();
+  // A burst of focus events can share one greeting fetch. Don't reuse them for a later request.
+  let lastGreeting = 0;
+  const paths = requests.filter(({ at, method, path }) => {
+    if (method !== "GET" || path !== "/v4/app-home") return true;
+    const afterFocus = focuses.some(time => lastGreeting < time && time <= at);
+    lastGreeting = at;
+    return !afterFocus;
+  }).map(({ path }) => path);
   expect([...new Set(paths)]).toEqual(["/v4/bulletins"]);
 });
 
