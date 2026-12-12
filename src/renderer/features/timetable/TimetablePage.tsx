@@ -59,8 +59,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const displayed = imported ?? snapshot?.data;
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
-  const changes = useCourseChanges();
-  const displayedChanges = !person && changes && changes.term === displayed?.semester ? changes.changes : undefined;
+  const changes = useCourseChanges(current?.data, people);
+  const displayedChanges = changes && changes.term === displayed?.semester ? changes.changes : undefined;
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);

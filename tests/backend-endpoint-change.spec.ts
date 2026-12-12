@@ -1,6 +1,8 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingHttpHeaders, RequestListener } from "node:http";
+import { text } from "node:stream/consumers";
+import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 import {
   changeEndpoint, confirmEndpointChange, endpointChangeAlert, endpointChangeSection, otherBackend, saveEndpoint,
   tigerDuckMeta,
@@ -280,32 +282,59 @@ for (const [keystore, title] of [
   });
 }
 
-test("換到另一個後端後，舊後端的公告與課程異動快取不再使用", async ({ desktop, page, backendHandler }) => {
+test("換到另一個後端後，舊後端的公告快取不再使用", async ({ desktop, page, backendHandler }) => {
   const bulletin = {
     id: 105, title: "舊後端的公告", title_clean: null, canonical_org: null, content_tags: [], summary: null,
     posted_at: "2026-11-26T00:00:00Z", is_deleted: false,
   };
   backendHandler.respond = (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    const body = path === "/v4/bulletins" ? { items: [bulletin], next_cursor: null }
-      : path === "/v4/calendar/course-changes" ? { term: "1142", changes: [] }
-        : undefined;
+    const body = path === "/v4/bulletins" ? { items: [bulletin], next_cursor: null } : undefined;
     if (!body) return response.writeHead(404).end();
     response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
   };
   await using other = await otherBackend();
   await skipStartupLogin(page);
   await expect(page.getByRole("button", { name: /舊後端的公告/ })).toBeVisible();
-  await page.evaluate(() => window.tigerDuck.refreshCourseChanges());
   expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeTruthy();
-  expect(await page.evaluate(() => window.tigerDuck.getCachedCourseChanges())).toBeTruthy();
 
   const settings = await otherSettings(desktop, page);
   await changeEndpoint(settings, `${other.origin}/v4`);
   await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
 
   expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeUndefined();
-  expect(await page.evaluate(() => window.tigerDuck.getCachedCourseChanges())).toBeUndefined();
+});
+
+test("換到另一個後端再登入時，不沿用先前的課程異動和版本", async ({
+  desktop, page, backendHandler, schoolHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Networks", { language: "zh" });
+  const path = "/v4/calendar/course-changes";
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url !== path) return response.writeHead(404).end();
+    return response.end(JSON.stringify({
+      term: timetableSemester, version: "old", unchanged: false,
+      changes: [{ id: 1, course_no: timetableCourseNo, kind: "room", room: "IB-707", class_days: ["2026-07-20"] }],
+    }));
+  });
+  const queries: unknown[] = [];
+  await using other = await otherBackend(withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url !== path) return tigerDuckMeta(request, response);
+    queries.push(JSON.parse(await text(request)));
+    return response.destroy();
+  }));
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  await expect(page.getByText("IB-707").first()).toBeVisible();
+  const settings = await otherSettings(desktop, page);
+  await changeEndpoint(settings, `${other.origin}/v4`);
+  await expect(effectiveEndpoint(settings)).toContainText(other.origin);
+  await signIn(page);
+  await expect.poll(() => queries[0]).toEqual({
+    term: timetableSemester, courses: [timetableCourseNo], kinds: ["assessment", "online"],
+  });
+  await expect(page.getByText("IB-301").first()).toBeVisible();
+  await expect(page.getByText("IB-707")).toHaveCount(0);
 });
 
 test("行事曆的學校行事曆連結仍向 TigerDuck 預設伺服器取得，不跟著自訂位址", async ({

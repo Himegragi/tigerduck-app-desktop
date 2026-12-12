@@ -1,3 +1,4 @@
+import { text } from "node:stream/consumers";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -92,6 +93,56 @@ for (const [image, message] of [
     await expect(alert.getByRole("textbox")).toHaveValue("B00015999");
   });
 }
+
+test("an imported timetable shares current changes without sharing identity or past courses", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("Software Eng");
+  schoolHandler.respond = fakeTimetable("Compiler Design", {
+    term: "1151", courseNo: "CS5140701", studentIds: [ownId],
+    importedCourse: () => ({ CourseName: "Engineering", Node: "W3", ClassRoomNo: "IB-405" }),
+  });
+  const bodies: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const query = JSON.parse(await text(request));
+    bodies.push(query);
+    const imported = query.courses.includes("CS5164701");
+    return response.end(JSON.stringify({
+      term: query.term, version: imported ? "both" : "own", unchanged: false,
+      changes: imported ? [
+        { id: 1, course_no: "CS5164701", kind: "room", room: "IB-709", class_days: ["2026-07-22"] },
+        { id: 2, course_no: "CS5140701", kind: "cancelled", class_days: ["2026-07-20"] },
+      ] : [],
+    }));
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table).toContainText("Compiler Design");
+  await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill("Alex");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await expect.poll(() => bodies).toContainEqual({
+    term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-709");
+  await expect(table).toContainText("Cancelled");
+  await choosePerson(page, ownId);
+  await expect(table).toContainText("Cancelled");
+  await choosePerson(page, "Alex");
+  bodies.length = 0;
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete user" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(() => bodies).toContainEqual({
+    term: "1151", courses: ["CS5140701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-301");
+  await expect(table).not.toContainText("Cancelled");
+});
 
 test("confirmed classmate timetable uses school details and survives restart", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,

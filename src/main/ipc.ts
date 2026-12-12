@@ -13,6 +13,7 @@ import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
+import { courseChangeList } from "../shared/course-changes";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
 import { informationSystemLinkOpens, type InformationSystemResult } from "../shared/information-system";
@@ -52,7 +53,7 @@ import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./scho
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
-import { CourseChangesFeed } from "./timetable/course-changes";
+import { CourseChangesFeed, isSavedCourseChanges } from "./timetable/course-changes";
 import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
@@ -116,7 +117,6 @@ export function registerDesktopIpc(
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
-  const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
   const imports = new ImportedTimetables(school, endpoints.school,
     personalCaches.register("timetable/imported.json", isSavedImports));
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
@@ -132,6 +132,17 @@ export function registerDesktopIpc(
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
+  const courseChanges = new CourseChangesFeed(school, syncClient,
+    personalCaches.register("timetable/course-changes.json", isSavedCourseChanges),
+    () => backendHttp.currentRoot(), async session => {
+      const [own, people] = await Promise.all([readOwnTimetable(session), imports.read()]);
+      if (school.getSession() !== session) return;
+      if (own) return courseChangeList(own.data, people);
+      // A classmate's table can be opened even if the school roster has never loaded.
+      if (!people.length) return;
+      const semester = await teachingTerms.current();
+      if (school.getSession() === session) return courseChangeList({ semester, courses: [] }, people);
+    });
   const assignmentCaches = new Map<string, LocalCache<SavedAssignments>>();
   const assignments = new Assignments((studentId) => {
     const key = accountCacheKey(studentId);
@@ -171,12 +182,13 @@ export function registerDesktopIpc(
   backendEndpoint.onChange(() => {
     bulletinRefresh = {};
     endpointGeneration += 1;
-    void Promise.all([bulletinCache.clear(), courseChanges.forget(), teachingTerms.forget(), calendar.forget()]);
+    void Promise.all([bulletinCache.clear(), teachingTerms.forget(), calendar.forget()]);
   });
 
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    courseChanges.forget();
     informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();

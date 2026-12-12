@@ -29,7 +29,7 @@ export function useHomeCourses(): HomeCourses {
   const displayName = useCourseDisplayName(language);
   const [timetable, setTimetable] = useState<Timetable>();
   const [overrides, setOverrides] = useState<CourseOverrides>();
-  const changes = useCourseChanges();
+  const changes = useCourseChanges(timetable);
   const [calendar, setCalendar] = useState<CalendarEvent[]>([]);
   // Undefined for the first load, then the latest global refresh.
   const [refresh, setRefresh] = useState<GlobalRefresh>();
