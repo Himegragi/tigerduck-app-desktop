@@ -43,6 +43,37 @@ function bulletinResponses(requestUrl: string | undefined) {
 test.describe("session-required backend", () => {
   test.use({ systemLanguages: ["en-US"] });
 
+  for (const [problem, body] of [
+    ["malformed JSON", '{"private student data":'],
+    ["invalid summary", JSON.stringify({
+      items: [{ ...sampleBulletin, id: "private student data" }], next_cursor: null,
+    })],
+  ]) {
+    test(`an uncached 200 with ${problem} shows a safe decoding diagnostic until Retry succeeds`, async ({
+      page, bulletinHandler,
+    }) => {
+      let requests = 0;
+      bulletinHandler.respond = (request, response) => {
+        if (request.url === "/v4/bulletins?limit=30" && ++requests === 1) return response.writeHead(200).end(body);
+        response.end(JSON.stringify(bulletinResponses(request.url)));
+      };
+
+      await signInAndShowBulletins(page);
+      const list = page.getByRole("region", { name: "Announcements", exact: true });
+      const retry = list.getByRole("button", { name: "Retry", exact: true });
+      await expect(retry).toBeVisible();
+      expect(requests).toBe(1);
+      const alert = list.getByRole("alert");
+      await expect(alert).toContainText("Unable to load content");
+      await expect(list).not.toContainText("private student data");
+      await expect(alert).toContainText("Failed to parse bulletin response: Invalid server response");
+      await retry.click();
+      await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      expect(requests).toBe(2);
+    });
+  }
+
   test("an uncached bulletin failure shows the HTTP response as plain text until Retry succeeds", async ({
     page, bulletinHandler,
   }) => {

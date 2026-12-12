@@ -63,6 +63,8 @@ function BulletinLoadFailure({ failure, retry }: { failure: ListFailure; retry: 
   const messages = useMessages();
   const diagnostic = failure.reason === "http"
     ? formatMessage(messages.error_bulletin_http_status_format, String(failure.status), failure.snippet)
+    : failure.reason === "decoding"
+    ? formatMessage(messages.error_bulletin_decoding_failed_format, messages.error_invalid_server_response)
     : failure.reason === "offline" ? messages.error_network_unavailable
     : failure.reason === "not-signed-in" ? messages.common_auto_sign_in_failed
     : messages.error_bulletin_invalid_response;

@@ -4,9 +4,11 @@ export interface FetchedBulletinDetail extends Omit<BulletinDetail, "hasSource">
   sourceUrl: string;
 }
 
+export class BulletinDecodingError extends Error {}
+
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("Invalid bulletin response");
+    throw new BulletinDecodingError("Invalid bulletin response");
   }
   return value as Record<string, unknown>;
 }
@@ -23,7 +25,7 @@ function parseSummary(value: unknown): BulletinSummary {
       !Array.isArray(content_tags) || !content_tags.every((tag) => typeof tag === "string") ||
       (summary !== null && typeof summary !== "string") ||
       (posted_at !== null && (typeof posted_at !== "string" || !Number.isFinite(Date.parse(posted_at))))) {
-    throw new Error("Invalid bulletin summary");
+    throw new BulletinDecodingError("Invalid bulletin summary");
   }
   return {
     id,
@@ -54,7 +56,7 @@ export class BulletinClient {
     if (cursor !== null) query.set("cursor", String(cursor));
     const { items, next_cursor } = record(await this.get(`/bulletins?${query}`));
     if (!Array.isArray(items) || (next_cursor !== null && !isBulletinId(next_cursor))) {
-      throw new Error("Invalid bulletin page");
+      throw new BulletinDecodingError("Invalid bulletin page");
     }
     return { items: items.map(parseSummary), nextCursor: next_cursor === cursor ? null : next_cursor };
   }

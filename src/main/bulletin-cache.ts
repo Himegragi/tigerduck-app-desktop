@@ -72,18 +72,18 @@ export class BulletinCache {
     return snapshot?.data;
   }
 
-  async recordTaxonomy(taxonomy: BulletinTaxonomy) {
-    await this.taxonomy.write(taxonomy).catch(() => console.warn("Unable to save the bulletin taxonomy cache"));
+  async recordTaxonomy(taxonomy: BulletinTaxonomy, isCurrent: () => boolean) {
+    await this.taxonomy.write(taxonomy, isCurrent).catch(() => console.warn("Unable to save the bulletin taxonomy cache"));
   }
 
-  async recordPage(cursor: number | null, result: BulletinPage, lastUpdatedAt: string) {
+  async recordPage(cursor: number | null, result: BulletinPage, lastUpdatedAt: string, isCurrent: () => boolean) {
     await this.list.update((previous) => {
       if (cursor === null) return mergeBulletinPages(undefined, result);
       // A refreshed list may have moved to a different cursor while this request was in flight.
       if (previous?.nextCursor === cursor) {
         return mergeBulletinPages({ ...previous, items: previous.items.map(withContentTags) }, result);
       }
-    }, lastUpdatedAt).catch(() => console.warn("Unable to save the bulletin list cache"));
+    }, lastUpdatedAt, isCurrent).catch(() => console.warn("Unable to save the bulletin list cache"));
   }
 
   async readDetail(id: number) {
@@ -91,8 +91,8 @@ export class BulletinCache {
     return snapshot && withContentTags(snapshot.data);
   }
 
-  async recordDetail(detail: FetchedBulletinDetail) {
-    await this.detailCache(detail.id).write(detail)
+  async recordDetail(detail: FetchedBulletinDetail, isCurrent: () => boolean) {
+    await this.detailCache(detail.id).write(detail, isCurrent)
       .catch(() => console.warn("Unable to save the bulletin detail cache"));
   }
 
