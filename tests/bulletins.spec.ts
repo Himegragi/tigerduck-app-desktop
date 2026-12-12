@@ -43,6 +43,38 @@ function bulletinResponses(requestUrl: string | undefined) {
 test.describe("session-required backend", () => {
   test.use({ systemLanguages: ["en-US"] });
 
+  test("an uncached bulletin failure shows the HTTP response as plain text until Retry succeeds", async ({
+    page, bulletinHandler,
+  }) => {
+    const diagnostic = '維護 <img alt="server logo"> & %1$d';
+    const snippet = diagnostic + "x".repeat(512 - Buffer.byteLength(diagnostic));
+    const requests: (string | undefined)[] = [];
+    bulletinHandler.respond = (request, response) => {
+      if (request.url === "/v4/bulletins?limit=30") {
+        requests.push(request.headers.authorization);
+        if (requests.length === 1) return response.writeHead(503).end(snippet + "outside the preview");
+      }
+      response.end(JSON.stringify(bulletinResponses(request.url)));
+    };
+
+    await signInAndShowBulletins(page);
+    const list = page.getByRole("region", { name: "Announcements", exact: true });
+    const retry = list.getByRole("button", { name: "Retry", exact: true });
+    const authorization = `Bearer ${fakeTigerDuckSession.access_token}`;
+    await expect(retry).toBeVisible();
+    expect(requests).toEqual([authorization]);
+    const alert = list.getByRole("alert");
+    await expect(alert.getByText(`Bulletin server returned HTTP 503: ${snippet}`, { exact: true })).toBeVisible();
+    await expect(alert.getByText("Unable to load content", { exact: true })).toBeVisible();
+    await expect(list.getByRole("img", { name: "server logo" })).toHaveCount(0);
+    await expect(retry).toBeInViewport();
+    await retry.click();
+    await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    expect(requests).toEqual([authorization, authorization]);
+  });
+
   test("school login alone never falls back to public requests or unowned snapshots", async ({
     page, backendHandler, schoolHandler,
   }, testInfo) => {
@@ -62,7 +94,8 @@ test.describe("session-required backend", () => {
       response.writeHead(503).end();
     };
     await signInAndShowBulletins(page);
-    await expect(page.getByText("Failed to load bulletins", { exact: true })).toBeVisible();
+    await expect(page.getByText("Unable to load content", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").getByText("Auto sign-in failed", { exact: true })).toBeVisible();
     await expect(page.getByText("Unowned bulletin")).toHaveCount(0);
     expect(requests).toEqual([]);
   });
@@ -108,7 +141,7 @@ test.describe("session-required backend", () => {
       second = true;
       await expect(await signInToSchool(page, { studentId: "SECOND" })).toHaveCount(0);
       await open();
-      await expect(page.getByText("Failed to load bulletins", { exact: true })).toBeVisible();
+      await expect(page.getByText("Unable to load content", { exact: true })).toBeVisible();
       await expect(previous).toHaveCount(0);
     } finally {
       release.resolve();
@@ -260,7 +293,9 @@ test("公告列表載入失敗時可手動重試，下一頁失敗時會在背�
 
   await signInAndShowBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
-  await expect(list.getByRole("alert")).toHaveText("公告載入失敗", { timeout: 3000 });
+  const failure = list.getByRole("alert");
+  await expect(failure.getByText("無法載入內文", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(failure.getByText("公告伺服器回傳 HTTP 503：", { exact: true })).toBeVisible();
   available = true;
   const retry = list.getByRole("button", { name: "重試" });
   await retry.click();

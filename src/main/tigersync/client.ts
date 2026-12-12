@@ -1,11 +1,27 @@
+import { isUtf8 } from "node:buffer";
 import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
 import { isRecord } from "../timetable/course-selection";
 
 export class TigerSyncError extends Error {
-  constructor(readonly status: number, readonly code: unknown) {
+  constructor(readonly status: number, readonly code: unknown, readonly snippet = "") {
     super("TigerSync request failed");
   }
+}
+
+async function serverError(response: Response) {
+  const bytes = await response.bytes().catch(() => new Uint8Array());
+  // Match BackendClient's 512-byte preview, including an empty string for a split UTF-8 character.
+  const prefix = bytes.subarray(0, 512);
+  const snippet = isUtf8(prefix) ? new TextDecoder().decode(prefix) : "";
+  let code: unknown;
+  try {
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (isRecord(value)) code = value.error;
+  } catch {
+    // Plain text errors still have a status and a preview.
+  }
+  return new TigerSyncError(response.status, code, snippet);
 }
 
 /** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */
@@ -72,10 +88,14 @@ export class TigerSyncClient {
       }, authorization.backend);
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
-      const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);
+      if (response.ok) {
+        const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);
+        checkSyncAccount(account);
+        if (isRecord(value)) return value;
+        throw new TigerSyncError(response.status, undefined);
+      }
+      const error = await serverError(response);
       checkSyncAccount(account);
-      if (response.ok && isRecord(value)) return value;
-      const error = new TigerSyncError(response.status, isRecord(value) ? value.error : undefined);
       if (response.status !== 401 || error.code !== "invalid_access_token" || attempt !== 0) throw error;
       await this.backend.refreshAuthorization(authorization.accessToken, account);
       checkSyncAccount(account);
