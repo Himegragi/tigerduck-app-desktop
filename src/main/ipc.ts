@@ -134,14 +134,20 @@ export function registerDesktopIpc(
     personalCaches.register("tigersync/courses.json", isCourseProgress));
   const courseChanges = new CourseChangesFeed(school, syncClient,
     personalCaches.register("timetable/course-changes.json", isSavedCourseChanges),
-    () => backendHttp.currentRoot(), async session => {
-      const [own, people] = await Promise.all([readOwnTimetable(session), imports.read()]);
-      if (school.getSession() !== session) return;
-      if (own) return courseChangeList(own.data, people);
-      // A classmate's table can be opened even if the school roster has never loaded.
-      if (!people.length) return;
-      const semester = await teachingTerms.current();
-      if (school.getSession() === session) return courseChangeList({ semester, courses: [] }, people);
+    () => backendHttp.currentRoot(), async (session, isCurrent) => {
+      const [semester, own, people] = await Promise.all([
+        teachingTerms.current(), readOwnTimetable(session, isCurrent), imports.read(),
+      ]);
+      if (!isCurrent()) return;
+      if (own?.data.semester === semester) {
+        return courseChangeList(semester, own.data.courses.map(course => course.courseNo), people);
+      }
+      // Selection may already be open for next term. Use the same stored rosters, additions
+      // and exclusions as Share class table, even when the school roster is unavailable.
+      const terms = await courseSync.shareTerms(session, isCurrent);
+      if (!isCurrent()) return;
+      const teaching = terms.find(term => term.semester === semester);
+      if (own || teaching || people.length) return courseChangeList(semester, teaching?.courseNos ?? [], people);
     });
   const assignmentCaches = new Map<string, LocalCache<SavedAssignments>>();
   const assignments = new Assignments((studentId) => {
@@ -1168,9 +1174,11 @@ export function registerDesktopIpc(
       throw new Error("Invalid imported classmate nickname");
     return imports.rename(id, nickname.trim());
   });
-  async function readOwnTimetable(session: SchoolSession) {
-    const snapshot = await courseSync.readTimetable(session, () => school.getSession() === session);
-    return manualCourses.include(session, snapshot);
+  async function readOwnTimetable(session: SchoolSession, isCurrent = () => school.getSession() === session) {
+    const snapshot = await courseSync.readTimetable(session, isCurrent);
+    if (!isCurrent()) return;
+    const own = await manualCourses.include(session, snapshot);
+    if (isCurrent()) return own;
   }
   async function catalogBase(session: SchoolSession, semester: string) {
     const current = await courseSync.readTimetable(session, () => school.getSession() === session);
