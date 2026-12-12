@@ -9,6 +9,7 @@ import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "./assignments";
 import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
+import type { HomeGreetingCopy } from "./home-greeting";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
@@ -40,6 +41,8 @@ export const IPC_CHANNELS = {
   getMoodleCacheSize: "moodle:cache-size",
   clearMoodleCache: "moodle:clear-cache",
   getBackendEndpoint: "app:get-backend-endpoint",
+  getHomeGreeting: "home:get-greeting",
+  homeGreetingChanged: "home:greeting-changed",
   saveBackendEndpoint: "app:save-backend-endpoint",
   resetBackendEndpoint: "app:reset-backend-endpoint",
   confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
@@ -177,6 +180,8 @@ export interface DesktopApi {
   getMoodleCacheSize(): Promise<number>;
   clearMoodleCache(): Promise<number>;
   getBackendEndpoint(): Promise<BackendEndpointState>;
+  getHomeGreeting(): Promise<HomeGreetingCopy | undefined>;
+  onHomeGreetingChanged(listener: (copy: HomeGreetingCopy | undefined) => void): () => void;
   /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
   /** Goes back to the default endpoint; from another backend, only once the student confirms. */
