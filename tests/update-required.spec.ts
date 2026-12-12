@@ -92,7 +92,9 @@ for (const [reason, status, body] of [
 
     await signInAndShowBulletins(page);
     const list = page.getByRole("region", { name: "Announcements", exact: true });
-    await expect(list.getByRole("alert")).toHaveText("Failed to load bulletins", { timeout: 3000 });
+    const failure = list.getByRole("alert");
+    await expect(failure.getByText("Unable to load content", { exact: true })).toBeVisible({ timeout: 3000 });
+    await expect(failure.getByText(`Bulletin server returned HTTP ${status}: ${JSON.stringify(body)}`, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.tigerDuck.getUpdateRequired())).toBe(false);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });

@@ -120,7 +120,7 @@ test("signing out removes a feature's saved personal data including cached bulle
     await expect(bulletin(page)).toHaveCount(0);
     await signInWithSettings(desktop, page);
     await page.getByRole("button", { name: "Announcements", exact: true }).click();
-    await expect(page.getByText("Failed to load bulletins", { exact: true })).toBeVisible();
+    await expect(page.getByText("Unable to load content", { exact: true })).toBeVisible();
     await expect(bulletin(page)).toHaveCount(0);
     expect(await previousCache.read()).toBeUndefined();
     offline = false;

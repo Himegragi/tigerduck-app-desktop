@@ -66,7 +66,7 @@ import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cac
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
-import { TigerSyncClient } from "./tigersync/client";
+import { TigerSyncClient, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
@@ -401,6 +401,11 @@ export function registerDesktopIpc(
     try {
       page = await feed.client.list(cursor);
     } catch (error) {
+      if (!feed.isCurrent() || refresh !== bulletinRefresh) return { ok: false, reason: "failed" };
+      if (error instanceof TigerSyncNotSignedIn) return { ok: false, reason: "not-signed-in" };
+      if (cursor === null && error instanceof TigerSyncError && error.status >= 300) {
+        return { ok: false, reason: "http", status: error.status, snippet: error.snippet };
+      }
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
     }
     if (!feed.isCurrent()) return { ok: false, reason: "failed" };

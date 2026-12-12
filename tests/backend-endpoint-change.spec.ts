@@ -308,7 +308,7 @@ test("換到另一個後端後，舊後端的公告快取不再使用", async ({
 
   expect(await page.evaluate(() => window.tigerDuck.getCachedBulletinList())).toBeUndefined();
   await signInAndShowBulletins(page);
-  await expect(page.getByText("公告載入失敗", { exact: true })).toBeVisible();
+  await expect(page.getByText("無法載入內文", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /舊後端的公告/ })).toHaveCount(0);
 });
 
