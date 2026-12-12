@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { version } from "../package.json";
 import { changeEndpoint, otherBackend, tigerDuckMeta } from "./fixtures/backend-endpoint";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { advanceMainClock } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
@@ -259,6 +260,65 @@ test("Home keeps a revalidated greeting offline until seven days after the 304",
       mainClockStartsAt: Date.parse(time),
     });
   }
+});
+
+test("Home rejects missing translations without replacing or renewing the last valid greeting", async ({
+  backendHandler, desktopOptions,
+}, testInfo) => {
+  const day = 24 * 60 * 60_000;
+  const original = { ...rules[0], start: "00:00", end: "00:00", text_en: "Original greeting" };
+  let rule: { text_en?: string; text_zh?: string } = original;
+  let etag = '"original"';
+  const requests: { etag: string; validator: string | undefined }[] = [];
+  backendHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/v4/app-home?")) return response.writeHead(404).end();
+    requests.push({ etag, validator: request.headers["if-none-match"] });
+    return response.writeHead(200, { "Content-Type": "application/json", ETag: etag }).end(JSON.stringify({
+      greetings: [rule],
+      icon_order: [],
+    }));
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.install({ time: Date.parse(morning) - 1000 });
+    await page.clock.pauseAt(morning);
+    await skipStartupLogin(page, "Skip for now");
+    await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+    const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+    const refreshGreeting = () => page.evaluate(() => window.tigerDuck.refreshHomeGreeting());
+    await expect(greeting).toHaveText("Original greeting");
+
+    await advanceMainClock(desktop, day);
+    await page.clock.fastForward(day);
+    etag = '"missing-english"';
+    rule = { ...original, text_en: undefined, text_zh: "Replacement greeting" };
+    await refreshGreeting();
+    expect(requests).toContainEqual({ etag, validator: '"original"' });
+    await expect(greeting).toHaveText("Original greeting");
+
+    await advanceMainClock(desktop, 6 * day);
+    await page.clock.fastForward(6 * day);
+    await expect(greeting).toHaveText("Good morning");
+
+    etag = '"missing-chinese"';
+    rule = { ...original, text_en: "Incomplete greeting", text_zh: undefined };
+    await refreshGreeting();
+    expect(requests).toContainEqual({ etag, validator: '"original"' });
+    await expect(greeting).toHaveText("Good morning");
+
+    etag = '"empty-english"';
+    rule = { ...original, text_en: "" };
+    await refreshGreeting();
+    expect(requests).toContainEqual({ etag, validator: '"original"' });
+    await expect(greeting).toHaveText("Good morning");
+
+    etag = '"recovered"';
+    rule = { ...original, text_en: "Recovered greeting" };
+    await refreshGreeting();
+    expect(requests).toContainEqual({ etag, validator: '"empty-english"' });
+    await expect(greeting).toHaveText("Recovered greeting");
+  }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"], mainClockStartsAt: Date.parse(morning) });
 });
 
 test("changing the backend clears the old greeting and fetches from the new endpoint", async ({

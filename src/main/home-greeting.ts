@@ -28,7 +28,7 @@ function isRule(value: unknown): value is GreetingRule {
     typeof value.start === "string" && typeof value.end === "string" &&
     Array.isArray(value.weekdays) && value.weekdays.every((day) => Number.isInteger(day) && day >= 1 && day <= 7) &&
     isOptionalText(value.date_from) && isOptionalText(value.date_to) &&
-    isOptionalText(value.text_zh) && isOptionalText(value.text_en);
+    typeof value.text_zh === "string" && typeof value.text_en === "string";
 }
 
 function isRules(value: unknown): value is GreetingRule[] {
