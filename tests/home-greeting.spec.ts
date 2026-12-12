@@ -95,7 +95,9 @@ test("Ctrl+R on focused Home revalidates the greeting and displays the new text"
     await page.keyboard.press("Control+R");
     await expect(greeting).toHaveText("Morning Beta");
     await quiet(requests);
-    expect(requests.slice(start)).toEqual([
+    // Another Electron window may return focus here after the new greeting has already arrived.
+    // Its revalidation uses the new ETag. Count the requests that could have brought in that copy.
+    expect(requests.slice(start).filter(({ validator }) => validator !== '"home-v2"')).toEqual([
       { at: expect.any(Number), method: "GET", validator: '"home-v1"' },
     ]);
   }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"] });

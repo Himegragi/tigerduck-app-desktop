@@ -170,12 +170,18 @@ test("Ctrl+R on Announcements refreshes only the announcements", async ({ page, 
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
   await quiet(servers.requests);
+  await page.evaluate(() => {
+    window.addEventListener("focus", () => Reflect.set(window, "testWindowRegainedFocus", true), { once: true });
+  });
 
   const start = servers.requests.length;
   await page.keyboard.press("Control+R");
   await expect.poll(() => pathsSince(servers, start)).toContain("/v4/bulletins");
   await quiet(servers.requests);
-  expect(pathsSince(servers, start).every((path) => path === "/v4/bulletins")).toBe(true);
+  const regainedFocus = await page.evaluate(() => Reflect.get(window, "testWindowRegainedFocus") === true);
+  // Another test window can steal and return OS focus, which also revalidates the public greeting.
+  const paths = pathsSince(servers, start).filter((path) => !(regainedFocus && path === "/v4/app-home"));
+  expect([...new Set(paths)]).toEqual(["/v4/bulletins"]);
 });
 
 test("Ctrl+R without a network shows that there is no network", async ({ page, backendHandler, schoolHandler }) => {
