@@ -2,6 +2,7 @@ import type { CourseDownloadProgress } from "../shared/course-materials";
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { DeviceSettingsSnapshot } from "../shared/device-settings";
+import type { HomeGreetingCopy } from "../shared/home-greeting";
 import type { Localization } from "../shared/localization.mjs";
 import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
@@ -41,6 +42,12 @@ const api: DesktopApi = {
   getMoodleCacheSize: () => ipcRenderer.invoke(IPC_CHANNELS.getMoodleCacheSize),
   clearMoodleCache: () => ipcRenderer.invoke(IPC_CHANNELS.clearMoodleCache),
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
+  getHomeGreeting: () => ipcRenderer.invoke(IPC_CHANNELS.getHomeGreeting),
+  onHomeGreetingChanged: (listener) => {
+    const notify = (_event: unknown, copy: HomeGreetingCopy | undefined) => listener(copy);
+    ipcRenderer.on(IPC_CHANNELS.homeGreetingChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.homeGreetingChanged, notify);
+  },
   saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
   resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
   confirmBackendEndpointChange: () => ipcRenderer.invoke(IPC_CHANNELS.confirmBackendEndpointChange),
