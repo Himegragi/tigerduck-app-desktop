@@ -782,6 +782,7 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     if (!school.getSession()) return refreshTimetable();
     return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
+      if (result.status === "sign-in-failed") return null;
       if (result.status === "updated") return { ok: true };
       return { error: result.status === "unavailable" ? "failed" : result.status };
     });

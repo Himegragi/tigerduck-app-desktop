@@ -99,7 +99,9 @@ export class SchoolTimetable {
       }
     }, (outcome) => {
       if (session !== this.school.getSession()) return null;
-      return "error" in outcome ? { error: schoolRequestFailure(outcome.error) } : { ok: true };
+      if (!("error" in outcome)) return { ok: true };
+      if (isRefusedSignIn(outcome.error)) return null;
+      return { error: schoolRequestFailure(outcome.error) };
     });
     if ("error" in result) throw result.error;
     return result.codes;

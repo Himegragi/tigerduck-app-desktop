@@ -79,7 +79,7 @@ export interface CachedTimetable {
 
 export type TimetableRefresh =
   | { status: "updated"; snapshot: CachedTimetable }
-  /** `sign-in-failed` shows nothing beyond the sync status, as on Mac. */
+  /** `sign-in-failed` pauses the refresh and keeps the previous timetable and source status. */
   | { status: "offline" | "session-expired" | "sign-in-failed" | "unavailable" };
 
 export function isWeekday(value: unknown): value is Weekday {

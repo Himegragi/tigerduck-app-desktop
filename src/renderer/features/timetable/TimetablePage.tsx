@@ -106,7 +106,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         .catch((): TimetableRefresh => ({ status: "unavailable" }));
       if (!active) return;
       if (result.status === "updated") setSnapshot(result.snapshot);
-      else setProblem(result.status);
+      else if (result.status !== "sign-in-failed") setProblem(result.status);
       setCurrentLoading(false);
     }
     void loadTimetable();
@@ -135,7 +135,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     void window.tigerDuck.historicalTimetable(picked).catch((): TimetableRefresh => ({ status: "unavailable" }))
       .then((result) => {
         if (active) {
-          setHistory(result);
+          setHistory(previous => result.status === "sign-in-failed" && previous?.status === "updated"
+            ? previous : result);
           setHistoryLoading(false);
         }
       });
