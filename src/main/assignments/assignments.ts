@@ -158,7 +158,7 @@ export class Assignments {
       });
     const result = await read(connection).catch(async error => {
       if (assignmentError(error) !== "session-expired") throw error;
-      const renewed = await this.school.renewSession(session, connection);
+      const renewed = await this.school.renewMoodleSession(session, connection);
       if (!renewed || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
       return read(renewed);
     });
@@ -220,7 +220,7 @@ export class Assignments {
       const result = await this.fetch(session, connection, generation);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (!("error" in result) || result.error !== "session-expired") return result;
-      const renewed = await this.school.renewSession(session, connection);
+      const renewed = await this.school.renewMoodleSession(session, connection);
       if (this.school.getSession() !== session) return { error: "session-expired" };
       return renewed ? this.fetch(session, renewed, generation) : result;
     } catch (error) {

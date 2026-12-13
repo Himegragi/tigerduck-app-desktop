@@ -1052,18 +1052,25 @@ test("consecutive periods share a course tile and a free period separates tiles"
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
   backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
 }, testInfo) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
+  let school = fakeTimetable("Software Engineering");
+  let moodlePosts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/account/login?service=moodle") moodlePosts += 1;
+    return school(request, response);
+  };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByText("Software Eng").first()).toBeVisible();
 
-    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+    expect(moodlePosts).toBe(1);
+    school = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(await loginScreen(page)).toHaveCount(0);
+    expect(moodlePosts).toBe(1);
   }, testInfo, {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
