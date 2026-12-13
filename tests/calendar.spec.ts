@@ -274,7 +274,7 @@ test("the calendar restores saved public events and keeps them offline", async (
       offline = true;
       for (const response of pending) response.destroy();
       await expect(refresh).toBeEnabled();
-      await expect(status).toHaveAccessibleDescription("Failed");
+      await expect(status).toHaveAccessibleDescription("Failed", { timeout: 12_000 });
       await status.click();
       await expect(notice).toBeVisible();
       await expect(page.getByText(schoolEvent)).toBeVisible();

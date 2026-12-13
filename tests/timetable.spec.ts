@@ -179,10 +179,14 @@ test("a dropped roster after a saved-password renewal ends the refresh without r
     await signIn(page);
     const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
     await expect(cached).toBeVisible();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
     const initialReads = reads;
     const initialPosts = posts;
     expired = true;
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await refresh.click();
+    await expect.poll(() => reads).toBe(initialReads + 2);
+    await expect.poll(() => posts).toBe(initialPosts + 1);
     await expect(page.getByRole("button", { name: "Sync status", exact: true })).toHaveAccessibleDescription("Failed");
     await expect(cached).toBeVisible();
     await advanceMainClock(desktop, 9000);
