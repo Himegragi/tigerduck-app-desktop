@@ -835,6 +835,50 @@ test("the SSO message quotes the reason Moodle's own sign-in was refused with", 
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });
 
+test("the school password retry still runs while Moodle renewal is paused", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const moodle = fakeMoodleCourse({ language: "zh" });
+  let malformedMoodle = false;
+  let schoolExpired = false;
+  const school = { passwordPosts: 0 };
+  schoolHandler.respond = (request, response) => {
+    if (malformedMoodle && request.url === "/mobile-result") return response.end("<p>Unavailable</p>");
+    if (schoolExpired && request.url === "/ChooseList/D01/D01") {
+      return response.writeHead(302, { location: ssoLogin }).end();
+    }
+    if (schoolExpired && request.method === "POST" && request.url === "/account/login?service=courses") {
+      school.passwordPosts++;
+      if (school.passwordPosts === 1) {
+        request.resume();
+        return refusalPage(response);
+      }
+      schoolExpired = false;
+    }
+    return moodle.respond(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openCourse(page);
+    moodle.state.token = "fixture-replacement-token";
+    malformedMoodle = true;
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    schoolExpired = true;
+    await page.getByRole("button", { name: "重新整理", exact: true }).click();
+    await expect.poll(() => school.passwordPosts).toBe(1);
+    await expectPostAfter(desktop, school, 10 * second);
+    expect(school.passwordPosts).toBe(2);
+    await expect(page.getByRole("button", { name: /^Networks/ }).first()).toBeVisible();
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
 /** No message about the refused password: not the old sign-in prompt, and not the SSO text. */
 async function expectNoSignInMessage(panel: Locator) {
   await expect(panel.getByRole("alert")).toHaveCount(0);

@@ -246,14 +246,13 @@ export class SchoolLogin {
       (value): value is string => typeof value === "string" && !!value.trim() && value.length <= 128);
     this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
     this.moodleTokens = new SecureStore(join(profile, "moodle-token.json"), isSavedMoodleToken);
-    this.posts = new StoredPasswordPosts(join(profile, "school-password-refusals.json"), async () => {
+    this.posts = new StoredPasswordPosts(join(profile, "school-password-refusals.json"), async (service) => {
       const session = this.session;
       if (!session) return;
-      const retry: SendPassword = (signIn) => this.posts.sendRetry(session.studentId, signIn);
       const connection = session.connection;
-      const renewed = connection && this.rejectedMoodleTokens.has(connection.moodleToken)
-        ? await this.renewMoodle(session, connection, retry)
-        : await this.renew(session, connection, retry);
+      const renewed = service === "moodle" && connection
+        ? await this.renewMoodle(session, connection, (signIn) => this.posts.sendRetry(session.studentId, signIn, "moodle"))
+        : await this.renew(session, connection, (signIn) => this.posts.sendRetry(session.studentId, signIn, "school"));
       if (renewed && this.session === session) {
         for (const listener of this.signedInAgainListeners) listener();
       }
@@ -407,7 +406,7 @@ export class SchoolLogin {
   }
 
   renewMoodleSession(session: SchoolSession, rejected: SchoolConnection): Promise<SchoolConnection | undefined> {
-    return this.renewMoodle(session, rejected, (signIn) => this.posts.send(session.studentId, signIn));
+    return this.renewMoodle(session, rejected, (signIn) => this.posts.send(session.studentId, signIn, "moodle"));
   }
 
   private renewMoodle(session: SchoolSession, rejected: SchoolConnection, send: SendPassword) {
