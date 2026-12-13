@@ -128,7 +128,11 @@ test("with TigerSync off, Announcements' dot reads Minimal like its only row unt
 });
 
 test("with TigerSync off, an unreachable TigerSync server still reads Failed", async ({ page, backendHandler }) => {
-  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
+  const backend = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = (request, response) => {
+    if (request.url?.endsWith("/preferences")) return response.writeHead(500).end();
+    return backend(request, response);
+  };
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);
