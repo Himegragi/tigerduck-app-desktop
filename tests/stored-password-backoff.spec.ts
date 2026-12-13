@@ -962,9 +962,9 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
       { path: [/成績 1/], content: "Quiz 1" },
       { path: [/成員 1/], content: "Student 1" },
       { path: [/討論區 2/], content: "General 1" },
-      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1" },
-      { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1" },
-      { path: [/公告 1/], content: "Bulletin 1" },
+      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1", refreshesOnOpen: true },
+      { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1", refreshesOnOpen: true },
+      { path: [/公告 1/], content: "Bulletin 1", refreshesOnOpen: true },
     ];
     async function open({ path, content }: (typeof pages)[number]) {
       for (const name of path) await panel.getByRole("button", { name }).click();
@@ -983,12 +983,24 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
     school.passwordPosts = 0;
     // Hold the page's timers, so that only the test moves the note's three seconds on.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.evaluate(() => {
+      let noteTimers = 0;
+      window.setTimeout = new Proxy(window.setTimeout, {
+        apply(target, receiver, args) {
+          if (args[1] === 3000) noteTimers++;
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+      Reflect.set(window, "testMoodleNoteTimers", () => noteTimers);
+    });
+    const noteTimers = () => page.evaluate(() => (Reflect.get(window, "testMoodleNoteTimers") as () => number)());
 
     const note = panel.getByRole("button", { name: "無法更新", exact: true });
     for (const entry of pages) {
       await test.step(entry.content, async () => {
         await open(entry);
-        await page.keyboard.press("Control+r");
+        // Let a page's opening read supply the first failure before testing manual refresh.
+        if (!entry.refreshesOnOpen) await page.keyboard.press("Control+r");
         await expect(note).toBeVisible();
         await expect(panel).toContainText(entry.content);
         await expectNoSignInMessage(panel);
@@ -996,8 +1008,10 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
         await note.click();
         await expect(note).toHaveCount(0);
 
+        const timersBeforeRefresh = await noteTimers();
         await page.keyboard.press("Control+r");
         await expect(note).toBeVisible();
+        await expect.poll(noteTimers).toBeGreaterThan(timersBeforeRefresh);
         await page.clock.runFor(2999);
         await expect(note).toBeVisible();
         await page.clock.runFor(1);
