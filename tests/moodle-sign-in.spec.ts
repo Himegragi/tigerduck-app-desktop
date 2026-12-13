@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { withDesktop } from "./fixtures/electron";
+import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
@@ -137,4 +138,56 @@ test("reopening after Moodle rejects a saved token reuses the replacement on the
     await expect(panel.getByText("Overview 3", { exact: true }).filter({ visible: true })).toBeVisible();
     expect(course.posts.moodle).toBe(2);
   }, testInfo, options);
+});
+
+test("a malformed Moodle renewal pauses password posts for five minutes", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = countedSchool();
+  let malformed = false;
+  schoolHandler.respond = (request, response) => {
+    if (malformed && request.url === "/mobile-result") {
+      return response.writeHead(200, { "content-type": "text/html" }).end("<p>Unavailable</p>");
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openNetworks(page);
+    await panel.getByRole("button", { name: "Grades 1", exact: true }).click();
+    const grades = page.getByRole("dialog", { name: "Moodle Grades" });
+    await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
+    expect(course.posts).toEqual({ school: 1, moodle: 1 });
+
+    malformed = true;
+    course.state.token = "fixture-replacement-token";
+    course.state.revision = 2;
+    await page.keyboard.press("Control+r");
+    await expect(grades.getByRole("alert")).toHaveText("Invalid server response");
+    await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
+    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+
+    await advanceMainClock(desktop, 299_999);
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "Members 1", exact: true }).click();
+    const members = page.getByRole("dialog", { name: "Members" });
+    const firstStudent = members.getByRole("button", { name: /^Student 1\b/ });
+    await expect(firstStudent).toBeVisible();
+    await page.keyboard.press("Control+r");
+    await expect(members.getByRole("alert")).toHaveText("Invalid server response");
+    await expect(firstStudent).toBeVisible();
+    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+
+    malformed = false;
+    await advanceMainClock(desktop, 1);
+    await page.keyboard.press("Control+r");
+    await expect(members.getByRole("button", { name: /^Student 2\b/ })).toBeVisible();
+    await expect(members.getByRole("alert")).toHaveCount(0);
+    expect(course.posts).toEqual({ school: 3, moodle: 3 });
+  }, testInfo, {
+    ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.parse("2026-03-02T09:00:00+08:00"),
+  });
 });
