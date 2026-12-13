@@ -27,6 +27,7 @@ export class SchoolInformationSystem {
   }
 
   async readCached(session: SchoolSession, language: InformationSystemLanguage): Promise<CachedInformationSystem | undefined> {
+    this.checkSession(session);
     const cache = this.cacheFor(session.studentId, language);
     const saved = await cache.read().catch(() => undefined);
     this.checkSession(session);
@@ -41,19 +42,26 @@ export class SchoolInformationSystem {
   }
 
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
-    const cache = this.cacheFor(session.studentId, language);
+    this.checkSession(session);
     const cached = forceRefresh ? undefined : await this.readCached(session, language);
     this.checkSession(session);
     if (cached?.fresh && cached.snapshot) return cached.snapshot;
     if (cached?.error) return { error: cached.error };
-    const pending = this.pending.get(cache);
-    if (pending?.session === session) return pending.result;
-    const result = this.load(session, language, cache, cached);
-    this.pending.set(cache, { session, result });
+    const cache = this.cacheFor(session.studentId, language);
+    let pending = this.pending.get(cache);
+    if (pending?.session !== session) {
+      pending = { session, result: this.load(session, language, cache, cached) };
+      this.pending.set(cache, pending);
+    }
     try {
-      return await result;
+      const result = await pending.result;
+      this.checkSession(session);
+      return result;
+    } catch (error) {
+      this.checkSession(session);
+      throw error;
     } finally {
-      if (this.pending.get(cache)?.result === result) this.pending.delete(cache);
+      if (this.pending.get(cache) === pending) this.pending.delete(cache);
     }
   }
 
@@ -61,6 +69,7 @@ export class SchoolInformationSystem {
     cache: LocalCache<InformationSystemGroup[]>, cached: CachedInformationSystem | undefined): Promise<InformationSystemResult> {
     try {
       const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
+      this.checkSession(session);
       this.needsReload.delete(cache);
       this.unreadablePages.delete(language);
       return { groups: this.openingLinks(data), fetchedAt: lastUpdatedAt };

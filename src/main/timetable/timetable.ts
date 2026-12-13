@@ -15,7 +15,7 @@ type SchoolSession = NonNullable<ReturnType<SchoolLogin["getSession"]>>;
 
 export class SchoolTimetable {
   private readonly historicalTables = new WeakMap<SchoolSession, Map<string, CachedTimetable>>();
-  private readonly pendingTranscripts = new WeakMap<SchoolSession, Promise<string[][]>>();
+  private readonly pendingTranscripts = new WeakMap<SchoolSession, Promise<string[][] | undefined>>();
 
   async historicalRosters(session: SchoolSession) {
     const saved = (await this.history.read())?.data;
@@ -23,6 +23,7 @@ export class SchoolTimetable {
   }
 
   historicalSnapshot(session: SchoolSession, semester: string) {
+    if (session !== this.school.getSession()) return undefined;
     return this.historicalTables.get(session)?.get(semester);
   }
 
@@ -68,6 +69,7 @@ export class SchoolTimetable {
     if (!session) return { status: "unavailable" };
     try {
       const codes = await this.readHistoricalRoster(session, semester);
+      if (session !== this.school.getSession() || !codes) return { status: "unavailable" };
       const courses = await Promise.all(codes.map((code) => this.query.lookup(semester, code, language)));
       if (session !== this.school.getSession()) return { status: "unavailable" };
       const snapshot = { lastUpdatedAt: new Date().toISOString(),
@@ -86,20 +88,27 @@ export class SchoolTimetable {
       this.historicalTables.set(session, tables);
       return { status: "updated", snapshot };
     } catch (error) {
+      const current = this.school.getSession();
+      if (current !== session) {
+        return { status: !current && error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
+      }
       if (isRefusedSignIn(error)) return { status: "sign-in-failed" };
       return { status: error instanceof SchoolSessionExpired ? "session-expired" : "unavailable" };
     }
   }
 
   private async readHistoricalRoster(session: SchoolSession, semester: string) {
-    const pending = this.pendingTranscripts.get(session);
-    if (pending) return transcriptRoster(await pending, semester);
-    const result = this.readHistoricalTranscript(session);
-    this.pendingTranscripts.set(session, result);
+    let pending = this.pendingTranscripts.get(session);
+    if (!pending) {
+      pending = this.readHistoricalTranscript(session);
+      this.pendingTranscripts.set(session, pending);
+    }
     try {
-      return transcriptRoster(await result, semester);
+      const rows = await pending;
+      if (session !== this.school.getSession() || !rows) return undefined;
+      return transcriptRoster(rows, semester);
     } finally {
-      this.pendingTranscripts.delete(session);
+      if (this.pendingTranscripts.get(session) === pending) this.pendingTranscripts.delete(session);
     }
   }
 
@@ -107,6 +116,7 @@ export class SchoolTimetable {
     const result = await this.status.track("scoreSystem", async () => {
       try {
         const html = await this.school.readWithRetry(session, () => this.school.transcript(session));
+        if (session !== this.school.getSession()) return { error: new SchoolSessionExpired() };
         return { rows: transcriptCourseRows(html) };
       } catch (error) {
         return { error };
@@ -117,6 +127,7 @@ export class SchoolTimetable {
       if (isRefusedSignIn(outcome.error)) return null;
       return { error: schoolRequestFailure(outcome.error) };
     });
+    if (session !== this.school.getSession() && !(result.error instanceof SchoolSessionExpired)) return undefined;
     if ("error" in result) throw result.error;
     return result.rows;
   }
@@ -124,19 +135,20 @@ export class SchoolTimetable {
   async refresh(language: "zh" | "en"): Promise<TimetableRefresh> {
     const session = this.school.getSession();
     if (!session) return { status: "unavailable" };
-    if (this.pending?.session === session) return this.pending.result;
-    const result = this.fetchAndSave(session, language).catch((error: unknown): TimetableRefresh => {
-      if (error instanceof SchoolSessionExpired && session === this.school.getSession()) {
-        return { status: "session-expired" };
-      }
+    if (this.pending?.session !== session) {
+      this.pending = { session, result: this.fetchAndSave(session, language) };
+    }
+    const pending = this.pending;
+    try {
+      const result = await pending.result;
+      return session === this.school.getSession() ? result : { status: "unavailable" };
+    } catch (error) {
+      if (session !== this.school.getSession()) return { status: "unavailable" };
+      if (error instanceof SchoolSessionExpired) return { status: "session-expired" };
       if (isRefusedSignIn(error)) return { status: "sign-in-failed" };
       return { status: error instanceof SchoolRequestError && error.kind === "unreachable" ? "offline" : "unavailable" };
-    });
-    this.pending = { session, result };
-    try {
-      return await result;
     } finally {
-      if (this.pending?.result === result) this.pending = undefined;
+      if (this.pending === pending) this.pending = undefined;
     }
   }
 
@@ -148,9 +160,11 @@ export class SchoolTimetable {
     checkSession();
     if (!connection) throw new SchoolSessionExpired();
     return readEnrollment(connection.courseSelection, checkSession).catch(async (error: unknown) => {
+      checkSession();
       if (!(error instanceof SchoolSessionExpired)) throw error;
       const renewed = await this.school.renewSession(session, connection);
-      if (!renewed || session !== this.school.getSession()) throw error;
+      checkSession();
+      if (!renewed) throw error;
       return readEnrollment(renewed.courseSelection, checkSession);
     });
   }
