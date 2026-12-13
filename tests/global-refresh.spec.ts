@@ -16,6 +16,8 @@ const calendarFile = "/var/file/48/1048/img/calendar.ics";
 interface Servers {
   /** Every refresh request either fake server received, with the time it arrived. */
   requests: { at: number; method: string | undefined; path: string }[];
+  /** Activity for quiet waits. Native focus can revalidate the public greeting at any time. */
+  settlingRequests: { at: number }[];
   /** While set, both servers drop every connection, as when the network is gone. */
   offline: boolean;
   /** While set, TigerSync answers 503, so marks made meanwhile wait on this device. */
@@ -28,7 +30,11 @@ function recorded(servers: Servers, respond: RequestListener): RequestListener {
   return (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     // The certificate pin document follows school connections on its own schedule, not a refresh.
-    if (!path.startsWith("/.well-known/")) servers.requests.push({ at: Date.now(), method: request.method, path });
+    if (!path.startsWith("/.well-known/")) {
+      const entry = { at: Date.now(), method: request.method, path };
+      servers.requests.push(entry);
+      if (entry.method !== "GET" || path !== "/v4/app-home") servers.settlingRequests.push(entry);
+    }
     if (servers.offline) return request.socket.destroy();
     return respond(request, response);
   };
@@ -104,7 +110,7 @@ function fakeBackend(servers: Servers): RequestListener {
 function useFakeServers(
   { backendHandler, schoolHandler }: { backendHandler: { respond: RequestListener }; schoolHandler: { respond: RequestListener } },
 ) {
-  const servers: Servers = { requests: [], offline: false, tigerSyncDown: false };
+  const servers: Servers = { requests: [], settlingRequests: [], offline: false, tigerSyncDown: false };
   backendHandler.respond = fakeBackend(servers);
   schoolHandler.respond = fakeSchool(servers);
   return servers;
@@ -118,7 +124,7 @@ function syncStatus(page: Page) {
 async function signIn(page: Page, servers: Servers) {
   await expect(await signInToSchool(page)).toHaveCount(0);
   await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
 }
 
 function pathsSince(servers: Servers, start: number) {
@@ -135,7 +141,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
   servers.tigerSyncDown = true;
   await (await openAssignmentMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Mark complete" }).click();
   await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
   servers.tigerSyncDown = false;
 
   await page.evaluate(() => Reflect.set(window, "testBeforeRefresh", true));
@@ -169,7 +175,7 @@ test("Ctrl+R on Announcements refreshes only the announcements", async ({ deskto
   await signIn(page, servers);
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
   // Another test window can return native focus without a DOM focus event.
   const focusTimes = await desktop.evaluateHandle(({ app }) => {
     const times: number[] = [];
@@ -180,7 +186,7 @@ test("Ctrl+R on Announcements refreshes only the announcements", async ({ deskto
   const start = servers.requests.length;
   await page.keyboard.press("Control+R");
   await expect.poll(() => pathsSince(servers, start)).toContain("/v4/bulletins");
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
   const requests = servers.requests.slice(start);
   const focuses = await focusTimes.jsonValue();
   // A burst of focus events can share one greeting fetch. Don't reuse them for a later request.
