@@ -863,7 +863,8 @@ export function registerDesktopIpc(
     if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
     let connection = session.connection;
     await downloads.open(session.studentId, id, courseKey, file, async renew => {
-      if (renew || !connection) connection = await school.renewSession(session, connection);
+      if (!connection) connection = await school.renewSession(session);
+      else if (renew) connection = await school.renewMoodleSession(session, connection);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
     }, current);
@@ -951,7 +952,7 @@ export function registerDesktopIpc(
             return school.getSession() === session ? { data } : { error: "session-expired" };
           } catch (error) {
             if (attempt || assignmentError(error) !== "session-expired") throw error;
-            connection = await school.renewSession(session, connection);
+            connection = await school.renewMoodleSession(session, connection);
           }
         }
         throw new AssignmentRequestError("session-expired");
@@ -1040,7 +1041,7 @@ export function registerDesktopIpc(
         await markDiscussionViewed(client, id);
       } catch (error) {
         if (attempt || assignmentError(error) !== "session-expired") throw error;
-        connection = await school.renewSession(session, connection);
+        connection = await school.renewMoodleSession(session, connection);
         continue;
       }
       const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;

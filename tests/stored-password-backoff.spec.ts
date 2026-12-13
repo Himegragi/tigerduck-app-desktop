@@ -92,14 +92,14 @@ test("a refused saved password is kept and retried after 10 seconds, 60 seconds,
     }
     expect(await savedCredentials(testInfo)).toBe(saved);
 
-    // The password works again: the next try signs in to the school and to Moodle, and stops there.
+    // The password works again: the next try signs in to the school and reuses the saved Moodle token.
     school.refuses = false;
     school.passwordPosts = 0;
     await expectPostAfter(desktop, school, 6 * hour);
-    await expect.poll(() => school.passwordPosts).toBe(2);
+    await expect.poll(() => school.passwordPosts).toBe(1);
     await advanceMainClock(desktop, 24 * hour);
     await delay(300);
-    expect(school.passwordPosts).toBe(2);
+    expect(school.passwordPosts).toBe(1);
     expect(await savedCredentials(testInfo)).toBe(saved);
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
@@ -112,6 +112,8 @@ test("a saved password only Moodle refuses is counted, though the school sign-in
   schoolHandler.respond = school.respond;
   const options = { ...desktopOptions, testKeystore: "available" as const };
   await savePassword(testInfo, options);
+  // An older profile has the saved password but no Moodle token, so startup needs to harvest one.
+  await rm(desktopProfilePath(testInfo, "moodle-token.json"));
   const refusingMoodle = fakeSchoolLogin({ rejectMoodleLogin: true });
   schoolHandler.respond = (request, response) => {
     if (request.method === "POST" && request.url?.startsWith("/account/login")) school.passwordPosts += 1;
@@ -136,6 +138,7 @@ test("an accepted school sign-in starts the count over, even when Moodle then re
   schoolHandler.respond = school.respond;
   const options = { ...desktopOptions, testKeystore: "available" as const };
   await savePassword(testInfo, options);
+  await rm(desktopProfilePath(testInfo, "moodle-token.json"));
   const refusedAt = await refuse(testInfo, options, school, 1);
   schoolHandler.respond = fakeSchoolLogin({ rejectMoodleLogin: true });
 
