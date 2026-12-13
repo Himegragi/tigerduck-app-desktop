@@ -433,7 +433,8 @@ test("an SSO error without a form leaves the next automatic sign-in free to post
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await expectSignedIn(page);
-    expect(school.passwordPosts).toBe(2);
+    // Restoration signs in to the school and reuses the saved Moodle token.
+    expect(school.passwordPosts).toBe(1);
 
     expireScores = true;
     withForm = true;
@@ -451,7 +452,7 @@ test("an SSO error without a form leaves the next automatic sign-in free to post
     await expect(scores.getByRole("alert")).toHaveText(refusedText);
     expect(school.passwordPosts).toBe(0);
     await expectPostAfter(desktop, school, 9 * second);
-    await expect.poll(() => school.passwordPosts).toBe(2);
+    expect(school.passwordPosts).toBe(1);
   }, testInfo, { ...options, mainClockStartsAt: startsAt + 2 * second });
 });
 
