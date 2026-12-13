@@ -9,7 +9,6 @@ import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
-import { quiet } from "./fixtures/window-return";
 
 const deviceId = "8f14e45f-ceea-467a-9575-6a5b1c2d3e4f";
 const morning = "2026-12-02T06:00:00+08:00";
@@ -62,17 +61,19 @@ test("Home displays the Mac vector's weighted Taipei greeting from the public ba
   });
 });
 
-test("Ctrl+R on focused Home revalidates the greeting and displays the new text", async ({
+test("Ctrl+R on Home revalidates the greeting and displays the new text", async ({
   backendHandler, schoolHandler, desktopOptions,
 }, testInfo) => {
   schoolHandler.respond = fakeTimetable("Distributed Systems");
   let text = "Morning Alpha";
   let etag = '"home-v1"';
-  const requests: { at: number; method: string | undefined; validator: string | undefined }[] = [];
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  const initialReply = Promise.withResolvers<void>();
+  const requests: { method: string | undefined; validator: string | undefined }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
     if (!request.url?.startsWith("/v4/app-home?")) return response.writeHead(404).end();
     const validator = request.headers["if-none-match"];
-    requests.push({ at: Date.now(), method: request.method, validator });
+    requests.push({ method: request.method, validator });
+    await initialReply.promise;
     if (validator === etag) return response.writeHead(304).end();
     return response.writeHead(200, { "Content-Type": "application/json", ETag: etag }).end(JSON.stringify({
       greetings: [{ ...rules[0], start: "00:00", end: "00:00", text_en: text }],
@@ -82,25 +83,23 @@ test("Ctrl+R on focused Home revalidates the greeting and displays the new text"
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
+    // A parallel Electron window can return native focus at any time. Disconnect that trigger
+    // in this app instance before releasing the initial fetch, which coalesces focus refreshes.
+    await desktop.evaluate(({ app }) => { app.removeAllListeners("browser-window-focus"); });
+    initialReply.resolve();
     await expect(await signInToSchool(page)).toHaveCount(0);
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
     await expect(greeting).toHaveText("Morning Alpha");
     await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-    await quiet(requests);
 
     const start = requests.length;
     text = "Morning Beta";
     etag = '"home-v2"';
     await page.keyboard.press("Control+R");
     await expect(greeting).toHaveText("Morning Beta");
-    await quiet(requests);
-    // Another Electron window may return focus here after the new greeting has already arrived.
-    // Its revalidation uses the new ETag. Count the requests that could have brought in that copy.
-    expect(requests.slice(start).filter(({ validator }) => validator !== '"home-v2"')).toEqual([
-      { at: expect.any(Number), method: "GET", validator: '"home-v1"' },
-    ]);
+    await expect(greeting).toBeVisible();
+    expect(requests.slice(start)).toEqual([{ method: "GET", validator: '"home-v1"' }]);
   }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"] });
 });
 
