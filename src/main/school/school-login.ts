@@ -341,8 +341,9 @@ export class SchoolLogin {
     if (!saved || generation !== this.sessionGeneration || this.session) return undefined;
     const result = await this.connect(saved, false);
     if (generation !== this.sessionGeneration) return undefined;
-    // Like Mac, a refused saved password stays saved and the student stays signed in.
-    if (!result.ok && (result.error === "unreachable" || result.error === "invalid-credentials") && !this.session) {
+    // Like Mac, a saved account stays signed in when the school connection fails. The
+    // student's caches remain available and a later refresh can renew the connection.
+    if (!result.ok && result.error !== "busy" && !this.session) {
       this.session = { studentId: saved.studentId };
     }
     return this.session;
