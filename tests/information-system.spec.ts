@@ -1199,6 +1199,10 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(dot).toHaveCount(0);
+
+  schoolHandler.respond = school;
+  await page.getByRole("button", { name: "重新整理", exact: true }).click();
+  await expect(dot).toHaveAccessibleDescription("失敗");
   await dot.click();
   await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });

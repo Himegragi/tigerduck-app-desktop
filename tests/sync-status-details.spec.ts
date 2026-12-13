@@ -134,9 +134,15 @@ test("with TigerSync off, an unreachable TigerSync server still reads Failed", a
 
 test("the last update ages while the details stay open", async ({ page, backendHandler }) => {
   backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
   await signIn(page);
+  const button = page.getByRole("button", { name: "Sync status" });
+  await expect(button).toHaveAccessibleDescription("Failed");
+  await page.clock.runFor(1000);
+  await expect(button).toHaveCSS("opacity", "0.5");
   const details = await openDetails(page);
+  await expect(button).toHaveCSS("opacity", "1");
   await expect(details.getByRole("definition").last()).toHaveText("Just now");
   await page.clock.runFor(2 * 60_000);
   await expect(details.getByRole("definition").last()).toHaveText("2 min ago");
