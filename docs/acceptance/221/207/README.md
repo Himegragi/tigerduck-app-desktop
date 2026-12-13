@@ -1,6 +1,6 @@
 # #207 Sync status acceptance
 
-The before build is desktop `76553eafc03404167502a7082eae50874f5ee379` with the capture spec applied. The after build is the combined #221 product at `90418248981363f9a2dbfa9f7e1c6947e07f1f33`. Both use built Electron on Linux x64 under WSL with Xvfb and Openbox, with English and light appearance. The tests use loopback school, Moodle and TigerDuck services with synthetic accounts, classes, grades and bulletins.
+The before build is desktop `76553eafc03404167502a7082eae50874f5ee379` with the capture spec applied. The after build is the combined #221 product at `a55b5796ee1da7a1b1fbc49525d474e0197210c4`, including #225. Both use built Electron on Linux x64 under WSL with Xvfb and Openbox, with English and light appearance. The tests use loopback school, Moodle and TigerDuck services with synthetic accounts, classes, grades and bulletins.
 
 ## Screenshots and accessibility
 
@@ -27,7 +27,8 @@ Each JSON file includes the indicator's Chromium accessibility role and name, ac
 - On failure, Shift+Tab from Refresh reaches **Sync status**, described as **Failed**. Enter opens Home details, Space opens Scores and Information System details, and Escape closes each panel with focus on its trigger. The failure mark has an exclamation point in both color schemes. Successful reads and fresh cached scores after relaunch leave no indicator in the accessibility tree. Signed-out screens also omit it.
 - Announcements retains the measured Refresh and Mark all as read positions. Class table retains the measured Refresh, Semester and Add class table positions. At idle, Shift+Tab from Refresh reaches Settings directly. Tab returns to Refresh.
 - The owner approved the keyboard order and scrolling at `1f4d2554b970a72e1fa98e251e72dec490dfefcf`. On the combined product at 1050 × 700, Shift+Tab from Class table Refresh still moves focus to Settings and scrolls down 97 CSS pixels. Tab returns to Refresh. Announcements still moves focus without scrolling. The two keyboard captures and their control bounds match the approved captures.
-- During the Moodle retry waits, Home keeps its loading indicator and the saved assignments visible. The Refresh button and shortcut can end a wait early while keeping the same refresh in progress.
+- Separate Electron tests cover retry waits on Home for Moodle and full TigerSync reads and on Calendar for school events. Progress stays visible during each wait. Refresh ends the wait without restarting the work, and the TigerSync failure details report its final result once the attempts finish.
+- The combined capture was made later in the day. Its Home greeting and next-class countdown reflect that time. The native progress bars on Scores and Information System were captured at different points in their animations.
 
 ## Mac comparison
 
