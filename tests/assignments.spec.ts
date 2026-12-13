@@ -138,6 +138,7 @@ retryTest("Home keeps saved assignments through Moodle's 1, 3 and 5 second retry
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
+  const progress = page.getByRole("status", { name: "Sync status" });
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 
@@ -162,7 +163,8 @@ retryTest("Home keeps saved assignments through Moodle's 1, 3 and 5 second retry
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   for (const [index, delay] of [1000, 3000, 5000].entries()) {
     await expect(refresh).toBeEnabled();
-    await expect(status).toHaveAccessibleDescription("Syncing…");
+    await expect(progress).toHaveAccessibleDescription("Syncing…");
+    await expect(status).toHaveCount(0);
     await advanceMainClock(desktop, delay - 1);
     expect(reads).toBe(index + 1);
     await advanceMainClock(desktop, 1);
@@ -178,42 +180,48 @@ retryTest("Home keeps saved assignments through Moodle's 1, 3 and 5 second retry
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await expect(status).toHaveCount(0);
+  await expect(progress).toHaveCount(0);
 });
 
-retryTest("Refresh ends a Moodle retry wait without restarting the assignment refresh", async ({
-  desktop, page, backendHandler, schoolHandler,
-}) => {
-  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
-  const live = fakeAssignmentSchool();
-  schoolHandler.respond = live;
-  await signInToSchool(page);
-  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
-  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const status = page.getByRole("button", { name: "Sync status" });
-  await expect(refresh).toBeEnabled();
+for (const action of ["button", "shortcut"] as const) {
+  retryTest(`The Refresh ${action} ends a Moodle retry wait without restarting the assignment refresh`, async ({
+    desktop, page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+    const live = fakeAssignmentSchool();
+    schoolHandler.respond = live;
+    await signInToSchool(page);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const status = page.getByRole("button", { name: "Sync status" });
+    await expect(refresh).toBeEnabled();
 
-  let siteInfo = 0;
-  let lists = 0;
-  const recovered = fakeAssignmentSchool({ reportTitle: "Revised network report", reportSubmitted: false });
-  schoolHandler.respond = (request, response) => {
-    if (request.url?.includes("wsfunction=core_webservice_get_site_info")) siteInfo++;
-    if (request.url?.includes("wsfunction=mod_assign_get_assignments") && ++lists === 1) {
-      return response.writeHead(503).end();
-    }
-    return recovered(request, response);
-  };
-  await refresh.click();
-  await expect.poll(() => lists).toBe(1);
-  await expect(status).toHaveAccessibleDescription("Syncing…");
-  await expect(refresh).toBeEnabled();
-  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
-  // The clock has not moved. Only Refresh can start the next attempt.
-  await page.keyboard.press("Control+R");
-  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
-  await expect(status).toHaveAccessibleDescription("OK");
-  await advanceMainClock(desktop, 9000);
-  expect({ siteInfo, lists }).toEqual({ siteInfo: 1, lists: 2 });
-});
+    let siteInfo = 0;
+    let lists = 0;
+    const recovered = fakeAssignmentSchool({ reportTitle: "Revised network report", reportSubmitted: false });
+    schoolHandler.respond = (request, response) => {
+      if (request.url?.includes("wsfunction=core_webservice_get_site_info")) siteInfo++;
+      if (request.url?.includes("wsfunction=mod_assign_get_assignments") && ++lists === 1) {
+        return response.writeHead(503).end();
+      }
+      return recovered(request, response);
+    };
+    await refresh.click();
+    await expect.poll(() => lists).toBe(1);
+    await expect(refresh).toBeEnabled();
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
+    await expect(status).toHaveCount(0);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    // The clock has not moved. Only Refresh can start the next attempt.
+    if (action === "button") await refresh.click();
+    else await page.keyboard.press("Control+R");
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveCount(0);
+    await expect(status).toHaveCount(0);
+    await advanceMainClock(desktop, 9000);
+    expect({ siteInfo, lists }).toEqual({ siteInfo: 1, lists: 2 });
+  });
+}
 
 retryTest("signing out during a Moodle retry wait stops the old refresh", async ({
   desktop, page, backendHandler, schoolHandler,
@@ -223,7 +231,7 @@ retryTest("signing out during a Moodle retry wait stops the old refresh", async 
   await signInToSchool(page);
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const status = page.getByRole("button", { name: "Sync status" });
+  const progress = page.getByRole("status", { name: "Sync status" });
   await expect(refresh).toBeEnabled();
 
   const live = fakeAssignmentSchool();
@@ -235,7 +243,7 @@ retryTest("signing out during a Moodle retry wait stops the old refresh", async 
   };
   await refresh.click();
   await expect.poll(() => reads.length).toBe(1);
-  await expect(status).toHaveAccessibleDescription("Syncing…");
+  await expect(progress).toHaveAccessibleDescription("Syncing…");
   await expect(refresh).toBeEnabled();
   await signOutInSettings(desktop, page);
   await advanceMainClock(desktop, 9000);
@@ -252,7 +260,7 @@ retryTest("Home waits for connectivity and reads Moodle once the network returns
   await signInToSchool(page);
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-  const status = page.getByRole("button", { name: "Sync status" });
+  const progress = page.getByRole("status", { name: "Sync status" });
   await expect(refresh).toBeEnabled();
 
   const live = fakeAssignmentSchool({ reportTitle: "Revised network report", reportSubmitted: false });
@@ -265,7 +273,7 @@ retryTest("Home waits for connectivity and reads Moodle once the network returns
   };
   await desktop.evaluate(({ net }) => { net.isOnline = () => false; });
   await refresh.click();
-  await expect(status).toHaveAccessibleDescription("Syncing…");
+  await expect(progress).toHaveAccessibleDescription("Syncing…");
   await expect(refresh).toBeEnabled();
   expect(reads).toBe(0);
   await desktop.evaluate(({ net }) => { net.isOnline = () => true; });
@@ -285,8 +293,8 @@ for (const failure of ["maintenance", "login refusal"]) {
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const status = page.getByRole("button", { name: "Sync status" });
-    await expect(status).toHaveAccessibleDescription("OK");
     await expect(refresh).toBeEnabled();
+    await expect(status).toHaveCount(0);
 
     let reads = 0;
     let posts = 0;
@@ -363,17 +371,22 @@ for (const postTiming of ["already active", "started and finished during the rea
       await readStarted.promise;
       failRead.resolve();
       if (postTiming === "already active") {
-        // Moodle has failed while the score sign-in is still held at the fake school.
-        await status.click();
-        const details = page.getByRole("group", { name: "Sync status" });
-        await expect(details.getByRole("definition").first()).toHaveText("Failed");
-        await page.keyboard.press("Escape");
+        // The score request is still held. Any concurrent Moodle failure stays noninteractive.
+        const progress = page.getByRole("status", { name: "Sync status" });
+        await expect(progress).toHaveAccessibleDescription("Syncing…");
+        await expect(progress.locator("svg")).toHaveCSS("stroke", "rgb(181, 44, 55)");
+        await expect(status).toHaveCount(0);
       }
     } finally {
       failRead.resolve();
       refusePost.resolve();
     }
     await expect(status).toHaveAccessibleDescription("Failed");
+    await status.click();
+    const details = page.getByRole("group", { name: "Sync status" });
+    const moodle = details.getByRole("term").filter({ hasText: /^Moodle$/ }).locator("..");
+    await expect(moodle.getByRole("definition")).toHaveText("Failed");
+    await page.keyboard.press("Escape");
     await advanceMainClock(desktop, 9000);
     expect({ reads, posts }).toEqual({ reads: 1, posts: 1 });
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);

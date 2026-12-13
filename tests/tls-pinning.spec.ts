@@ -63,8 +63,8 @@ test("a rejected Moodle certificate ends the assignment read immediately", async
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const status = page.getByRole("button", { name: "Sync status" });
-    await expect(status).toHaveAccessibleDescription("OK");
     await expect(refresh).toBeEnabled();
+    await expect(status).toHaveCount(0);
     expect(reads).toBe(1);
 
     const other = issueTestCertificate({ subject: "Other test root", authority: true });
