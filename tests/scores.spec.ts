@@ -6,6 +6,7 @@ import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -1052,6 +1053,77 @@ function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogi
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
 }
 
+test("score refresh retries connectivity, hurries, and classifies a 503 body without retrying it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const original = schoolWithGradeRows(["A+"]);
+  const updated = schoolWithGradeRows(["B+"]);
+  let mode: "original" | "updated" | "disconnect" | "http" = "original";
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      reads += 1;
+      if (mode === "disconnect") return void response.destroy();
+      if (mode === "http") return response.writeHead(503).end("Unavailable");
+    }
+    return (mode === "original" ? original : updated)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+    const cached = main.getByRole("cell", { name: "A+", exact: true });
+    const replacement = main.getByRole("cell", { name: "B+", exact: true });
+    await expect(cached).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    expect(reads).toBe(1);
+    const initialPosts = posts;
+    mode = "disconnect";
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(refresh).toHaveAttribute("aria-busy", "true");
+    await expect(cached).toBeVisible();
+    await expect(main.getByRole("alert")).toHaveCount(0);
+    mode = "updated";
+    await refresh.click();
+    await expect(replacement).toBeVisible();
+    expect(reads).toBe(3);
+
+    mode = "http";
+    await refresh.click();
+    await expect(main.getByRole("alert")).toBeVisible();
+    await expect(replacement).toBeVisible();
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(4);
+    expect(posts).toBe(initialPosts);
+
+    mode = "disconnect";
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(5 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(replacement).toBeVisible();
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+    await expect(replacement).toBeVisible();
+    expect(reads).toBe(8);
+    expect(posts).toBe(initialPosts);
+
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await signOutInSettings(desktop, page);
+    await expect(replacement).toHaveCount(0);
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(9);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
 test("shows saved scores after relaunch while the school sends updated scores", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -1119,7 +1191,7 @@ test("keeps saved scores and their update time when the school is offline or ret
     response.destroy();
   };
   await reopenScores(main);
-  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線", { timeout: 12_000 });
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
   const dot = page.getByRole("button", { name: "同步狀態", exact: true });

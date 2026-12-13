@@ -1,10 +1,38 @@
 import type { TLSSocket } from "node:tls";
 import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
+import { withDesktop } from "./fixtures/electron";
+import { mainClockWaits } from "./fixtures/main-clock";
 import { signInToSchool } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"], networkTls: true });
+
+test("a school read ends immediately when the refreshed certificate fails trust", async ({
+  desktopOptions, schoolHandler, backendHandler, testTls,
+}, testInfo) => {
+  const school = fakeTimetable("Software Engineering");
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  schoolHandler.respond = (request, response) => {
+    // The next fetch must negotiate a new connection rather than reuse a trusted socket.
+    response.setHeader("Connection", "close");
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
+    await expect(cached).toBeVisible();
+    const stranger = issueTestCertificate({ subject: "Stranger Root", authority: true });
+    testTls.serve("school", issueTestCertificate({ subject: "127.0.0.1", issuer: stranger, hosts: ["127.0.0.1"] }));
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Sync status", exact: true })).toHaveAccessibleDescription("Failed");
+    await expect(cached).toBeVisible();
+    expect(await mainClockWaits(desktop)).not.toContain(1000);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
 
 test("a test build signs in to the school over HTTPS", async ({ page, schoolHandler, backendHandler }) => {
   const encrypted: boolean[] = [];

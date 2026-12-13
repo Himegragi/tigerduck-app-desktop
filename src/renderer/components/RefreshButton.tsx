@@ -7,9 +7,10 @@ import "./refresh-button.css";
  * The toolbar's Refresh button, next to the status dot as on the Mac app. Like the Mac button's ⌘R,
  * Ctrl+R presses it while it is on screen and enabled.
  */
-export function RefreshButton({ disabled, refreshing, help, onRefresh }: {
+export function RefreshButton({ disabled, refreshing, canHurry, help, onRefresh }: {
   disabled?: boolean;
   refreshing?: boolean;
+  canHurry?: boolean;
   help?: string;
   onRefresh: () => void;
 }) {
@@ -39,7 +40,7 @@ export function RefreshButton({ disabled, refreshing, help, onRefresh }: {
       aria-label={messages.desktop_action_refresh}
       title={help ?? messages.desktop_action_refresh}
       aria-busy={refreshing || undefined}
-      disabled={disabled || refreshing}
+      disabled={disabled || (refreshing && !canHurry)}
       onClick={onRefresh}
     >
       {refreshing ? <LoaderCircle size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}

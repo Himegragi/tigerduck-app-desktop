@@ -3,9 +3,10 @@ import type { SchoolLoginResult } from "../../shared/desktop-api";
 import type { InformationSystemLanguage } from "../../shared/information-system";
 import { LocalCache } from "../local-cache";
 import { SecureStore } from "../secure-store";
+import type { TransientReads } from "../transient-reads";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, isSchoolAddress, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { type PasswordPosting, StoredPasswordPosts, typedPassword } from "./stored-password-posts";
 import { parseScoreHistory } from "./transcript";
 
@@ -232,13 +233,14 @@ export class SchoolLogin {
   private readonly rememberedAccount: LocalCache<string>;
   private readonly posts: StoredPasswordPosts;
   private session: SchoolSession | undefined;
+  private readLifetime = new AbortController();
   private portalSignIn?: { session: SchoolSession; page: URL };
   private pending = false;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
   private readonly signedInAgainListeners = new Set<() => void>();
 
-  constructor(profile: string, private readonly testOrigin?: string) {
+  constructor(profile: string, private readonly testOrigin: string | undefined, private readonly transientReads: TransientReads) {
     this.rememberedAccount = new LocalCache(join(profile, "school-account.json"),
       (value): value is string => typeof value === "string" && !!value.trim() && value.length <= 128);
     this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
@@ -264,6 +266,20 @@ export class SchoolLogin {
 
   storedPasswordPostSnapshot() {
     return this.posts.snapshot();
+  }
+
+  async readWithRetry<T>(session: SchoolSession, read: () => Promise<T>) {
+    if (session !== this.session) throw new SchoolSessionExpired();
+    return this.transientReads.run(read, {
+      signal: this.readLifetime.signal,
+      isTransient: isTransientSchoolRead,
+      passwordPosts: () => this.storedPasswordPostSnapshot(),
+    });
+  }
+
+  private endReads() {
+    this.readLifetime.abort(new SchoolSessionExpired());
+    this.readLifetime = new AbortController();
   }
 
   transcript(session: SchoolSession, { allowCookieSignIn = false, readAnyStatus = false } = {}) {
@@ -348,6 +364,7 @@ export class SchoolLogin {
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
+    this.endReads();
     this.portalSignIn = undefined;
     this.renewal = undefined;
     this.moodleRenewalFailure = undefined;
@@ -516,6 +533,7 @@ export class SchoolLogin {
       this.portalSignIn = undefined;
       this.moodleRenewalFailure = undefined;
       this.session = { studentId, connection };
+      this.endReads();
       return { ok: true, studentId, passwordSaved };
     } catch (error) {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };

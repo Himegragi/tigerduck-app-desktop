@@ -111,7 +111,7 @@ export class SchoolScoreHistory {
   private async fetchAndSave(session: SchoolSession): Promise<ScoreHistoryResult> {
     if (!net.isOnline()) return { error: "offline" };
     try {
-      const data = await this.school.getScoreHistory(session);
+      const data = await this.school.readWithRetry(session, () => this.school.getScoreHistory(session));
       if (!this.isCurrentSession(session)) return { error: "session-expired" };
       if (data === null) return { error: "parse-failed" };
       const lastUpdatedAt = new Date().toISOString();
@@ -123,7 +123,7 @@ export class SchoolScoreHistory {
           courses: semester.courses.map(course => ({ ...course, credits: course.credits === Infinity ? "Infinity" : course.credits })),
         })),
       };
-      await this.cache.update(() => this.isCurrentSession(session) ? saved : undefined, lastUpdatedAt).catch(() => {
+      await this.cache.update(() => saved, lastUpdatedAt, () => this.isCurrentSession(session)).catch(() => {
         // A failed disk write leaves the previous snapshot and the live scores usable.
       });
       if (!this.isCurrentSession(session)) return { error: "session-expired" };

@@ -9,6 +9,10 @@ import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./
 
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
+  private readonly pending = new WeakMap<LocalCache<InformationSystemGroup[]>, {
+    session: SchoolSession;
+    result: Promise<InformationSystemResult>;
+  }>();
 
   private readonly needsReload = new Set<LocalCache<InformationSystemGroup[]>>();
 
@@ -42,6 +46,19 @@ export class SchoolInformationSystem {
     this.checkSession(session);
     if (cached?.fresh && cached.snapshot) return cached.snapshot;
     if (cached?.error) return { error: cached.error };
+    const pending = this.pending.get(cache);
+    if (pending?.session === session) return pending.result;
+    const result = this.load(session, language, cache, cached);
+    this.pending.set(cache, { session, result });
+    try {
+      return await result;
+    } finally {
+      if (this.pending.get(cache)?.result === result) this.pending.delete(cache);
+    }
+  }
+
+  private async load(session: SchoolSession, language: InformationSystemLanguage,
+    cache: LocalCache<InformationSystemGroup[]>, cached: CachedInformationSystem | undefined): Promise<InformationSystemResult> {
     try {
       const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
       this.needsReload.delete(cache);
@@ -58,7 +75,7 @@ export class SchoolInformationSystem {
       if (!(error instanceof SchoolPasswordRequired)) throw error;
       // The next successful sign-in must reload even if a forced refresh found the session expired.
       this.needsReload.add(cache);
-      const fallback = cached ?? (forceRefresh ? await this.readCached(session, language) : undefined);
+      const fallback = cached ?? await this.readCached(session, language);
       this.checkSession(session);
       return { error: "sign-in-required", cachedGroups: fallback?.snapshot?.groups };
     }
@@ -80,10 +97,10 @@ export class SchoolInformationSystem {
   }
 
   private async fetchAndSave(session: SchoolSession, language: InformationSystemLanguage, cache: LocalCache<InformationSystemGroup[]>) {
-    const groups = await this.school.informationSystem(session, language);
+    const groups = await this.school.readWithRetry(session, () => this.school.informationSystem(session, language));
     this.checkSession(session);
     const lastUpdatedAt = new Date(Date.now()).toISOString();
-    await cache.update(() => session === this.school.getSession() ? groups : undefined, lastUpdatedAt).catch(() => {
+    await cache.update(() => groups, lastUpdatedAt, () => session === this.school.getSession()).catch(() => {
       // The live directory is still usable if the snapshot could not be saved.
     });
     this.checkSession(session);
