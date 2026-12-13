@@ -1,0 +1,17 @@
+{
+  "status": [
+    {
+      "accessibility": "- status \"Sync status\"",
+      "description": "Syncing…",
+      "animation": "sync-status-spin"
+    }
+  ],
+  "focus": null,
+  "refresh": {
+    "x": 988,
+    "y": 24.5,
+    "width": 34,
+    "height": 34
+  },
+  "controls": {}
+}

@@ -123,7 +123,8 @@ function syncStatus(page: Page) {
 /** Signs in with TigerSync on and waits until everything the sign-in started has settled. */
 async function signIn(page: Page, servers: Servers) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(syncStatus(page)).toHaveCount(0);
   await quiet(servers.settlingRequests);
 }
 
@@ -162,11 +163,12 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
       // Changes for the refreshed timetable, as the Mac app's refresh does.
       "/v4/calendar/course-changes",
     ]));
-    await expect(syncStatus(page)).toHaveAccessibleDescription("Syncing…");
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
   } finally {
     calendar.resolve();
   }
-  await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(syncStatus(page)).toHaveCount(0);
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
 });
 
@@ -203,10 +205,6 @@ test("Ctrl+R on Announcements refreshes only the announcements", async ({ deskto
 test("Ctrl+R without a network shows that there is no network", async ({ page, backendHandler, schoolHandler }) => {
   const servers = useFakeServers({ backendHandler, schoolHandler });
   await signIn(page, servers);
-  await syncStatus(page).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
   servers.offline = true;
   await page.keyboard.press("Control+R");
   await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");

@@ -26,10 +26,6 @@
   margin: 0;
 }
 
-.sync-status-details > p.sync-status-row {
-  margin-bottom: 8px;
-}
-
 .sync-status-row-mark {
   flex: none;
   width: 8px;

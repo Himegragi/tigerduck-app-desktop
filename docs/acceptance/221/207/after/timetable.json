@@ -1,0 +1,24 @@
+{
+  "status": [],
+  "focus": "- button \"Refresh\"",
+  "refresh": {
+    "x": 973,
+    "y": 24.5,
+    "width": 34,
+    "height": 34
+  },
+  "controls": {
+    "semester": {
+      "x": 244,
+      "y": 166,
+      "width": 105.421875,
+      "height": 21
+    },
+    "addTable": {
+      "x": 577.671875,
+      "y": 164,
+      "width": 125.359375,
+      "height": 25
+    }
+  }
+}

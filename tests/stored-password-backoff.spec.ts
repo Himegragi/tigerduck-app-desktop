@@ -572,7 +572,7 @@ test("while the app waits, each screen shows what Mac shows", async ({
     // Mac keeps its class table, calendar and home quiet: cached data, with no sign-in prompt.
     for (const feature of ["首頁", "課表", "行事曆"]) {
       const main = await visit(page, feature);
-      await expect(main.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeVisible();
       await delay(500);
       // The calendar page also reports the public school calendar, which this test does not serve.
       await expect(main.getByRole("alert").filter({ hasNotText: "伺服器回應無效" })).toHaveCount(0);

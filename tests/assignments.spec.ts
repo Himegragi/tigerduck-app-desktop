@@ -131,7 +131,6 @@ test("Home keeps the saved assignments while Moodle is offline and updates them 
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 
@@ -157,7 +156,8 @@ test("Home keeps the saved assignments while Moodle is offline and updates them 
   schoolHandler.respond = fakeAssignmentSchool({ reportTitle: "Revised network report" });
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(status).toHaveCount(0);
 });
 
 test("signing out clears the assignments Home saved, so the next student never sees them", async ({
@@ -168,7 +168,6 @@ test("signing out clears the assignments Home saved, so the next student never s
   schoolHandler.respond = live;
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 

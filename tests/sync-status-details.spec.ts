@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { assignmentRow } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
@@ -33,14 +34,8 @@ async function rows(page: Page) {
   return names.map((name, index) => `${name}: ${texts[index]}`);
 }
 
-test("Home lists Moodle and TigerSync, then when school data was last updated", async ({ page }) => {
-  await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
-  await openDetails(page);
-  await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: OK", "Last updated: Just now"]);
-});
-
-test("each page lists the servers it depends on, in the Mac app's order", async ({ page }) => {
+test("each page lists the servers it depends on, in the Mac app's order", async ({ page, backendHandler }) => {
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
   const navigation = page.getByRole("navigation");
   for (const [name, servers] of [
@@ -69,11 +64,8 @@ test("without a network the failed server reads Failed above one red line, keepi
   page, schoolHandler,
 }) => {
   await signIn(page);
-  // The dot reads OK once any server succeeds, so TigerSync alone can turn it OK before Moodle's first
-  // refresh. Wait for Moodle's own success: only then is there a last update to keep.
-  await openDetails(page);
-  await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: OK", "Last updated: Just now"]);
-  await page.keyboard.press("Escape");
+  await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
 
   schoolHandler.respond = (request) => request.socket.destroy();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -85,14 +77,21 @@ test("without a network the failed server reads Failed above one red line, keepi
 });
 
 test("with TigerSync off, a reachable TigerSync server reads Minimal until TigerSync is turned on", async ({
-  desktop, page,
+  desktop, page, schoolHandler,
 }) => {
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  const school = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/webservice/rest/server.php")) return request.socket.destroy();
+    return school(request, response);
+  };
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await openDetails(page);
-  await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: Minimal", "Last updated: Just now"]);
+  await expect.poll(() => rows(page)).toEqual(["Moodle: Failed", "TigerSync: Minimal", "Last updated: Just now"]);
   await page.keyboard.press("Escape");
 
   const settings = await openSettings(desktop, page, "tigersync");
@@ -100,31 +99,27 @@ test("with TigerSync off, a reachable TigerSync server reads Minimal until Tiger
   await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeChecked();
   await page.bringToFront();
   await openDetails(page);
-  await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: OK", "Last updated: Just now"]);
+  await expect.poll(() => rows(page)).toEqual(["Moodle: Failed", "TigerSync: OK", "Last updated: Just now"]);
 });
 
-test("with TigerSync off, Announcements' dot reads Minimal like its only row until TigerSync is turned on", async ({
+test("Announcements has no status control with a reachable TigerSync server in either sync mode", async ({
   desktop, page,
 }) => {
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);
   const status = page.getByRole("button", { name: "Sync status" });
-  // Home also lists Moodle, so its dot keeps the summary.
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
 
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Announcements");
-  await expect(status).toHaveAccessibleDescription("Minimal");
-  await openDetails(page);
-  await expect.poll(() => rows(page)).toEqual(["TigerSync: Minimal", "Last updated: Never updated"]);
-  await page.keyboard.press("Escape");
+  await expect(status).toHaveCount(0);
 
   const settings = await openSettings(desktop, page, "tigersync");
   await settings.getByRole("switch", { name: "Sync course information" }).click();
   await expect(settings.getByRole("switch", { name: "Sync course information" })).toBeChecked();
   await page.bringToFront();
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(status).toHaveCount(0);
 });
 
 test("with TigerSync off, an unreachable TigerSync server still reads Failed", async ({ page, backendHandler }) => {
@@ -137,10 +132,10 @@ test("with TigerSync off, an unreachable TigerSync server still reads Failed", a
   await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: Failed", "Last updated: Just now"]);
 });
 
-test("the last update ages while the details stay open", async ({ page }) => {
+test("the last update ages while the details stay open", async ({ page, backendHandler }) => {
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await page.clock.install();
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
   const details = await openDetails(page);
   await expect(details.getByRole("definition").last()).toHaveText("Just now");
   await page.clock.runFor(2 * 60_000);
