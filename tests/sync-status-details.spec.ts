@@ -59,7 +59,7 @@ test("each page lists the servers it depends on, in the Mac app's order", async 
 test("a failing TigerSync server reads Failed while Moodle stays OK", async ({ page, backendHandler }) => {
   backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed");
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
   const details = await openDetails(page);
   await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: Failed", "Last updated: Just now"]);
   await expect(details.getByText("Unable to connect. Please check your network connection.")).toHaveCount(0);

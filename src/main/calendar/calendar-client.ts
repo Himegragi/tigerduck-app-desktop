@@ -114,26 +114,29 @@ export class CalendarClient {
     private readonly testSchoolOrigin?: string,
   ) {}
 
-  async fetchEvents(lifetime: AbortSignal): Promise<
+  async fetchEvents(signal: AbortSignal): Promise<
     { ok: true; events: CalendarEvent[] } | { ok: false; error: CalendarRefreshError }
   > {
-    const sibling = new AbortController();
-    const signal = AbortSignal.any([lifetime, sibling.signal]);
     const backendRoot = this.backend.currentRoot();
     try {
       await this.reads.run(() => {
         if (!net.isOnline()) throw new CalendarOffline();
       }, { signal, isTransient: (error) => error instanceof CalendarOffline });
-      const [school, academic] = await Promise.all([
-        this.reads.run(() => this.schoolEvents(signal), { signal, isTransient }),
-        this.reads.run(() => this.academicEvents(backendRoot, signal), { signal, isTransient }),
-      ]);
-      return { ok: true, events: [...school, ...academic] };
-    } catch (error) {
-      return { ok: false, error: error instanceof CalendarOffline || isNetworkUnavailable(error) ? "offline" : "unavailable" };
-    } finally {
-      sibling.abort();
+    } catch {
+      return { ok: false, error: "offline" };
     }
+
+    // Each request can carry the backend's update-required response, even if the other one fails.
+    const [school, academic] = await Promise.allSettled([
+      this.reads.run(() => this.schoolEvents(signal), { signal, isTransient }),
+      this.reads.run(() => this.academicEvents(backendRoot, signal), { signal, isTransient }),
+    ]);
+    if (school.status === "fulfilled" && academic.status === "fulfilled") {
+      return { ok: true, events: [...school.value, ...academic.value] };
+    }
+    const offline = [school, academic].some((result) =>
+      result.status === "rejected" && isNetworkUnavailable(result.reason));
+    return { ok: false, error: offline ? "offline" : "unavailable" };
   }
 
   private async schoolEvents(lifetime: AbortSignal) {
