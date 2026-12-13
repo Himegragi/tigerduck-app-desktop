@@ -1208,7 +1208,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
     await expect(table.getByText("Software Eng").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
-    await expect(status).toHaveAccessibleDescription("Syncing…");
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
   } finally {
     failRosterRequest?.();
   }

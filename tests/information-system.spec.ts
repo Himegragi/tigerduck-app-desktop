@@ -165,7 +165,7 @@ portalTest("reopening the directory shows the saved read before any school refre
   const main = page.getByRole("main");
   const record = main.getByRole("button", { name: "學籍資料", exact: true });
   const dot = main.getByRole("button", { name: "同步狀態", exact: true });
-  const details = page.getByRole("group", { name: "同步狀態" });
+  const progress = main.getByRole("status", { name: "同步狀態", exact: true });
   const refresh = main.getByRole("button", { name: "重新整理", exact: true });
   await expect(record).toBeVisible();
   await expect(refresh).toBeEnabled();
@@ -175,7 +175,7 @@ portalTest("reopening the directory shows the saved read before any school refre
   await main.getByRole("button", { name: "返回", exact: true }).click();
   // Record even a brief syncing announcement before Playwright can query the reopened toolbar.
   const activity = await main.evaluateHandle((element) => {
-    const selector = 'button[aria-label="同步狀態"]';
+    const selector = '[role="status"][aria-label="同步狀態"]';
     const descriptions: string[] = [];
     const observer = new MutationObserver(mutations => {
       for (const mutation of mutations) {
@@ -196,12 +196,9 @@ portalTest("reopening the directory shows the saved read before any school refre
     observer.disconnect();
     return descriptions.slice();
   });
-  expect(descriptions).toContain("正常");
-  expect(descriptions.join("\n")).not.toContain("同步中");
+  expect(descriptions).toEqual([]);
   expect(reads).toBe(initialReads);
-  await dot.click();
-  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
 
   await advanceMainClock(desktop, 25);
   holdRefresh = true;
@@ -209,14 +206,13 @@ portalTest("reopening the directory shows the saved read before any school refre
     await reopenChineseDirectory(page);
     await expect.poll(() => reads).toBe(initialReads + 1);
     await expect(record).toBeVisible();
-    await expect(dot).toHaveAccessibleDescription(/同步中….*正常/);
-    await dot.click();
-    await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+    await expect(progress).toHaveAccessibleDescription(/同步中….*正常/);
+    await expect(dot).toHaveCount(0);
   } finally {
     release.resolve();
   }
   await expect(main.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
 });
 
 portalTest("Ctrl+R refreshes the school directory even with a fresh cached list", async ({ page, schoolHandler }) => {
@@ -307,18 +303,14 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   const refresh = page.getByRole("main").getByRole("button", { name: "重新整理", exact: true });
   await expect(refresh).toBeEnabled();
   const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
   holdRefresh = true;
   try {
     await refresh.click();
     await expect.poll(() => refreshRequests).toBe(1);
     await expect(refresh).toBeDisabled();
-    await expect(dot).toHaveAccessibleDescription(/同步中…/);
-    await dot.click();
-    const details = page.getByRole("group", { name: "同步狀態" });
-    await expect(details.getByText("同步中…", { exact: true })).toBeVisible();
-    await expect(details.getByText("校務系統", { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("status", { name: "同步狀態", exact: true })).toHaveAccessibleDescription(/同步中…/);
+    await expect(dot).toHaveCount(0);
     await expect(oldRecord).toBeVisible();
     await page.keyboard.press("Control+r");
   } finally {
@@ -326,7 +318,7 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   }
   await expect(page.getByRole("button", { name: "更新的學籍資料", exact: true })).toBeVisible();
   await expect(refresh).toBeEnabled();
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
   expect(refreshRequests).toBe(1);
 });
 
@@ -350,10 +342,7 @@ portalTest("the directory status keeps the last successful read time across a fa
 
   const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
   const details = page.getByRole("group", { name: "同步狀態" });
-  await dot.click();
-  await expect(details.getByText("上次更新", { exact: true })).toBeVisible();
-  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
 
   reachable = false;
   await page.getByRole("main").getByRole("button", { name: "重新整理", exact: true }).click();
@@ -1209,7 +1198,11 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await page.getByRole("button", { name: "重試", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
+
+  schoolHandler.respond = school;
+  await page.getByRole("button", { name: "重新整理", exact: true }).click();
+  await expect(dot).toHaveAccessibleDescription("失敗");
   await dot.click();
   await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });

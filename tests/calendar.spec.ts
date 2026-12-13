@@ -153,7 +153,7 @@ test("a Moodle deadline marks its Taipei date and opens its Moodle assignment pa
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(holiday)).toBeVisible();
   await expect(page.getByRole("button", { name: /Graph traversal/ })).toHaveCount(0);
@@ -185,7 +185,7 @@ test("a day with four kinds of events shows only the first three dots in the Mac
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   const busyDay = page.getByRole("button", { name: /February 5, 2027/ });
   await busyDay.click();
   const events = page.getByRole("region", { name: /February 5, 2027/ }).getByRole("listitem");
@@ -210,7 +210,7 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
   await openCalendar(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
 
   await page.getByRole("button", { name: "Announcements", exact: true }).click();
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
@@ -241,7 +241,7 @@ test("the calendar restores saved public events and keeps them offline", async (
     await page.getByRole("button", { name: "Next month" }).click();
     await page.getByRole("button", { name: /February 4, 2027/ }).click();
     await expect(page.getByText(schoolEvent)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   }, testInfo, options);
 
   const pending = new Set<ServerResponse>();
@@ -269,7 +269,7 @@ test("the calendar restores saved public events and keeps them offline", async (
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await expect(page.getByText(holiday)).toBeVisible();
       await expect(refresh).toBeDisabled();
-      await expect(status).toHaveAccessibleDescription("Syncing…");
+      await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
 
       offline = true;
       for (const response of pending) response.destroy();
@@ -286,8 +286,7 @@ test("the calendar restores saved public events and keeps them offline", async (
       await refresh.click();
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
       await expect(refresh).toBeEnabled();
-      await expect(status).toHaveAccessibleDescription("OK");
-      await status.click();
+      await expect(status).toHaveCount(0);
       await expect(notice).toHaveCount(0);
     }, testInfo, options);
   } finally {
@@ -301,8 +300,7 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await openCalendar(page);
-  const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toBeVisible();

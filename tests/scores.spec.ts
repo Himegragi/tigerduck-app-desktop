@@ -58,7 +58,7 @@ async function hoverGpaTerm(trend: Locator, term: string) {
   await trend.page().mouse.move(x, bounds.y + bounds.height / 2);
 }
 
-test("the score toolbar shows one status dot next to refresh with only the score system", async ({
+test("after a successful score read the score toolbar tabs from ranking scope to refresh", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -67,17 +67,12 @@ test("the score toolbar shows one status dot next to refresh with only the score
   const main = await openScores(page);
   await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
   const header = main.locator(":scope > header");
-  const dot = page.getByRole("button", { name: "同步狀態", exact: true });
-  await expect(dot).toHaveCount(1);
-  await expect(header.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
-  await dot.focus();
+  const refresh = header.getByRole("button", { name: "重新整理", exact: true });
+  await expect(refresh).toBeEnabled();
+  await expect(header.getByRole("button", { name: "同步狀態", exact: true })).toHaveCount(0);
+  await header.getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("Tab");
-  await expect(header.getByRole("button", { name: "重新整理", exact: true })).toBeFocused();
-  await expect(dot).toHaveAccessibleDescription("正常");
-  await dot.click();
-  const details = page.getByRole("group", { name: "同步狀態" });
-  await expect(details.getByRole("term")).toHaveText(["成績系統", "上次更新"]);
-  await expect(details.getByRole("definition")).toHaveText(["正常", "剛剛"]);
+  await expect(refresh).toBeFocused();
 });
 
 test("the global class table dot shows the latest score query result without a row timestamp", async ({
@@ -1051,6 +1046,35 @@ function schoolWithCourseRows(courses: { term: string; grade: string }[]) {
 function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogin> {
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
 }
+
+test("fresh saved scores after relaunch need no query or status control", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithGradeRows(["A+"]);
+  let queries = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") queries++;
+    return school(request, response);
+  };
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  }, testInfo, options);
+  expect(queries).toBe(1);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await visitScores(page);
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+    await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
+    await expect(main.getByRole("button", { name: "同步狀態", exact: true })).toHaveCount(0);
+    await expect(main.getByRole("status", { name: "同步狀態", exact: true })).toHaveCount(0);
+    expect(queries).toBe(1);
+  }, testInfo, options);
+});
 
 test("shows saved scores after relaunch while the school sends updated scores", async ({
   desktopOptions, backendHandler, schoolHandler,

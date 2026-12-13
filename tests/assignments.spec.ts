@@ -138,7 +138,6 @@ retryTest("Home keeps saved assignments through Moodle's 1, 3 and 5 second retry
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 
@@ -177,7 +176,8 @@ retryTest("Home keeps saved assignments through Moodle's 1, 3 and 5 second retry
   schoolHandler.respond = fakeAssignmentSchool({ reportTitle: "Revised network report" });
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(status).toHaveCount(0);
 });
 
 retryTest("Refresh ends a Moodle retry wait without restarting the assignment refresh", async ({
@@ -388,7 +388,6 @@ test("signing out clears the assignments Home saved, so the next student never s
   schoolHandler.respond = live;
   await signInToSchool(page);
   const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 

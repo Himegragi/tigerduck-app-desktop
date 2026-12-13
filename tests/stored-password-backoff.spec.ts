@@ -660,7 +660,7 @@ test("while the app waits, each screen shows what Mac shows", async ({
     // Mac keeps its class table, calendar and home quiet: cached data, with no sign-in prompt.
     for (const feature of ["首頁", "課表", "行事曆"]) {
       const main = await visit(page, feature);
-      await expect(main.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeVisible();
       await delay(500);
       // The calendar page also reports the public school calendar, which this test does not serve.
       await expect(main.getByRole("alert").filter({ hasNotText: "伺服器回應無效" })).toHaveCount(0);
@@ -870,9 +870,8 @@ test("the course panel, assignment list, announcement and member profile say not
     await expectNoSignInMessage(panel);
 
     // Refreshes the open page, and lets Moodle's answer reach it.
-    async function refresh() {
-      const calls = school.moodleCalls;
-      await page.keyboard.press("Control+r");
+    async function refresh(calls = school.moodleCalls) {
+      await panel.getByRole("button", { name: "返回", exact: true }).press("Control+r");
       await expect.poll(() => school.moodleCalls).toBeGreaterThan(calls);
       await delay(500);
     }
@@ -882,8 +881,11 @@ test("the course panel, assignment list, announcement and member profile say not
     await page.keyboard.press("Escape");
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
+    // Opening the article can refresh the announcement list before the shortcut runs.
+    const beforeArticle = school.moodleCalls;
     await panel.getByRole("button", { name: /Bulletin 1/ }).click();
-    await refresh();
+    await expect(panel).toContainText("Article 1");
+    await refresh(beforeArticle);
     await expect(panel).toContainText("Article 1");
     await expectNoSignInMessage(panel);
     await page.keyboard.press("Escape");
