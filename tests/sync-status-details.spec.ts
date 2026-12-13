@@ -77,7 +77,7 @@ test("without a network the failed server reads Failed above one red line, keepi
 
   schoolHandler.respond = (request) => request.socket.destroy();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed");
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
   const details = await openDetails(page);
   await expect.poll(() => rows(page)).toEqual(["Moodle: Failed", "TigerSync: OK", "Last updated: Just now"]);
   await expect(details.getByText("Unable to connect. Please check your network connection.", { exact: true }))

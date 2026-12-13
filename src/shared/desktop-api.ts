@@ -78,6 +78,7 @@ export const IPC_CHANNELS = {
   getAssignmentSemester: "assignments:get-semester",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
+  hurryTransientReads: "refresh:hurry-transient-reads",
   openAssignmentInMoodle: "assignments:open-in-moodle",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
@@ -224,6 +225,7 @@ export interface DesktopApi {
   getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
   refreshAssignments(): Promise<AssignmentRefresh>;
+  hurryTransientReads(): Promise<void>;
   openAssignmentInMoodle(id: number): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
