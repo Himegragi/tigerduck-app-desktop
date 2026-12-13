@@ -1126,6 +1126,72 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   }, testInfo, options);
 });
 
+for (const failure of ["invalid response", "disconnect", "timeout"] as const) {
+  test(`a startup sign-in ${failure} keeps the saved timetable and allows immediate recovery`, async ({
+    desktopOptions, schoolHandler,
+  }, testInfo) => {
+    if (failure === "timeout") test.setTimeout(60_000);
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    const table = (page: Page) => page.getByRole("table", { name: "Class table" });
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await signIn(page);
+      await expect(table(page).getByText("Software Eng").first()).toBeVisible();
+    }, testInfo, options);
+
+    const recovered = fakeTimetable("Distributed Systems");
+    let available = false;
+    let recoveredPosts = 0;
+    let failedPosts = 0;
+    const timeoutRequestClosed = Promise.withResolvers<void>();
+    schoolHandler.respond = (request, response) => {
+      if (request.method === "POST" && request.url === "/account/login?service=courses") {
+        if (!available) {
+          failedPosts += 1;
+          request.resume();
+          if (failure === "invalid response") return response.end("<h1>Unexpected school response</h1>");
+          if (failure === "timeout" && failedPosts === 1) {
+            // Hold the startup response until the app's actual request deadline aborts it.
+            response.once("close", timeoutRequestClosed.resolve);
+            return;
+          }
+          return response.destroy();
+        }
+        recoveredPosts += 1;
+      }
+      return recovered(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect.poll(() => failedPosts).toBeGreaterThan(0);
+      if (failure === "timeout") await timeoutRequestClosed.promise;
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await openClassTable(page);
+      await expect(table(page).getByText("Software Eng").first()).toBeVisible();
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      await expect(refresh).toBeEnabled();
+      if (failure !== "invalid response") await expectOffline(page);
+
+      // The clock has not advanced through the first refusal wait. A recovery post must get through.
+      available = true;
+      await refresh.click();
+      await expect(table(page).getByText("Distributed Systems").first()).toBeVisible();
+      expect(recoveredPosts).toBe(1);
+
+      await signOutInSettings(desktop, page);
+      await expect(await loginScreen(page)).toBeVisible();
+      await expect(table(page).getByText("Distributed Systems")).toHaveCount(0);
+    }, testInfo, { ...options, mainClockStartsAt: Date.parse("2027-03-01T09:00:00+08:00") });
+
+    await withDesktop(async (desktop) => {
+      await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+      expect(recoveredPosts).toBe(1);
+    }, testInfo, options);
+  });
+}
+
 test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
   const live = fakeTimetable("Software Engineering", { historical: true });
   schoolHandler.respond = live;
