@@ -866,9 +866,8 @@ test("the course panel, assignment list, announcement and member profile say not
     await expectNoSignInMessage(panel);
 
     // Refreshes the open page, and lets Moodle's answer reach it.
-    async function refresh() {
-      const calls = school.moodleCalls;
-      await page.keyboard.press("Control+r");
+    async function refresh(calls = school.moodleCalls) {
+      await panel.getByRole("button", { name: "返回", exact: true }).press("Control+r");
       await expect.poll(() => school.moodleCalls).toBeGreaterThan(calls);
       await delay(500);
     }
@@ -878,8 +877,11 @@ test("the course panel, assignment list, announcement and member profile say not
     await page.keyboard.press("Escape");
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
+    // Opening the article can refresh the announcement list before the shortcut runs.
+    const beforeArticle = school.moodleCalls;
     await panel.getByRole("button", { name: /Bulletin 1/ }).click();
-    await refresh();
+    await expect(panel).toContainText("Article 1");
+    await refresh(beforeArticle);
     await expect(panel).toContainText("Article 1");
     await expectNoSignInMessage(panel);
     await page.keyboard.press("Escape");
