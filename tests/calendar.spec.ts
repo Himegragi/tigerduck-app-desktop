@@ -107,7 +107,8 @@ const offlineMessage = "Unable to connect. Please check your network connection.
 /** Like the Mac app, "no network" shows in the status dot's details. */
 async function expectOffline(page: Page) {
   await page.getByRole("button", { name: "Sync status" }).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  // The Moodle refresh can still be working through its nine seconds of retry waits.
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("Escape");
 }
 
