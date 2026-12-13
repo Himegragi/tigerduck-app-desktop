@@ -1,13 +1,27 @@
+import { net } from "electron";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { taipeiDate, type CalendarEvent, type CalendarRefreshError } from "../../shared/calendar";
 import type { BackendHttp } from "../backend-http";
 import { isNetworkUnavailable } from "../network-unavailable";
 import { schoolFetch } from "../school/school-fetch";
+import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
 import { academicCalendarPath, isTeachingTerm } from "./teaching-terms";
 import { isCalendarDate, parseSchoolEvents } from "./school-events";
 
 const browserUserAgent = "Mozilla/5.0 AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 const redirects = new Set([301, 302, 303, 307, 308]);
+
+class CalendarHttpError extends Error {
+  constructor(readonly status: number) {
+    super("Calendar request failed");
+  }
+}
+
+class CalendarOffline extends Error {}
+
+function isTransient(error: unknown) {
+  return error instanceof CalendarHttpError ? isTransientHttpStatus(error.status) : isNetworkUnavailable(error);
+}
 
 async function responseText(response: Response, limit: number) {
   const reader = response.body?.getReader();
@@ -96,27 +110,40 @@ export class CalendarClient {
   constructor(
     private readonly backend: BackendHttp,
     private readonly linkRoot: () => string,
+    private readonly reads: TransientReads,
     private readonly testSchoolOrigin?: string,
   ) {}
 
-  async fetchEvents(): Promise<
+  async fetchEvents(lifetime: AbortSignal): Promise<
     { ok: true; events: CalendarEvent[] } | { ok: false; error: CalendarRefreshError }
   > {
+    const sibling = new AbortController();
+    const signal = AbortSignal.any([lifetime, sibling.signal]);
+    const backendRoot = this.backend.currentRoot();
     try {
-      const [school, academic] = await Promise.all([this.schoolEvents(), this.academicEvents()]);
+      await this.reads.run(() => {
+        if (!net.isOnline()) throw new CalendarOffline();
+      }, { signal, isTransient: (error) => error instanceof CalendarOffline });
+      const [school, academic] = await Promise.all([
+        this.reads.run(() => this.schoolEvents(signal), { signal, isTransient }),
+        this.reads.run(() => this.academicEvents(backendRoot, signal), { signal, isTransient }),
+      ]);
       return { ok: true, events: [...school, ...academic] };
     } catch (error) {
-      return { ok: false, error: isNetworkUnavailable(error) ? "offline" : "unavailable" };
+      return { ok: false, error: error instanceof CalendarOffline || isNetworkUnavailable(error) ? "offline" : "unavailable" };
+    } finally {
+      sibling.abort();
     }
   }
 
-  private async schoolEvents() {
-    const signal = AbortSignal.timeout(12_000);
+  private async schoolEvents(lifetime: AbortSignal) {
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(12_000)]);
     const linkPath = "/links/ntust-calendar";
     const linkRoot = this.linkRoot();
     const redirect = await this.backend.fetch(linkPath, this.requestInit(signal), linkRoot);
     const location = redirect.headers.get("location");
     await redirect.body?.cancel().catch(() => {});
+    if (isTransientHttpStatus(redirect.status)) throw new CalendarHttpError(redirect.status);
     if (!location || !redirects.has(redirect.status)) throw new Error("Missing calendar redirect");
 
     const [page, html] = await this.schoolDocument(new URL(location, this.backend.url(linkPath, linkRoot)), signal, 512 * 1024);
@@ -126,11 +153,12 @@ export class CalendarClient {
     return parseSchoolEvents(ics);
   }
 
-  private async academicEvents() {
-    const response = await this.backend.fetch(academicCalendarPath, this.requestInit(AbortSignal.timeout(12_000)));
+  private async academicEvents(root: string, lifetime: AbortSignal) {
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(12_000)]);
+    const response = await this.backend.fetch(academicCalendarPath, this.requestInit(signal), root);
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => {});
-      throw new Error("Academic calendar request failed");
+      throw new CalendarHttpError(response.status);
     }
     return parseAcademicCalendar(JSON.parse(await responseText(response, 512 * 1024)));
   }
@@ -142,6 +170,7 @@ export class CalendarClient {
       if (response.status === 200) return [url, await responseText(response, maxBytes)];
       const location = response.headers.get("location");
       await response.body?.cancel().catch(() => {});
+      if (isTransientHttpStatus(response.status)) throw new CalendarHttpError(response.status);
       if (!location || !redirects.has(response.status)) break;
       url = new URL(location, url);
     }

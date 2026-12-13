@@ -40,7 +40,7 @@ function syncTigerSync() {
   if (tigerSyncRunning) return;
   tigerSyncRunning = true;
   lastTigerSyncAt = Date.now();
-  void window.tigerDuck.requestTigerSync().catch(() => {}).finally(() => {
+  void window.tigerDuck.requestTigerSync(true).catch(() => {}).finally(() => {
     tigerSyncRunning = false;
   });
 }

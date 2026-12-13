@@ -7,6 +7,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { assignmentTitles } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { withSchoolCalendar } from "./fixtures/school-calendar";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
@@ -75,6 +76,39 @@ test("a rejected Moodle certificate ends the assignment read immediately", async
     expect(reads).toBe(1);
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.parse("2026-07-01T10:00:00Z") });
+});
+
+test("a rejected school calendar certificate ends the read immediately", async ({
+  desktopOptions, backendHandler, schoolHandler, testTls,
+}, testInfo) => {
+  backendHandler.respond = fakeEmptyTigerSync({}, (request, response) => {
+    if (request.url === "/links/ntust-calendar") {
+      return response.writeHead(307, { location: "https://www.academic.ntust.edu.tw/p/404-1048-78935.php" }).end();
+    }
+    return fakeTeachingTerm(request, response);
+  });
+  const school = withSchoolCalendar(fakeAssignmentSchool());
+  schoolHandler.respond = (request, response) => {
+    response.setHeader("connection", "close");
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(new Date("2026-02-16T03:00:00Z"));
+    await signInToSchool(page);
+    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const event = page.getByText("Registration", { exact: true });
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(event).toBeVisible();
+    await expect(refresh).toBeEnabled();
+
+    const other = issueTestCertificate({ subject: "Untrusted calendar root", authority: true });
+    const certificate = issueTestCertificate({ subject: "Calendar fixture", issuer: other, hosts: ["127.0.0.1"] });
+    testTls.serve("school", certificate, [other]);
+    await refresh.click();
+    await expect(page.getByRole("alert").filter({ hasText: /server response/i })).toBeVisible();
+    await expect(event).toBeVisible();
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 1, 16) });
 });
 
 test.describe("a school certificate the pins list", () => {

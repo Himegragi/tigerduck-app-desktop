@@ -167,6 +167,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
     calendar.resolve();
   }
   await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
+  expect(pathsSince(servers, start).filter((path) => path === "/v4/sync/assignments/11/override")).toHaveLength(1);
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
 });
 

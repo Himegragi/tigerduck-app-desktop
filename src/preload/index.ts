@@ -104,7 +104,7 @@ const api: DesktopApi = {
   getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
   resolveAssignmentMarkConflict: (keepLocal) =>
     ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
-  requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
+  requestTigerSync: (joinRunning = false) => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync, joinRunning),
   getSyncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getSyncStatus),
   onSyncStatusChanged: (listener) => {
     const notify = (_event: unknown, status: SyncStatus) => listener(status);
