@@ -30,6 +30,7 @@ function dueAt({ count, refusedAt }: Refusals) {
 
 /** What one sign-in tells `StoredPasswordPosts` about its posts of the password. */
 export interface PasswordPosting {
+  readonly interactive: boolean;
   /** Throws the refused sign-in while the app is waiting. */
   checkWait(): void;
   /** Call right before each post: checks the wait, and notes that the password is going out. */
@@ -39,7 +40,9 @@ export interface PasswordPosting {
 }
 
 /** For a password the student has just typed, which goes out whatever the saved one was refused for. */
-export const typedPassword: PasswordPosting = { checkWait() {}, beforePost() {}, async schoolAccepted() {} };
+export const typedPassword: PasswordPosting = {
+  interactive: true, checkWait() {}, beforePost() {}, async schoolAccepted() {},
+};
 
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
@@ -125,6 +128,7 @@ export class StoredPasswordPosts {
     };
     try {
       const result = await signIn({
+        interactive: false,
         checkWait,
         beforePost: () => {
           checkWait();
