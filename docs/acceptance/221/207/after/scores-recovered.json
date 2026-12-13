@@ -1,6 +1,6 @@
 {
   "status": [],
-  "focus": null,
+  "focus": "- button \"Refresh\"",
   "refresh": {
     "x": 816.140625,
     "y": 36,
