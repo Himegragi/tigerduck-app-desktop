@@ -24,9 +24,16 @@ export class SchoolRequestError extends Error {
   }
 }
 
+export class SchoolOfflineError extends SchoolRequestError {
+  constructor() {
+    super("unreachable");
+  }
+}
+
 /** School HTML reads retry connectivity errors. HTTP pages follow each service's read rules. */
 export function isTransientSchoolRead(error: unknown) {
-  return error instanceof SchoolRequestError && error.kind === "unreachable" && isNetworkUnavailable(error.cause);
+  return error instanceof SchoolOfflineError ||
+    (error instanceof SchoolRequestError && error.kind === "unreachable" && isNetworkUnavailable(error.cause));
 }
 
 /** A school page that answered with an HTTP status other than 200, with the body it sent. */

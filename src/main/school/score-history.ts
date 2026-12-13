@@ -5,7 +5,7 @@ import type { LocalCache } from "../local-cache";
 import type { SyncStatusSource } from "../sync-status";
 import { isRecord } from "../timetable/course-selection";
 import { schoolCacheFreshnessMs } from "./school-cache-freshness";
-import { schoolRequestFailure, SchoolResponseError } from "./school-http";
+import { SchoolOfflineError, schoolRequestFailure, SchoolResponseError } from "./school-http";
 import type { SchoolLogin, SchoolSession } from "./school-login";
 
 // Preserve the transcript parser's overflow credit value through JSON round trips.
@@ -38,6 +38,10 @@ function isSavedRanking(value: unknown): boolean {
 
 function isSavedSemester(value: unknown): value is SavedSemester {
   return isRecord(value) && isSavedRanking(value) && Array.isArray(value.courses) && value.courses.every(isSavedCourse);
+}
+
+function requireOnline() {
+  if (!net.isOnline()) throw new SchoolOfflineError();
 }
 
 export function isSavedScoreHistory(value: unknown): value is SavedScoreHistory {
@@ -79,39 +83,47 @@ export class SchoolScoreHistory {
   async read(): Promise<ScoreHistoryResult> {
     const session = this.school.getSession();
     if (!session) return { error: "session-expired" };
-    if (!net.isOnline()) return this.refresh();
-    const cached = await this.readCached();
-    if (!this.isCurrentSession(session)) return { error: "session-expired" };
-    if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < schoolCacheFreshnessMs) {
-      if (this.expiredSession === session) return { error: "session-expired" };
-      // A new sign-in after a score session expired must recover even with a fresh snapshot.
-      if (!this.expiredSession) return cached;
+    if (net.isOnline()) {
+      const cached = await this.readCached();
+      if (!this.isCurrentSession(session)) return { error: "session-expired" };
+      if (cached && Date.now() - Date.parse(cached.lastUpdatedAt) < schoolCacheFreshnessMs) {
+        if (this.expiredSession === session) return { error: "session-expired" };
+        // A new sign-in after a score session expired must recover even with a fresh snapshot.
+        if (!this.expiredSession) return cached;
+      }
     }
-    return this.refresh();
+    const outcome = await this.refresh();
+    return this.isCurrentSession(session) ? outcome : { error: "session-expired" };
   }
 
   async refresh(): Promise<ScoreHistoryResult> {
     const session = this.school.getSession();
     if (!session) return { error: "session-expired" };
-    if (this.pending?.session === session) return this.pending.result;
-    const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
-      if (!this.isCurrentSession(session)) return null;
-      return "error" in outcome
-        ? { error: outcome.error, detail: outcome.reason }
-        : { ok: true, lastSyncedAt: outcome.lastUpdatedAt };
-    });
-    this.pending = { session, result };
+    let pending = this.pending;
+    if (pending?.session !== session) {
+      const result = this.status.track("scoreSystem", () => this.fetchAndSave(session), (outcome) => {
+        if (!this.isCurrentSession(session)) return null;
+        return "error" in outcome
+          ? { error: outcome.error, detail: outcome.reason }
+          : { ok: true, lastSyncedAt: outcome.lastUpdatedAt };
+      });
+      this.pending = pending = { session, result };
+    }
     try {
-      return await result;
+      const outcome = await pending.result;
+      return this.isCurrentSession(session) ? outcome : { error: "session-expired" };
     } finally {
-      if (this.pending?.result === result) this.pending = undefined;
+      if (this.pending === pending) this.pending = undefined;
     }
   }
 
   private async fetchAndSave(session: SchoolSession): Promise<ScoreHistoryResult> {
-    if (!net.isOnline()) return { error: "offline" };
     try {
-      const data = await this.school.readWithRetry(session, () => this.school.getScoreHistory(session));
+      if (!net.isOnline()) await this.school.readWithRetry(session, async () => requireOnline());
+      const data = await this.school.readWithRetry(session, () => {
+        requireOnline();
+        return this.school.getScoreHistory(session);
+      });
       if (!this.isCurrentSession(session)) return { error: "session-expired" };
       if (data === null) return { error: "parse-failed" };
       const lastUpdatedAt = new Date().toISOString();

@@ -1255,28 +1255,83 @@ test("keeps saved scores and their update time when the school is offline or ret
   await expect(details.getByText("無法解析成績資料。", { exact: true })).toBeVisible();
 });
 
-test("shows an offline error with fresh saved scores without querying the school", async ({
-  page, desktop, backendHandler, schoolHandler,
-}) => {
+test("scores wait for network recovery with fresh saved scores and report offline after exhaustion", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const school = schoolWithGradeRows(["A+"]);
+  let school = schoolWithGradeRows(["A+"]);
   let scoreRequests = 0;
   schoolHandler.respond = (request, response) => {
     if (request.headers["x-tigerduck-test-school-origin"] === scoreOrigin) scoreRequests += 1;
     return school(request, response);
   };
 
-  const main = await openScores(page);
-  const grade = main.getByRole("cell", { name: "A+", exact: true });
-  await expect(grade).toBeVisible();
-  const initialRequests = scoreRequests;
-  expect(initialRequests).toBeGreaterThan(0);
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    const grade = (name: string) => main.getByRole("cell", { name, exact: true });
+    const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+    const progress = main.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = main.getByRole("button", { name: "同步狀態", exact: true });
+    const alert = main.getByRole("alert");
+    const setOnline = (online: boolean) => desktop.evaluate(({ net }, value) => {
+      net.isOnline = () => value;
+    }, online);
+    await expect(grade("A+")).toBeVisible();
+    expect(scoreRequests).toBe(1);
 
-  await desktop.evaluate(({ net }) => { net.isOnline = () => false; });
-  await reopenScores(main);
-  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
-  await expect(grade).toBeVisible();
-  expect(scoreRequests).toBe(initialRequests);
+    await setOnline(false);
+    await reopenScores(main);
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(grade("A+")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    expect(scoreRequests).toBe(1);
+
+    school = schoolWithGradeRows(["B+"]);
+    await setOnline(true);
+    await advanceMainClock(desktop, 1000);
+    await expect(grade("B+")).toBeVisible();
+    await expect(progress).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
+    expect(scoreRequests).toBe(2);
+
+    await setOnline(false);
+    await refresh.click();
+    for (const wait of [1000, 3000, 5000]) {
+      await expect.poll(() => mainClockWaits(desktop)).toContain(wait);
+      await expect(progress).toHaveAccessibleDescription("同步中…");
+      await expect(grade("B+")).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      await expect(failure).toHaveCount(0);
+      expect(scoreRequests).toBe(2);
+      await advanceMainClock(desktop, wait);
+    }
+    await expect(alert).toHaveText("無法連線，請檢查網路連線");
+    await expect(failure).toHaveAccessibleDescription("失敗");
+    await expect(grade("B+")).toBeVisible();
+    expect(scoreRequests).toBe(2);
+
+    await refresh.click();
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(refresh).toBeEnabled();
+    school = schoolWithGradeRows(["C+"]);
+    await setOnline(true);
+    await refresh.click();
+    await expect(grade("C+")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(scoreRequests).toBe(3);
+
+    await setOnline(false);
+    await refresh.click();
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(refresh).toBeEnabled();
+    await signOutInSettings(desktop, page);
+    await expect(grade("C+")).toHaveCount(0);
+    await setOnline(true);
+    await advanceMainClock(desktop, 9000);
+    expect(scoreRequests).toBe(3);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.now() });
 });
 
 
