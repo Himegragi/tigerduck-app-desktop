@@ -282,6 +282,46 @@ retryTest("Home waits for connectivity and reads Moodle once the network returns
   expect({ reads, posts }).toEqual({ reads: 1, posts: 0 });
 });
 
+for (const retryAfter of [false, true]) {
+  retryTest(`an invalid Moodle token in HTTP 503 renews and reloads assignments${retryAfter ? " with Retry-After" : ""}`, async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+    schoolHandler.respond = fakeAssignmentSchool();
+    await signInToSchool(page);
+    await assignmentFilter(page, "All").click();
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
+
+    const revised = fakeAssignmentSchool({
+      reportTitle: "Revised network report",
+      webserviceToken: "fixture-renewed-assignment-token",
+    });
+    const requests = { siteInfo: 0, school: 0, moodle: 0 };
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      if (request.method === "POST" && url.pathname === "/account/login") {
+        if (url.searchParams.get("service") === "moodle") requests.moodle++;
+        else requests.school++;
+      }
+      if (url.searchParams.get("wsfunction") === "core_webservice_get_site_info" && ++requests.siteInfo === 1) {
+        request.resume();
+        return response.writeHead(503, {
+          "content-type": "application/json",
+          ...(retryAfter && { "retry-after": "300" }),
+        }).end(JSON.stringify({ exception: "moodle_exception", errorcode: "invalidtoken" }));
+      }
+      return revised(request, response);
+    };
+
+    await refresh.click();
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
+    await expect(page.getByRole("button", { name: "Sync status" })).toHaveCount(0);
+    expect(requests).toEqual({ siteInfo: 2, school: 0, moodle: 1 });
+  });
+}
+
 for (const failure of ["maintenance", "login refusal"]) {
   retryTest(`Moodle ${failure} ends the assignment read immediately`, async ({
     page, backendHandler, schoolHandler,

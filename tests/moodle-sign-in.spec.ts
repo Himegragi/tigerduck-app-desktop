@@ -168,7 +168,7 @@ test("a malformed Moodle renewal pauses password posts for five minutes", async 
     await page.keyboard.press("Control+r");
     await expect(grades.getByRole("alert")).toHaveText("Invalid server response");
     await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
-    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+    expect(course.posts).toEqual({ school: 1, moodle: 2 });
 
     await advanceMainClock(desktop, 299_999);
     await page.keyboard.press("Escape");
@@ -179,14 +179,14 @@ test("a malformed Moodle renewal pauses password posts for five minutes", async 
     await page.keyboard.press("Control+r");
     await expect(members.getByRole("alert")).toHaveText("Invalid server response");
     await expect(firstStudent).toBeVisible();
-    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+    expect(course.posts).toEqual({ school: 1, moodle: 2 });
 
     malformed = false;
     await advanceMainClock(desktop, 1);
     await page.keyboard.press("Control+r");
     await expect(members.getByRole("button", { name: /^Student 2\b/ })).toBeVisible();
     await expect(members.getByRole("alert")).toHaveCount(0);
-    expect(course.posts).toEqual({ school: 3, moodle: 3 });
+    expect(course.posts).toEqual({ school: 1, moodle: 3 });
   }, testInfo, {
     ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.parse("2026-03-02T09:00:00+08:00"),
   });
@@ -218,13 +218,13 @@ test("a disconnected Moodle renewal can recover without waiting", async ({
     await page.keyboard.press("Control+r");
     await expect(grades.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
     await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
-    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+    expect(course.posts).toEqual({ school: 1, moodle: 2 });
 
     disconnected = false;
     await page.keyboard.press("Control+r");
     await expect(grades.getByText("Quiz 2", { exact: true })).toBeVisible();
     await expect(grades.getByRole("alert")).toHaveCount(0);
-    expect(course.posts).toEqual({ school: 3, moodle: 3 });
+    expect(course.posts).toEqual({ school: 1, moodle: 3 });
   }, testInfo, {
     ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.parse("2026-03-02T09:00:00+08:00"),
   });

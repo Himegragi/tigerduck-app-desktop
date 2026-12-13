@@ -798,7 +798,6 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
 
     school.refuses = undefined;
     await expectPostAfter(desktop, school, 10 * second);
-    await expect.poll(() => school.passwordPosts).toBe(3);
     let answerMoodle!: () => void;
     school.holdMoodle = new Promise((resolve) => { answerMoodle = resolve; });
     const retry = panel.getByRole("button", { name: "重試", exact: true });
@@ -811,6 +810,7 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
     answerMoodle();
     await expect(panel).toContainText("Bulletin 1");
     await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(school.passwordPosts).toBe(2);
     // The focus goes back to the panel, so that its shortcuts still reach it.
     await expect(panel.getByRole("button", { name: "返回", exact: true })).toBeFocused();
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
