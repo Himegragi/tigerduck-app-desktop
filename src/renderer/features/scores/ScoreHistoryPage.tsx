@@ -102,8 +102,13 @@ function ScoreHistory({ onLogin, toolbarHost, subtitleHost }: Omit<ScoreHistoryP
           <SyncStatusDot status={syncStatus} services={["scoreSystem"]} lastSyncedAt={snapshot?.lastUpdatedAt} scopeToServices />
           <RefreshButton
             refreshing={request !== null}
+            canHurry={syncStatus?.retryWaiting}
             help={desktopShortcut(messages.desktop_score_refresh_help)}
             onRefresh={() => {
+              if (request) {
+                void window.tigerDuck.hurryTransientReads().catch(() => {});
+                return;
+              }
               setError(undefined);
               setRequest("refresh");
             }}

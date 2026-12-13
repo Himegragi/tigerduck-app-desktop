@@ -47,6 +47,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const [current, setSnapshot] = useState<CachedTimetable>();
   const [picked, setPicked] = useState<string>();
   const [history, setHistory] = useState<TimetableRefresh>();
+  const [historyProblem, setHistoryProblem] = useState<TimetableRefresh["status"]>();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const [options, setOptions] = useState<string[]>([]);
   const isHistorical = !!picked && picked !== current?.data.semester;
@@ -132,11 +133,13 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     if (!picked || !isHistorical) return;
     let active = true;
     setHistoryLoading(true);
+    setHistoryProblem(undefined);
     void window.tigerDuck.historicalTimetable(picked).catch((): TimetableRefresh => ({ status: "unavailable" }))
       .then((result) => {
         if (active) {
-          setHistory(previous => result.status === "sign-in-failed" && previous?.status === "updated"
-            ? previous : result);
+          setHistory(previous => result.status !== "updated" && previous?.status === "updated" &&
+            previous.snapshot.data.semester === picked ? previous : result);
+          setHistoryProblem(result.status);
           setHistoryLoading(false);
         }
       });
@@ -144,7 +147,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   }, [picked, isHistorical, refresh, language]);
 
   const loading = !person && (isHistorical ? !history || historyLoading : currentLoading);
-  const problem = isHistorical ? history?.status : currentProblem;
+  const problem = isHistorical ? historyProblem : currentProblem;
   const showLoading = loading && !displayed?.courses.length;
   const showGrid = displayed && !showLoading &&
     (displayed.courses.length > 0 || person || !problem || problem === "updated");

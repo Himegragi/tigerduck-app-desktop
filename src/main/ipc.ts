@@ -103,7 +103,7 @@ export function registerDesktopIpc(
   const transientReads = new TransientReads((waiting) => syncStatus.setRetryWaiting(waiting));
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
-  const school = new SchoolLogin(userData, endpoints.school);
+  const school = new SchoolLogin(userData, endpoints.school, transientReads);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const scoreHistory = new SchoolScoreHistory(school,
     personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
@@ -795,9 +795,10 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
-    if (!school.getSession()) return refreshTimetable();
+    const session = school.getSession();
+    if (!session) return refreshTimetable();
     return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
-      if (result.status === "sign-in-failed") return null;
+      if (session !== school.getSession() || result.status === "sign-in-failed") return null;
       if (result.status === "updated") return { ok: true };
       return { error: result.status === "unavailable" ? "failed" : result.status };
     });

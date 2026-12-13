@@ -7,7 +7,7 @@ import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { advanceMainClock } from "./fixtures/main-clock";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -41,7 +41,7 @@ async function openClassTable(page: Page) {
 /** Like the Mac app, "no network" shows in the status dot's details. */
 async function expectOffline(page: Page) {
   await page.getByRole("button", { name: "Sync status" }).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible({ timeout: 12_000 });
   await page.keyboard.press("Escape");
 }
 
@@ -90,6 +90,163 @@ test("an empty timetable shows loading until the school answers each roster quer
   } finally {
     gate.resolve();
   }
+});
+
+test("current timetable retries a disconnected roster and can hurry another wait", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const original = fakeTimetable("Software Engineering");
+  const updated = fakeTimetable("Distributed Systems", { courseNo: "CS2345678" });
+  let disconnect = false;
+  let changed = false;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/ChooseList/D01/D01") {
+      reads += 1;
+      if (disconnect) return void response.destroy();
+    }
+    return (changed ? updated : original)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
+    await expect(cached).toBeVisible();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
+    const initial = reads;
+    const initialPosts = posts;
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(cached).toBeVisible();
+    await advanceMainClock(desktop, 999);
+    expect(reads).toBe(initial + 1);
+    disconnect = false;
+    changed = true;
+    await advanceMainClock(desktop, 1);
+    await expect(page.getByText("Distributed Systems").first()).toBeVisible();
+    expect(reads).toBe(initial + 2);
+
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    disconnect = false;
+    changed = false;
+    await refresh.click();
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(initial + 4);
+    expect(posts).toBe(initialPosts);
+
+    const status = page.getByRole("button", { name: "Sync status", exact: true })
+      .or(page.getByRole("status", { name: "Sync status", exact: true }));
+    disconnect = true;
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(initial + 5 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(cached).toBeVisible();
+      await expect(status).toHaveAccessibleDescription("Syncing…");
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(status).toHaveAccessibleDescription("Failed");
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(initial + 8);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
+test("a dropped roster after a saved-password renewal ends the refresh without replay", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const original = fakeTimetable("Software Engineering");
+  const renewed = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+  let expired = false;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/account/login?service=courses") posts += 1;
+    if (request.url === "/ChooseList/D01/D01") {
+      reads += 1;
+      if (expired && request.headers.cookie === "selection=renewed") return void response.destroy();
+    }
+    return (expired ? renewed : original)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
+    await expect(cached).toBeVisible();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
+    const initialReads = reads;
+    const initialPosts = posts;
+    expired = true;
+    await refresh.click();
+    await expect.poll(() => reads).toBe(initialReads + 2);
+    await expect.poll(() => posts).toBe(initialPosts + 1);
+    await expect(page.getByRole("button", { name: "Sync status", exact: true })).toHaveAccessibleDescription("Failed");
+    await expect(cached).toBeVisible();
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(initialReads + 2);
+    expect(posts).toBe(initialPosts + 1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
+test("historical timetable retries a disconnected transcript and keeps its roster through exhaustion", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const school = fakeTimetable("Current", { historical: true });
+  let disconnect = true;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      reads += 1;
+      if (disconnect) return void response.destroy();
+    }
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openHistoricalSemester(page);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn't refresh" });
+    const course = page.getByRole("table").getByRole("button", { name: /Algorithms/ }).first();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(page.getByRole("status").filter({ hasText: "Loading 122-2" })).toBeVisible();
+    await expect(alert).toBeHidden();
+    const initialPosts = posts;
+    disconnect = false;
+    await refresh.click();
+    await expect(course).toBeVisible();
+    expect(reads).toBe(2);
+
+    disconnect = true;
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(3 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(course).toBeVisible();
+      await expect(alert).toBeHidden();
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(alert).toBeVisible();
+    await expect(course).toBeVisible();
+    expect(reads).toBe(6);
+    expect(posts).toBe(initialPosts);
+
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await signOutInSettings(desktop, page);
+    await expect(course).toHaveCount(0);
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(7);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
 });
 
 test("a failed historical query replaces its loading state with the refresh error", async ({ page, schoolHandler }) => {
@@ -1197,6 +1354,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   const live = schoolHandler.respond;
   schoolHandler.respond = (request, response) => {
     if (request.url === "/ChooseList/D01/D01") {
+      if (failRosterRequest) return void request.destroy();
       failRosterRequest = () => request.destroy();
       return;
     }
@@ -1212,7 +1370,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   } finally {
     failRosterRequest?.();
   }
-  await expect(status).toHaveAccessibleDescription("Failed");
+  await expect(status).toHaveAccessibleDescription("Failed", { timeout: 12_000 });
   await status.click();
   await expect(offline).toBeVisible();
   await expect(table.getByText("Software Eng").first()).toBeVisible();
