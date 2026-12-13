@@ -516,7 +516,10 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
     ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
       <td>程式設計</td><td>3</td><td>A</td><td></td><td></td><td>否</td></tr></table>`)}`);
 
-  const main = await openScores(page);
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  // Enter from the sidebar so the pointer stays clear of the chart as it loads.
+  await page.getByRole("navigation").getByRole("button", { name: "歷年成績", exact: true }).click();
+  const main = page.getByRole("main");
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   await expect(trend.getByRole("img", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
   await main.getByRole("radio", { name: "累積", exact: true }).check();
