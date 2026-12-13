@@ -47,6 +47,8 @@ export interface TigerSyncDeviceStatus {
 export interface SyncStatus {
   /** Some refresh is running, including ones no server entry covers, such as the school calendar. */
   syncing: boolean;
+  /** A manual refresh can end a transient read wait. */
+  retryWaiting: boolean;
   /**
    * A server's last sync, or the last school calendar refresh, found no network: the Mac app's
    * network-unavailable loading error.

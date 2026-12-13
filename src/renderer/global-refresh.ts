@@ -27,6 +27,7 @@ let running: Promise<void> | undefined;
  * A refresh asked for while one runs joins it.
  */
 export function refreshEverything(signedIn: boolean) {
+  void window.tigerDuck.hurryTransientReads().catch(() => {});
   running ??= refresh(signedIn).finally(() => {
     running = undefined;
   });

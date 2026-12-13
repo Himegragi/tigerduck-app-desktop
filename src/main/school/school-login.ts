@@ -262,6 +262,10 @@ export class SchoolLogin {
     return this.session;
   }
 
+  storedPasswordPostSnapshot() {
+    return this.posts.snapshot();
+  }
+
   transcript(session: SchoolSession, { allowCookieSignIn = false, readAnyStatus = false } = {}) {
     return this.readServicePage(session, scoreRoot, scoreDisplay, ({ url, html }) => {
       if (url.href !== scoreDisplay.href) return;

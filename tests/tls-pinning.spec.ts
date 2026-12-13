@@ -4,11 +4,14 @@ import type { Page } from "@playwright/test";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { version } from "../package.json";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { assignmentTitles } from "./fixtures/home-assignments";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
 import { ntustPins, pinDocumentPath, signPinDocument, spkiPin } from "./fixtures/tls-pins";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 test.use({ systemLanguages: ["en-US"], networkTls: true });
 
@@ -41,6 +44,38 @@ async function saved(testInfo: Parameters<typeof desktopProfilePath>[0], ...segm
 const firstHost = "courseselection.ntust.edu.tw";
 
 const certificateChanged = (page: Page) => page.getByRole("alertdialog", { name: "Certificate changed" });
+
+test("a rejected Moodle certificate ends the assignment read immediately", async ({
+  desktopOptions, backendHandler, schoolHandler, testTls,
+}, testInfo) => {
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  const live = fakeAssignmentSchool();
+  let reads = 0;
+  schoolHandler.respond = (request, response) => {
+    // Every refresh gets a new connection and must check the certificate again.
+    response.setHeader("connection", "close");
+    if (request.url?.includes("wsfunction=core_webservice_get_site_info")) reads++;
+    return live(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const status = page.getByRole("button", { name: "Sync status" });
+    await expect(status).toHaveAccessibleDescription("OK");
+    await expect(refresh).toBeEnabled();
+    expect(reads).toBe(1);
+
+    const other = issueTestCertificate({ subject: "Other test root", authority: true });
+    const changed = issueTestCertificate({ subject: "127.0.0.1", issuer: other, hosts: ["127.0.0.1"] });
+    testTls.serve("school", changed, [other]);
+    await refresh.click();
+    await expect(status).toHaveAccessibleDescription("Failed");
+    expect(reads).toBe(1);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.parse("2026-07-01T10:00:00Z") });
+});
 
 test.describe("a school certificate the pins list", () => {
   test("connects normally", async ({ page, schoolHandler, backendHandler }) => {

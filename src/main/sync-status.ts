@@ -30,6 +30,7 @@ function initialServices() {
  */
 export class SyncStatusSource {
   private services = initialServices();
+  private retryWaiting = false;
   // Whether the last refresh no server entry covers (the school calendar) found no network.
   private uncoveredOffline = false;
   // Each running sync, by token; a reset forgets them so their late outcomes are ignored.
@@ -41,6 +42,7 @@ export class SyncStatusSource {
     const running = [...this.running.values()];
     return {
       syncing: this.running.size > 0,
+      retryWaiting: this.retryWaiting,
       offline: this.uncoveredOffline || syncServices.some((service) => this.services[service].error === "offline"),
       services: Object.fromEntries(syncServices.map((service) => [service, {
         ...this.services[service],
@@ -53,6 +55,11 @@ export class SyncStatusSource {
   onChange(listener: () => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  setRetryWaiting(waiting: boolean) {
+    this.retryWaiting = waiting;
+    this.notify();
   }
 
   /**

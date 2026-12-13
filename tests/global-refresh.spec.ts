@@ -209,7 +209,7 @@ test("Ctrl+R without a network shows that there is no network", async ({ page, b
 
   servers.offline = true;
   await page.keyboard.press("Control+R");
-  await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");
+  await expect(syncStatus(page)).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
   await syncStatus(page).click();
   await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
 });

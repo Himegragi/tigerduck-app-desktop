@@ -54,6 +54,7 @@ import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./scho
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
+import { TransientReads } from "./transient-reads";
 import { CourseChangesFeed, isSavedCourseChanges } from "./timetable/course-changes";
 import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
@@ -99,6 +100,7 @@ export function registerDesktopIpc(
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
   const personalCaches = new PersonalCaches(userData);
   const syncStatus = new SyncStatusSource();
+  const transientReads = new TransientReads((waiting) => syncStatus.setRetryWaiting(waiting));
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school);
@@ -155,7 +157,7 @@ export function registerDesktopIpc(
     const cache = assignmentCaches.get(key) ?? personalCaches.register(`assignments/${key}.json`, isSavedAssignments);
     assignmentCaches.set(key, cache);
     return cache;
-  }, school, endpoints.school, teachingTerms, timetable);
+  }, school, endpoints.school, teachingTerms, timetable, transientReads);
   const bulletinSources = new Map<number, string>();
   const bulletinStores = new Map<string, { cache: BulletinCache; history: BulletinReadState }>();
   const historyDirectory = personalCaches.registerDirectory("bulletin-history", async () => {
@@ -594,18 +596,24 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (clearingMoodle) return { error: "unavailable" };
     if (!session) return assignments.refresh();
+    const generation = moodleGeneration;
     return syncStatus.track("moodle", async (): Promise<AssignmentRefresh> => {
-      if (!net.isOnline()) return { error: "unreachable" };
       const result = await assignments.refresh();
       if (session !== school.getSession()) return { error: "session-expired" };
+      if (generation !== moodleGeneration) return { error: "unavailable" };
       void tigerSync.request();
       return result;
     }, (result): SyncOutcome => {
+      if (session !== school.getSession() || generation !== moodleGeneration) return null;
       // Like the Mac app's schoolDataSyncedAt: the time of the last complete Moodle assignment fetch.
       const lastSyncedAt = result.snapshot?.lastUpdatedAt;
       if (!("error" in result)) return { ok: true, lastSyncedAt };
       return { error: assignmentSyncErrors[result.error], lastSyncedAt };
     });
+  });
+  windows.handle(IPC_CHANNELS.hurryTransientReads, (args) => {
+    if (args.length !== 0) throw new Error("Invalid retry request");
+    transientReads.hurry();
   });
   windows.handle(IPC_CHANNELS.openAssignmentInMoodle, async (args) => {
     const session = school.getSession();

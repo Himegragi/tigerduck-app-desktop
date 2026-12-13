@@ -1,6 +1,7 @@
 import { powerMonitor } from "electron";
 import { accountCacheKey } from "../account-cache-key";
 import { LocalCache } from "../local-cache";
+import type { PasswordPostSnapshot } from "../transient-reads";
 import { SchoolRequestError, SchoolResponseError } from "./school-http";
 
 // Mac's StoredPasswordLockoutBackoff: the school locks an account after repeated wrong passwords, so
@@ -57,6 +58,8 @@ export class StoredPasswordPosts {
   private misses = 0;
   // A sign-out or a typed sign-in starts over: what posts already running report no longer counts.
   private generation = 0;
+  private sentCount = 0;
+  private postPending = false;
 
   constructor(path: string, private readonly retry: () => Promise<unknown>) {
     this.file = new LocalCache(path, isRefusals);
@@ -64,6 +67,11 @@ export class StoredPasswordPosts {
     powerMonitor.on("resume", () => {
       if (this.timer) this.startTimer(Math.max(0, this.timerDue - Date.now()));
     });
+  }
+
+  /** Includes posts that finished during a read and posts whose sign-in is still outstanding. */
+  snapshot(): PasswordPostSnapshot {
+    return { count: this.sentCount, pending: this.postPending };
   }
 
   /**
@@ -125,6 +133,8 @@ export class StoredPasswordPosts {
         beforePost: () => {
           checkWait();
           posted = true;
+          this.sentCount++;
+          this.postPending = true;
         },
         schoolAccepted: async () => {
           if (!isRetry) await startOver();
@@ -138,6 +148,8 @@ export class StoredPasswordPosts {
         await this.record({ owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() });
       }
       throw error;
+    } finally {
+      if (posted) this.postPending = false;
     }
   }
 
