@@ -191,3 +191,41 @@ test("a malformed Moodle renewal pauses password posts for five minutes", async 
     ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.parse("2026-03-02T09:00:00+08:00"),
   });
 });
+
+test("a disconnected Moodle renewal can recover without waiting", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = countedSchool();
+  let disconnected = false;
+  schoolHandler.respond = (request, response) => {
+    if (disconnected && request.url === "/mobile-result") return request.socket.destroy();
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openNetworks(page);
+    await panel.getByRole("button", { name: "Grades 1", exact: true }).click();
+    const grades = page.getByRole("dialog", { name: "Moodle Grades" });
+    await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
+    expect(course.posts).toEqual({ school: 1, moodle: 1 });
+
+    course.state.token = "fixture-replacement-token";
+    course.state.revision = 2;
+    disconnected = true;
+    await page.keyboard.press("Control+r");
+    await expect(grades.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+    await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
+    expect(course.posts).toEqual({ school: 2, moodle: 2 });
+
+    disconnected = false;
+    await page.keyboard.press("Control+r");
+    await expect(grades.getByText("Quiz 2", { exact: true })).toBeVisible();
+    await expect(grades.getByRole("alert")).toHaveCount(0);
+    expect(course.posts).toEqual({ school: 3, moodle: 3 });
+  }, testInfo, {
+    ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.parse("2026-03-02T09:00:00+08:00"),
+  });
+});
