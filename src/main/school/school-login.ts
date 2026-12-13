@@ -79,7 +79,7 @@ async function signInToService(
   let posted = false;
   for (let step = 0; step < 6; step += 1) {
     const { forms, hasLoginError } = readSchoolPage(page.html);
-    if (posted && page.url.origin === ssoOrigin && hasLoginError &&
+    if (posting.interactive && posted && page.url.origin === ssoOrigin && hasLoginError &&
         page.url.pathname.toLowerCase() === "/account/login") {
       throw new SchoolResponseError("sign-in-failed", loginErrorMessage(page.html));
     }
@@ -111,6 +111,11 @@ async function signInToService(
       if (!isSchoolAddress(action)) throw new SchoolResponseError("invalid-response");
       page = await visit(action, { fields: bridge.fields });
       continue;
+    }
+    // An error page without the sign-in form is an invalid answer to an automatic post,
+    // even if a previous SSO session still has valid cookies.
+    if (!posting.interactive && posted && page.url.origin === ssoOrigin && hasLoginError) {
+      throw new SchoolResponseError("invalid-response");
     }
     if (service && page.url.origin === service.origin && !login) {
       // Like Mac, a service page means signed in only while the SSO session lasts; the portal

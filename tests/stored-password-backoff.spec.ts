@@ -381,11 +381,95 @@ const portalPage = `<div id="service"><div id="service-1"><a href="https://stuin
 const ssoLogin = "https://ssoam2.ntust.edu.tw/account/login?service=courses";
 
 /** The sign-in page the school answers a wrong password with. */
-function refusalPage(response: ServerResponse, status = 200) {
+function refusalPage(response: ServerResponse, status = 200, withForm = true) {
   response.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(
     '<div class="validation-summary-errors">帳號或密碼錯誤</div>' +
-    '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>');
+    (withForm ? '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>' : ""));
 }
+
+test("an SSO error without a form leaves the next automatic sign-in free to post, including after restart", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = teachingTermsBackend;
+  const school = fakeSchool();
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  let expireScores = false;
+  let withForm = false;
+  let scorePosts = 0;
+  const scoreSignIn = `${ssoLogin}-scores`;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "https://school");
+    if (expireScores && request.headers["x-tigerduck-test-school-origin"] === "https://stuinfosys.ntust.edu.tw") {
+      return response.writeHead(302, { location: scoreSignIn }).end();
+    }
+    if (request.method === "POST" && url.searchParams.get("service") === "courses-scores") {
+      scorePosts += 1;
+      request.resume();
+      return refusalPage(response, 200, withForm);
+    }
+    return school.respond(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    expireScores = true;
+    const scores = await visit(page, "歷年成績");
+    const alert = scores.getByRole("alert");
+    await expect(alert).toHaveText("伺服器回應無效");
+    expect(scorePosts).toBe(1);
+
+    await advanceMainClock(desktop, second);
+    await scores.getByRole("button", { name: "重新整理", exact: true }).click();
+    await expect.poll(() => scorePosts).toBe(2);
+    await expect(alert).toHaveText("伺服器回應無效");
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+
+  expireScores = false;
+  school.passwordPosts = 0;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    expect(school.passwordPosts).toBe(2);
+
+    expireScores = true;
+    withForm = true;
+    const scores = await visit(page, "歷年成績");
+    await expect(scores.getByRole("alert")).toHaveText("登入失敗：帳號或密碼錯誤");
+    expect(scorePosts).toBe(3);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt + second });
+
+  expireScores = false;
+  school.passwordPosts = 0;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expectSignedIn(page);
+    const scores = await visit(page, "歷年成績");
+    await expect(scores.getByRole("alert")).toHaveText(refusedText);
+    expect(school.passwordPosts).toBe(0);
+    await expectPostAfter(desktop, school, 9 * second);
+    await expect.poll(() => school.passwordPosts).toBe(2);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt + 2 * second });
+});
+
+test("a typed password keeps the sign-in error for an SSO error page without a form", async ({
+  page, schoolHandler,
+}) => {
+  const accepting = fakeSchoolLogin();
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/account/login?service=courses") {
+      posts += 1;
+      request.resume();
+      return refusalPage(response, 200, false);
+    }
+    return accepting(request, response);
+  };
+
+  const login = await signInToSchool(page);
+  await expect(login.getByRole("alert")).toHaveText(refusedText);
+  expect(posts).toBe(1);
+});
 
 /**
  * A signed-in app's school after every session ran out: the class table, scores and Moodle all
