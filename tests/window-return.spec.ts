@@ -177,12 +177,12 @@ test("returning to the window refreshes Moodle assignments at most once a minute
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Revised network report"]);
   await quiet(moodleRequests);
 
-  // A failed attempt on return also waits a minute before the next one.
+  // A failed refresh on return also waits a minute before starting another round.
   moodle = (_request, response) => response.writeHead(503).end();
   await page.clock.fastForward(60_000);
   const beforeFailure = moodleRequests.length;
   await switchAwayAndBack(page);
-  await expect.poll(() => moodleRequests.length).toBeGreaterThan(beforeFailure);
+  await expect.poll(() => moodleRequests.length, { timeout: 15_000 }).toBe(beforeFailure + 4);
   await quiet(moodleRequests);
   const afterFailure = moodleRequests.length;
   moodle = fakeAssignmentSchool({ reportTitle: "Final network report" });
