@@ -54,7 +54,7 @@ test("each page lists the servers it depends on, in the Mac app's order", async 
 test("a failing TigerSync server reads Failed while Moodle stays OK", async ({ page, backendHandler }) => {
   backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed");
+  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
   const details = await openDetails(page);
   await expect.poll(() => rows(page)).toEqual(["Moodle: OK", "TigerSync: Failed", "Last updated: Just now"]);
   await expect(details.getByText("Unable to connect. Please check your network connection.")).toHaveCount(0);
@@ -123,7 +123,11 @@ test("Announcements has no status control with a reachable TigerSync server in e
 });
 
 test("with TigerSync off, an unreachable TigerSync server still reads Failed", async ({ page, backendHandler }) => {
-  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
+  const backend = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  backendHandler.respond = (request, response) => {
+    if (request.url?.endsWith("/preferences")) return response.writeHead(500).end();
+    return backend(request, response);
+  };
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);

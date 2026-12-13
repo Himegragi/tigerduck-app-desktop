@@ -1,7 +1,9 @@
 import { isUtf8 } from "node:buffer";
 import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
+import { isNetworkUnavailable } from "../network-unavailable";
 import { isRecord } from "../timetable/course-selection";
+import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
 
 export class TigerSyncError extends Error {
   constructor(readonly status: number, readonly code: unknown, readonly snippet = "") {
@@ -61,9 +63,13 @@ export function isRevision(value: unknown): value is number {
 }
 
 export class TigerSyncClient {
+  // Course data and assignment marks reconcile independently against the same full read for a pass.
+  private readonly fullReads = new WeakMap<SyncAccount, Promise<Record<string, unknown>>>();
+
   constructor(
     private readonly backend: BackendSession,
     private readonly http: BackendHttp,
+    private readonly reads: TransientReads,
   ) {}
 
   async request(
@@ -89,7 +95,11 @@ export class TigerSyncClient {
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
       if (response.ok) {
-        const value: unknown = response.status === 204 ? {} : await response.json().catch(() => undefined);
+        // A truncated response is a transport failure. A complete body that cannot be
+        // decoded is a bad answer. Keep that distinction when deciding whether to retry a read.
+        const value: unknown = response.status === 204 ? {} : await response.json().catch((error: unknown) => {
+          if (!(error instanceof SyntaxError)) throw error;
+        });
         checkSyncAccount(account);
         if (isRecord(value)) return value;
         throw new TigerSyncError(response.status, undefined);
@@ -123,10 +133,23 @@ export class TigerSyncClient {
         }
       }
     }
-    const snapshot = await this.request(account, "/sync/full");
+    const snapshot = await this.readFull(account);
     checkSyncAccount(account);
     if (!isRevision(snapshot.current_revision)) throw new Error("Invalid TigerSync snapshot");
     return { revision: snapshot.current_revision, snapshot };
+  }
+
+  private readFull(account: SyncAccount) {
+    let full = this.fullReads.get(account);
+    if (!full) {
+      full = this.reads.run(() => this.request(account, "/sync/full"), {
+        signal: account.signal,
+        isTransient: (error) => error instanceof TigerSyncError
+          ? isTransientHttpStatus(error.status) : isNetworkUnavailable(error),
+      });
+      this.fullReads.set(account, full);
+    }
+    return full;
   }
 
   async pullForConflict(

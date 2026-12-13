@@ -14,7 +14,7 @@ import type { TigerSyncSettings } from "./settings";
 import type { SyncPass } from "./sync-pass";
 
 export class TigerSyncCoordinator {
-  private pending?: AbortController;
+  private pending?: { controller: AbortController; result: Promise<void> };
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
   private stopped = false;
@@ -30,7 +30,7 @@ export class TigerSyncCoordinator {
     private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
   ) {
-    const timer = setInterval(() => void this.request(), 60_000);
+    const timer = setInterval(() => void this.request(false), 60_000);
     timer.unref();
     windows.onAllClosed(() => {
       this.stopped = true;
@@ -40,7 +40,7 @@ export class TigerSyncCoordinator {
   }
 
   cancel() {
-    this.pending?.abort();
+    this.pending?.controller.abort();
     this.requested = false;
   }
 
@@ -60,37 +60,39 @@ export class TigerSyncCoordinator {
     this.windows.broadcast(IPC_CHANNELS.assignmentMarksSynced);
   }
 
-  async request() {
+  async request(followUpIfBusy = true) {
     if (this.isPaused() || this.stopped) return;
     if (this.pending) {
-      this.requested = true;
-      return;
+      if (followUpIfBusy || this.pending.controller.signal.aborted) {
+        this.requested = true;
+        return;
+      }
+      return this.pending.result;
     }
     const session = this.school.getSession();
     if (!session || !net.isOnline()) return;
 
     const controller = new AbortController();
-    this.pending = controller;
     const account: SyncAccount = {
       studentId: session.studentId,
       signal: controller.signal,
       isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
     };
-    try {
-      // Like Mac's noteSyncResult, every pass reports whether all of it went through; a pass cut short
-      // by a sign-out, a sign-in or a settings change says nothing about the server.
-      await this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
-        if (!failures || !account.isCurrent()) return null;
-        if (!failures.length) return { ok: true };
-        return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
-      });
-    } finally {
+    // Like Mac's noteSyncResult, a pass cut short by sign-out, sign-in or a settings change
+    // says nothing about the server.
+    const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
+      if (!failures || !account.isCurrent()) return null;
+      if (!failures.length) return { ok: true };
+      return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
+    }).finally(() => {
       this.pending = undefined;
       if (this.requested) {
         this.requested = false;
         void this.request();
       }
-    }
+    }).then(() => {});
+    this.pending = { controller, result };
+    return result;
   }
 
   /** Runs one pass and returns what failed in it, or `undefined` when the pass did not reach TigerSync. */

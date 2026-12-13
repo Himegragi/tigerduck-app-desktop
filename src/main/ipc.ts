@@ -114,7 +114,7 @@ export function registerDesktopIpc(
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
     // Like the Mac app, the school calendar link always comes from TigerDuck's own server.
-    new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), endpoints.school),
+    new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), transientReads, endpoints.school),
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
@@ -128,7 +128,7 @@ export function registerDesktopIpc(
     teachingTerms, syncStatus);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
-  const syncClient = new TigerSyncClient(backend, backendHttp);
+  const syncClient = new TigerSyncClient(backend, backendHttp, transientReads);
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
@@ -194,6 +194,7 @@ export function registerDesktopIpc(
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
+    tigerSync.cancel();
     void Promise.all([teachingTerms.forget(), calendar.forget()]);
   });
 
@@ -203,6 +204,7 @@ export function registerDesktopIpc(
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
+    calendar.cancel();
     informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();
@@ -319,6 +321,7 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid backend endpoint confirmation");
     // No sign-in starts between the sign-out and the new endpoint being stored.
     changingEndpoint = true;
+    calendar.cancel();
     tigerSync.cancel();
     try {
       return await endpointChange.confirm();
@@ -503,6 +506,7 @@ export function registerDesktopIpc(
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     let signedIn = false;
+    calendar.cancel();
     tigerSync.cancel();
     const previous = school.getSession();
     // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
@@ -577,9 +581,10 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshCalendar, (args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
     return syncStatus.track(undefined, async (): Promise<CalendarRefreshResult> => {
-      if (!net.isOnline()) return { ok: false, error: "offline" };
+      if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "cancelled" };
       return calendar.refresh();
-    }, (result) => result.ok ? { ok: true } : { error: result.error === "offline" ? "offline" : "failed" });
+    }, (result) => result.ok ? { ok: true }
+      : result.error === "cancelled" ? null : { error: result.error === "offline" ? "offline" : "failed" });
   });
   windows.handle(IPC_CHANNELS.getCachedAssignments, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
@@ -601,7 +606,7 @@ export function registerDesktopIpc(
       const result = await assignments.refresh();
       if (session !== school.getSession()) return { error: "session-expired" };
       if (generation !== moodleGeneration) return { error: "unavailable" };
-      void tigerSync.request();
+      void tigerSync.request(false);
       return result;
     }, (result): SyncOutcome => {
       if (session !== school.getSession() || generation !== moodleGeneration) return null;
@@ -701,8 +706,10 @@ export function registerDesktopIpc(
     void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.requestTigerSync, (args) => {
-    if (args.length !== 0) throw new Error("Invalid TigerSync request");
-    return tigerSync.request();
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean")) {
+      throw new Error("Invalid TigerSync request");
+    }
+    return tigerSync.request(args[0] !== true);
   });
   // Mac's AuthService.asksToSignInAgain: TigerSync is on, the student is signed in to the school and
   // not signing in, yet the last registration found no TigerDuck session and there still is none.
@@ -803,7 +810,7 @@ export function registerDesktopIpc(
     if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
     const cached = session && result.status === "updated" ? await readOwnTimetable(session) : undefined;
     if (school.getSession() !== session) return { status: "unavailable" } as const;
-    void tigerSync.request();
+    void tigerSync.request(false);
     if (!session || result.status !== "updated") return result;
     const snapshot = await withCourseColors(session, cached ?? result.snapshot);
     return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };

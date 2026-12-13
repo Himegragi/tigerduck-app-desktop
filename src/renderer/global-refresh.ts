@@ -50,7 +50,7 @@ async function refresh(signedIn: boolean) {
   await Promise.allSettled([
     ...Object.values(parts),
     window.tigerDuck.refreshHomeGreeting(),
-    signedIn ? window.tigerDuck.requestTigerSync() : undefined,
+    signedIn ? window.tigerDuck.requestTigerSync(true) : undefined,
   ]);
 }
 

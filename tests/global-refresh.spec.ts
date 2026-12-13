@@ -169,6 +169,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
   }
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await expect(syncStatus(page)).toHaveCount(0);
+  expect(pathsSince(servers, start).filter((path) => path === "/v4/sync/assignments/11/override")).toHaveLength(1);
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
 });
 

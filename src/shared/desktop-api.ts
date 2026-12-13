@@ -160,7 +160,7 @@ export interface DesktopApi {
   /** Assignment marks another device changed over a different mark here (Home asks). */
   getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
   resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
-  requestTigerSync(): Promise<void>;
+  requestTigerSync(joinRunning?: boolean): Promise<void>;
   /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
   getSyncStatus(): Promise<SyncStatus>;
   onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void;
