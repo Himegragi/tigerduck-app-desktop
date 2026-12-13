@@ -30,7 +30,7 @@ test.describe("English school sign-in", () => {
     schoolHandler.respond = fakeSchoolLogin();
     await password.fill(fakePassword);
     await submit.click();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   });
 
   for (const stage of ["school", "school failure", "backend"] as const) {

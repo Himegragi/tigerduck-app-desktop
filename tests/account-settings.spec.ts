@@ -17,7 +17,7 @@ test("signing in on the settings window's Account tab updates the main window", 
   await expect(settings.getByRole("tab", { name: "Account", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(settings.getByText("Signed in to NTUST SSO", { exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
 });
 
 test("the sign-in screen opens in the settings window, and Back returns to the Account tab", async ({

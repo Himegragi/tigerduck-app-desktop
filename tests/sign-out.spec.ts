@@ -23,7 +23,7 @@ function replyWithSession(response: ServerResponse) {
 /** Signs in from the settings window and returns the main window's sign-in screen. */
 async function signInWithSettings(desktop: ElectronApplication, page: Page) {
   await signInFromSettings(desktop, page);
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   return loginScreen(page);
 }
 

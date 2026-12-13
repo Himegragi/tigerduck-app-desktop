@@ -16,7 +16,7 @@ test("a test build signs in to the school over HTTPS", async ({ page, schoolHand
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
   await signInToSchool(page);
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   expect(encrypted).not.toContain(false);
   expect(encrypted.length).toBeGreaterThan(0);
 });

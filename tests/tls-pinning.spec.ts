@@ -15,7 +15,7 @@ import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 test.use({ systemLanguages: ["en-US"], networkTls: true });
 
-const signedIn = "Signed in to NTUST SSO";
+const signedIn = /^Signed in to NTUST SSO$/;
 const unreachable = "Unable to connect. Please check your network connection.";
 
 /** Answers the school sign-in and records every request that reached the school server. */
@@ -83,7 +83,7 @@ test.describe("a school certificate the pins list", () => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     expect(requests.length).toBeGreaterThan(0);
     await expect(certificateChanged(page)).toHaveCount(0);
   });
@@ -97,7 +97,7 @@ test.describe("a school certificate the pins list", () => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
   });
 });
 
@@ -130,7 +130,7 @@ test.describe("without a pin document", () => {
     recordSchool(schoolHandler);
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
   });
 
   test("keeps the pin document it saved before", async ({ schoolHandler, backendHandler, testTls, desktopOptions }, testInfo) => {
@@ -143,7 +143,7 @@ test.describe("without a pin document", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     }, testInfo, desktopOptions);
   });
 
@@ -186,7 +186,7 @@ test.describe("without a pin document", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     }, testInfo, desktopOptions);
   });
 });
@@ -266,7 +266,7 @@ test.describe("a changed school certificate", () => {
     expect(requests).toEqual([]);
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     expect(requests.length).toBeGreaterThan(0);
   });
 
@@ -286,7 +286,7 @@ test.describe("a changed school certificate", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
       await expect(certificateChanged(page)).toHaveCount(0);
     }, testInfo, desktopOptions);
   });
