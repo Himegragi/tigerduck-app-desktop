@@ -1102,6 +1102,8 @@ test("score refresh retries connectivity, hurries, and classifies a 503 body wit
     const page = await desktop.firstWindow();
     const main = await openScores(page);
     const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+    const progress = main.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = main.getByRole("button", { name: "同步狀態", exact: true });
     const cached = main.getByRole("cell", { name: "A+", exact: true });
     const replacement = main.getByRole("cell", { name: "B+", exact: true });
     await expect(cached).toBeVisible();
@@ -1133,10 +1135,13 @@ test("score refresh retries connectivity, hurries, and classifies a 503 body wit
       await expect.poll(() => reads).toBe(5 + attempt);
       await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
       await expect(replacement).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription("同步中…");
+      await expect(failure).toHaveCount(0);
       await expect(main.getByRole("alert")).toHaveCount(0);
       await advanceMainClock(desktop, delay);
     }
     await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+    await expect(failure).toHaveAccessibleDescription("失敗");
     await expect(replacement).toBeVisible();
     expect(reads).toBe(8);
     expect(posts).toBe(initialPosts);

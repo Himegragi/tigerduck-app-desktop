@@ -119,7 +119,7 @@ test("signing out forgets the last update, so the next sign-in starts from never
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   // A backend failure makes the timestamp visible while Moodle still updates successfully.
-  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 403 }, fakeTeachingTerm);
   await signIn(page);
   const status = syncStatus(page);
   await expect(status).toHaveAccessibleDescription("Failed");

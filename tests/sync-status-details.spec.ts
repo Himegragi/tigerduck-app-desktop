@@ -137,7 +137,7 @@ test("with TigerSync off, an unreachable TigerSync server still reads Failed", a
 });
 
 test("the last update ages while the details stay open", async ({ page, backendHandler }) => {
-  backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 403 }, fakeTeachingTerm);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
   await signIn(page);

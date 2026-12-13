@@ -140,15 +140,16 @@ test("current timetable retries a disconnected roster and can hurry another wait
     expect(reads).toBe(initial + 4);
     expect(posts).toBe(initialPosts);
 
-    const status = page.getByRole("button", { name: "Sync status", exact: true })
-      .or(page.getByRole("status", { name: "Sync status", exact: true }));
+    const status = page.getByRole("button", { name: "Sync status", exact: true });
+    const progress = page.getByRole("status", { name: "Sync status", exact: true });
     disconnect = true;
     await refresh.click();
     for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
       await expect.poll(() => reads).toBe(initial + 5 + attempt);
       await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
       await expect(cached).toBeVisible();
-      await expect(status).toHaveAccessibleDescription("Syncing…");
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
+      await expect(status).toHaveCount(0);
       await advanceMainClock(desktop, delay);
     }
     await expect(status).toHaveAccessibleDescription("Failed");
@@ -216,7 +217,9 @@ test("historical timetable retries a disconnected transcript and keeps its roste
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const alert = page.getByRole("alert").filter({ hasText: "Couldn't refresh" });
     const course = page.getByRole("table").getByRole("button", { name: /Algorithms/ }).first();
+    const progress = page.getByRole("status", { name: "Sync status", exact: true });
     await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(progress).toHaveAccessibleDescription("Syncing…");
     await expect(page.getByRole("status").filter({ hasText: "Loading 122-2" })).toBeVisible();
     await expect(alert).toBeHidden();
     const initialPosts = posts;
@@ -231,6 +234,7 @@ test("historical timetable retries a disconnected transcript and keeps its roste
       await expect.poll(() => reads).toBe(3 + attempt);
       await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
       await expect(course).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
       await expect(alert).toBeHidden();
       await advanceMainClock(desktop, delay);
     }

@@ -1270,6 +1270,8 @@ portalTest("the directory keeps its links while a dropped connection waits, reco
     const page = await desktop.firstWindow();
     await openSchoolSystem(page);
     const refresh = page.getByRole("button", { name: "重新整理", exact: true });
+    const progress = page.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = page.getByRole("button", { name: "同步狀態", exact: true });
     const cached = page.getByRole("button", { name: "學籍資料", exact: true });
     const replacement = page.getByRole("button", { name: "學籍資料更新", exact: true });
     await expect(cached).toBeVisible();
@@ -1304,10 +1306,12 @@ portalTest("the directory keeps its links while a dropped connection waits, reco
       await expect.poll(() => reads).toBe(6 + attempt);
       await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
       await expect(cached).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription(/^同步中…/);
+      await expect(failure).toHaveCount(0);
       await expect(page.getByRole("alert")).toHaveCount(0);
       await advanceRetryClock(desktop, delay);
     }
-    await expect(page.getByRole("button", { name: "同步狀態", exact: true })).toHaveAccessibleDescription("失敗");
+    await expect(failure).toHaveAccessibleDescription("失敗");
     await expect(cached).toBeVisible();
     expect(reads).toBe(9);
 
