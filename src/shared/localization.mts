@@ -351,6 +351,7 @@ export const translationKeys = [
   "desktop_settings_tab_general",
   "desktop_settings_tab_sidebar",
   "desktop_sign_in_disclaimer",
+  "desktop_pen_pal_pair_on_phone",
   "desktop_sign_in_subtitle",
   "desktop_sign_out_failed",
   "desktop_widget_ends_in",

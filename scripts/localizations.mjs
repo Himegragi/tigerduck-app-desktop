@@ -8,6 +8,8 @@ const pendingDesktopKeys = new Set([
   // Mac's app-translation 97a46d12 already ships this key.
   "bulletin_sign_in_required_message",
   "desktop_show_in_folder", "desktop_forum_reply_hint", "desktop_school_password_not_saved", "desktop_sign_out_failed",
+  // The Mac prompt names the Mac app; on Windows and Linux the student must be sent to their phone instead.
+  "desktop_pen_pal_pair_on_phone",
   // SwiftUI supplies these strings to the Mac app through ContentUnavailableView.search.
   "information_system_no_results", "information_system_no_results_hint", "information_system_no_results_query",
 ]);
