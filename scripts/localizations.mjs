@@ -7,6 +7,8 @@ const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "
 const pendingDesktopKeys = new Set([
   // Mac's app-translation 97a46d12 already ships this key.
   "bulletin_sign_in_required_message",
+  // Mac's app-translation 97a46d12 already ships these keys (#218).
+  "action_turn_off", "sync_off_pen_pals_message", "sync_off_pen_pals_title",
   "desktop_show_in_folder", "desktop_forum_reply_hint", "desktop_school_password_not_saved", "desktop_sign_out_failed",
   // SwiftUI supplies these strings to the Mac app through ContentUnavailableView.search.
   "information_system_no_results", "information_system_no_results_hint", "information_system_no_results_query",
@@ -56,6 +58,10 @@ export async function generateLocalizations() {
         if (typeof value === "string") shippedKeysByValue.set(normalizeTranslation(value), key);
       }
       for (const [key, value] of Object.entries(pending[locale] ?? {})) {
+        // Keys the Mac app's newer catalog already ships under this name keep Mac's own wording,
+        // even when an older desktop pin carries the same words for another feature.
+        if (key === "action_turn_off" || key === "sync_off_pen_pals_message" ||
+            key === "sync_off_pen_pals_title" || key === "bulletin_sign_in_required_message") continue;
         const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
         if (shippedKey !== undefined) {
           const language = locale === "en" ? "English" : locale;

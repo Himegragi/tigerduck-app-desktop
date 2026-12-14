@@ -271,6 +271,22 @@ export class PenPalTimetables {
     this.query = new CourseQuery(schoolOrigin);
   }
 
+  /**
+   * Whether turning TigerSync or course sync off on this device pauses the student's pen pals
+   * (#218; Mac `PenPalChanges.isLastSharingDevice`): the `last_sharing_device` of a fresh list
+   * read, or `null` when the backend did not say or could not be read, in which case the
+   * student is asked first.
+   */
+  async isLastSharingDevice(account: SyncAccount): Promise<boolean | null> {
+    try {
+      const answer = await this.client.get(account, "/pen-pals");
+      const last = answer?.value.last_sharing_device;
+      return typeof last === "boolean" ? last : null;
+    } catch {
+      return null;
+    }
+  }
+
   async refresh(account: SyncAccount) {
     const session = this.school.getSession();
     if (!session || session.studentId !== account.studentId) return;

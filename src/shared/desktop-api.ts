@@ -22,7 +22,7 @@ import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { AssignmentMarkConflictItem, SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -85,6 +85,8 @@ export const IPC_CHANNELS = {
   deletesUnsyncedData: "account:deletes-unsynced-data",
   getTigerSyncPreferences: "tigersync:get-preferences",
   setTigerSyncPreferences: "tigersync:set-preferences",
+  penPalLastSharingDevice: "tigersync:pen-pal-last-sharing-device",
+  confirmTigerSyncOff: "tigersync:confirm-off",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
   getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
@@ -155,6 +157,16 @@ export type SchoolLoginResult =
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
   setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  /**
+   * Whether turning sync off on this device pauses the student's pen pals, from the backend's
+   * `last_sharing_device`; `null` when the backend did not say (#218). Asking is then required.
+   */
+  penPalLastSharingDevice(): Promise<boolean | null>;
+  /**
+   * Turns a pausing switch off only once the backend took the change (Mac `confirmOff`):
+   * rejects without touching the local setting when the backend did not take it.
+   */
+  confirmTigerSyncOff(which: SyncOffSwitch): Promise<TigerSyncPreferences>;
   /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
