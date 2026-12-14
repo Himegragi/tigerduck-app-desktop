@@ -188,7 +188,7 @@ function TigerSyncSwitches() {
       {asked && (
         <SyncOffAlert
           title={formatMessage(messages.sync_off_pen_pals_title, offName(asked))}
-          message={messages.sync_off_pen_pals_message}
+          message={messages.desktop_sync_off_pen_pals_message}
           onTurnOff={() => { const which = asked; setAsked(undefined); void confirmOff(which); }}
           onCancel={() => setAsked(undefined)} />
       )}

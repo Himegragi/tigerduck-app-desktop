@@ -563,7 +563,7 @@ export const translationKeys = [
   "sync_status_score_system",
   "sync_status_syncing",
   "sync_status_title",
-  "sync_off_pen_pals_message",
+  "desktop_sync_off_pen_pals_message",
   "sync_off_pen_pals_title",
   "tls_certificate_fingerprint",
   "tls_certificate_intermediate",

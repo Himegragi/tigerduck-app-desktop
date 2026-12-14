@@ -13,10 +13,13 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 const pennyId = "0b6f2b0e-52c7-4b0c-9e0f-6a1f4c1d2e3f";
 
+type PreferencesAnswer = "echo" | "empty" | "wrong-type" | "contradictory";
+
 interface BackendState {
   lastSharingDevice: boolean | undefined;
   withPenPal: boolean;
   failPreferences: boolean;
+  preferencesAnswer: PreferencesAnswer;
   holdNextList: boolean;
   releaseList: (() => void) | undefined;
   preferencesPatches: Record<string, unknown>[];
@@ -50,6 +53,15 @@ function backend(state: BackendState) {
       if (state.failPreferences) {
         return response.writeHead(500, { "content-type": "application/json" })
           .end(JSON.stringify({ error: "fixture_unavailable" }));
+      }
+      // Mac (PushAPIDTO DevicePreferencesResponse) requires explicit Booleans; a confirmed
+      // turn-off is taken only when the affected field comes back false.
+      if (state.preferencesAnswer === "empty") return json({});
+      if (state.preferencesAnswer === "wrong-type") {
+        return json({ cloud_sync_enabled: "false", sync_courses: "false" });
+      }
+      if (state.preferencesAnswer === "contradictory") {
+        return json({ cloud_sync_enabled: true, sync_courses: true });
       }
       return json(body);
     }
@@ -103,6 +115,7 @@ function newState(overrides: Partial<BackendState> = {}): BackendState {
     lastSharingDevice: true,
     withPenPal: true,
     failPreferences: false,
+    preferencesAnswer: "echo",
     holdNextList: false,
     releaseList: undefined,
     preferencesPatches: [],
@@ -166,7 +179,8 @@ test.describe("English", () => {
     const dialog = settings.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(text.sync_off_pen_pals_title.replace("%1$@", text.sync_courses_toggle));
-    await expect(dialog).toContainText(text.sync_off_pen_pals_message);
+    // Independent expectation: sharing pauses, pairing remains (owner wording for #218).
+    await expect(dialog).toContainText("Class table sharing with all pen pals will pause. You’ll stay paired.");
     await shot(settings, "en-confirmation.png");
 
     await dialog.getByRole("button", { name: text.action_cancel, exact: true }).click();
@@ -262,6 +276,96 @@ test.describe("English", () => {
     expect(await importedPenPals(page)).toHaveLength(1);
   });
 
+  test("an empty preferences answer keeps TigerSync on and shows failure", async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+    const state = newState({ preferencesAnswer: "empty" });
+    backendHandler.respond = backend(state);
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await signInWithPenPal(page);
+    await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const text = await messages(settings);
+    const tigerSync = settings.getByRole("switch", { name: text.sync_courses_toggle });
+    await expect(tigerSync).toBeChecked();
+    const patchesBefore = state.preferencesPatches.length;
+    await tigerSync.click();
+    const dialog = settings.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Class table sharing with all pen pals will pause. You’ll stay paired.");
+    await dialog.getByRole("button", { name: text.action_turn_off, exact: true }).click();
+    const failed = settings.getByRole("alertdialog", { name: text.error_network_unavailable });
+    await expect(failed).toBeVisible();
+    await failed.getByRole("button", { name: text.action_confirm, exact: true }).click();
+    await expect(tigerSync).toBeChecked();
+    expect((await preferences(page)).cloud_sync_enabled).toBe(true);
+    expect(await importedPenPals(page)).toHaveLength(1);
+    expect(state.preferencesPatches.slice(patchesBefore).filter((body) => body.cloud_sync_enabled === false))
+      .toHaveLength(1);
+  });
+
+  test("a wrong-type preferences answer keeps All courses on without asking on a non-last device", async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+    const state = newState({ lastSharingDevice: false, preferencesAnswer: "wrong-type" });
+    backendHandler.respond = backend(state);
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await signInWithPenPal(page);
+    await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const text = await messages(settings);
+    const allCourses = settings.getByRole("switch", { name: text.sync_content_class_table_all });
+    await expect(allCourses).toBeChecked();
+    await allCourses.click();
+    const failed = settings.getByRole("alertdialog", { name: text.error_network_unavailable });
+    await expect(failed).toBeVisible();
+    await failed.getByRole("button", { name: text.action_confirm, exact: true }).click();
+    await expect(allCourses).toBeChecked();
+    expect((await preferences(page)).sync_courses).toBe(true);
+    expect(state.preferencesPatches.filter((body) => body.sync_courses === false)).toHaveLength(1);
+  });
+
+  test("a contradictory preferences answer keeps Synced content on when the backend is silent", async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+    const state = newState({ lastSharingDevice: undefined, preferencesAnswer: "contradictory" });
+    backendHandler.respond = backend(state);
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await signInWithPenPal(page);
+    await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const text = await messages(settings);
+    const syncedContent = settings.getByRole("switch", { name: text.sync_content_nav_label });
+    await expect(syncedContent).toBeChecked();
+    await syncedContent.click();
+    const dialog = settings.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: text.action_turn_off, exact: true }).click();
+    const failed = settings.getByRole("alertdialog", { name: text.error_network_unavailable });
+    await expect(failed).toBeVisible();
+    await failed.getByRole("button", { name: text.action_confirm, exact: true }).click();
+    await expect(syncedContent).toBeChecked();
+    expect((await preferences(page)).sync_courses).toBe(true);
+    expect(await importedPenPals(page)).toHaveLength(1);
+  });
+
+  test("an empty preferences answer does not block an ordinary turn-off without pen pals", async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+    const state = newState({ withPenPal: false, preferencesAnswer: "empty" });
+    backendHandler.respond = backend(state);
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await signInWithPenPal(page);
+    await expect.poll(() => state.listReads).toBeGreaterThan(0);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const text = await messages(settings);
+    const tigerSync = settings.getByRole("switch", { name: text.sync_courses_toggle });
+    await tigerSync.click();
+    await expect(tigerSync).not.toBeChecked();
+    await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+    expect((await preferences(page)).cloud_sync_enabled).toBe(false);
+  });
+
   test("without a pen pal no question is asked", async ({ desktop, page, schoolHandler, backendHandler }) => {
     const state = newState({ withPenPal: false });
     backendHandler.respond = backend(state);
@@ -347,7 +451,8 @@ test.describe("Traditional Chinese captures", () => {
     await tigerSync.click();
     const dialog = settings.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(text.sync_off_pen_pals_message);
+    // Independent expectation: 將暫停與所有筆友分享課表，配對關係仍會保留。
+    await expect(dialog).toContainText("將暫停與所有筆友分享課表，配對關係仍會保留。");
     await shot(settings, "zh-confirmation.png");
 
     await dialog.getByRole("button", { name: text.action_cancel, exact: true }).click();

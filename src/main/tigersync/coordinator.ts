@@ -73,7 +73,9 @@ export class TigerSyncCoordinator {
    * `PushRegistrationService.confirmOff`): one preferences PATCH carrying the new values, and
    * the local setting follows in the same turn, before any queued write can send it as still
    * on. A refused or lost answer leaves the local switches untouched, so the student stays on
-   * the setting the backend still holds. The sent preferences are marked reported, as a pass
+   * the setting the backend still holds. Like Mac, the answer must carry the affected field
+   * explicitly false: an absent, wrongly typed, or still-on field is not a taken change. The
+   * sent preferences are marked reported, as a pass
    * that sent them would, so confirming never sends the same change twice.
    */
   async confirmOff(which: SyncOffSwitch): Promise<TigerSyncPreferences> {
@@ -102,7 +104,7 @@ export class TigerSyncCoordinator {
       method: "PATCH", body: () => merged,
     });
     checkSyncAccount(account);
-    if (typeof answer[field] === "boolean" && answer[field] !== false) {
+    if (answer[field] !== false) {
       throw new Error("TigerSync preferences not taken by the server");
     }
     await this.settings.change(session.studentId, patch, account.isCurrent);
