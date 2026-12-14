@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { text } from "node:stream/consumers";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -29,6 +31,12 @@ interface PenPalBackend {
   requests: { method?: string; url: string; ifNoneMatch?: string }[];
   gateClassTable?: Promise<void>;
   releaseGate?: () => void;
+  changeRequests: { term: string; courses: string[]; version?: string; kinds?: string[] }[];
+  changes: { id: number; course_no: string; kind: string; room?: string; periods?: string[] | null;
+    class_days?: string[] | null }[];
+  changeVersion: string;
+  gateChanges?: Promise<void>;
+  changeStarted?: () => void;
 }
 
 function listedPenPal(entry: ListedPenPal) {
@@ -99,6 +107,26 @@ function penPalBackend(state: PenPalBackend) {
       }
       return answer();
     }
+    if (url.pathname === "/v4/calendar/course-changes") {
+      void (async () => {
+        const body = JSON.parse(await text(request)) as { term: string; courses: string[]; version?: string;
+          kinds?: string[] };
+        state.changeRequests.push({ term: body.term, courses: body.courses, version: body.version, kinds: body.kinds });
+        state.changeStarted?.();
+        if (state.gateChanges) await state.gateChanges;
+        if (body.version === state.changeVersion) {
+          response.writeHead(200, { "content-type": "application/json" })
+            .end(JSON.stringify({ version: state.changeVersion, unchanged: true }));
+          return;
+        }
+        const wanted = new Set(body.courses);
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+          term: body.term, version: state.changeVersion, unchanged: false,
+          changes: state.changes.filter(change => wanted.has(change.course_no)),
+        }));
+      })().catch(() => response.destroy());
+      return;
+    }
     if (url.pathname.startsWith("/v4/pen-pals/")) {
       record();
       request.resume();
@@ -130,6 +158,9 @@ function twoPenPalBackend(): PenPalBackend {
       },
     },
     requests: [],
+    changeRequests: [],
+    changes: [],
+    changeVersion: "cc1",
   };
 }
 
@@ -137,7 +168,8 @@ function schoolWithPenPalCourses() {
   return fakeTimetable("Software Engineering", {
     importedCourse: (_semester, courseNo) => ({
       CourseName: courseNo === "CS1010001" ? "Penny Algorithms" : `${courseNo} Lecture`,
-      Node: "M1",
+      // Distinct slots, so a room change is not masked by the overlapping-block rule.
+      Node: courseNo === "MA1010001" ? "T2" : courseNo === "CS1020001" ? "W3" : "M1",
       ClassRoomNo: "IB-405",
       CreditPoint: 3,
     }),
@@ -354,4 +386,163 @@ test("no pen pal requests are made while course sync is off", async ({
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await page.waitForTimeout(1_000);
   expect(state.requests.filter(r => r.url === "/v4/pen-pals")).toHaveLength(0);
+});
+
+const roomChange = (id: number, courseNo: string, room: string) => ({
+  id, course_no: courseNo, kind: "room", room, periods: null, class_days: ["2026-07-20"],
+});
+
+test("live pen pal courses join the teaching-term query once and follow drops, pause, revoke and restoration", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  // Hana shares Penny's CS1010001: the query lists it once, and both tables show the same change.
+  state.tables[hanaId].courses.push({ course_no: "CS1010001", color: null });
+  state.changes = [roomChange(1, "CS1010001", "ZZ-999"),
+    { ...roomChange(2, "CS1020001", "ZZ-888"), class_days: ["2026-07-22"] }];
+  backendHandler.respond = withTeachingTerm("1151", penPalBackend(state));
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+
+  await expect.poll(() => state.changeRequests.some(request => request.term === "1151" &&
+    request.courses.includes("CS1010001") && request.courses.includes("MA1010001") &&
+    request.courses.includes("CS1020001"))).toBe(true);
+  const queried = state.changeRequests.find(request => request.courses.includes("CS1010001"))!;
+  expect(queried.courses.filter(course => course === "CS1010001")).toHaveLength(1);
+  expect(queried.kinds).toEqual(["assessment", "online"]);
+  // No pen pal identity travels with the course-change query.
+  const sent = JSON.stringify(state.changeRequests);
+  for (const identity of ["Penny", "Hana", "B20000001", "B20000002", pennyId, hanaId]) {
+    expect(sent).not.toContain(identity);
+  }
+
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getCachedCourseChanges()))
+    ?.changes.map(change => change.course_no)).toEqual(expect.arrayContaining(["CS1010001", "CS1020001"]));
+  const table = page.getByRole("table", { name: "Class table" });
+  await choosePerson(page, "Penny");
+  await expect(table).toContainText("ZZ-999");
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
+  await choosePerson(page, "Hana");
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
+  await expect(table.getByRole("button", { name: /CS1020001 Lecture.*ZZ-888/ }).first()).toBeVisible();
+
+  // Penny drops MA1010001: the next query no longer carries it.
+  state.tables[pennyId] = { version: "a2", courses: [
+    { course_no: "CS1010001", color: "#D35400" }] };
+  state.list = state.list.map(entry => entry.id === pennyId
+    ? { ...entry, class_table_version: "a2" } : entry);
+  state.etag = '"v2"';
+  state.changeRequests.length = 0;
+  await requestSync(page);
+  await expect.poll(() => state.changeRequests.some(request =>
+    request.courses.includes("CS1010001") && !request.courses.includes("MA1010001"))).toBe(true);
+
+  // Penny pauses: her table stays drawn but takes no changes, even for CS1010001, which Hana
+  // still queries live for her own table.
+  state.list = state.list.map(entry => entry.id === pennyId
+    ? { ...entry, paused: true, paused_by: "them", class_table_version: "0" } : entry);
+  state.etag = '"v3"';
+  await requestSync(page);
+  await expect.poll(() => state.requests.filter(r => r.url === "/v4/pen-pals" && r.ifNoneMatch === '"v2"').length)
+    .toBeGreaterThan(0);
+  await choosePerson(page, "Penny");
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*IB-405/ }).first()).toBeVisible();
+  await expect(table.getByRole("button", { name: /ZZ-999/ })).toHaveCount(0);
+
+  // Hana is revoked: her numbers leave the query as well, and Penny's paused table stays clean.
+  state.list = state.list.filter(entry => entry.id !== hanaId);
+  state.etag = '"v4"';
+  state.changeRequests.length = 0;
+  await requestSync(page);
+  await expect.poll(() => state.changeRequests.length).toBeGreaterThan(0);
+  await expect.poll(() => state.changeRequests.some(request =>
+    !request.courses.includes("CS1010001") && !request.courses.includes("CS1020001"))).toBe(true);
+  await expect(table.getByRole("button", { name: /ZZ-999/ })).toHaveCount(0);
+
+  // Penny shares again: her current courses rejoin the query and her table shows changes again.
+  state.tables[pennyId] = { version: "a3", courses: [
+    { course_no: "CS1010001", color: "#D35400" }] };
+  state.list = state.list.map(entry => entry.id === pennyId
+    ? { ...entry, paused: false, paused_by: null, class_table_version: "a3" } : entry);
+  state.etag = '"v5"';
+  state.changeRequests.length = 0;
+  await requestSync(page);
+  await expect.poll(() => state.changeRequests.some(request => request.courses.includes("CS1010001"))).toBe(true);
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
+});
+
+test("a delayed course-change answer cannot reappear after the pairing is revoked", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.changes = [roomChange(1, "CS1010001", "ZZ-111")];
+  let release!: () => void;
+  let startedResolve!: () => void;
+  const started = new Promise<void>(resolveStarted => { startedResolve = resolveStarted; });
+  backendHandler.respond = withTeachingTerm("1151", penPalBackend(state));
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await choosePerson(page, "Penny");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-111/ }).first()).toBeVisible();
+
+  state.gateChanges = new Promise<void>(resolveGate => { release = resolveGate; });
+  state.changeStarted = startedResolve;
+  try {
+    await page.evaluate(() => { void window.tigerDuck.refreshCourseChanges(); });
+    await started;
+    // Revoked while the answer is in flight: the stale reply must not land anywhere.
+    state.list = state.list.filter(entry => entry.id !== pennyId);
+    state.etag = '"v2"';
+    await requestSync(page);
+    await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("FIXTURE-STUDENT");
+  } finally {
+    state.gateChanges = undefined;
+    release();
+  }
+  await expect.poll(() => state.changeRequests.some(request => !request.courses.includes("CS1010001") &&
+    !request.courses.includes("MA1010001"))).toBe(true);
+  await expect(table.getByRole("button", { name: /ZZ-111/ })).toHaveCount(0);
+  const cached = await page.evaluate(() => window.tigerDuck.getCachedCourseChanges());
+  expect(cached?.changes.some(change => change.course_no === "CS1010001")).not.toBe(true);
+});
+
+test("course changes cached for one account do not leak to the next account", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.changes = [roomChange(1, "CS1010001", "ZZ-222")];
+  backendHandler.respond = withTeachingTerm("1151", penPalBackend(state));
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    studentIds: ["FIXTURE-STUDENT", "B00015991"],
+    importedCourse: (_semester, courseNo) => ({
+      CourseName: `${courseNo} Lecture`, Node: courseNo === "MA1010001" ? "T2" : "M1", ClassRoomNo: "IB-405",
+    }),
+  });
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await choosePerson(page, "Penny");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /CS1010001 Lecture.*ZZ-222/ }).first()).toBeVisible();
+
+  const button = await signOutButton(desktop, page);
+  await button.click();
+  await button.page().getByRole("alertdialog", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" }).click();
+  state.list = [];
+  state.etag = '"v2"';
+  state.changeRequests.length = 0;
+  await expect(await signInToSchool(page, { studentId: "B00015991" })).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect.poll(() => state.changeRequests.length).toBeGreaterThan(0);
+  expect(state.changeRequests.every(request => !request.courses.includes("CS1010001") &&
+    !request.courses.includes("MA1010001"))).toBe(true);
+  const cached = await page.evaluate(() => window.tigerDuck.getCachedCourseChanges());
+  expect(cached?.changes.some(change => change.course_no === "CS1010001")).not.toBe(true);
+  await expect(table.getByRole("button", { name: /ZZ-222/ })).toHaveCount(0);
 });
