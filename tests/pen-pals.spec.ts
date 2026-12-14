@@ -29,6 +29,7 @@ interface PenPalBackend {
   requests: { method?: string; url: string; ifNoneMatch?: string }[];
   gateClassTable?: Promise<void>;
   releaseGate?: () => void;
+  terms?: Record<string, { semester: string; courses: { course_no: string; color: string | null }[] }[]>;
 }
 
 function listedPenPal(entry: ListedPenPal) {
@@ -89,7 +90,7 @@ function penPalBackend(state: PenPalBackend) {
         return response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "pen_pal_not_found" }));
       }
       const answer = () => json({
-        terms: [{ semester: "1151", courses: held.courses }],
+        terms: state.terms?.[table[1]] ?? [{ semester: "1151", courses: held.courses }],
         version: held.version,
       });
       if (state.gateClassTable) {
@@ -354,4 +355,77 @@ test("no pen pal requests are made while course sync is off", async ({
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await page.waitForTimeout(1_000);
   expect(state.requests.filter(r => r.url === "/v4/pen-pals")).toHaveLength(0);
+});
+
+for (const paused of [false, true]) test(`never-shared pen pal (paused=${paused}) shows empty for Penny, not the own table`, async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list[0] = { ...state.list[0], allows_live: false, paused, paused_by: paused ? "them" : null, class_table_version: "0" };
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  const table = page.getByRole("table", { name: "Class table" });
+  const own = table.getByRole("button", { name: /Software Eng/ }).first();
+  await expect(own).toBeVisible();
+  await expect.poll(() => state.requests.filter(r => r.url === "/v4/pen-pals").length).toBeGreaterThan(0);
+
+  await choosePerson(page, "Penny");
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Software Eng/ })).toHaveCount(0);
+  await expect(page.locator(".course-detail-panel")).toHaveCount(0);
+  expect(state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`)).toHaveLength(0);
+});
+
+test("a pen pal term that exists but is empty shows the empty state, not the own table", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.tables[hanaId] = { version: "b1", courses: [] };
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${hanaId}/class-table`).length).toBeGreaterThan(0);
+  await choosePerson(page, "Hana");
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Hana");
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Software Eng/ })).toHaveCount(0);
+});
+
+test("removing the shown pen pal term shows empty for Penny and closes its details, not the own table", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.terms = {
+    [pennyId]: [
+      { semester: "1151", courses: [{ course_no: "CS1010001", color: "#D35400" }] },
+      { semester: "1152", courses: [{ course_no: "MA1010001", color: null }] },
+    ],
+  };
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length).toBeGreaterThan(0);
+  await choosePerson(page, "Penny");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+  await page.getByLabel("Semester").selectOption("1");
+  await expect(table.getByRole("button", { name: /MA1010001 Lecture/ }).first()).toBeVisible();
+  await table.getByRole("button", { name: /MA1010001 Lecture/ }).first().click();
+  await expect(page.locator(".course-detail-panel")).toContainText("MA1010001 Lecture");
+
+  state.terms[pennyId] = [{ semester: "1151", courses: [{ course_no: "CS1010001", color: "#D35400" }] }];
+  state.tables[pennyId] = { version: "a2", courses: [{ course_no: "CS1010001", color: "#D35400" }] };
+  state.list = state.list.map(entry => entry.id === pennyId ? { ...entry, class_table_version: "a2" } : entry);
+  state.etag = '"v2"';
+  await requestSync(page);
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length).toBeGreaterThanOrEqual(2);
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Software Eng/ })).toHaveCount(0);
+  await expect(page.locator(".course-detail-panel")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
 });
