@@ -810,7 +810,8 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
     answerMoodle();
     await expect(panel).toContainText("Bulletin 1");
     await expect(panel.getByRole("alert")).toHaveCount(0);
-    expect(school.passwordPosts).toBe(2);
+    // The refusal, then the deadline try: school first, then harvesting the rejected token.
+    expect(school.passwordPosts).toBe(3);
     // The focus goes back to the panel, so that its shortcuts still reach it.
     await expect(panel.getByRole("button", { name: "返回", exact: true })).toBeFocused();
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
@@ -1069,3 +1070,70 @@ test("a discussion list and a thread with nothing saved show the SSO message, as
     await expect(panel.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });
+
+// Mac's StoredPasswordRetry: when a refusal wait expires the app signs in to the school again
+// first, then checks Moodle (reusing a valid token, harvesting a rejected one), and only then
+// forgets the refusals — in-process and after a restart alike.
+for (const restart of [false, true]) {
+  test(`a Moodle-only refusal is retried school-first at the deadline, restart=${restart}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = fakeTeachingTerm;
+    const school = refusingCourse();
+    const posts: string[] = [];
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "https://school");
+      if (request.method === "POST" && url.pathname === "/account/login") {
+        posts.push(url.searchParams.get("service") === "moodle" ? "moodle" : "school");
+      }
+      return school.respond(request, response);
+    };
+    const options = { ...desktopOptions, testKeystore: "available" as const, mainClockStartsAt: inCourseTerm };
+
+    async function observeDeadline(desktop: ElectronApplication, panel: Locator) {
+      await expectSignedIn(await desktop.firstWindow());
+      await expectNextTryIn(desktop, 6 * second);
+      school.refuses = undefined;
+      await advanceMainClock(desktop, 6 * second - 1);
+      await delay(350);
+      expect(posts).toEqual(["moodle"]);
+      await advanceMainClock(desktop, 1);
+      await expect.poll(() => posts.length).toBe(3);
+      expect(posts).toEqual(["moodle", "school", "moodle"]);
+      await expectSignedIn(await desktop.firstWindow());
+      const retry = panel.getByRole("button", { name: "重試", exact: true });
+      if (await panel.getByText("Bulletin 1").first().isVisible().catch(() => false)) {
+        // The renewed sign-in already refreshed the open panel.
+      } else if (await retry.isVisible()) await retry.click();
+      else await panel.getByRole("button", { name: /公告 1/ }).click();
+      await expect(panel).toContainText("Bulletin 1");
+      expect(posts).toHaveLength(3);
+    }
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const panel = await openCourse(page);
+      school.expireToken();
+      school.refuses = "Moodle's sign-in";
+      posts.length = 0;
+      await panel.getByRole("button", { name: /公告 1/ }).click();
+      await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+      expect(posts).toEqual(["moodle"]);
+      await expectNextTryIn(desktop, 10 * second);
+      await advanceMainClock(desktop, 4 * second);
+      await delay(350);
+      expect(posts).toEqual(["moodle"]);
+      if (!restart) await observeDeadline(desktop, panel);
+    }, testInfo, options);
+
+    if (restart) {
+      await withDesktop(async (desktop) => {
+        const page = await desktop.firstWindow();
+        await expectSignedIn(page);
+        const panel = await openCourse(page);
+        await observeDeadline(desktop, panel);
+      }, testInfo, { ...options, mainClockStartsAt: inCourseTerm + 4 * second });
+    }
+  });
+}

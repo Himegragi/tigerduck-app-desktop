@@ -227,8 +227,9 @@ type SendPassword = (signIn: (posting: PasswordPosting) => Promise<SchoolConnect
 export class SchoolLogin {
   private readonly credentials: SecureStore<Credentials>;
   private readonly moodleTokens: SecureStore<SavedMoodleToken>;
-  // The same token object can be shared by successive school connections while SSO renews.
-  private readonly rejectedMoodleTokens = new WeakSet<MoodleToken>();
+  // Tokens Moodle has rejected. Keyed by webservice token, like Mac compares token strings, so a
+  // token re-read from disk is recognised too. A still-valid token is never in here.
+  private readonly rejectedMoodleTokens = new Set<string>();
   private moodleRenewalFailure?: { at: number; error: unknown };
   private readonly rememberedAccount: LocalCache<string>;
   private readonly posts: StoredPasswordPosts;
@@ -246,13 +247,14 @@ export class SchoolLogin {
       (value): value is string => typeof value === "string" && !!value.trim() && value.length <= 128);
     this.credentials = new SecureStore(join(profile, "school-credentials.json"), isCredentials);
     this.moodleTokens = new SecureStore(join(profile, "moodle-token.json"), isSavedMoodleToken);
-    this.posts = new StoredPasswordPosts(join(profile, "school-password-refusals.json"), async (service) => {
+    this.posts = new StoredPasswordPosts(join(profile, "school-password-refusals.json"), async () => {
       const session = this.session;
       if (!session) return;
-      const connection = session.connection;
-      const renewed = service === "moodle" && connection
-        ? await this.renewMoodle(session, connection, (signIn) => this.posts.sendRetry(session.studentId, signIn, "moodle"))
-        : await this.renew(session, connection, (signIn) => this.posts.sendRetry(session.studentId, signIn, "school"));
+      // Like Mac's StoredPasswordRetry: a refusal wait that expires always revalidates the school
+      // first, then checks Moodle (reusing a valid token, harvesting a rejected or missing one).
+      // Ordinary token expiry keeps its own Moodle-only renewal in `renewMoodleSession`.
+      const renewed = await this.renew(session, session.connection,
+        (signIn) => this.posts.sendRetry(session.studentId, signIn));
       if (renewed && this.session === session) {
         for (const listener of this.signedInAgainListeners) listener();
       }
@@ -373,6 +375,7 @@ export class SchoolLogin {
     this.renewal = undefined;
     this.moodleRenewal = undefined;
     this.moodleRenewalFailure = undefined;
+    this.rejectedMoodleTokens.clear();
     await Promise.all([
       this.credentials.clear(), this.moodleTokens.clear(), this.rememberedAccount.clear(), this.posts.forget(),
     ]);
@@ -406,7 +409,7 @@ export class SchoolLogin {
   }
 
   renewMoodleSession(session: SchoolSession, rejected: SchoolConnection): Promise<SchoolConnection | undefined> {
-    return this.renewMoodle(session, rejected, (signIn) => this.posts.send(session.studentId, signIn, "moodle"));
+    return this.renewMoodle(session, rejected, (signIn) => this.posts.send(session.studentId, signIn));
   }
 
   private renewMoodle(session: SchoolSession, rejected: SchoolConnection, send: SendPassword) {
@@ -415,8 +418,8 @@ export class SchoolLogin {
     const current = session.connection;
     const token = rejected.moodleToken;
     if (!current || current.moodleToken !== token) return Promise.resolve(current);
-    const firstRejection = !this.rejectedMoodleTokens.has(token);
-    this.rejectedMoodleTokens.add(token);
+    const firstRejection = !this.rejectedMoodleTokens.has(token.wstoken);
+    this.rejectedMoodleTokens.add(token.wstoken);
     const generation = this.sessionGeneration;
     // Use the same queue as SSO, and keep the school connection it leaves in place.
     const result = send(async (posting) => {
@@ -466,8 +469,13 @@ export class SchoolLogin {
       return await send(async (posting) => {
         const saved = await this.credentials.read();
         if (this.session !== session || saved?.studentId !== session.studentId) return undefined;
-        const cachedToken = session.connection?.moodleToken ?? await this.readMoodleToken(session.studentId);
+        // A token Moodle rejected is never reused, in the live connection or re-read from disk;
+        // a still-valid one is reused as it is.
+        const liveToken = session.connection?.moodleToken;
+        const loadedToken = liveToken ?? await this.readMoodleToken(session.studentId);
         if (this.session !== session) return undefined;
+        const cachedToken = loadedToken && !this.rejectedMoodleTokens.has(loadedToken.wstoken)
+          ? loadedToken : undefined;
         const generation = this.sessionGeneration;
         const connection = await this.authenticate(saved, posting, generation, cachedToken, session);
         if (this.session !== session) return undefined;
@@ -491,14 +499,15 @@ export class SchoolLogin {
     const checkSession = () => {
       if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
     };
-    if (renewing && !cachedToken) {
-      posting.checkWait();
-      this.checkMoodleRenewalPause();
-    }
+    if (renewing && !cachedToken) posting.checkWait();
     const courseSelection = new SchoolHttp(this.testOrigin);
     await signInToService(courseSelection, credentials, posting, undefined, checkSession);
     checkSession();
     await posting.schoolAccepted();
+    // Like Mac's refreshTokenIfNeeded, the harvest pause holds back only harvesting a token: the
+    // school sign-in above still runs (a refusal retry included), and a valid cached token is
+    // reused without harvesting at all.
+    if (renewing && !cachedToken) this.checkMoodleRenewalPause();
     const moodleToken = cachedToken ?? await this.harvestMoodleToken(credentials, posting, generation, renewing);
     return { courseSelection, moodleToken };
   }
