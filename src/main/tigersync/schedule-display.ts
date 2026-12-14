@@ -295,18 +295,13 @@ export class ScheduleDisplayStore {
 }
 
 /**
- * How a `schedule_display` sync ended, for whoever reports sync results next (the applied-status
- * work): `synced` — the server holds the merged document and nothing is unsent; `deferred` —
- * TigerSync is off, so the queued changes wait (re-enabling sync runs a pass that sends them);
- * `skipped-session` — the sign-in changed under the run; `failed` — reading or writing failed
- * and the outcome was thrown into the pass's failures, so the next pass retries.
+ * How a `schedule_display` sync ended, returned to the pass that ran it: `synced` — the
+ * server holds the merged document and nothing is unsent; `deferred` — TigerSync is off,
+ * so the queued changes wait (re-enabling sync runs a pass that sends them);
+ * `skipped-session` — the sign-in changed under the run; `failed` — reading or writing
+ * failed and the error was thrown into that pass's failures, so the next pass retries.
  */
 export type ScheduleDisplaySyncOutcome = "synced" | "deferred" | "skipped-session" | "failed";
-
-export interface ScheduleDisplaySyncResult {
-  outcome: ScheduleDisplaySyncOutcome;
-  at: number;
-}
 
 class ConflictNotResolved extends Error {
   constructor() {
@@ -327,29 +322,20 @@ interface ServerDocument {
  * (the coordinator's), as on the Mac.
  */
 export class ScheduleDisplaySync {
-  /** The last run's outcome; `undefined` until the first run finishes. Read by the status work. */
-  lastOutcome?: ScheduleDisplaySyncResult;
-
   constructor(
     private readonly client: TigerSyncClient,
     private readonly store: ScheduleDisplayStore,
   ) {}
 
-  private record(outcome: ScheduleDisplaySyncOutcome): ScheduleDisplaySyncOutcome {
-    this.lastOutcome = { outcome, at: Date.now() };
-    return outcome;
-  }
-
   async sync(session: SchoolSession, account: SyncAccount, cloudEnabled: boolean): Promise<ScheduleDisplaySyncOutcome> {
     try {
       await this.store.adoptOwner(session.studentId, account.isCurrent);
       checkSyncAccount(account);
-      if (!cloudEnabled) return this.record("deferred");
+      if (!cloudEnabled) return "deferred";
       await this.run(accountCacheKey(session.studentId), account);
-      return this.record("synced");
+      return "synced";
     } catch (error) {
-      if (!account.isCurrent()) return this.record("skipped-session");
-      this.record("failed");
+      if (!account.isCurrent()) return "skipped-session";
       throw error;
     }
   }

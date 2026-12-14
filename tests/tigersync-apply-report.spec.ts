@@ -5,7 +5,7 @@ import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signOutInSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -24,14 +24,20 @@ interface FakeSyncState {
   fullMode: "ok" | "malformed" | "invalid-course" | "http500";
   preferencesFailure?: number;
   appliedFailure?: number;
+  /** The schedule_display settings document (#206): ok (never written), an unreadable
+   * answer, or a lost/backend-down response. */
+  scheduleMode: "ok" | "invalid" | "http500";
   reports: AppliedReport[];
   order: string[];
   fullRequests: number;
+  scheduleRequests: number;
+  penPalRequests: number;
 }
 
 function fakeSyncState(): FakeSyncState {
   return {
-    revision: 1, changes: [], fullMode: "ok", reports: [], order: [], fullRequests: 0,
+    revision: 1, changes: [], fullMode: "ok", scheduleMode: "ok", reports: [], order: [], fullRequests: 0,
+    scheduleRequests: 0, penPalRequests: 0,
   };
 }
 
@@ -52,6 +58,22 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
       state.order.push("applied");
       if (state.appliedFailure) return reply(state.appliedFailure, { error: "fixture_unavailable" });
       return response.writeHead(204).end();
+    }
+    if (path === "/v4/settings/schedule_display") {
+      state.scheduleRequests++;
+      state.order.push("schedule");
+      request.resume();
+      if (state.scheduleMode === "http500") return reply(500, { error: "backend_down" });
+      if (request.method === "GET") {
+        if (state.scheduleMode === "invalid") return reply(200, { document: "not-a-document", revision: 1 });
+        return reply(404, { error: "settings_document_not_found" });
+      }
+      return reply(200, { revision: 1 });
+    }
+    if (path === "/v4/pen-pals") {
+      state.penPalRequests++;
+      request.resume();
+      return reply(200, { pen_pals: [], last_sharing_device: true, version: "v1" });
     }
     if (path.endsWith("/preferences")) {
       request.resume();
@@ -250,6 +272,15 @@ test("sync apply report: a conflict deferred for the student is reported only af
       reports.push({ body: await readJson(request) });
       return response.writeHead(204).end();
     }
+    if (path === "/v4/settings/schedule_display") {
+      request.resume();
+      return request.method === "GET"
+        ? reply(404, { error: "settings_document_not_found" }) : reply(200, { revision: 1 });
+    }
+    if (path === "/v4/pen-pals") {
+      request.resume();
+      return reply(200, { pen_pals: [], last_sharing_device: true, version: "v1" });
+    }
     if (path.endsWith("/preferences")) return reply(200, {});
     if (path === "/v4/sync/revision") return reply(200, { revision });
     if (path === "/v4/sync") return reply(409, { error: "sync_revision_expired" });
@@ -341,4 +372,89 @@ test("sync apply report: a new sign-in reports again under its own account", asy
   ]);
   expect(state.reports.map((report) => report.body))
     .toEqual([{ result: "applied" }, { result: "applied" }, { result: "applied" }]);
+});
+
+test("sync apply report: a completed schedule display failure is reported as settings, not apply", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.scheduleMode = "invalid";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // The full answer applied, but this pass's settings step (the schedule_display
+  // document, #206) completed and failed: that is "settings", never "apply", and
+  // the pen pal read (#216) in the same pass is not held back by it.
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "failed", code: "settings" }]);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+
+  state.scheduleMode = "ok";
+  await expect.poll(async () => {
+    if (state.reports.some((report) => report.body.result === "applied")) return true;
+    state.revision++;
+    state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
+    await requestTigerSync(page);
+    await page.waitForTimeout(700);
+    return false;
+  }, { timeout: 15_000 }).toBe(true);
+  expect(state.reports.map((report) => report.body))
+    .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
+});
+
+test("sync apply report: a lost schedule display response is not reported until it recovers", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.scheduleMode = "http500";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // The settings endpoint is unreachable: no applied report may claim the pass
+  // finished, and no settings failure may claim it refused. Pen pal reads still run.
+  await expect.poll(() => state.scheduleRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  state.scheduleMode = "ok";
+  await expect.poll(async () => {
+    if (state.reports.some((report) => report.body.result === "applied")) return true;
+    state.revision++;
+    state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
+    await requestTigerSync(page);
+    await page.waitForTimeout(700);
+    return false;
+  }, { timeout: 15_000 }).toBe(true);
+  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+});
+
+test("sync apply report: a deferred schedule display waits silently until TigerSync is turned on", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  const toggle = (await loginScreen(page)).getByRole("switch", { name: "Enable TigerSync", exact: true });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // TigerSync off: the display choices queue (deferred, not failed), nothing is
+  // applied or reported, and no settings/pen pal read is attempted.
+  await requestTigerSync(page);
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+  expect(state.scheduleRequests).toBe(0);
+  expect(state.penPalRequests).toBe(0);
+
+  const settings = await openSettings(desktop, page, "tigersync");
+  await settings.getByRole("switch", { name: "Sync course information" }).click();
+  await expect.poll(() => state.reports.map((report) => report.body))
+    .toEqual([{ result: "applied" }]);
+  await expect.poll(() => state.scheduleRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
 });

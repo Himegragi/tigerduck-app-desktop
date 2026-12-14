@@ -5,14 +5,14 @@ import { TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn, type SyncAc
  * Whether this device applied a sync answer it read, reported to `POST /v4/sync/applied`
  * (Mac `SyncApplyReport`). Nothing waits on it: a refused report is dropped, never shown.
  *
- * Settings seam for #206 (merged separately): the coordinator settles each pass through
- * {@link decideSyncApplyReport}. When the #206 settings-document sync runs in a pass, the
- * merger must call {@link noteSyncSettingsFailed} on that pass's account if the document
- * sync failed or still owes a send, before the pass settles. A document sync that was
- * merely deferred (skipped, or waiting on a pending push) does not call it, matching Mac's
- * `ChangeFeedPull`, where only a failed reconcile leaves settings owed. Today the device
- * preferences write in the coordinator is the pass's settings processing and feeds the
- * same mark.
+ * The coordinator settles each pass through {@link decideSyncApplyReport} after every
+ * step of the pass has settled (Mac `SyncApplyReport.afterSettings`): the device
+ * preferences write and the `schedule_display` document sync (#206) each feed the
+ * settings marks from that same pass's actual result. A settings step that completed
+ * and failed reports `settings`; one that was deferred or lost to a transport failure
+ * owes a verdict (`settingsPending` below), so no applied report is sent early. That
+ * matches Mac `ChangeFeedPull`, where only a failed settings reconcile leaves settings
+ * owed and a deferred one waits for the pass that finally settles it.
  */
 export type SyncApplyFailureCode = "decode" | "apply" | "settings";
 
@@ -27,6 +27,12 @@ export class SyncApplyTracker {
   appliedAnswer = false;
   /** Related settings processing owed by this pass did not finish. */
   settingsFailed = false;
+  /**
+   * A settings step of this pass still owes an answer (deferred while TigerSync is
+   * off, or lost to a transport failure the next pass retries), so the pass settles
+   * with no report yet rather than a premature applied/settings verdict.
+   */
+  settingsPending = false;
 }
 
 const trackers = new WeakMap<SyncAccount, SyncApplyTracker>();
@@ -51,9 +57,14 @@ export function noteSyncApplied(account: SyncAccount) {
   trackerFor(account).appliedAnswer = true;
 }
 
-/** Marks the pass's settings processing as not finished; see the seam note above. */
+/** Marks the pass's settings processing as not finished. */
 export function noteSyncSettingsFailed(account: SyncAccount) {
   trackerFor(account).settingsFailed = true;
+}
+
+/** Marks the pass's settings processing as still owed: no report settles until it does. */
+export function noteSyncSettingsPending(account: SyncAccount) {
+  trackerFor(account).settingsPending = true;
 }
 
 /**
@@ -89,5 +100,7 @@ export function decideSyncApplyReport(
   if (codes.includes("decode")) return "decode";
   if (codes.includes("apply")) return "apply";
   if (!tracker.appliedAnswer) return undefined;
+  // Settings still owed by this pass: the next pass that settles them reports then.
+  if (tracker.settingsPending) return undefined;
   return tracker.settingsFailed ? "settings" : null;
 }

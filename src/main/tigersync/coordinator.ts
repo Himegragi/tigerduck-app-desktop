@@ -8,14 +8,15 @@ import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import type { TigerSyncPreferences } from "../../shared/tigersync";
 import {
-  checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
+  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncNotSignedIn,
+  type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
-import type { ScheduleDisplaySync, ScheduleDisplaySyncResult } from "./schedule-display";
+import type { ScheduleDisplaySync } from "./schedule-display";
 import type { TigerSyncSettings } from "./settings";
 import {
-  decideSyncApplyReport, noteSyncSettingsFailed, syncApplyRepeatAfterMs,
-  trackSyncApply, type SyncApplyFailureCode,
+  decideSyncApplyReport, noteSyncSettingsFailed, noteSyncSettingsPending, syncApplyFailureCode,
+  syncApplyRepeatAfterMs, trackSyncApply, type SyncApplyFailureCode,
 } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
@@ -52,17 +53,6 @@ export class TigerSyncCoordinator {
   cancel() {
     this.pending?.controller.abort();
     this.requested = false;
-  }
-
-  /**
-   * The `schedule_display` sync's last outcome, for the sync-status work: `synced` (the server
-   * holds the merged document), `deferred` (TigerSync off; queued changes wait for the pass that
-   * re-enabling runs), `skipped-session` (the sign-in changed mid-run) or `failed` (also thrown
-   * into this pass's failures, which the status above reports). Completion is observable here
-   * and in the device settings taking the synced choices; no further signal is promised.
-   */
-  scheduleDisplayOutcome(): ScheduleDisplaySyncResult | undefined {
-    return this.scheduleDisplay?.lastOutcome;
   }
 
   resetConflict() {
@@ -159,14 +149,38 @@ export class TigerSyncCoordinator {
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
         this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
         // Pen pals read while TigerSync and course sync are both on (#216); its failures stay
-        // out of the TigerSync status, as Mac keeps them out of its sync result too.
+        // out of the TigerSync status and the apply report, as Mac keeps them out of its
+        // sync result too, so its settled outcome is never read below.
         syncEnabled(preferences, "sync_courses") ? this.penPals?.(pass, preferences) : undefined,
       ]);
-      for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
+      for (const outcome of outcomes.slice(0, 3)) {
+        if (outcome.status === "rejected") failures.push(outcome.reason);
+      }
       if (account.isCurrent()) {
+        // Settle settings from THIS pass's schedule_display result (outcomes[2]), never a
+        // stored last outcome a later pass could have overwritten (Mac `afterSettings`
+        // waits for this pass's settings): `synced` marks nothing; `deferred` owes a
+        // verdict, not a failure; a completed refusal marks settings failed, while a
+        // transport loss (no code from the failure classification) only owes a verdict.
+        // The schedule error still joins the pass's failures for the sync status, but
+        // is excluded from the apply classification so it cannot read as `apply`.
+        const schedule = outcomes[2];
+        let scheduleError: unknown;
+        if (schedule.status === "fulfilled" && schedule.value === "deferred") {
+          noteSyncSettingsPending(account);
+        } else if (schedule.status === "rejected") {
+          scheduleError = schedule.reason;
+          if (scheduleError instanceof TigerSyncDecodeError ||
+              syncApplyFailureCode(scheduleError, true) !== undefined) {
+            noteSyncSettingsFailed(account);
+          } else {
+            noteSyncSettingsPending(account);
+          }
+        }
         const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
         const code = decideSyncApplyReport(
-          failures.filter((error) => error !== preferencesError), applyReport, deferred,
+          failures.filter((error) => error !== preferencesError && error !== scheduleError),
+          applyReport, deferred,
         );
         if (code !== undefined) this.reportApplied(session, account, code);
       }
