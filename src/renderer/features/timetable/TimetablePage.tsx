@@ -57,7 +57,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const [currentProblem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [currentLoading, setCurrentLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const displayed = imported ?? snapshot?.data;
+  // A shown person never falls back to the own table: a missing term is empty (Mac
+  // `shownPerson.courses(in:)`), corrected only by unpairing back to the own table.
+  const displayed = person ? imported : snapshot?.data;
+  const missingPersonTerm = !!person && !imported;
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
   const changes = useCourseChanges(snapshot?.data, people);
@@ -93,11 +96,14 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   }, [people, personId]);
 
   useEffect(() => {
-    if (selection && displayed && selection.semester === displayed.semester &&
+    if (!selection) return;
+    if (person && (!imported || (displayed && selection.semester !== displayed.semester))) {
+      setSelection(undefined);
+    } else if (displayed && selection.semester === displayed.semester &&
         !displayed.courses.some(course => course.courseNo === selection.courseNo)) {
       setSelection(undefined);
     }
-  }, [displayed, selection]);
+  }, [displayed, selection, person, imported]);
 
   useEffect(() => {
     let active = true;
@@ -232,10 +238,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             }] : []),
           ]} />}
         {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
-          value={termIndex} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
+          value={imported ? termIndex : -1} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
           {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
         </select> : person ? (
-          <span>{messages.class_table_semester_picker_label} {imported?.semester}</span>
+          imported ? <span>{messages.class_table_semester_picker_label} {imported.semester}</span> : null
         ) : current && (
           <div className="timetable-metadata">
             <button type="button" aria-haspopup="menu" aria-expanded={!!menu} onClick={(event) => {
@@ -324,6 +330,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             } else setSelection({ semester: displayed.semester, courseNo, mode });
           }) : undefined}
         />
+      )}
+      {missingPersonTerm && (
+        <TimetableGrid courses={[]} colors={{}} language={language}
+          courseOverride={() => undefined} onSelect={() => {}} />
       )}
       {selection?.mode === "detail" && selectedCourse && (
         <CourseDetailPanel showsMoodle={!person} onLogin={onLogin}
