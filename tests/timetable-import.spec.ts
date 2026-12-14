@@ -78,6 +78,8 @@ test("TAT image previews its courses and accepts a nickname", async ({ page }) =
 });
 
 for (const [image, message] of [
+  ["penpal", "Pair pen pals on your phone instead"],
+  ["penpal-damaged", "The share code is damaged or has been changed."],
   ["damaged", "The share code is damaged or has been changed."],
   ["newer", "This share code needs a newer version of the app."],
   ["unrelated", "No class table share code was found in the image."],
@@ -508,4 +510,60 @@ test("a second process opens the share preview in the existing main window", asy
   const preview = page.getByRole("dialog", { name: "Add class table" });
   await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015996");
   expect(desktop.windows()).toHaveLength(1);
+});
+
+test("system pen-pal links explain phone pairing on cold launch and second instance without importing", async ({
+  desktop, desktopOptions, backendHandler,
+}, testInfo) => {
+  const code = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const traffic: string[] = [];
+  const backend = backendHandler.respond;
+  backendHandler.respond = (request, response) => {
+    traffic.push(request.url ?? "");
+    request.on("data", chunk => traffic.push(chunk.toString()));
+    return backend(request, response);
+  };
+  await desktop.close();
+  const link = `tigerduck://share/penpal/${code}`;
+  await withDesktop(async app => {
+    const page = await app.firstWindow();
+    const pairing = page.getByRole("dialog", { name: "Pair pen pals on your phone instead" });
+    await expect(pairing).toBeVisible();
+    await expect(pairing.getByRole("textbox")).toHaveCount(0);
+    await expect(pairing.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
+    await pairing.getByRole("button", { name: "Confirm" }).click();
+    await expect(pairing).toBeHidden();
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+
+    const executable = await app.evaluate(() => process.execPath);
+    async function secondInstance(suffix: string) {
+      await promisify(execFile)(executable, [
+        testInfo.outputPath("launcher"), `--user-data-dir=${desktopProfilePath(testInfo)}`,
+        `tigerduck://share/${suffix}`,
+      ], { timeout: 10000, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+    }
+    await secondInstance(`penpal/${code.toLowerCase()}/`);
+    await expect(pairing).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(pairing).toBeHidden();
+
+    await secondInstance("penpal/SHORT");
+    const damaged = page.getByRole("dialog", { name: "Couldn't import the class table" });
+    await expect(damaged).toContainText("The share code is damaged or has been changed.");
+    await page.keyboard.press("Escape");
+    await expect(damaged).toBeHidden();
+
+    await secondInstance("newer/SHORT");
+    await expect(damaged).toContainText("This share code needs a newer version of the app.");
+    await page.keyboard.press("Escape");
+    await expect(damaged).toBeHidden();
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+
+    await selectImage(page, "ONE_TERM");
+    await expect(page.getByRole("dialog", { name: "Add class table" }).getByRole("textbox"))
+      .toHaveValue("B00015999");
+    expect(app.windows()).toHaveLength(1);
+  }, testInfo, { ...desktopOptions, launchArgs: [link] });
+  expect(traffic.join("")).not.toContain(code);
+  expect(traffic.join("")).not.toContain("PENPAL");
 });

@@ -29,6 +29,25 @@ test("a signed-out share link waits through a refused login and resumes at impor
   }, testInfo, { ...desktopOptions, launchArgs: [link] });
 });
 
+test("a signed-out pen-pal link resumes at the phone-pairing prompt after sign-in", async ({
+  desktopOptions,
+}, testInfo) => {
+  const penpalLink = "tigerduck://share/penpal/01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  await withDesktop(async app => {
+    const page = await app.firstWindow();
+    const pairing = page.getByRole("dialog", { name: "Pair pen pals on your phone instead" });
+    await expect(pairing).toHaveCount(0);
+    await signInToSchool(page);
+    await expect(pairing).toBeVisible();
+    await expect(pairing.getByRole("textbox")).toHaveCount(0);
+    await pairing.getByRole("button", { name: "Confirm" }).click();
+    await expect(pairing).toBeHidden();
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Add class table" })).toBeVisible();
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+  }, testInfo, { ...desktopOptions, launchArgs: [penpalLink] });
+});
+
 test("quitting before login discards the pending share link", async ({ desktopOptions }, testInfo) => {
   await withDesktop(async app => {
     await expect(await loginScreen(await app.firstWindow())).toBeVisible();
