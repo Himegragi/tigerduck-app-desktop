@@ -8,6 +8,7 @@ import type { ManualCourses } from "./timetable/manual-courses";
 import type { LocalCourseOverrides } from "./timetable/course-overrides";
 import type { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import type { CourseSync } from "./tigersync/courses";
+import type { ScheduleDisplayStore } from "./tigersync/schedule-display";
 import type { TigerSyncSettings } from "./tigersync/settings";
 
 /** Which kinds of personal data this device holds for the signed-in student. Mac: `SignOutData`. */
@@ -82,6 +83,7 @@ export class SignOutCheck {
     private readonly marks: AssignmentPersonalMarkStore,
     private readonly manual: ManualCourses,
     private readonly markSync: AssignmentMarkSync,
+    private readonly scheduleDisplay?: ScheduleDisplayStore,
   ) {}
 
   async deletesUnsyncedData(): Promise<boolean> {
@@ -139,7 +141,8 @@ export class SignOutCheck {
           ...this.courseSync.conflict(session)?.categories ?? [],
           ...this.markSync.conflict(session) ? ["sync_assignments" as const] : [],
         ],
-        unsent: manual.unsent || unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
+        // Mac: `SignOutCheck` also counts a `schedule_display` change not yet sent.
+        unsent: manual.unsent || await this.scheduleDisplay?.unsentFor(session.studentId).catch(() => true) || unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
           unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
           unsent("sync_course_colors", colors.some(({ synced }) => !synced)) ||
           unsent("sync_assignments", Object.keys(markState.pending).length > 0),

@@ -6,7 +6,11 @@ import { isRecord } from "../timetable/course-selection";
 import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
 
 export class TigerSyncError extends Error {
-  constructor(readonly status: number, readonly code: unknown, readonly snippet = "") {
+  constructor(
+    readonly status: number, readonly code: unknown, readonly snippet = "",
+    /** The parsed JSON object body, when the server sent one. A 409 conflict carries the newer copy here. */
+    readonly body?: Record<string, unknown>,
+  ) {
     super("TigerSync request failed");
   }
 }
@@ -17,13 +21,17 @@ async function serverError(response: Response) {
   const prefix = bytes.subarray(0, 512);
   const snippet = isUtf8(prefix) ? new TextDecoder().decode(prefix) : "";
   let code: unknown;
+  let body: Record<string, unknown> | undefined;
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    if (isRecord(value)) code = value.error;
+    if (isRecord(value)) {
+      code = value.error;
+      body = value;
+    }
   } catch {
     // Plain text errors still have a status and a preview.
   }
-  return new TigerSyncError(response.status, code, snippet);
+  return new TigerSyncError(response.status, code, snippet, body);
 }
 
 /** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */

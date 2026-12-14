@@ -1,0 +1,12 @@
+{
+  "scenario": "tests/schedule-display-sync.spec.ts, another device's classroom choice reaches the timetable",
+  "before": "class timetable drawn with classrooms (IB-301 and TR-202 visible), server schedule_display document empty",
+  "after": "same courses drawn without classrooms after the fake backend gains room=false and the student refreshes; no reload",
+  "serverDocumentAdoptedOnRefresh": {
+    "room": { "value": false, "at": "2026-01-01T00:00:00.000Z" },
+    "pin_today": { "value": true, "at": "2026-01-01T00:00:00.000Z" },
+    "card_text_scale": { "value": 0.9, "at": "2026-01-01T00:00:00.000Z" },
+    "future": { "value": 3, "at": "2026-01-01T00:00:00.000Z" }
+  },
+  "environment": "Built Electron on Linux x64 under WSL with Xvfb/Openbox, English, loopback fake school and backend, synthetic student FIXTURE-STUDENT"
+}

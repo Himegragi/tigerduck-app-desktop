@@ -71,6 +71,30 @@ export interface DeviceSettingsSnapshot extends DeviceSettings {
 
 export type DeviceSettingKey = keyof DeviceSettings;
 
+/**
+ * The class-table display choices the Mac app syncs per student in its `schedule_display`
+ * document (Mac: `ScheduleDisplayDocument.Flag`). The document also carries `pin_today` and
+ * `card_text_scale`, which only other platforms show; desktop keeps those entries untouched
+ * (Mac: `SettingsDocument.merging`) and shows no control for them.
+ */
+export const scheduleDisplaySettingKeys = [
+  "showClassroomInClassTable",
+  "outlineRequiredCourses",
+  "alwaysShowAllPeriods",
+] as const;
+export type ScheduleDisplaySettingKey = (typeof scheduleDisplaySettingKeys)[number];
+
+/** Each synced device setting's key in the `schedule_display` document. Mac: `Flag.rawValue`. */
+export const scheduleDisplayWireKeys: Record<ScheduleDisplaySettingKey, string> = {
+  showClassroomInClassTable: "room",
+  outlineRequiredCourses: "outline_required",
+  alwaysShowAllPeriods: "periods_abc",
+};
+
+export function isScheduleDisplaySettingKey(key: unknown): key is ScheduleDisplaySettingKey {
+  return typeof key === "string" && (scheduleDisplaySettingKeys as readonly string[]).includes(key);
+}
+
 /** The Mac app's default sidebar order. */
 export const defaultSidebarFeatures: readonly string[] = ["home", "classTable", "calendar", "gpa", "announcements"];
 

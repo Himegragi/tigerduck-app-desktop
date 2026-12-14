@@ -70,6 +70,7 @@ import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
+import { isOwnedScheduleDisplay, ScheduleDisplayStore, ScheduleDisplaySync } from "./tigersync/schedule-display";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
 const tigerDuckWebsite = "https://tigerduck.app";
@@ -174,12 +175,24 @@ export function registerDesktopIpc(
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
+  // The synced display document is not a personal cache: like the Mac app's account keys it stays
+  // through a sign-out for the same student's return (unsent changes included) and is forgotten
+  // when another student signs in, inside `ScheduleDisplayStore.adoptOwner`.
+  const scheduleDisplay = new ScheduleDisplayStore(
+    new LocalCache(join(userData, "schedule-display.json"), isOwnedScheduleDisplay), deviceSettings);
+  const scheduleDisplaySync = new ScheduleDisplaySync(syncClient, scheduleDisplay);
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
+    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint,
+    scheduleDisplaySync);
+  // A display choice made here syncs at once, like the Mac app's `box.onChange`; queued while
+  // offline or TigerSync is off, the next pass sends it.
+  deviceSettings.scheduleChangeHandler = async (key, value) => {
+    if (await scheduleDisplay.change(key, value)) void tigerSync.request();
+  };
   // Like Mac, a retry that gets back into the school signs in to TigerDuck too.
   school.onSignedInAgain(() => void tigerSync.request());
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, manualCourses, assignmentMarkSync);
+    assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay);
   registerSignOutCheckIpc(windows, signOutCheck);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {

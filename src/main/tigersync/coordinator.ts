@@ -10,6 +10,7 @@ import {
   checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
+import type { ScheduleDisplaySync, ScheduleDisplaySyncResult } from "./schedule-display";
 import type { TigerSyncSettings } from "./settings";
 import type { SyncPass } from "./sync-pass";
 
@@ -29,6 +30,7 @@ export class TigerSyncCoordinator {
     private readonly marks: AssignmentMarkSync,
     private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
+    private readonly scheduleDisplay?: ScheduleDisplaySync,
   ) {
     const timer = setInterval(() => void this.request(false), 60_000);
     timer.unref();
@@ -42,6 +44,17 @@ export class TigerSyncCoordinator {
   cancel() {
     this.pending?.controller.abort();
     this.requested = false;
+  }
+
+  /**
+   * The `schedule_display` sync's last outcome, for the sync-status work: `synced` (the server
+   * holds the merged document), `deferred` (TigerSync off; queued changes wait for the pass that
+   * re-enabling runs), `skipped-session` (the sign-in changed mid-run) or `failed` (also thrown
+   * into this pass's failures, which the status above reports). Completion is observable here
+   * and in the device settings taking the synced choices; no further signal is promised.
+   */
+  scheduleDisplayOutcome(): ScheduleDisplaySyncResult | undefined {
+    return this.scheduleDisplay?.lastOutcome;
   }
 
   resetConflict() {
@@ -130,6 +143,7 @@ export class TigerSyncCoordinator {
       const outcomes = await Promise.allSettled([
         this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
+        this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
       ]);
       for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
     } catch (error) {
