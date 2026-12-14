@@ -177,7 +177,9 @@ export function registerDesktopIpc(
   let writingSyncPreferences = false;
   // The synced display document is not a personal cache: like the Mac app's account keys it stays
   // through a sign-out for the same student's return (unsent changes included) and is forgotten
-  // when another student signs in, inside `ScheduleDisplayStore.adoptOwner`.
+  // when another student signs in, inside `ScheduleDisplayStore.adoptOwner` — run at the
+  // successful school sign-in and at restore, before the account is published or used, so it
+  // never waits for the backend or the device registration.
   const scheduleDisplay = new ScheduleDisplayStore(
     new LocalCache(join(userData, "schedule-display.json"), isOwnedScheduleDisplay), deviceSettings);
   const scheduleDisplaySync = new ScheduleDisplaySync(syncClient, scheduleDisplay);
@@ -194,7 +196,18 @@ export function registerDesktopIpc(
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
     assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay);
   registerSignOutCheckIpc(windows, signOutCheck);
-  const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
+  const restoringSchool = school.restore(net.isOnline()).then(async (session) => {
+    if (session) {
+      // A restored sign-in adopts its display choices before anything publishes or uses the
+      // account, independent of the network; the sync pass retries on failure.
+      try {
+        await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
+      } catch (error) {
+        console.error("Unable to adopt the restored student's display choices", error);
+      }
+    }
+    void tigerSync.request();
+  });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
     async isSignedIn() {
       await restoringSchool;
@@ -244,6 +257,17 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
+    // sign-in: before the new student is published or any backend sync uses the account, the
+    // previous student's choices are forgotten (this student's own choices are kept).
+    try {
+      await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
+    } catch {
+      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+      await school.signOut().catch(() => {});
+      return { ok: false, error: "school-unavailable" } as const;
+    }
+    if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
     assignments.clear(previous);
     tigerSync.clear();
     syncStatus.reset();

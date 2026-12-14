@@ -254,14 +254,21 @@ export class ScheduleDisplayStore {
     const owner = saved.owner;
     const document = parseScheduleDisplay(saved.document);
     if (effectiveValues(document)[key] === value) {
-      await this.deviceSettings.applyScheduleDisplay({ [key]: value });
+      // Another student's sign-in may have adopted the document since the read above; a
+      // choice that is no longer this owner's must not be applied to their settings.
+      if (await this.savedFor(owner)) await this.deviceSettings.applyScheduleDisplay({ [key]: value });
       return false;
     }
     const stamp = stampAfter(entryTimes(document), this.now());
     document.flags[scheduleDisplayWireKeys[key]] = { value, at: stamp, time: Date.parse(stamp) };
     const wire = toWire(document);
-    await this.cache.update((previous) =>
-      previous?.owner === owner ? { owner, document: wire, unsent: true } : undefined);
+    let persisted = false;
+    await this.cache.update((previous) => {
+      if (previous?.owner !== owner) return undefined;
+      persisted = true;
+      return { owner, document: wire, unsent: true };
+    });
+    if (!persisted) return false;
     await this.deviceSettings.applyScheduleDisplay({ [key]: value });
     return true;
   }
@@ -279,12 +286,16 @@ export class ScheduleDisplayStore {
     const unsent = sameDocument(merged, synced) ? false : saved?.unsent ?? true;
     if (!saved || JSON.stringify(toWire(merged)) !== JSON.stringify(saved.document) || saved.unsent !== unsent) {
       const wire = toWire(merged);
+      let written = false;
       await this.cache.update((previous) => {
-        if (previous?.owner !== owner) return saved ? undefined : { owner, document: wire, unsent };
+        // Another student's document is never overwritten by this sync, however it got there.
+        if (previous?.owner !== owner && (previous || saved)) return undefined;
+        written = true;
         return { owner, document: wire, unsent };
       }, undefined, isCurrent);
-      if (!isCurrent()) throw new Error("School session changed");
+      if (!isCurrent() || !written) throw new Error("School session changed");
     }
+    if (!isCurrent()) throw new Error("School session changed");
     await this.deviceSettings.applyScheduleDisplay(effectiveValues(merged));
   }
 

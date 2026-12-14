@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { RequestListener } from "node:http";
 import { join } from "node:path";
+import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings, signInFromSettings, signOutInSettings } from "./fixtures/settings";
@@ -69,6 +70,15 @@ function fakeBackend(settings: FakeSettings): RequestListener {
     });
     return response.writeHead(404).end();
   });
+}
+
+/** Waits until no backend request has started for two polls in a row, so a sync pass has finished. */
+async function awaitBackendQuiescence(requests: () => number) {
+  for (let stable = 0; stable < 2;) {
+    const seen = requests();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    stable = requests() === seen ? stable + 1 : 0;
+  }
 }
 
 async function signInToClassTable(page: Page) {
@@ -212,4 +222,123 @@ test("an offline choice survives signing out and back in as the same student, bu
   const other = await openSettings(desktop, page, "general");
   await expect(other.getByRole("switch", { name: "Show all periods" })).not.toBeChecked();
   expect(settings.puts.length).toBe(putsBefore);
+});
+
+// Mac: `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` at a successful school sign-in,
+// before the new student is published â€” ownership must not wait for the device registration
+// (or any backend sync) to finish.
+test("account change while the next device registration stalls", async ({ desktop, page, schoolHandler, backendHandler }) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [fakeStudentId, otherStudentId] });
+  const settings: FakeSettings = { document: null, revision: 0, offline: false, puts: [] };
+  const backend = fakeBackend(settings);
+  let stall = false, waiting = 0, requests = 0;
+  const release = Promise.withResolvers<void>();
+  backendHandler.respond = async (req, res) => {
+    requests++;
+    if (stall && req.url?.endsWith("/preferences")) {
+      waiting++; await release.promise;
+      if (req.destroyed || res.destroyed) return;
+    }
+    return backend(req, res);
+  };
+  await signInToClassTable(page);
+  const first = await openSettings(desktop, page, "general");
+  await first.getByRole("switch", { name: "Show all periods" }).check();
+  await expect.poll(() => settings.puts.length).toBe(1);
+  await signOutInSettings(desktop, page);
+  await expect(await loginScreen(page)).toBeVisible();
+  // The next student's own backend document starts empty.
+  settings.document = null; settings.revision = 0;
+  stall = true;
+  try {
+    const login = await loginScreen(page);
+    await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).check();
+    await expect(await signInToSchool(page, { studentId: otherStudentId })).toHaveCount(0);
+    const other = await openSettings(desktop, page, "general");
+    const toggle = other.getByRole("switch", { name: "Show all periods" });
+    await expect(toggle).toBeVisible();
+    await expect.poll(() => waiting).toBeGreaterThan(0);
+    // Still stalled on registration: the first student's choice must already be gone.
+    await expect(toggle).not.toBeChecked();
+    // A choice the second student makes now is theirs alone and survives the release.
+    await toggle.check();
+    await expect(toggle).toBeChecked();
+    release.resolve();
+    await expect.poll(() => settings.puts.length).toBe(2);
+    expect(settings.puts[1].document).toMatchObject({ periods_abc: { value: true } });
+    await expect(toggle).toBeChecked();
+    // Let the follow-up pass finish so the app closes with nothing in flight.
+    await awaitBackendQuiescence(() => requests);
+  } finally { release.resolve(); }
+});
+
+test("the same student's offline choice survives a restart, another student's restored sign-in does not inherit it", async ({
+  backendHandler, schoolHandler, desktopOptions,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [fakeStudentId, otherStudentId] });
+  const settings: FakeSettings = { document: null, revision: 0, offline: true, puts: [] };
+  const backend = fakeBackend(settings);
+  let stall = false, waiting = 0, requests = 0, displayRequests = 0;
+  const release = Promise.withResolvers<void>();
+  backendHandler.respond = async (req, res) => {
+    requests++;
+    if (req.url?.endsWith("/settings/schedule_display")) displayRequests++;
+    if (stall && req.url?.endsWith("/preferences")) {
+      waiting++; await release.promise;
+      // The app may have closed while this registration was stalled.
+      if (req.destroyed || res.destroyed) return;
+    }
+    return backend(req, res);
+  };
+  const launch = (run: (desktop: import("@playwright/test").ElectronApplication, page: Page) => Promise<void>) =>
+    withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await page.locator("#root > *").first().waitFor({ state: "attached" });
+      await run(desktop, page);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" as const });
+  try {
+    // First student leaves an unsent (offline) choice and the app closes.
+    await launch(async (desktop, page) => {
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const general = await openSettings(desktop, page, "general");
+      await general.getByRole("switch", { name: "Show all periods" }).check();
+      await expect(general.getByRole("switch", { name: "Show all periods" })).toBeChecked();
+      await desktop.close();
+    });
+    // Restarted as the same student, the unsent choice is still theirs.
+    await launch(async (desktop, page) => {
+      await expect(page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true })).toBeVisible();
+      const general = await openSettings(desktop, page, "general");
+      await expect(general.getByRole("switch", { name: "Show all periods" })).toBeChecked();
+      const settingsPage = await signOutInSettings(desktop, page);
+      // The offline choice is unsent, so signing out asks first.
+      await settingsPage.getByRole("alertdialog", { name: "Sign out", exact: true })
+        .getByRole("button", { name: "Sign out", exact: true }).click();
+      await expect(await loginScreen(page)).toBeVisible();
+      await (await loginScreen(page)).getByRole("switch", { name: "Enable TigerSync", exact: true }).check();
+      stall = true;
+      await expect(await signInToSchool(page, { studentId: otherStudentId })).toHaveCount(0);
+      await expect.poll(() => waiting).toBeGreaterThan(0);
+      // Close while the second student's registration is still stalled.
+      await desktop.close();
+    });
+    // Restarted into the second student's restored sign-in, with registration stalled
+    // again, the first student's choice must not show.
+    const waitsBeforeRelaunch = waiting;
+    await launch(async (desktop, page) => {
+      await expect(page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true })).toBeVisible();
+      await expect.poll(() => waiting).toBeGreaterThan(waitsBeforeRelaunch);
+      const other = await openSettings(desktop, page, "general");
+      await expect(other.getByRole("switch", { name: "Show all periods" })).not.toBeChecked();
+      expect(settings.puts).toHaveLength(0);
+      // Release and let the pass finish (it still cannot send the offline choice), so the
+      // app closes with nothing in flight and the choice is still not shown afterwards.
+      const displayBefore = displayRequests;
+      release.resolve();
+      await expect.poll(() => displayRequests).toBeGreaterThan(displayBefore);
+      await awaitBackendQuiescence(() => requests);
+      await expect(other.getByRole("switch", { name: "Show all periods" })).not.toBeChecked();
+      expect(settings.puts).toHaveLength(0);
+    });
+  } finally { stall = false; release.resolve(); }
 });
