@@ -10,6 +10,7 @@ import { moodleOrigin } from "../school/school-http";
 import { isRecord } from "../timetable/course-selection";
 import { checkSyncAccount, editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
 
+import { noteSyncApplied } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
 function assignmentId(value: unknown): value is number {
@@ -193,6 +194,7 @@ export class AssignmentMarkSync {
       if (checking) await finishChecks([category]);
       checkSyncAccount(account);
       if (this.answer === answer) this.answer = undefined;
+      noteSyncApplied(account);
       if (remote && account.isCurrent()) changed();
     }
     await this.sendEdits(session, account, changed);

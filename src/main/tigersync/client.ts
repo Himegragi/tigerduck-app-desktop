@@ -4,6 +4,7 @@ import type { BackendSession } from "../backend-session";
 import { isNetworkUnavailable } from "../network-unavailable";
 import { isRecord } from "../timetable/course-selection";
 import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
+import { noteSyncAnswerRead, type SyncApplyFailureCode } from "./sync-apply-report";
 
 export class TigerSyncError extends Error {
   constructor(
@@ -32,6 +33,13 @@ async function serverError(response: Response) {
     // Plain text errors still have a status and a preview.
   }
   return new TigerSyncError(response.status, code, snippet, body);
+}
+
+/** A sync answer arrived but cannot be understood (Mac's `PushAPIError.decodingFailed`). */
+export class TigerSyncDecodeError extends Error {
+  constructor(message = "Invalid TigerSync response") {
+    super(message);
+  }
 }
 
 /** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */
@@ -110,7 +118,7 @@ export class TigerSyncClient {
         });
         checkSyncAccount(account);
         if (isRecord(value)) return value;
-        throw new TigerSyncError(response.status, undefined);
+        throw new TigerSyncDecodeError();
       }
       const error = await serverError(response);
       checkSyncAccount(account);
@@ -129,7 +137,7 @@ export class TigerSyncClient {
     if (since !== undefined) {
       const { revision } = await this.request(account, "/sync/revision");
       checkSyncAccount(account);
-      if (!isRevision(revision)) throw new Error("Invalid TigerSync revision");
+      if (!isRevision(revision)) throw new TigerSyncDecodeError("Invalid TigerSync revision");
       if (revision === since) return { revision };
       if (revision > since) {
         try {
@@ -143,7 +151,9 @@ export class TigerSyncClient {
     }
     const snapshot = await this.readFull(account);
     checkSyncAccount(account);
-    if (!isRevision(snapshot.current_revision)) throw new Error("Invalid TigerSync snapshot");
+    if (!isRevision(snapshot.current_revision)) {
+      throw new TigerSyncDecodeError("Invalid TigerSync snapshot");
+    }
     return { revision: snapshot.current_revision, snapshot };
   }
 
@@ -154,6 +164,11 @@ export class TigerSyncClient {
         signal: account.signal,
         isTransient: (error) => error instanceof TigerSyncError
           ? isTransientHttpStatus(error.status) : isNetworkUnavailable(error),
+      }).then((snapshot) => {
+        // Only the settled read counts: a transient retry that recovered is one answer,
+        // and a lost response is none, so neither may be reported per attempt.
+        noteSyncAnswerRead(account);
+        return snapshot;
       });
       this.fullReads.set(account, full);
     }
@@ -169,6 +184,14 @@ export class TigerSyncClient {
     return checkConflict && !pull.snapshot ? this.pull(account, undefined, needsSnapshot) : pull;
   }
 
+  /** Reports whether this device applied the sync answer it read; the body carries no sync data. */
+  async reportApplied(account: SyncAccount, failure: SyncApplyFailureCode | null) {
+    await this.request(account, "/sync/applied", {
+      method: "POST",
+      body: () => failure ? { result: "failed", code: failure } : { result: "applied", code: undefined },
+    });
+  }
+
   private async readChanges(
     account: SyncAccount, revision: number, needsSnapshot: (change: SyncChange) => boolean,
   ) {
@@ -178,13 +201,14 @@ export class TigerSyncClient {
       checkSyncAccount(account);
       const { returned_until_revision: next, has_more: more, changes } = page;
       if (!isRevision(next) || next < revision || typeof more !== "boolean" || (more && next === revision) ||
-          !Array.isArray(changes)) throw new Error("Invalid TigerSync change page");
+          !Array.isArray(changes)) throw new TigerSyncDecodeError("Invalid TigerSync change page");
       for (const change of changes as unknown[]) {
         if (!isRecord(change) || typeof change.entity_type !== "string" || typeof change.operation !== "string") {
-          throw new Error("Invalid TigerSync change");
+          throw new TigerSyncDecodeError("Invalid TigerSync change");
         }
         full ||= needsSnapshot({ entity_type: change.entity_type, operation: change.operation, payload: change.payload });
       }
+      noteSyncAnswerRead(account);
       revision = next;
       if (!more) break;
     }
