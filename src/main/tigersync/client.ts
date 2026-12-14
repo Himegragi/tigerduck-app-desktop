@@ -76,6 +76,32 @@ export class TigerSyncClient {
     account: SyncAccount, path: string | ((clientDeviceId: string) => string),
     options?: { method: "PATCH" | "POST" | "PUT" | "DELETE"; body?: () => object },
   ): Promise<Record<string, unknown>> {
+    return (await this.send(account, path, options)).value;
+  }
+
+  /**
+   * A transient-retried GET with ETag revalidation, for read-only backend collections (pen pals,
+   * #216). Returns `undefined` when the server answers 304 to `etag`, else the record and the
+   * response ETag. Failures keep `TigerSyncError` codes so callers can tell refusals apart.
+   */
+  async get(account: SyncAccount, path: string, etag?: string):
+    Promise<{ value: Record<string, unknown>; etag?: string } | undefined> {
+    const answer = await this.reads.run(async () => {
+      const result = await this.send(account, path, { method: "GET", etag });
+      return result.status === 304 ? undefined : result;
+    }, {
+      signal: account.signal,
+      isTransient: (error) => error instanceof TigerSyncError
+        ? isTransientHttpStatus(error.status) : isNetworkUnavailable(error),
+    });
+    checkSyncAccount(account);
+    return answer;
+  }
+
+  private async send(
+    account: SyncAccount, path: string | ((clientDeviceId: string) => string),
+    options?: { method: "PATCH" | "POST" | "PUT" | "DELETE" | "GET"; body?: () => object; etag?: string },
+  ): Promise<{ status: number; value: Record<string, unknown>; etag?: string }> {
     checkSyncAccount(account);
     let authorization = await this.backend.getAuthorization();
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -87,6 +113,7 @@ export class TigerSyncClient {
         headers: {
           authorization: `Bearer ${authorization.accessToken}`,
           "content-type": "application/json",
+          ...(options?.etag ? { "if-none-match": options.etag } : {}),
         },
         body: options?.body && JSON.stringify(options.body()),
         redirect: "error",
@@ -94,6 +121,11 @@ export class TigerSyncClient {
       }, authorization.backend);
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
+      if (response.status === 304) {
+        await response.body?.cancel().catch(() => {});
+        checkSyncAccount(account);
+        return { status: 304, value: {}, etag: response.headers.get("etag") ?? undefined };
+      }
       if (response.ok) {
         // A truncated response is a transport failure. A complete body that cannot be
         // decoded is a bad answer. Keep that distinction when deciding whether to retry a read.
@@ -101,7 +133,7 @@ export class TigerSyncClient {
           if (!(error instanceof SyntaxError)) throw error;
         });
         checkSyncAccount(account);
-        if (isRecord(value)) return value;
+        if (isRecord(value)) return { status: response.status, value, etag: response.headers.get("etag") ?? undefined };
         throw new TigerSyncError(response.status, undefined);
       }
       const error = await serverError(response);

@@ -60,7 +60,7 @@ import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/co
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { syllabusWebsite } from "../shared/course-syllabus";
-import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ImportedTimetables, PenPalTimetables, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
@@ -119,8 +119,16 @@ export function registerDesktopIpc(
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
   registerHomeGreeting(windows, backendHttp, backend, backendEndpoint);
+  const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const imports = new ImportedTimetables(school, endpoints.school,
-    personalCaches.register("timetable/imported.json", isSavedImports));
+    personalCaches.register("timetable/imported.json", isSavedImports),
+    // Pen pals are drawn only while this device's TigerSync and course sync are both on (#216).
+    async () => {
+      const session = school.getSession();
+      if (!session) return false;
+      const preferences = await syncSettings.read(session.studentId, () => school.getSession() === session);
+      return syncEnabled(preferences.value, "sync_courses");
+    });
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
   const timetable = new SchoolTimetable(school, timetableCache,
@@ -131,16 +139,20 @@ export function registerDesktopIpc(
   const syncClient = new TigerSyncClient(backend, backendHttp, transientReads);
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
-  const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
+  const penPals = new PenPalTimetables(school, endpoints.school, imports, syncClient,
+    () => courseLanguage(localization.getCurrent().locale),
+    () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
   const courseChanges = new CourseChangesFeed(school, syncClient,
     personalCaches.register("timetable/course-changes.json", isSavedCourseChanges),
     () => backendHttp.currentRoot(), async (session, isCurrent) => {
-      const [semester, own, people] = await Promise.all([
+      const [semester, own, allPeople] = await Promise.all([
         teachingTerms.current(), readOwnTimetable(session, isCurrent), imports.read(),
       ]);
       if (!isCurrent()) return;
+      // Pen pal numbers join course changes only with #226; #216 keeps them out of this list.
+      const people = allPeople.filter(person => !person.penPal);
       if (own?.data.semester === semester) {
         return courseChangeList(semester, own.data.courses.map(course => course.courseNo), people);
       }
@@ -175,7 +187,8 @@ export function registerDesktopIpc(
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
+    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint,
+    async (pass) => { await penPals.refresh(pass.account); });
   // Like Mac, a retry that gets back into the school signs in to TigerDuck too.
   school.onSignedInAgain(() => void tigerSync.request());
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
@@ -666,6 +679,8 @@ export function registerDesktopIpc(
       if (school.getSession() !== session) throw new Error("School session changed");
       const { value } = await syncSettings.read(session.studentId, () => school.getSession() === session);
       if (school.getSession() !== session) throw new Error("School session changed");
+      // Turning sync off hides pen pals at once; turning it on redraws them (see sync pass below).
+      windows.broadcast(IPC_CHANNELS.penPalsSynced);
       return value;
     } finally {
       writingSyncPreferences = false;

@@ -9,9 +9,11 @@ interface Props {
   nickname: string;
   onDelete: () => Promise<void>;
   onRename: (draft: string) => Promise<void>;
+  /** Pen pals are read-only here (#216): no local rename (the #219 document) and no local delete. */
+  readOnly?: boolean;
 }
 
-export function PersonActions({ openPicker, busy, nickname, onRename, onDelete }: Props) {
+export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, readOnly }: Props) {
   const messages = useMessages();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,7 +43,7 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete }
     {menu && <ContextMenu label={messages.class_table_more_actions} position={menu}
       entries={[
         { label: messages.class_table_import, onSelect: openPicker },
-        "separator",
+        ...(readOnly ? [] : ["separator" as const,
         { label: messages.class_table_rename_title, onSelect: () => {
           setDraft(nickname);
           setFailed(false);
@@ -50,7 +52,7 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete }
         { label: messages.class_table_delete_user, onSelect: () => {
           setFailed(false);
           deleteDialog.current?.showModal();
-        } },
+        } }]),
       ]} onClose={() => setMenu(undefined)} />}
     <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
       onCancel={event => { if (saving) event.preventDefault(); }}>

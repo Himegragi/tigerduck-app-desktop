@@ -64,11 +64,78 @@ export interface Timetable {
   courses: TimetableCourse[];
 }
 
+export interface PenPalAllows {
+  liveClassTable: boolean;
+  clubs: boolean;
+  assignments: boolean;
+}
+
+export type PenPalPausedBy = "me" | "them" | "both";
+
+/**
+ * The backend pairing state a pen pal entry in the class table list carries (#216): what the
+ * backend last said of the pairing, and what was last read of the other student. The local
+ * imported copies (`penPal` absent) never carry this and never update from the backend.
+ * Follow-ups build on it: #217 pairing writes, #218 confirmation, #219 alias/section document,
+ * #226 course-change integration read `pairingId`, `allowsMe`/`iAllow` and the versions here.
+ */
+export interface PenPalState {
+  /** The backend pairing's ID, the same for both students. Differs from the local entry id. */
+  pairingId: string;
+  /** The other student's name as the backend holds it, when it gave one. */
+  name?: string;
+  pairedAt: string;
+  /** What the other student lets this device read. */
+  allowsMe: PenPalAllows;
+  /** What this device lets the other student read. Written only by #218/#219 follow-ups. */
+  iAllow: PenPalAllows;
+  paused: boolean;
+  pausedBy?: PenPalPausedBy;
+  /** The class-table version the backend list last announced; `"0"` when it would refuse a read. */
+  listedClassTableVersion?: string;
+  /** The version the last applied class-table answer named. */
+  appliedClassTableVersion?: string;
+  /** The owner's colours as `#RRGGBB` (or null), by semester then course number. */
+  colors: Record<string, Record<string, string | null>>;
+  /** When the class table was last read from the backend, for the frozen mark's day. */
+  lastReadAt?: string;
+}
+
+export type PenPalVisibility = "live" | "paused" | "frozen" | "not-shared";
+
+/** Whether the backend would answer a live class-table read now, as the list last said (Mac `mayRead`). */
+export function penPalMayReadClassTable(state: PenPalState): boolean {
+  return !state.paused && state.allowsMe.liveClassTable &&
+    state.listedClassTableVersion !== undefined && state.listedClassTableVersion !== "0";
+}
+
+/**
+ * How a pen pal's entry presents (Mac `ClassTableListMark`): live while the owner shares and
+ * reads answer, paused while either side paused, frozen on the last read table once the owner
+ * stopped sharing, and not-shared while nothing was ever read and nothing is shared.
+ */
+export function penPalVisibility(person: ImportedTimetable): PenPalVisibility | undefined {
+  const state = person.penPal;
+  if (!state) return undefined;
+  if (state.paused) return "paused";
+  if (state.allowsMe.liveClassTable && state.listedClassTableVersion !== "0") return "live";
+  if (state.appliedClassTableVersion !== undefined || person.terms.some(term => term.courses.length > 0)) {
+    return "frozen";
+  }
+  return "not-shared";
+}
+
 export interface ImportedTimetable {
   id: string;
   studentId: string;
   nickname: string;
-  terms: Timetable[];
+  /**
+   * `courseNos` is present only on pen pal terms: every number the backend listed, including
+   * ones the school has not described yet. Plain imported copies carry details only.
+   */
+  terms: (Timetable & { courseNos?: string[] })[];
+  /** Present only while this entry is a backend pen pal; absent for share-code copies. */
+  penPal?: PenPalState;
 }
 
 export interface CachedTimetable {

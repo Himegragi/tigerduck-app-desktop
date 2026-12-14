@@ -158,6 +158,11 @@ const api: DesktopApi = {
   getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
   getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
+  onPenPalsSynced: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.penPalsSynced, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.penPalsSynced, notify);
+  },
   importTimetable: (code, nickname, replaceId) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname, replaceId),
   renameImportedTimetable: (id, nickname) => ipcRenderer.invoke(IPC_CHANNELS.renameImportedTimetable, id, nickname),
   deleteImportedTimetable: id => ipcRenderer.invoke(IPC_CHANNELS.deleteImportedTimetable, id),

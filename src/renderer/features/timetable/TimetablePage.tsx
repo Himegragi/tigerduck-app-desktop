@@ -1,10 +1,10 @@
 import { useCourseDisplayName } from "./course-display-name";
 import { createPortal } from "react-dom";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Pause, Snowflake } from "lucide-react";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
-import type { CachedTimetable, ImportedTimetable, TimetableRefresh } from "../../../shared/timetable";
+import { penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
@@ -67,13 +67,37 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const [overrideRequest, setOverrideRequest] = useState(0);
   const [selection, setSelection] = useState<{ semester: string; courseNo: string; meeting?: SelectedMeeting; mode: "detail" | "rename" | "color" }>();
 
+  const [peopleRevision, setPeopleRevision] = useState(0);
+  useEffect(() => {
+    const unsubscribe = window.tigerDuck.onPenPalsSynced(() => setPeopleRevision(revision => revision + 1));
+    return unsubscribe;
+  }, []);
+
   useEffect(() => {
     let active = true;
     void window.tigerDuck.getImportedTimetables().then(saved => {
-      if (active) setPeople(current => [...saved, ...current.filter(entry => !saved.some(p => p.id === entry.id))]);
+      // Pen pals are authoritative from the backend cache: a revoked pairing leaves the list.
+      // Share-code copies keep the merge tolerance for an import still landing.
+      if (active) setPeople(current => [...saved,
+        ...current.filter(entry => !entry.penPal && !saved.some(p => p.id === entry.id))]);
     }).catch(() => {});
     return () => { active = false; };
-  }, [refresh]);
+  }, [refresh, peopleRevision]);
+
+  // Sharing revoked or a course dropped: fall back to the own table and close its details.
+  useEffect(() => {
+    if (personId && !people.some(entry => entry.id === personId)) {
+      setPersonId("");
+      setSelection(undefined);
+    }
+  }, [people, personId]);
+
+  useEffect(() => {
+    if (selection && displayed && selection.semester === displayed.semester &&
+        !displayed.courses.some(course => course.courseNo === selection.courseNo)) {
+      setSelection(undefined);
+    }
+  }, [displayed, selection]);
 
   useEffect(() => {
     let active = true;
@@ -157,14 +181,28 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     ? displayed?.courses.find((course) => course.courseNo === selection?.courseNo)
     : undefined;
   const selectedOverride = !person && selection ? overrides?.[courseOverrideKey(selection.semester, selection.courseNo)] : undefined;
-  const colors = assignCourseColors(displayed?.courses ?? [], person ? undefined : snapshot?.courseColors);
+  const ownerColors = person?.penPal && displayed
+    ? Object.fromEntries(Object.entries(person.penPal.colors[displayed.semester] ?? {})
+      .flatMap(([courseNo, color]) => color ? [[courseNo, color] as const] : []))
+    : undefined;
+  const colors = assignCourseColors(displayed?.courses ?? [], person ? ownerColors : snapshot?.courseColors);
 
   function personEntry(id: string, label: string) {
-    return { label, checked: id === personId, onSelect: () => {
-      setPersonId(id);
-      setTermIndex(0);
-      setSelection(undefined);
-    } };
+    const entry = people.find(candidate => candidate.id === id);
+    const visibility = entry ? penPalVisibility(entry) : undefined;
+    return {
+      label, checked: id === personId,
+      mark: visibility === "paused"
+        ? <span data-pen-pal-mark="paused" aria-hidden="true"> <Pause size={12} /></span>
+        : visibility === "frozen"
+          ? <span data-pen-pal-mark="frozen" aria-hidden="true"> <Snowflake size={12} /></span>
+          : undefined,
+      onSelect: () => {
+        setPersonId(id);
+        setTermIndex(0);
+        setSelection(undefined);
+      },
+    };
   }
 
   return (
@@ -227,6 +265,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
           setSelection(undefined);
         }}>
           {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
+            readOnly={!!person.penPal}
             openPicker={openPicker} busy={busy} onDelete={async () => {
               await window.tigerDuck.deleteImportedTimetable(person.id);
               setPeople(current => current.filter(entry => entry.id !== person.id));

@@ -128,6 +128,7 @@ export const IPC_CHANNELS = {
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
   getImportedTimetables: "timetable:imported",
+  penPalsSynced: "timetable:pen-pals-synced",
   takeTimetableLink: "timetable:take-link",
   timetableLinkAvailable: "timetable:link-available",
   importTimetable: "timetable:import",
@@ -270,6 +271,8 @@ export interface DesktopApi {
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
+  /** Hears that the drawn imported/pen-pal people changed after a pen pal read (#216). */
+  onPenPalsSynced(listener: () => void): () => void;
   takeTimetableLink(): Promise<string | undefined>;
   onTimetableLinkAvailable(listener: () => void): () => void;
   importTimetable(code: string, nickname: string, replaceId?: string): Promise<ImportedTimetable>;
