@@ -16,13 +16,15 @@ async function readImage(file: File) {
   try { context.drawImage(image, 0, 0, canvas.width, canvas.height); }
   finally { image.close(); }
   let failure = new ShareCodeError("unrelated");
+  let pairing = false;
   const scanned = new Set<string>();
   while (true) {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     const qr = jsQR(pixels.data, pixels.width, pixels.height);
     if (!qr) break;
     try { return { ...decodeTimetableShare(qr.data), code: qr.data }; } catch (error) {
-      if (error instanceof ShareCodeError && (error.reason === "newer" || failure.reason === "unrelated")) failure = error;
+      if (error instanceof ShareCodeError && error.reason === "pairing") pairing = true;
+      else if (error instanceof ShareCodeError && (error.reason === "newer" || failure.reason === "unrelated")) failure = error;
     }
     const { topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner } = qr.location;
     const location = JSON.stringify(topLeftCorner);
@@ -34,6 +36,7 @@ async function readImage(file: File) {
     context.fillStyle = "white";
     context.fill();
   }
+  if (pairing) throw new ShareCodeError("pairing");
   throw failure;
 }
 
@@ -48,7 +51,7 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SharedTimetable & { code: string; existing?: ImportedTimetable }>();
-  const [problem, setProblem] = useState<"lookup" | "own" | "unrelated" | "damaged" | "newer">();
+  const [problem, setProblem] = useState<"lookup" | "own" | "unrelated" | "damaged" | "newer" | "pairing">();
   const [failed, setFailed] = useState(false);
   const [nickname, setNickname] = useState("");
   useEffect(() => {
@@ -96,6 +99,7 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
     lookup: messages.class_table_import_lookup_failed,
     own: messages.class_table_import_own_code_message, newer: messages.share_code_needs_update_message,
     damaged: messages.class_table_import_invalid_message, unrelated: messages.class_table_import_no_code_message,
+    pairing: messages.desktop_pen_pal_pair_on_phone,
   };
   const openPicker = () => picker.current?.click();
   return <>
@@ -111,9 +115,9 @@ export function TimetableImageImport({ studentId, onImport, shareCode, picker, c
     {(preview || problem) && <dialog ref={dialog} className="timetable-import" aria-labelledby="import-title"
       onCancel={event => { if (busy) event.preventDefault(); }}
       onClose={() => { setPreview(undefined); setProblem(undefined); }}>
-      <h2 id="import-title">{problem ? messages.class_table_import_failed : preview?.existing
+      <h2 id="import-title">{problem === "pairing" ? problems.pairing : problem ? messages.class_table_import_failed : preview?.existing
         ? formatMessage(messages.class_table_import_replace_title, preview.existing.nickname) : messages.class_table_import}</h2>
-      {problem && <p>{problems[problem]}</p>}
+      {problem && problem !== "pairing" && <p>{problems[problem]}</p>}
       {preview?.existing && <p>{messages.class_table_import_replace_message}</p>}
       {preview && !preview.existing && <>
         <label>{messages.class_table_nickname}<input disabled={busy} value={nickname} onChange={e => setNickname(e.target.value)} /></label>
