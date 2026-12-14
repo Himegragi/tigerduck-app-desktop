@@ -91,8 +91,13 @@ function fakeBackend(servers: Servers): RequestListener {
         next_cursor: null,
       });
     }
-    if (!path.startsWith("/v4/sync") && !path.endsWith("/preferences")) return reply(404, {});
+    if (!path.startsWith("/v4/sync") && !path.endsWith("/preferences") &&
+      path !== "/v4/settings/schedule_display") return reply(404, {});
     if (servers.tigerSyncDown) return reply(503, { error: "fixture_unavailable" });
+    if (path === "/v4/settings/schedule_display") {
+      return request.method === "PUT"
+        ? reply(200, { revision: 1 }) : reply(404, { error: "settings_document_not_found" });
+    }
     if (path.endsWith("/preferences")) return reply(200, {});
     if (path === "/v4/sync/revision") return reply(200, { revision: 1 });
     if (path === "/v4/sync") return reply(409, { error: "sync_revision_expired" });
