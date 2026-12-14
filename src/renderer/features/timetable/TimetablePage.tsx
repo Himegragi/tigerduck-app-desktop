@@ -139,7 +139,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         if (active) {
           setHistory(previous => result.status !== "updated" && previous?.status === "updated" &&
             previous.snapshot.data.semester === picked ? previous : result);
-          setHistoryProblem(result.status);
+          if (result.status !== "sign-in-failed") setHistoryProblem(result.status);
           setHistoryLoading(false);
         }
       });

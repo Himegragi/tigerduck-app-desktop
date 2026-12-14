@@ -379,83 +379,94 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
   return { respond, requests, rosterCookies };
 }
 
-test("a past timetable stays visible and keeps its grade system status during a saved password wait", async ({
-  desktopOptions, schoolHandler,
-}, testInfo) => {
-  const school = fakeTimetable("Current", { historical: true });
-  const recovered = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
-  let phase: "initial" | "refused" | "recovered" = "initial";
-  let scoreReads = 0;
-  let scorePosts = 0;
-  let coursePosts = 0;
-  const scoreRoot = "/StuScoreQueryServ/";
-  const scoreLogin = "/account/login?service=score";
-  const signInForm = '<form id="loginForm"><input name="Username"><input name="Password"></form>';
-  schoolHandler.respond = (request, response) => {
-    if (request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
-      scoreReads += 1;
-      if (phase === "refused") return response.end(signInForm);
-    }
-    if (request.url === scoreRoot && phase === "refused") {
-      return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw" + scoreLogin }).end();
-    }
-    if (request.method === "POST" && request.url === scoreLogin) {
-      scorePosts += 1;
-      request.resume();
-      return response.end(signInForm);
-    }
-    if (request.method === "POST" && request.url === "/account/login?service=courses") coursePosts += 1;
-    if (request.url === "/ChooseList/D01/D01" && phase === "refused") return response.writeHead(400).end();
-    return (phase === "recovered" ? recovered : school)(request, response);
-  };
-
-  await withDesktop(async (desktop) => {
-    const page = await desktop.firstWindow();
-    await openHistoricalSemester(page);
-    const cached = page.getByRole("button", { name: /Algorithms/ });
-    await expect(cached).toContainText("IB-201");
-    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    const status = page.getByRole("button", { name: "Sync status" });
-    const details = page.getByRole("group", { name: "Sync status" });
-    const sourceStatus = (name: string) => details.getByRole("term").filter({ hasText: name })
-      .locator("..").getByRole("definition");
-    const expectHeldTimetable = async () => {
-      await expect(refresh).toBeEnabled();
-      await status.click();
-      await expect(details.getByText("Syncing…", { exact: true })).toBeHidden();
-      await expect(sourceStatus("Course selection")).toHaveText("Failed");
-      await expect(sourceStatus("Grade system")).toHaveText("OK");
-      await page.keyboard.press("Escape");
-      await expect(cached).toBeVisible();
-      await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
+for (const roster of ["empty", "populated"] as const) {
+  test(`a past timetable with an ${roster === "empty" ? "empty" : "existing"} roster stays visible during a saved password wait`, async ({
+    desktopOptions, schoolHandler,
+  }, testInfo) => {
+    const school = fakeTimetable("Current", { historical: true });
+    const recovered = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
+    let phase: "initial" | "refused" | "recovered" = "initial";
+    let scoreReads = 0;
+    let scorePosts = 0;
+    let coursePosts = 0;
+    const scoreRoot = "/StuScoreQueryServ/";
+    const scoreLogin = "/account/login?service=score";
+    const signInForm = '<form id="loginForm"><input name="Username"><input name="Password"></form>';
+    schoolHandler.respond = (request, response) => {
+      if (request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
+        scoreReads += 1;
+        if (phase === "refused") return response.end(signInForm);
+        if (phase === "initial" && roster === "empty") {
+          return response.end(`<div class="box"><div class="box-header"><h2>歷年學業成績列表</h2></div>
+            <table><tr><td>1</td><td>1212</td><td>CS7654321</td><td>Algorithms</td><td>3</td>
+            <td>A</td><td></td><td></td><td>N</td></tr></table></div>`);
+        }
+      }
+      if (request.url === scoreRoot && phase === "refused") {
+        return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw" + scoreLogin }).end();
+      }
+      if (request.method === "POST" && request.url === scoreLogin) {
+        scorePosts += 1;
+        request.resume();
+        return response.end(signInForm);
+      }
+      if (request.method === "POST" && request.url === "/account/login?service=courses") coursePosts += 1;
+      if (request.url === "/ChooseList/D01/D01" && phase === "refused") return response.writeHead(400).end();
+      return (phase === "recovered" ? recovered : school)(request, response);
     };
 
-    const initialCoursePosts = coursePosts;
-    phase = "refused";
-    await refresh.click();
-    await expect.poll(() => scorePosts).toBe(1);
-    await expectHeldTimetable();
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await openHistoricalSemester(page);
+      const algorithms = page.getByRole("button", { name: /Algorithms/ });
+      const empty = page.getByText("No courses in this semester", { exact: true });
+      const cached = roster === "empty" ? empty : algorithms;
+      if (roster === "empty") await expect(empty).toBeVisible();
+      else await expect(algorithms).toContainText("IB-201");
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      const status = page.getByRole("button", { name: "Sync status" });
+      const details = page.getByRole("group", { name: "Sync status" });
+      const sourceStatus = (name: string) => details.getByRole("term").filter({ hasText: name })
+        .locator("..").getByRole("definition");
+      const expectHeldTimetable = async () => {
+        await expect(refresh).toBeEnabled();
+        await status.click();
+        await expect(details.getByText("Syncing…", { exact: true })).toBeHidden();
+        await expect(sourceStatus("Course selection")).toHaveText("Failed");
+        await expect(sourceStatus("Grade system")).toHaveText("OK");
+        await page.keyboard.press("Escape");
+        await expect(cached).toBeVisible();
+        await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
+      };
 
-    await advanceMainClock(desktop, 9_999);
-    const readsBeforeRefresh = scoreReads;
-    await refresh.click();
-    await expect.poll(() => scoreReads).toBeGreaterThan(readsBeforeRefresh);
-    await expectHeldTimetable();
-    expect(scorePosts).toBe(1);
-    expect(coursePosts).toBe(initialCoursePosts);
+      const initialCoursePosts = coursePosts;
+      phase = "refused";
+      await refresh.click();
+      await expect.poll(() => scorePosts).toBe(1);
+      await expectHeldTimetable();
 
-    phase = "recovered";
-    await advanceMainClock(desktop, 1);
-    await expect.poll(() => coursePosts).toBe(initialCoursePosts + 1);
-    await refresh.click();
-    await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
-    await expect(cached).toBeVisible();
-    await status.click();
-    await expect(sourceStatus("Grade system")).toHaveText("OK");
-    expect(scorePosts).toBe(1);
-  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
-});
+      await advanceMainClock(desktop, 9_999);
+      const readsBeforeRefresh = scoreReads;
+      await refresh.click();
+      await expect.poll(() => scoreReads).toBeGreaterThan(readsBeforeRefresh);
+      await expectHeldTimetable();
+      expect(scorePosts).toBe(1);
+      expect(coursePosts).toBe(initialCoursePosts);
+
+      phase = "recovered";
+      await advanceMainClock(desktop, 1);
+      await expect.poll(() => coursePosts).toBe(initialCoursePosts + 1);
+      await refresh.click();
+      await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
+      await expect(algorithms).toBeVisible();
+      await expect(empty).toBeHidden();
+      await status.click();
+      await expect(sourceStatus("Grade system")).toHaveText("OK");
+      expect(scorePosts).toBe(1);
+    }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
+  });
+}
 
 async function openHistoricalSemester(page: Page) {
   await signIn(page);
