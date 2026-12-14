@@ -6,6 +6,7 @@ import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
+import type { TigerSyncPreferences } from "../../shared/tigersync";
 import {
   checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
 } from "./client";
@@ -36,6 +37,8 @@ export class TigerSyncCoordinator {
     private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
     private readonly scheduleDisplay?: ScheduleDisplaySync,
+    /** Read-only pen pal passes (#216); runs inside this pass's coalescing, never beside it. */
+    private readonly penPals?: (pass: SyncPass, preferences: TigerSyncPreferences) => Promise<void>,
   ) {
     const timer = setInterval(() => void this.request(false), 60_000);
     timer.unref();
@@ -155,6 +158,9 @@ export class TigerSyncCoordinator {
         this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
         this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
+        // Pen pals read while TigerSync and course sync are both on (#216); its failures stay
+        // out of the TigerSync status, as Mac keeps them out of its sync result too.
+        syncEnabled(preferences, "sync_courses") ? this.penPals?.(pass, preferences) : undefined,
       ]);
       for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
       if (account.isCurrent()) {
