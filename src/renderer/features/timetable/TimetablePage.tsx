@@ -4,7 +4,7 @@ import { LoaderCircle, Pause, Snowflake } from "lucide-react";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
-import { penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
+import { penPalMayReadClassTable, penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
@@ -64,7 +64,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   // Empty for the first load, then a global refresh's class table.
   const [refresh, setRefresh] = useState<{ timetable?: Promise<TimetableRefresh> }>({});
   const changes = useCourseChanges(snapshot?.data, people);
-  const displayedChanges = changes && changes.term === displayed?.semester ? changes.changes : undefined;
+  // A paused or withdrawn pen pal keeps its last read table but takes no changes: another owner's
+  // identical course number must not paint changes onto the frozen table (#226).
+  const displayedChanges = changes && changes.term === displayed?.semester &&
+    (!person?.penPal || penPalMayReadClassTable(person.penPal)) ? changes.changes : undefined;
   const [overrides, setOverrides] = useState<CourseOverrides>();
   const [overridesFailed, setOverridesFailed] = useState(false);
   const [overrideRequest, setOverrideRequest] = useState(0);
