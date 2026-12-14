@@ -9,11 +9,16 @@ interface Props {
   nickname: string;
   onDelete: () => Promise<void>;
   onRename: (draft: string) => Promise<void>;
-  /** Pen pals are read-only here (#216): no local rename (the #219 document) and no local delete. */
-  readOnly?: boolean;
+  /** A pen pal may be renamed (Mac) but never deleted locally; pairing ends on the backend (#217). */
+  canDelete?: boolean;
+  /**
+   * For a pen pal, the name with no nickname set (Mac `nicknamePlaceholder`): the rename
+   * field starts empty at that name, and saving an empty field restores it.
+   */
+  defaultNickname?: string;
 }
 
-export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, readOnly }: Props) {
+export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, canDelete = true, defaultNickname }: Props) {
   const messages = useMessages();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -43,16 +48,16 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
     {menu && <ContextMenu label={messages.class_table_more_actions} position={menu}
       entries={[
         { label: messages.class_table_import, onSelect: openPicker },
-        ...(readOnly ? [] : ["separator" as const,
+        "separator" as const,
         { label: messages.class_table_rename_title, onSelect: () => {
-          setDraft(nickname);
+          setDraft(defaultNickname !== undefined && nickname === defaultNickname ? "" : nickname);
           setFailed(false);
           dialog.current?.showModal();
         } },
-        { label: messages.class_table_delete_user, onSelect: () => {
+        ...(canDelete ? [{ label: messages.class_table_delete_user, onSelect: () => {
           setFailed(false);
           deleteDialog.current?.showModal();
-        } }]),
+        } }] : []),
       ]} onClose={() => setMenu(undefined)} />}
     <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
       onCancel={event => { if (saving) event.preventDefault(); }}>
@@ -68,18 +73,18 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
       <h2 id="rename-person-title">{messages.class_table_rename_title}</h2>
       <form onSubmit={event => {
         event.preventDefault();
-        if (draft.trim()) void submit(async () => {
+        if (draft.trim() || defaultNickname) void submit(async () => {
           await onRename(draft);
           dialog.current?.close();
         });
       }}>
         <label>{messages.class_table_nickname}
-          <input disabled={saving} value={draft} onChange={event => setDraft(event.target.value)} />
+          <input disabled={saving} value={draft} placeholder={defaultNickname} onChange={event => setDraft(event.target.value)} />
         </label>
         {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
         <footer>
           <button type="button" disabled={saving} onClick={() => dialog.current?.close()}>{messages.action_cancel}</button>
-          <button type="submit" disabled={saving || !draft.trim()}>{messages.action_save}</button>
+          <button type="submit" disabled={saving || (!draft.trim() && !defaultNickname)}>{messages.action_save}</button>
         </footer>
       </form>
     </dialog>

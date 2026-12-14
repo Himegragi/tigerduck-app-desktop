@@ -70,6 +70,8 @@ import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
+import { isOwnedPenPalsDocument, PenPalDocumentSync, PenPalPreferencesStore } from "./tigersync/pen-pals-document";
+import { penPalDefaultNickname } from "../shared/timetable";
 import { isOwnedScheduleDisplay, ScheduleDisplayStore, ScheduleDisplaySync } from "./tigersync/schedule-display";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
@@ -140,9 +142,13 @@ export function registerDesktopIpc(
   const syncClient = new TigerSyncClient(backend, backendHttp, transientReads);
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
+  // The synced `pen_pals` document store (#219), owner-keyed outside the personal caches
+  // like the schedule display choices; constructed here so pen pal reads can apply it.
+  const penPalPreferences = new PenPalPreferencesStore(
+    new LocalCache(join(userData, "pen-pals-document.json"), isOwnedPenPalsDocument));
   const penPals = new PenPalTimetables(school, endpoints.school, imports, syncClient,
     () => courseLanguage(localization.getCurrent().locale),
-    () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
+    () => windows.broadcast(IPC_CHANNELS.penPalsSynced), penPalPreferences);
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
   const courseChanges = new CourseChangesFeed(school, syncClient,
@@ -193,9 +199,11 @@ export function registerDesktopIpc(
   const scheduleDisplay = new ScheduleDisplayStore(
     new LocalCache(join(userData, "schedule-display.json"), isOwnedScheduleDisplay), deviceSettings);
   const scheduleDisplaySync = new ScheduleDisplaySync(syncClient, scheduleDisplay);
+  const penPalDocumentSync = new PenPalDocumentSync(syncClient, penPalPreferences, imports,
+    () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
     assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint,
-    scheduleDisplaySync,
+    scheduleDisplaySync, penPalDocumentSync,
     async (pass) => { await penPals.refresh(pass.account); });
   // A display choice made here syncs at once, like the Mac app's `box.onChange`; queued while
   // offline or TigerSync is off, the next pass sends it.
@@ -205,7 +213,7 @@ export function registerDesktopIpc(
   // Like Mac, a retry that gets back into the school signs in to TigerDuck too.
   school.onSignedInAgain(() => void tigerSync.request());
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay);
+    assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay, penPalPreferences);
   registerSignOutCheckIpc(windows, signOutCheck);
   const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
@@ -1221,6 +1229,11 @@ export function registerDesktopIpc(
     if (args.length) throw new Error("Invalid imported class tables request");
     return imports.read();
   });
+  windows.handle(IPC_CHANNELS.getOwnNickname, async (args) => {
+    if (args.length) throw new Error("Invalid own nickname request");
+    const session = school.getSession();
+    return session ? penPalPreferences.ownNickname(session.studentId) : "";
+  });
   windows.handle(IPC_CHANNELS.importTimetable, (args) => {
     const [code, nickname, replaceId] = args;
     if (args.length > 3 || (replaceId !== undefined && typeof replaceId !== "string") || typeof code !== "string" || code.length > 32768 ||
@@ -1232,10 +1245,26 @@ export function registerDesktopIpc(
     if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
     return imports.delete(id);
   });
-  windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
+  windows.handle(IPC_CHANNELS.renameImportedTimetable, async (args) => {
     const [id, nickname] = args;
-    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string" || !nickname.trim())
+    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string")
       throw new Error("Invalid imported classmate nickname");
+    const session = school.getSession();
+    const person = session ? (await imports.read()).find(entry => entry.id === id) : undefined;
+    if (!session || !person) throw new Error("Invalid imported classmate nickname");
+    if (person.penPal) {
+      // Mac `saveNickname`: an empty field restores the default (backend name or student ID);
+      // the rename is then recorded in the synced document (Mac `recordList` on edit).
+      const display = nickname.trim() ? nickname.trim() : penPalDefaultNickname(person);
+      const saved = await imports.rename(id, display);
+      if (school.getSession() !== session) throw new Error("School session changed");
+      const queued = await penPalPreferences.recordList(session.studentId,
+        () => school.getSession() === session, (await imports.readAll())?.people ?? []);
+      if (queued) void tigerSync.request();
+      return saved;
+    }
+    // A share-code copy's rename stays on this device only (Mac: never in the document).
+    if (!nickname.trim()) throw new Error("Invalid imported classmate nickname");
     return imports.rename(id, nickname.trim());
   });
   async function readOwnTimetable(session: SchoolSession, isCurrent = () => school.getSession() === session) {

@@ -4,7 +4,7 @@ import { LoaderCircle, Pause, Snowflake } from "lucide-react";
 import { assignCourseColors } from "../../../shared/course-palette";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
-import { penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
+import { penPalDefaultNickname, penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from "../../components/LoginRequired";
 import { useGlobalRefresh } from "../../global-refresh";
@@ -25,8 +25,6 @@ import "./timetable.css";
 
 type TimetablePageProps = { shareLink?: { id: string; code: string }; subtitleHost?: HTMLDivElement | null };
 
-const directPersonLimit = 3;
-
 export function TimetablePage({ studentId, ...props }: SchoolPageProps & TimetablePageProps) {
   const { onLogin } = props;
   if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} {...props} />;
@@ -38,6 +36,9 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const language = courseLanguage(locale);
   const displayName = useCourseDisplayName(language);
   const [people, setPeople] = useState<ImportedTimetable[]>([]);
+  // The student's own synced nickname (#219); empty falls back to the student ID, as on Mac.
+  const [ownNickname, setOwnNickname] = useState("");
+  const ownName = ownNickname || studentId;
   const [personId, setPersonId] = useState("");
   const [personMenu, setPersonMenu] = useState<ContextMenuPosition>();
   const imagePicker = useRef<HTMLInputElement>(null);
@@ -80,6 +81,9 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
       // Share-code copies keep the merge tolerance for an import still landing.
       if (active) setPeople(current => [...saved,
         ...current.filter(entry => !entry.penPal && !saved.some(p => p.id === entry.id))]);
+    }).catch(() => {});
+    void window.tigerDuck.getOwnNickname().then(name => {
+      if (active) setOwnNickname(name);
     }).catch(() => {});
     return () => { active = false; };
   }, [refresh, peopleRevision]);
@@ -216,19 +220,24 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         )}</p>, subtitleHost)}
       <div className="timetable-toolbar">
         {people.length > 0 && <button type="button" aria-label={messages.a11y_class_table_switch}
-          aria-description={person?.nickname ?? studentId} aria-haspopup="menu" aria-expanded={!!personMenu}
+          aria-description={person?.nickname ?? ownName} aria-haspopup="menu" aria-expanded={!!personMenu}
           onClick={event => {
             const { left, bottom } = event.currentTarget.getBoundingClientRect();
             setPersonMenu({ x: left, y: bottom });
-          }}>{person?.nickname ?? studentId}</button>}
+          }}>{person?.nickname ?? ownName}</button>}
         {personMenu && <ContextMenu label={messages.a11y_class_table_switch} position={personMenu}
           onClose={() => setPersonMenu(undefined)} entries={[
             { label: messages.class_table_import, onSelect: () => imagePicker.current?.click() },
-            "separator", personEntry("", studentId),
-            ...people.slice(0, directPersonLimit).map(p => personEntry(p.id, p.nickname)),
-            ...(people.length > directPersonLimit ? [{
+            "separator", personEntry("", ownName),
+            // Mac `ClassTableSwitcherEntry.sections`: rotation with the user, then the
+            // long-press section, then Other in its submenu.
+            ...people.filter(p => (p.placement ?? "rotation") === "rotation")
+              .map(p => personEntry(p.id, p.nickname)),
+            ...(people.some(p => p.placement === "longPressMenu") ? ["separator" as const,
+              ...people.filter(p => p.placement === "longPressMenu").map(p => personEntry(p.id, p.nickname))] : []),
+            ...(people.some(p => p.placement === "other") ? [{
               label: messages.class_table_list_section_other,
-              children: people.slice(directPersonLimit).map(p => personEntry(p.id, p.nickname)),
+              children: people.filter(p => p.placement === "other").map(p => personEntry(p.id, p.nickname)),
             }] : []),
           ]} />}
         {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
@@ -265,7 +274,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
           setSelection(undefined);
         }}>
           {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
-            readOnly={!!person.penPal}
+            canDelete={!person.penPal}
+            defaultNickname={person.penPal ? penPalDefaultNickname(person) : undefined}
             openPicker={openPicker} busy={busy} onDelete={async () => {
               await window.tigerDuck.deleteImportedTimetable(person.id);
               setPeople(current => current.filter(entry => entry.id !== person.id));

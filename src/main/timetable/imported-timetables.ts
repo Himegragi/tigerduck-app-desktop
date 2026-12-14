@@ -6,6 +6,7 @@ import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SyncAccount, TigerSyncClient, TigerSyncError } from "../tigersync/client";
+import { appliedToPeople, type PenPalPreferencesStore } from "../tigersync/pen-pals-document";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./course-selection";
 import { isCourse } from "./timetable-cache";
 
@@ -45,6 +46,8 @@ export function isSavedImports(value: unknown): value is SavedImports {
         isRecord(term) && typeof term.semester === "string" && Array.isArray(term.courses) && term.courses.every(isCourse) &&
         (term.courseNos === undefined || (Array.isArray(term.courseNos) &&
           term.courseNos.every(number => typeof number === "string" && courseNumberPattern.test(number))))) &&
+      (person.placement === undefined || person.placement === "rotation" ||
+        person.placement === "longPressMenu" || person.placement === "other") &&
       (person.penPal === undefined || isPenPalState(person.penPal)));
 }
 
@@ -127,9 +130,7 @@ export class ImportedTimetables {
     await this.cache.update(previous => {
       if (this.school.getSession() !== session || previous?.owner !== owner ||
           !previous.people.some(person => person.id === id)) throw new Error("Unknown imported classmate");
-      // Pen pal nicknames sync as the viewer's own document; that edit is #219, not this one.
-      if (previous.people.some(person => person.id === id && person.penPal))
-        throw new Error("Pen pal nickname is read-only here");
+      // A pen pal rename also records the synced document, in the IPC handler above this.
       return {
         owner,
         people: previous.people.map(person => person.id === id ? { ...person, nickname } : person),
@@ -257,7 +258,7 @@ function parseClassTable(value: Record<string, unknown>): ListedClassTable | und
  * Reads the pen pal list and each live shared class table into the imported-timetables cache
  * (#216), behind TigerSync with course sync. Mirrors Mac's `PenPalRefresh` for class tables
  * only: clubs and assignments reads and their versions stay for their own tickets. Pairing,
- * confirmation, the alias document and course-change integration are #217/#218/#219/#226.
+ * confirmation and course-change integration are #217/#218/#226; the alias document is #219.
  */
 export class PenPalTimetables {
   private readonly query: CourseQuery;
@@ -267,7 +268,9 @@ export class PenPalTimetables {
     private readonly client: TigerSyncClient,
     private readonly language: () => "en" | "zh",
     /** Tells the renderer the drawn people changed (new IPC broadcast wired in `ipc.ts`). */
-    private readonly changed: () => void) {
+    private readonly changed: () => void,
+    /** The synced `pen_pals` document (#219): replacements keep their import's place, then it applies. */
+    private readonly preferences?: PenPalPreferencesStore) {
     this.query = new CourseQuery(schoolOrigin);
   }
 
@@ -309,6 +312,7 @@ export class PenPalTimetables {
       if (parsed) listed.push(parsed);
     }
     const listedIds = new Set(listed.map(entry => entry.pairingId));
+    const replacedKeys = new Set<string>();
     let changed = false;
     const applied = await this.imports.replace(session, people => {
       const next = people.filter(person => !person.penPal || listedIds.has(person.penPal.pairingId));
@@ -343,6 +347,7 @@ export class PenPalTimetables {
         };
         if (imported) {
           imported.penPal = state;
+          replacedKeys.add(entry.pairingId);
         } else {
           next.push({
             id: randomUUID(),
@@ -356,6 +361,27 @@ export class PenPalTimetables {
       }
       return next;
     }, etag ?? null);
+    if (applied && this.preferences && current()) {
+      // Mac `take`: a replaced import keeps its nickname/section/order stamped at pairing,
+      // then the stored document applies to the whole list.
+      if (replacedKeys.size) {
+        const people = (await this.imports.readAll())?.people ?? [];
+        if (!current()) return false;
+        await this.preferences.keepImports(session.studentId, current, people, replacedKeys);
+      }
+      if (current()) {
+        const document = await this.preferences.localDocument(accountCacheKey(session.studentId));
+        if (!current()) return false;
+        let appliedDocument = false;
+        const drew = await this.imports.replace(session, people => {
+          const next = appliedToPeople(document, people);
+          appliedDocument = JSON.stringify(next.map(person => [person.id, person.nickname, person.placement])) !==
+            JSON.stringify(people.map(person => [person.id, person.nickname, person.placement]));
+          return next;
+        });
+        if (drew && appliedDocument) changed = true;
+      }
+    }
     if (applied && changed) this.changed();
     return current();
   }

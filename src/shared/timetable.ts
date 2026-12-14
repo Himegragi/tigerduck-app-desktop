@@ -125,10 +125,20 @@ export function penPalVisibility(person: ImportedTimetable): PenPalVisibility | 
   return "not-shared";
 }
 
+/** Where the class table switcher lists someone (Mac `ImportedPerson.Placement`). */
+export type ImportedPlacement = "rotation" | "longPressMenu" | "other";
+
+/** What a pen pal is called until the student names them (Mac `PenPalStudent.defaultNickname`). */
+export function penPalDefaultNickname(person: Pick<ImportedTimetable, "studentId" | "penPal">): string {
+  return person.penPal?.name ? person.penPal.name : person.studentId;
+}
+
 export interface ImportedTimetable {
   id: string;
   studentId: string;
   nickname: string;
+  /** The switcher section; absent reads as `rotation`. On pen pals this is the synced document's. */
+  placement?: ImportedPlacement;
   /**
    * `courseNos` is present only on pen pal terms: every number the backend listed, including
    * ones the school has not described yet. Plain imported copies carry details only.

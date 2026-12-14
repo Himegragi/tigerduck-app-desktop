@@ -178,10 +178,10 @@ test("pen pals appear beside imported tables with live school courses and owner 
   await expect.poll(async () => tile.evaluate(element => getComputedStyle(element).backgroundColor))
     .toBe("rgba(211, 84, 0, 0.4)");
 
-  // A read-only pen pal offers neither rename nor delete-user.
+  // A pen pal offers rename (the #219 document) but no local delete-user; pairing ends on the backend.
   await page.getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Delete user" })).toHaveCount(0);
-  await expect(page.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Penny drops MA1010001; the next sync reflects it without re-pairing.

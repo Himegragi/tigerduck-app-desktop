@@ -158,6 +158,7 @@ const api: DesktopApi = {
   getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
   getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
+  getOwnNickname: () => ipcRenderer.invoke(IPC_CHANNELS.getOwnNickname),
   onPenPalsSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.penPalsSynced, notify);

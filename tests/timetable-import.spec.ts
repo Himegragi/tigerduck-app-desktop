@@ -264,7 +264,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
 });
 
-test("person menu switches between own, direct and Other class tables", async ({ page, schoolHandler }) => {
+test("person menu switches between own and the listed class tables", async ({ page, schoolHandler }) => {
   const ownTile = page.getByRole("button", { name: /Software Eng.*IB-301/ }).first();
   await expect(ownTile).toBeVisible();
   schoolHandler.respond = fakeTimetable("Software Engineering", {
@@ -289,15 +289,15 @@ test("person menu switches between own, direct and Other class tables", async ({
     }
   }
   await picker.click();
-  for (const name of [ownId, "Alex", "Beth", "Chen"]) {
+  // Mac lists every rotation entry directly with the user (#219 sections); nobody is in Other.
+  for (const name of [ownId, "Alex", "Beth", "Chen", "Drew"]) {
     await expect(page.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("menuitemradio", { name: "Drew" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Other" })).toHaveCount(0);
   await page.getByRole("menuitemradio", { name: "Alex" }).click();
   await expect(picker).toHaveText("Alex");
   await expect(page.getByRole("button", { name: /CS2001301.*IB-405/ })).toBeVisible();
   await picker.click();
-  await page.getByRole("menuitem", { name: "Other" }).click();
   await page.getByRole("menuitemradio", { name: "Drew" }).click();
   await expect(picker).toHaveText("Drew");
   await expect(page.getByRole("button", { name: /CS1001301.*IB-405/ })).toBeVisible();
