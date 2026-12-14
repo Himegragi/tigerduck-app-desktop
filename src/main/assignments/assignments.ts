@@ -228,7 +228,7 @@ export class Assignments {
         if (!net.isOnline()) throw new AssignmentRequestError("unreachable", true);
       }, { signal, isTransient });
       const beforeRenewal = this.school.storedPasswordPostSnapshot();
-      const readingAfterRenewal = () => {
+      const hadStoredPasswordPost = () => {
         const current = this.school.storedPasswordPostSnapshot();
         return beforeRenewal.pending || current.count !== beforeRenewal.count;
       };
@@ -236,14 +236,14 @@ export class Assignments {
       const connection = existing ?? await this.school.renewSession(session);
       signal.throwIfAborted();
       if (!connection || this.school.getSession() !== session) return { error: "session-expired" };
-      const result = await this.fetch(session, connection, signal, !existing && readingAfterRenewal());
+      const result = await this.fetch(session, connection, signal, !existing && hadStoredPasswordPost());
       signal.throwIfAborted();
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (!("error" in result) || result.error !== "session-expired") return result;
       const renewed = await this.school.renewMoodleSession(session, connection);
       signal.throwIfAborted();
       if (this.school.getSession() !== session) return { error: "session-expired" };
-      return renewed ? this.fetch(session, renewed, signal, readingAfterRenewal()) : result;
+      return renewed ? this.fetch(session, renewed, signal, hadStoredPasswordPost()) : result;
     } catch (error) {
       return { error: assignmentError(error) };
     }

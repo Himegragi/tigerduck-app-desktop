@@ -798,7 +798,6 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
 
     school.refuses = undefined;
     await expectPostAfter(desktop, school, 10 * second);
-    await expect.poll(() => school.passwordPosts).toBe(3);
     let answerMoodle!: () => void;
     school.holdMoodle = new Promise((resolve) => { answerMoodle = resolve; });
     const retry = panel.getByRole("button", { name: "重試", exact: true });
@@ -811,6 +810,7 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
     answerMoodle();
     await expect(panel).toContainText("Bulletin 1");
     await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(school.passwordPosts).toBe(2);
     // The focus goes back to the panel, so that its shortcuts still reach it.
     await expect(panel.getByRole("button", { name: "返回", exact: true })).toBeFocused();
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
@@ -832,6 +832,50 @@ test("the SSO message quotes the reason Moodle's own sign-in was refused with", 
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
     await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
+});
+
+test("the school password retry still runs while Moodle renewal is paused", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = fakeTeachingTerm;
+  const moodle = fakeMoodleCourse({ language: "zh" });
+  let malformedMoodle = false;
+  let schoolExpired = false;
+  const school = { passwordPosts: 0 };
+  schoolHandler.respond = (request, response) => {
+    if (malformedMoodle && request.url === "/mobile-result") return response.end("<p>Unavailable</p>");
+    if (schoolExpired && request.url === "/ChooseList/D01/D01") {
+      return response.writeHead(302, { location: ssoLogin }).end();
+    }
+    if (schoolExpired && request.method === "POST" && request.url === "/account/login?service=courses") {
+      school.passwordPosts++;
+      if (school.passwordPosts === 1) {
+        request.resume();
+        return refusalPage(response);
+      }
+      schoolExpired = false;
+    }
+    return moodle.respond(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const panel = await openCourse(page);
+    moodle.state.token = "fixture-replacement-token";
+    malformedMoodle = true;
+    await panel.getByRole("button", { name: /公告 1/ }).click();
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    schoolExpired = true;
+    await page.getByRole("button", { name: "重新整理", exact: true }).click();
+    await expect.poll(() => school.passwordPosts).toBe(1);
+    await expectPostAfter(desktop, school, 10 * second);
+    expect(school.passwordPosts).toBe(2);
+    await expect(page.getByRole("button", { name: /^Networks/ }).first()).toBeVisible();
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });
 
@@ -918,9 +962,9 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
       { path: [/成績 1/], content: "Quiz 1" },
       { path: [/成員 1/], content: "Student 1" },
       { path: [/討論區 2/], content: "General 1" },
-      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1" },
-      { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1" },
-      { path: [/公告 1/], content: "Bulletin 1" },
+      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1", refreshesOnOpen: true },
+      { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1", refreshesOnOpen: true },
+      { path: [/公告 1/], content: "Bulletin 1", refreshesOnOpen: true },
     ];
     async function open({ path, content }: (typeof pages)[number]) {
       for (const name of path) await panel.getByRole("button", { name }).click();
@@ -939,12 +983,24 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
     school.passwordPosts = 0;
     // Hold the page's timers, so that only the test moves the note's three seconds on.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.evaluate(() => {
+      let noteTimers = 0;
+      window.setTimeout = new Proxy(window.setTimeout, {
+        apply(target, receiver, args) {
+          if (args[1] === 3000) noteTimers++;
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+      Reflect.set(window, "testMoodleNoteTimers", () => noteTimers);
+    });
+    const noteTimers = () => page.evaluate(() => (Reflect.get(window, "testMoodleNoteTimers") as () => number)());
 
     const note = panel.getByRole("button", { name: "無法更新", exact: true });
     for (const entry of pages) {
       await test.step(entry.content, async () => {
         await open(entry);
-        await page.keyboard.press("Control+r");
+        // Let a page's opening read supply the first failure before testing manual refresh.
+        if (!entry.refreshesOnOpen) await page.keyboard.press("Control+r");
         await expect(note).toBeVisible();
         await expect(panel).toContainText(entry.content);
         await expectNoSignInMessage(panel);
@@ -952,8 +1008,10 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
         await note.click();
         await expect(note).toHaveCount(0);
 
+        const timersBeforeRefresh = await noteTimers();
         await page.keyboard.press("Control+r");
         await expect(note).toBeVisible();
+        await expect.poll(noteTimers).toBeGreaterThan(timersBeforeRefresh);
         await page.clock.runFor(2999);
         await expect(note).toBeVisible();
         await page.clock.runFor(1);

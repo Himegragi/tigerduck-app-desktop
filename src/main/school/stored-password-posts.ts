@@ -17,6 +17,8 @@ interface Refusals {
   refusedAt: number;
 }
 
+type PasswordService = "school" | "moodle";
+
 function isRefusals(value: unknown): value is Refusals {
   if (typeof value !== "object" || value === null) return false;
   const { owner, count, refusedAt } = value as Partial<Refusals>;
@@ -52,6 +54,7 @@ export const typedPassword: PasswordPosting = {
 export class StoredPasswordPosts {
   private readonly file: LocalCache<Refusals>;
   private refusals?: Promise<Refusals | undefined>;
+  private moodleRefusal?: Refusals;
   private queue: Promise<unknown> = Promise.resolve();
   private timer?: NodeJS.Timeout;
   private timerDue = 0;
@@ -61,7 +64,7 @@ export class StoredPasswordPosts {
   private sentCount = 0;
   private postPending = false;
 
-  constructor(path: string, private readonly retry: () => Promise<unknown>) {
+  constructor(path: string, private readonly retry: (service: PasswordService) => Promise<unknown>) {
     this.file = new LocalCache(path, isRefusals);
     // Timers can stand still while the computer sleeps. Like Mac's clock, count that time too.
     powerMonitor.on("resume", () => {
@@ -78,20 +81,24 @@ export class StoredPasswordPosts {
    * Runs one automatic sign-in after those already waiting. A refusal after a post is counted, and
    * the count starts over once the school takes the password.
    */
-  send<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>): Promise<T> {
-    return this.enqueue(studentId, signIn, false);
+  send<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>,
+    service: PasswordService = "school"): Promise<T> {
+    return this.enqueue(studentId, signIn, false, service);
   }
 
   /**
    * Runs the try made when a wait is over. Like Mac's, it keeps the count until all of the sign-in
    * has gone through, not just the school's part.
    */
-  sendRetry<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>): Promise<T> {
-    return this.enqueue(studentId, signIn, true);
+  sendRetry<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>,
+    service: PasswordService): Promise<T> {
+    return this.enqueue(studentId, signIn, true, service);
   }
 
-  private enqueue<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
-    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
+  private enqueue<T>(
+    studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean, service: PasswordService,
+  ) {
+    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry, service));
     this.queue = result.catch(() => {});
     return result;
   }
@@ -104,13 +111,16 @@ export class StoredPasswordPosts {
 
   private async clear() {
     this.refusals = Promise.resolve(undefined);
+    this.moodleRefusal = undefined;
     this.stopTimer();
     // A record that cannot be deleted is written over with one that `isRefusals` turns down, so a
     // restart does not bring the old count back.
     await this.file.clear().catch(() => this.file.write({ owner: "", count: 0, refusedAt: 0 }));
   }
 
-  private async run<T>(owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
+  private async run<T>(
+    owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean, service: PasswordService,
+  ) {
     const generation = this.generation;
     let refusals = await this.read(owner);
     let posted = false;
@@ -145,7 +155,9 @@ export class StoredPasswordPosts {
     } catch (error) {
       if (posted && generation === this.generation &&
           error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
-        await this.record({ owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() });
+        const refusal = { owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() };
+        this.moodleRefusal = service === "moodle" ? refusal : undefined;
+        await this.record(refusal);
       }
       throw error;
     } finally {
@@ -204,7 +216,7 @@ export class StoredPasswordPosts {
     // Like Mac, post nothing if a sign-in already running settles the refusal first.
     await this.idle();
     if (await this.refusals !== before) return;
-    await this.retry().catch(() => {});
+    await this.retry(before === this.moodleRefusal ? "moodle" : "school").catch(() => {});
     // Like Mac, a try that settled nothing, such as one that could not reach the school, waits as
     // long as another refusal would. A refusal or a success has already moved the record on.
     if (await this.refusals !== before) return;
