@@ -548,12 +548,13 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid score history refresh request");
     return scoreHistory.refresh();
   });
-  windows.handle(IPC_CHANNELS.getCachedInformationSystem, ([language, ...rest]) => {
+  windows.handle(IPC_CHANNELS.getCachedInformationSystem, async ([language, ...rest]) => {
     const session = school.getSession();
     if (rest.length || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid cached school system request");
     }
-    return informationSystem.readCached(session, language);
+    const cached = await informationSystem.readCached(session, language);
+    return session === school.getSession() ? cached : undefined;
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language, forceRefresh = false] = args;
@@ -562,9 +563,11 @@ export function registerDesktopIpc(
       throw new Error("Invalid school system request");
     }
     try {
-      return await informationSystem.read(session, language, forceRefresh);
+      const result = await informationSystem.read(session, language, forceRefresh);
+      return session === school.getSession() ? result : { error: "invalid-response" };
     } catch (error) {
-      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
+      return { error: session === school.getSession() && error instanceof SchoolRequestError && error.kind === "unreachable"
+        ? "unreachable" : "invalid-response" };
     }
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
@@ -788,20 +791,24 @@ export function registerDesktopIpc(
     if (args.length !== 1 || !isSemester(args[0])) throw new Error("Invalid historical semester");
     const session = school.getSession();
     const result = await timetable.historical(args[0], courseLanguage(localization.getCurrent().locale));
+    const current = school.getSession();
+    if (session !== current && (current || result.status !== "session-expired")) return { status: "unavailable" };
     if (!session || result.status !== "updated") return result;
     const included = await manualCourses.include(session, result.snapshot);
+    if (session !== school.getSession()) return { status: "unavailable" };
     const snapshot = included && await withCourseColors(session, included);
-    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
+    return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };
   });
-  windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
+  windows.handle(IPC_CHANNELS.refreshTimetable, async (args): Promise<TimetableRefresh> => {
     if (args.length !== 0) throw new Error("Invalid timetable refresh request");
     const session = school.getSession();
     if (!session) return refreshTimetable();
-    return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
+    const result = await syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
       if (session !== school.getSession() || result.status === "sign-in-failed") return null;
       if (result.status === "updated") return { ok: true };
       return { error: result.status === "unavailable" ? "failed" : result.status };
     });
+    return session === school.getSession() ? result : { status: "unavailable" };
   });
   async function refreshTimetable(): Promise<TimetableRefresh> {
     const session = school.getSession();
@@ -814,7 +821,7 @@ export function registerDesktopIpc(
     void tigerSync.request(false);
     if (!session || result.status !== "updated") return result;
     const snapshot = await withCourseColors(session, cached ?? result.snapshot);
-    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
+    return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };
   }
   windows.handle(IPC_CHANNELS.getCachedCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
