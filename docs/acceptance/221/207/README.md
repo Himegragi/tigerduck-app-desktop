@@ -1,6 +1,6 @@
 # #207 Sync status acceptance
 
-The before build is desktop `76553eafc03404167502a7082eae50874f5ee379` with the capture spec applied. The after build is the combined #221 product at `cd6ccd5ed7c7f0410d5bf0919fc280bc46705d9a`, including #224 and #225. Both use built Electron on Linux x64 under WSL with Xvfb and Openbox, with English and light appearance. The tests use loopback school, Moodle and TigerDuck services with synthetic accounts, classes, grades and bulletins.
+The before build is desktop `76553eafc03404167502a7082eae50874f5ee379` with the capture spec applied. The after build is the combined #221 product at `0793c95812299b1207f5a3e27c3547101317db54`, including #224 and #225 and the W1 fix for a late-finishing global refresh part starting a second TigerSync pass. It was regenerated on that product after the earlier approved combined capture at `3df810faa03d036ace9dbc51ba62c0a79ab0bbf7`; all 14 accessibility JSON files are identical to that capture (focus, geometry, scroll and descriptions unchanged, overlapping Moodle and TigerSync loads still concurrent), and the PNG differences are only the time-dependent Home greeting and next-class countdown block and small progress-bar rasterization points. Both use built Electron on Linux x64 under WSL with Xvfb and Openbox, with English and light appearance. The tests use loopback school, Moodle and TigerDuck services with synthetic accounts, classes, grades and bulletins.
 
 ## Screenshots and accessibility
 
