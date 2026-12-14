@@ -153,10 +153,17 @@ test("sync apply report: settings that did not finish are reported as settings, 
     .toEqual([{ result: "failed", code: "settings" }]);
 
   state.preferencesFailure = undefined;
-  state.revision = 2;
-  state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
-  await requestTigerSync(page);
-  await expect.poll(() => state.reports.map((report) => report.body))
+  // A follow-up pass already in flight can consume one advance while still reporting
+  // the suppressed settings result, so keep offering a fresh change until it lands.
+  await expect.poll(async () => {
+    if (state.reports.some((report) => report.body.result === "applied")) return true;
+    state.revision++;
+    state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
+    await requestTigerSync(page);
+    await page.waitForTimeout(700);
+    return false;
+  }, { timeout: 15_000 }).toBe(true);
+  expect(state.reports.map((report) => report.body))
     .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
 });
 
