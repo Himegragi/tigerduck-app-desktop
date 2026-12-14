@@ -10,7 +10,7 @@ Before running the local PR matrix or declaring a PR ready, follow [Local PR ver
 
 ### Issue tracker
 
-Use GitHub Issues in `Himegragi/tigerduck-desktopapp-issues` (a separate private repo, not this code repo) for specs and tickets. Before creating, reading, or updating issues, read `docs/agents/issue-tracker.md`.
+Use GitHub Issues in this code repository, `Himegragi/tigerduck-app-desktop`, for specs and tickets. Before creating, reading, or updating issues, read `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
