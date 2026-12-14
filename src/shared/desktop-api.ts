@@ -224,7 +224,8 @@ export interface DesktopApi {
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
-  refreshAssignments(): Promise<AssignmentRefresh>;
+  /** Part of a global refresh: the refresh's own TigerSync pass is the only one it starts. */
+  refreshAssignments(partOfGlobalRefresh?: boolean): Promise<AssignmentRefresh>;
   hurryTransientReads(): Promise<void>;
   openAssignmentInMoodle(id: number): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
@@ -240,7 +241,7 @@ export interface DesktopApi {
   timetableShareTerms(): Promise<SharedTimetable["terms"]>;
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
-  refreshTimetable(): Promise<TimetableRefresh>;
+  refreshTimetable(partOfGlobalRefresh?: boolean): Promise<TimetableRefresh>;
   getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;

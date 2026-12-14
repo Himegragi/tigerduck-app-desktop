@@ -51,8 +51,8 @@ const assignmentReturnInterval = 60_000;
 let assignmentsFetchedAt: number | undefined;
 let assignmentReturnAt: number | undefined;
 
-export async function refreshAssignments() {
-  const result = await window.tigerDuck.refreshAssignments();
+export async function refreshAssignments(partOfGlobalRefresh = false) {
+  const result = await window.tigerDuck.refreshAssignments(partOfGlobalRefresh);
   if (!("error" in result)) assignmentsFetchedAt = Date.now();
   return result;
 }

@@ -35,13 +35,13 @@ export function refreshEverything(signedIn: boolean) {
 }
 
 async function refresh(signedIn: boolean) {
-  const timetable = signedIn ? window.tigerDuck.refreshTimetable() : undefined;
+  const timetable = signedIn ? window.tigerDuck.refreshTimetable(true) : undefined;
   const parts: GlobalRefresh = {
     courseChanges: timetable
       ? timetable.then(() => window.tigerDuck.refreshCourseChanges())
       : Promise.resolve(undefined),
     ...signedIn && {
-      assignments: refreshAssignments(),
+      assignments: refreshAssignments(true),
       calendar: window.tigerDuck.refreshCalendar(),
       timetable,
     },

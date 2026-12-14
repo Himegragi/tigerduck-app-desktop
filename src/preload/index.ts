@@ -91,7 +91,8 @@ const api: DesktopApi = {
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
-  refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
+  refreshAssignments: (partOfGlobalRefresh = false) =>
+    ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments, partOfGlobalRefresh),
   hurryTransientReads: () => ipcRenderer.invoke(IPC_CHANNELS.hurryTransientReads),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
@@ -122,7 +123,8 @@ const api: DesktopApi = {
   timetableShareTerms: () => ipcRenderer.invoke(IPC_CHANNELS.timetableShareTerms),
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
-  refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  refreshTimetable: (partOfGlobalRefresh = false) =>
+    ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable, partOfGlobalRefresh),
   downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
   onCourseDownloadsChanged: listener => {
     const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);

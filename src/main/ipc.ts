@@ -600,7 +600,9 @@ export function registerDesktopIpc(
     return school.getSession() === session ? semester : undefined;
   });
   windows.handle(IPC_CHANNELS.refreshAssignments, async (args): Promise<AssignmentRefresh> => {
-    if (args.length !== 0) throw new Error("Invalid assignment refresh request");
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean"))
+      throw new Error("Invalid assignment refresh request");
+    const partOfGlobalRefresh = args[0] === true;
     const session = school.getSession();
     if (clearingMoodle) return { error: "unavailable" };
     if (!session) return assignments.refresh();
@@ -609,7 +611,9 @@ export function registerDesktopIpc(
       const result = await assignments.refresh();
       if (session !== school.getSession()) return { error: "session-expired" };
       if (generation !== moodleGeneration) return { error: "unavailable" };
-      void tigerSync.request(false);
+      // A global refresh already started its own TigerSync pass in parallel; a part
+      // finishing late must not start another one, whatever that pass found.
+      if (!partOfGlobalRefresh) void tigerSync.request(false);
       return result;
     }, (result): SyncOutcome => {
       if (session !== school.getSession() || generation !== moodleGeneration) return null;
@@ -800,17 +804,19 @@ export function registerDesktopIpc(
     return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };
   });
   windows.handle(IPC_CHANNELS.refreshTimetable, async (args): Promise<TimetableRefresh> => {
-    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean"))
+      throw new Error("Invalid timetable refresh request");
+    const partOfGlobalRefresh = args[0] === true;
     const session = school.getSession();
-    if (!session) return refreshTimetable();
-    const result = await syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
+    if (!session) return refreshTimetable(partOfGlobalRefresh);
+    const result = await syncStatus.track("courseSelection", () => refreshTimetable(partOfGlobalRefresh), (result): SyncOutcome => {
       if (session !== school.getSession() || result.status === "sign-in-failed") return null;
       if (result.status === "updated") return { ok: true };
       return { error: result.status === "unavailable" ? "failed" : result.status };
     });
     return session === school.getSession() ? result : { status: "unavailable" };
   });
-  async function refreshTimetable(): Promise<TimetableRefresh> {
+  async function refreshTimetable(partOfGlobalRefresh = false): Promise<TimetableRefresh> {
     const session = school.getSession();
     if (session && !net.isOnline()) return { status: "offline" } as const;
     const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
@@ -818,7 +824,7 @@ export function registerDesktopIpc(
     if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
     const cached = session && result.status === "updated" ? await readOwnTimetable(session) : undefined;
     if (school.getSession() !== session) return { status: "unavailable" } as const;
-    void tigerSync.request(false);
+    if (!partOfGlobalRefresh) void tigerSync.request(false);
     if (!session || result.status !== "updated") return result;
     const snapshot = await withCourseColors(session, cached ?? result.snapshot);
     return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };

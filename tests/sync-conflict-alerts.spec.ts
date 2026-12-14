@@ -117,10 +117,20 @@ test("a lost full TigerSync response retries the read and manual refresh reaches
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 2, 2) });
 });
 
-test("TigerSync reports failure after its last full read and does not retry authorization refusal", async ({
+for (const hold of ["neither", "course", "moodle"] as const) test(`TigerSync reports failure after its last full read and does not retry authorization refusal (${hold} held)`, async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
-  schoolHandler.respond = fakeAssignmentSchool();
+  const school = fakeAssignmentSchool();
+  let probing = false, held = 0;
+  const release = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (probing && ((hold === "course" && request.url?.startsWith("/ChooseList/D01/D01")) ||
+        (hold === "moodle" && request.url?.startsWith("/webservice/rest/server.php")))) {
+      held++;
+      await release.promise;
+    }
+    return school(request, response);
+  };
   const tigerSync = fakeTigerSync(new Map([[11, "archived"]]));
   backendHandler.respond = tigerSync.respond;
   await withDesktop(async (desktop) => {
@@ -166,13 +176,24 @@ test("TigerSync reports failure after its last full read and does not retry auth
     await page.keyboard.press("Escape");
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 
+    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    let focus = 0;
+    await page.exposeFunction("observeFocus", () => { focus++; });
+    await page.evaluate(() => window.addEventListener("focus", () => Reflect.get(window, "observeFocus")()));
+    const focusBefore = focus;
+    probing = true;
     tigerSync.full.failures.push(403);
     await refresh.click();
     await expect.poll(() => tigerSync.full.requests).toBe(baseline + 5);
+    if (hold !== "neither") await expect.poll(() => held).toBeGreaterThan(0);
+    release.resolve();
     await expect(status).toHaveAccessibleDescription(/failed/i);
+    await expect(alert).toBeHidden();
     await advanceMainClock(desktop, 9000);
     expect(tigerSync.full.requests).toBe(baseline + 5);
     expect(tigerSync.sent).toEqual([]);
+    expect(focus).toBe(focusBefore);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 2, 2) });
 });
 
