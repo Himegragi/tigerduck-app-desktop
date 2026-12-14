@@ -7,7 +7,7 @@ export interface SharedTimetable {
   terms: { semester: string; courseNos: string[] }[];
 }
 
-type Failure = "unrelated" | "damaged" | "newer";
+type Failure = "unrelated" | "damaged" | "newer" | "pairing";
 export class ShareCodeError extends Error {
   constructor(readonly reason: Failure) { super(reason); }
 }
@@ -231,6 +231,11 @@ export function decodeTimetableShare(text: string) {
   const address = text.trim().toUpperCase().split(/[?#]/, 1)[0].replace(/^HTTPS?:\/\//, "");
   if (/^SHARE\.TIGERDUCK\.APP(?:\/|$)/.test(address)) {
     const path = address.slice("SHARE.TIGERDUCK.APP".length);
+    if (path.startsWith("/PENPAL/")) {
+      const code = path.slice("/PENPAL/".length).replace(/\/$/, "");
+      if (/^[0-9A-HJ-KM-NP-TV-Z]{26}$/.test(code)) throw new ShareCodeError("pairing");
+      throw new ShareCodeError("damaged");
+    }
     if (path.startsWith("/CLASSTABLE/")) return packed(path.slice(12).replace(/\/$/, ""));
     if (/^\/[A-Z0-9]+\//.test(path)) throw new ShareCodeError("newer");
     throw new ShareCodeError("damaged");
