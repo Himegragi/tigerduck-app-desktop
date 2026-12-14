@@ -11,12 +11,17 @@ import {
 } from "./client";
 import type { CourseSync } from "./courses";
 import type { TigerSyncSettings } from "./settings";
+import {
+  decideSyncApplyReport, noteSyncSettingsFailed, syncApplyRepeatAfterMs,
+  trackSyncApply, type SyncApplyFailureCode,
+} from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
 export class TigerSyncCoordinator {
   private pending?: { controller: AbortController; result: Promise<void> };
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
+  private lastApplyReport?: { session: SchoolSession; code: SyncApplyFailureCode | null; at: number };
   private stopped = false;
 
   constructor(
@@ -54,6 +59,7 @@ export class TigerSyncCoordinator {
     this.courses.clear();
     this.marks.resetConflict();
     this.reported = undefined;
+    this.lastApplyReport = undefined;
   }
 
   notifyAssignmentMarks() {
@@ -98,6 +104,8 @@ export class TigerSyncCoordinator {
   /** Runs one pass and returns what failed in it, or `undefined` when the pass did not reach TigerSync. */
   private async pass(session: SchoolSession, account: SyncAccount): Promise<unknown[] | undefined> {
     const failures: unknown[] = [];
+    let preferencesError: unknown;
+    const applyReport = trackSyncApply(account);
     try {
       const { value: preferences, reenabled } = await this.settings.read(session.studentId, account.isCurrent);
       checkSyncAccount(account);
@@ -115,8 +123,11 @@ export class TigerSyncCoordinator {
           this.reported = { session, preferences: value };
           this.status.registered();
         } catch (error) {
-          // Retry device preferences on a later pass.
+          // Retry device preferences on a later pass. The pass's settings processing did
+          // not finish, which the apply report settles as "settings" once data is applied.
           checkSyncAccount(account);
+          preferencesError = error;
+          noteSyncSettingsFailed(account);
           failures.push(error);
           const foundNoSession = error instanceof TigerSyncNotSignedIn;
           this.status.registrationFailed(foundNoSession ? undefined : `register: ${describeSyncError(error)}`, foundNoSession);
@@ -124,7 +135,7 @@ export class TigerSyncCoordinator {
       }
       checkSyncAccount(account);
       const pass: SyncPass = {
-        session, account, reenabled,
+        session, account, reenabled, applyReport,
         finishChecks: (checked) => this.settings.finishChecks(session.studentId, checked, account.isCurrent),
       };
       const outcomes = await Promise.allSettled([
@@ -132,10 +143,33 @@ export class TigerSyncCoordinator {
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
       ]);
       for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
+      if (account.isCurrent()) {
+        const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
+        const code = decideSyncApplyReport(
+          failures.filter((error) => error !== preferencesError), applyReport, deferred,
+        );
+        if (code !== undefined) this.reportApplied(session, account, code);
+      }
     } catch (error) {
       // Local school data and pending edits stay usable while TigerSync is unavailable.
       failures.push(error);
     }
     return failures;
+  }
+
+  /**
+   * Sends one apply report per pass outcome, deduplicated per sign-in and result for
+   * ten minutes, like Mac. The result is marked before posting, and a refused report
+   * (an old backend without the endpoint, a lost connection, a switched account) is
+   * dropped without surfacing or blocking the sync.
+   */
+  private reportApplied(
+    session: SchoolSession, account: SyncAccount, code: SyncApplyFailureCode | null,
+  ) {
+    const now = Date.now();
+    const last = this.lastApplyReport;
+    if (last?.session === session && last.code === code && now - last.at < syncApplyRepeatAfterMs) return;
+    this.lastApplyReport = { session, code, at: now };
+    void this.client.reportApplied(account, code).catch(() => {});
   }
 }

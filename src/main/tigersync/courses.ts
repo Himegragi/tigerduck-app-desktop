@@ -14,6 +14,7 @@ import type { SchoolTimetable } from "../timetable/timetable";
 import { isOwnedTimetable } from "../timetable/timetable-cache";
 import { checkSyncAccount, editAge, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
 
+import { noteSyncApplied } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
 interface RemoteTerm {
@@ -427,12 +428,14 @@ export class CourseSync {
       checkSyncAccount(account);
       if (checked.length) await finishChecks(checked);
       checkSyncAccount(account);
+      noteSyncApplied(account);
       if (this.answer === answer) this.answer = undefined;
       if (isCurrent()) changed();
     } else if (previous && revision !== previous.revision) {
       checkSyncAccount(account);
       await this.progress.write({ ...previous, revision });
       checkSyncAccount(account);
+      noteSyncApplied(account);
     }
 
     const school = this.schoolRead?.session === session ? this.schoolRead.snapshot : undefined;
