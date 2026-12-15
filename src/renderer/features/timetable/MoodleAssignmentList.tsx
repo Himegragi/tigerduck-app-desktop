@@ -17,7 +17,7 @@ export function MoodleAssignmentList({ items }: { items: CourseMoodleAssignment[
     {rows.map(({ cmid, title, dueAt, submission }) => {
       let status;
       if (submission?.status === "graded") {
-        status = messages.assignment_detail_graded_at;
+        status = messages.assignment_status_submitted;
       } else if (submission?.status === "submitted") {
         status = dueAt !== null && submission.submittedAt !== null && submission.submittedAt > dueAt
           ? messages.assignment_status_submitted_late : messages.assignment_status_submitted;
