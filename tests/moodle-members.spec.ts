@@ -2,13 +2,86 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
-import { readdir, readFile } from "node:fs/promises";
+import { glob, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
+
+test("student IDs are uppercase in live and legacy cached member pages", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool({ memberCourses: new Map([[55, []]]) });
+  const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=", "base64");
+  let photoRequests = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("/42/user/icon/")) {
+      photoRequests++;
+      return response.writeHead(200, { "content-type": "image/png" }).end(picture);
+    }
+    if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
+      return response.end(JSON.stringify([
+        { id: 42, fullname: "MiXeD Name", idnumber: " b11215002 ",
+          profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/42/user/icon/moove/f1" },
+        { id: 53, fullname: "Alex", idnumber: "B11215001a" },
+        { id: 54, fullname: "m11215003 @ Casey" },
+        { id: 55, fullname: "No ID", email: "no-id@example.edu" },
+      ]));
+    }
+    return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  async function checkRosterAndProfile(page: Page) {
+    await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: "Members 4" }).click();
+    const list = page.getByRole("dialog", { name: "Members" });
+    await expect(list.getByRole("listitem")).toHaveText([
+      "Alex B11215001A", "MiXeD Name Me B11215002", "Casey M11215003", "No ID",
+    ]);
+    for (const query of ["b11215002", "B11215002"]) {
+      await list.getByRole("searchbox").fill(query);
+      await expect(list.getByRole("listitem")).toHaveText(["MiXeD Name Me B11215002"]);
+    }
+    await list.getByRole("button", { name: /^MiXeD Name/ }).click();
+    const profile = page.getByRole("dialog", { name: "MiXeD Name" });
+    await expect(profile.getByRole("article").getByText("B11215002", { exact: true })).toBeVisible();
+    await expect.poll(() => profile.getByRole("img", { name: "MiXeD Name" })
+      .evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
+    await page.keyboard.press("Escape");
+    await list.getByRole("searchbox").fill("");
+    await list.getByRole("button", { name: "No ID", exact: true }).click();
+    const withoutId = page.getByRole("dialog", { name: "No ID" }).getByRole("article");
+    await expect(withoutId.getByText("no-id@example.edu")).toBeVisible();
+    await expect(withoutId.getByText("Student ID", { exact: true })).toHaveCount(0);
+  }
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await checkRosterAndProfile(page);
+  }, testInfo, options);
+  expect(photoRequests).toBe(1);
+
+  // Reproduce the saved roster from a build that stored Moodle IDs as received.
+  const root = desktopProfilePath(testInfo);
+  const rosterFiles: string[] = [];
+  for await (const file of glob("feature-cache/personal/moodle/*/members/*.json", { cwd: root })) rosterFiles.push(file);
+  expect(rosterFiles).toHaveLength(1);
+  const rosterPath = join(root, rosterFiles[0]);
+  const snapshot = await readFile(rosterPath, "utf8");
+  await writeFile(rosterPath, snapshot.replace("B11215002", "b11215002")
+    .replace("B11215001A", "B11215001a").replace("M11215003", "m11215003"));
+  schoolHandler.respond = backendHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    await checkRosterAndProfile(await desktop.firstWindow());
+  }, testInfo, options);
+  expect(photoRequests).toBe(1);
+});
 
 for (const remaining of ["self", "empty"]) test(remaining + " roster hides Members after course members appear once by role and identify the signed-in Moodle user", async ({
   page, schoolHandler, backendHandler,
