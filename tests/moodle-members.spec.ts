@@ -106,6 +106,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
     const withoutId = page.getByRole("dialog", { name: "No ID" }).getByRole("article");
     await expect(withoutId.getByText("no-id@example.edu")).toBeVisible();
     await expect(withoutId.getByText("Student ID", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
   }
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
@@ -129,7 +130,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     const list = await openRoster(page);
-    await expect(list.getByRole("listitem")).toHaveText(roster("MiXeD Name"));
+    await checkRosterAndProfile(page, list);
     schoolHandler.respond = online;
     backendHandler.respond = fakeTeachingTerm;
     for (const [id, name] of [["B11215002", "Updated Name"], ["b11215002", "MiXeD Name"]]) {
@@ -138,11 +139,6 @@ test("member rows and photos stay consistent across legacy caches and case-varia
       await page.keyboard.press("Control+r");
       await expect(list.getByRole("listitem")).toHaveText(roster(name));
     }
-  }, testInfo, options);
-  schoolHandler.respond = backendHandler.respond = offline;
-  await withDesktop(async desktop => {
-    const page = await desktop.firstWindow();
-    await checkRosterAndProfile(page, await openRoster(page));
   }, testInfo, options);
   expect(photoRequests).toBe(1);
 });

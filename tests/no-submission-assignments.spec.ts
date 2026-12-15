@@ -82,6 +82,56 @@ test("a partial grade refresh survives offline and a later blank clears completi
   }, testInfo, options);
 });
 
+test("a dropped status preserves cached completion and saves the grades Moodle returns", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const zeroGrade = { feedback: { gradefordisplay: "0 / 100" } };
+  const statuses = new Map<number, unknown>([[32, zeroGrade]]);
+  const droppedAssignmentStatuses = new Set<number>();
+  const moodle = fakeAssignmentSchool({
+    assignmentStatus: statuses,
+    droppedAssignmentStatuses,
+    extraNetworkAssignments: ["Attendance", "Participation"].map((name, index) => ({
+      id: 32 + index, cmid: 4032 + index, name, duedate: 0, nosubmissions: 1,
+    })),
+  });
+  schoolHandler.respond = (request, response) =>
+    request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  const complete = /Graded|Submitted/;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await expect(assignmentRow(page, "Participation")).toBeVisible();
+    await assignmentFilter(page, "All").click();
+    await expect(assignmentRow(page, "Attendance")).toContainText(complete);
+    await expect(assignmentRow(page, "Participation")).not.toContainText(complete);
+
+    droppedAssignmentStatuses.add(32);
+    statuses.set(33, zeroGrade);
+    await page.keyboard.press("Control+r");
+    await expect(assignmentRow(page, "Participation")).toContainText(complete);
+    await expect(assignmentRow(page, "Attendance")).toContainText(complete);
+    const list = await openCourseAssignments(page, 3);
+    await expect(list.getByRole("button", { name: /^Participation/ })).toContainText(complete);
+  }, testInfo, options);
+
+  schoolHandler.respond = backendHandler.respond = request => request.socket.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await assignmentFilter(page, "All").click();
+    for (const name of ["Attendance", "Participation"]) {
+      await expect(assignmentRow(page, name)).toContainText(complete);
+    }
+    const list = await openCourseAssignments(page, 3);
+    for (const name of ["Attendance", "Participation"]) {
+      await expect(list.getByRole("button", { name: new RegExp(`^${name}`) })).toContainText(complete);
+    }
+  }, testInfo, options);
+});
+
 test("assignments without uploads stay incomplete until Moodle displays a grade", async ({
   desktopOptions, schoolHandler, backendHandler, schoolOrigin,
 }, testInfo) => {
