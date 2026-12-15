@@ -26,6 +26,13 @@ export class TigerSyncCoordinator {
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
   private lastApplyReport?: { session: SchoolSession; code: SyncApplyFailureCode | null; at: number };
+  /**
+   * An applied answer whose verdict was withheld because this pass's settings were
+   * still owed (Mac `ChangeFeedPull` keeps its watermark until settings settle):
+   * the pass that settles those settings reports the verdict then, even when the
+   * server revision has not moved and the answer is not read again.
+   */
+  private owedApplyReport?: { session: SchoolSession; appliedAnswer: boolean; readAnswer: boolean };
   private stopped = false;
 
   constructor(
@@ -69,6 +76,7 @@ export class TigerSyncCoordinator {
     this.marks.resetConflict();
     this.reported = undefined;
     this.lastApplyReport = undefined;
+    this.owedApplyReport = undefined;
   }
 
   /**
@@ -231,11 +239,28 @@ export class TigerSyncCoordinator {
           }
         }
         const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
+        // Carry an earlier pass's owed verdict into this pass's tracker: settings
+        // recovering with the same server revision reads no new answer, so without
+        // this the applied answer would never be reported.
+        if (this.owedApplyReport?.session !== session) this.owedApplyReport = undefined;
+        if (this.owedApplyReport) {
+          applyReport.appliedAnswer ||= this.owedApplyReport.appliedAnswer;
+          applyReport.readAnswer ||= this.owedApplyReport.readAnswer;
+        }
         const code = decideSyncApplyReport(
           failures.filter((error) => error !== preferencesError && !settingsErrors.includes(error)),
           applyReport, deferred,
         );
-        if (code !== undefined) this.reportApplied(session, account, code);
+        if (code !== undefined) {
+          this.owedApplyReport = undefined;
+          this.reportApplied(session, account, code);
+        } else if (!deferred && applyReport.settingsPending && applyReport.appliedAnswer) {
+          this.owedApplyReport = {
+            session,
+            appliedAnswer: applyReport.appliedAnswer,
+            readAnswer: applyReport.readAnswer,
+          };
+        }
       }
     } catch (error) {
       // Local school data and pending edits stay usable while TigerSync is unavailable.

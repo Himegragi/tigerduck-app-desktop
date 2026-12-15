@@ -440,6 +440,30 @@ test("sync apply report: a lost schedule display response is not reported until 
   expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
 });
 
+test("sync apply report: an applied answer withheld for pending settings is reported when settings recover unchanged", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.scheduleMode = "http500";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // The full answer applies while the schedule read is lost: the report is withheld
+  // because settings are still owed, and no new revision arrives afterwards.
+  await expect.poll(() => state.scheduleRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  state.scheduleMode = "ok";
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+  await page.waitForTimeout(500);
+  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+});
+
 test("sync apply report: a deferred schedule display waits silently until TigerSync is turned on", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {

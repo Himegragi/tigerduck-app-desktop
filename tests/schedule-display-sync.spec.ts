@@ -26,7 +26,12 @@ interface FakeSettings {
   offline: boolean;
   /** Answer the first PUT with a 409 carrying `conflictDocument`, then accept writes again. */
   conflictOnce?: Record<string, Stamped>;
+  /** Answer PUTs with 200 {} without recording them (no revision acknowledgement). */
+  putWithoutRevision?: boolean;
+  syncRevision?: number;
+  syncChanges?: Array<{ entity_type: string; operation: string }>;
   puts: { document: Record<string, unknown>; baseRevision: unknown }[];
+  reports?: Record<string, unknown>[];
 }
 
 function fakeBackend(settings: FakeSettings): RequestListener {
@@ -55,18 +60,30 @@ function fakeBackend(settings: FakeSettings): RequestListener {
         if (body.base_revision !== expected) {
           return json(409, { server: { document: settings.document ?? {}, revision: settings.revision } });
         }
+        if (settings.putWithoutRevision) return json(200, {});
         settings.document = body.document as Record<string, Stamped>;
         settings.revision += 1;
         return json(200, { revision: settings.revision });
       }
     }
+    if (url.pathname === "/v4/settings/pen_pals") {
+      // A never-written pen_pals document reads as empty: 404 with this error code,
+      // like the other fakes, so settings reconciliation can succeed.
+      if (request.method === "GET") return json(404, { error: "settings_document_not_found" });
+      return json(200, { revision: 1 });
+    }
+    if (url.pathname === "/v4/sync/applied") {
+      (settings.reports ??= []).push(body);
+      return response.writeHead(204).end();
+    }
     if (url.pathname.endsWith("/preferences")) return json(200, {});
-    if (url.pathname === "/v4/sync/revision") return json(200, { revision: 1 });
+    if (url.pathname === "/v4/sync/revision") return json(200, { revision: settings.syncRevision ?? 1 });
     if (url.pathname === "/v4/sync/full") return json(200, {
-      current_revision: 1, courses: [], course_overrides: [], assignments: [], assignment_overrides: [],
+      current_revision: settings.syncRevision ?? 1, courses: [], course_overrides: [], assignments: [], assignment_overrides: [],
     });
     if (url.pathname === "/v4/sync") return json(200, {
-      current_revision: 1, returned_until_revision: 1, has_more: false, changes: [],
+      current_revision: settings.syncRevision ?? 1, returned_until_revision: settings.syncRevision ?? 1,
+      has_more: false, changes: settings.syncChanges ?? [],
     });
     return response.writeHead(404).end();
   });
@@ -341,4 +358,70 @@ test("the same student's offline choice survives a restart, another student's re
       expect(settings.puts).toHaveLength(0);
     });
   } finally { stall = false; release.resolve(); }
+});
+
+test("two display switches changed together both persist and both sync", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const settings: FakeSettings = { document: null, revision: 0, offline: false, puts: [], reports: [] };
+  backendHandler.respond = fakeBackend(settings);
+
+  await signInToClassTable(page);
+  const general = await openSettings(desktop, page);
+  await expect(general.getByRole("switch", { name: "Show classrooms" })).toBeChecked();
+  await expect(general.getByRole("switch", { name: "Outline required courses" })).not.toBeChecked();
+  // Change both switches in the same turn through the same device-setting call
+  // the switches make, so both edits are in flight together (saving state is per
+  // switch), as a student toggling them quickly would. Sequential Playwright
+  // clicks are each waited on and do not overlap in the main process.
+  await page.evaluate(async () => {
+    await Promise.all([
+      window.tigerDuck.setDeviceSetting("showClassroomInClassTable", false),
+      window.tigerDuck.setDeviceSetting("outlineRequiredCourses", true),
+    ]);
+  });
+  await expect.poll(() => settings.document).toMatchObject({
+    room: { value: false },
+    outline_required: { value: true },
+  });
+  await expect.poll(() => settings.puts.at(-1)?.document).toMatchObject({
+    room: { value: false },
+    outline_required: { value: true },
+  });
+  await expect(general.getByRole("switch", { name: "Show classrooms" })).not.toBeChecked();
+  await expect(general.getByRole("switch", { name: "Outline required courses" })).toBeChecked();
+});
+
+test("a schedule write answered without a revision stays unsent and is retried", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const settings: FakeSettings = {
+    document: null, revision: 0, offline: false, puts: [], reports: [], putWithoutRevision: true,
+  };
+  backendHandler.respond = fakeBackend(settings);
+
+  await signInToClassTable(page);
+  const general = await openSettings(desktop, page);
+  // Let the sign-in pass report applied, then advance the sync revision so the
+  // toggling pass also applies a fresh answer (a settings verdict is owed then).
+  await expect.poll(() => settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
+  settings.syncRevision = 2;
+  settings.syncChanges = [{ entity_type: "bulletin", operation: "upsert" }];
+  await general.getByRole("switch", { name: "Show all periods" }).check();
+  await expect.poll(() => settings.puts.length).toBeGreaterThan(0);
+  // The toggling pass settles as a settings failure, never as applied: the write
+  // was not acknowledged, so the edit is still unsent (the fake never recorded
+  // it). The sign-in pass's own applied report is the only applied one.
+  await expect.poll(() => settings.reports?.some((report) => report.code === "settings")).toBe(true);
+  expect(settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
+  expect(settings.document).toBeNull();
+
+  const putsBefore = settings.puts.length;
+  settings.putWithoutRevision = false;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => settings.puts.length).toBeGreaterThan(putsBefore);
+  await expect.poll(() => settings.document).toMatchObject({ periods_abc: { value: true } });
+  expect(settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
 });
