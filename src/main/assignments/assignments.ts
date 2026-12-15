@@ -1,6 +1,8 @@
+import { parseFragment } from "parse5";
 import { semesterCode, type TeachingTerms } from "../calendar/teaching-terms";
 import type { Assignment, AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "../../shared/assignments";
 import type { LocalCache } from "../local-cache";
+import { readableText } from "../moodle/course-summary";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SchoolTimetable } from "../timetable/timetable";
 import { isSemester } from "../timetable/course-selection";
@@ -31,7 +33,7 @@ function savedDate(value: unknown) {
 }
 
 function validSubmission(value: unknown) {
-  return object(value) && (value.status === "submitted" || value.status === "unsubmitted") &&
+  return object(value) && (value.status === "submitted" || value.status === "unsubmitted" || value.status === "graded") &&
     savedDate(value.submittedAt) && savedDate(value.extensionDueAt);
 }
 
@@ -47,7 +49,12 @@ function validAssignment(item: unknown): item is Assignment {
   return id(item.id) && id(item.cmid) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
+    (item.noSubmissions === undefined || typeof item.noSubmissions === "boolean") &&
     validSubmission(submission);
+}
+
+function takesNoSubmissions(value: unknown) {
+  return typeof value === "number" && value !== 0;
 }
 
 export function isSavedAssignments(value: unknown): value is SavedAssignments {
@@ -69,19 +76,29 @@ function assignmentRows(value: unknown, courses: ReturnType<typeof relevantCours
     if (!course) continue;
     for (const entry of assignments) {
       const { id: assignmentId, cmid, name, duedate, cutoffdate, nosubmissions } = record(entry);
-      if (typeof nosubmissions === "number" && nosubmissions !== 0) continue;
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
+      const noSubmissions = takesNoSubmissions(nosubmissions);
       rows.set(assignmentId, {
-        ...course, id: assignmentId, cmid, title: name, dueAt: date(duedate), cutoffAt: date(cutoffdate), submission: null,
+        ...course, id: assignmentId, cmid, title: name, noSubmissions, dueAt: date(duedate),
+        cutoffAt: noSubmissions ? null : date(cutoffdate), submission: null,
       });
     }
   }
   return [...rows.values()];
 }
 
-function parseSubmission(response: unknown): NonNullable<Assignment["submission"]> {
-  const { lastattempt } = record(response);
+function parseSubmission(response: unknown, noSubmissions: boolean | undefined): NonNullable<Assignment["submission"]> {
+  const { lastattempt, feedback } = record(response);
   const attempt = lastattempt == null ? {} : record(lastattempt);
+  if (noSubmissions) {
+    const display = object(feedback) ? feedback.gradefordisplay : undefined;
+    const grade = typeof display === "string" ? readableText(parseFragment(display)).trim() : "";
+    return {
+      status: grade && grade !== "-" ? "graded" : "unsubmitted",
+      submittedAt: null,
+      extensionDueAt: date(attempt.extensionduedate),
+    };
+  }
   const own = attempt.submission == null ? undefined : record(attempt.submission);
   const team = attempt.teamsubmission == null ? undefined : record(attempt.teamsubmission);
   const submitted = team?.status === "submitted" ? team : own?.status === "submitted" ? own : undefined;
@@ -90,6 +107,11 @@ function parseSubmission(response: unknown): NonNullable<Assignment["submission"
     submittedAt: date(submitted?.timemodified),
     extensionDueAt: date(attempt.extensionduedate),
   };
+}
+
+function previousSubmission(row: Assignment, previous?: Assignment) {
+  if (Boolean(row.noSubmissions) !== Boolean(previous?.noSubmissions)) return null;
+  return previous?.submission ?? null;
 }
 
 function withSubmission(row: Assignment, submission: Assignment["submission"]): Assignment {
@@ -107,8 +129,8 @@ function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string |
   return {
     semester,
     // Caches saved by earlier versions also hold assignment instructions and attachments, which stay out of the app.
-    items: items.map(({ id, cmid, title, courseNo, courseName, dueAt, cutoffAt, submission }) => ({
-      id, cmid, title, courseNo, courseName, dueAt, cutoffAt, submission,
+    items: items.map(({ id, cmid, title, courseNo, courseName, dueAt, cutoffAt, noSubmissions, submission }) => ({
+      id, cmid, title, courseNo, courseName, dueAt, cutoffAt, noSubmissions, submission,
     })),
     lastUpdatedAt,
   };
@@ -172,9 +194,11 @@ export class Assignments {
     if (this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
     const listed = new Map(saved?.items.map(item => [item.id, item]));
     return course.assignments.map(entry => {
-      const { id: assignmentId, cmid, name, duedate } = record(entry);
+      const { id: assignmentId, cmid, name, duedate, nosubmissions } = record(entry);
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
-      const submission = listed.get(assignmentId)?.submission ?? null;
+      const previous = listed.get(assignmentId);
+      const submission = Boolean(previous?.noSubmissions) === takesNoSubmissions(nosubmissions)
+        ? previous?.submission ?? null : null;
       const dueAt = date(duedate);
       const extension = submission?.extensionDueAt;
       return { cmid, title: name, submission, dueAt: extension ? Math.max(extension, dueAt ?? 0) : dueAt };
@@ -264,8 +288,8 @@ export class Assignments {
       for (let start = 0; start < items.length; start += 6) {
         if (this.school.getSession() !== session) return { error: "session-expired" };
         const batch = items.slice(start, start + 6);
-        const statuses = await Promise.allSettled(batch.map(async ({ id }) => parseSubmission(
-          await client.call("mod_assign_get_submission_status", { ...user, assignid: String(id) }))));
+        const statuses = await Promise.allSettled(batch.map(async ({ id, noSubmissions }) => parseSubmission(
+          await client.call("mod_assign_get_submission_status", { ...user, assignid: String(id) }), noSubmissions)));
         if (this.school.getSession() !== session) return { error: "session-expired" };
         for (const [index, result] of statuses.entries()) {
           const item = batch[index];
@@ -276,13 +300,13 @@ export class Assignments {
             if (!error || kind === "session-expired" || (kind === "unreachable" && error !== "session-expired")) {
               error = kind;
             }
-            items[start + index] = withSubmission(item, previousRows.get(item.id)?.submission ?? null);
+            items[start + index] = withSubmission(item, previousSubmission(item, previousRows.get(item.id)));
           }
         }
         if (error === "session-expired" || error === "unreachable") {
           for (let index = start + batch.length; index < items.length; index += 1) {
             const item = items[index];
-            items[index] = withSubmission(item, previousRows.get(item.id)?.submission ?? null);
+            items[index] = withSubmission(item, previousSubmission(item, previousRows.get(item.id)));
           }
           break;
         }

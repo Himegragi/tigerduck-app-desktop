@@ -22,7 +22,9 @@ function networksSchool(instructions = "Lab instructions") {
     term: "1142", courseNo: "CS200001",
     extraCourses: [{ courseNo: "CS100001", courseName: "Algorithms", node: "T1", room: "TR-101" }],
   });
-  const moodle = fakeAssignmentSchool({ extraNetworkAssignments: [
+  const moodle = fakeAssignmentSchool({ extraAlgorithmAssignments: [
+    { id: 12, cmid: 1012, name: "Read-only instructions", duedate: 0, nosubmissions: 1 },
+  ], extraNetworkAssignments: [
     { id: 32, cmid: 4032, name: instructions, duedate: 0, nosubmissions: 1 },
   ] });
   const school: RequestListener = (request, response) =>
