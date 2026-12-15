@@ -149,6 +149,9 @@ test("assignments without uploads stay incomplete until Moodle displays a grade"
     await expect(attendance).toHaveCount(0);
     await assignmentFilter(page, "All").click();
     await expect(attendance.getByText("Mark as complete", { exact: true })).toBeVisible();
+    // Chromium scrolls an offscreen row into view on Shift+F10. That scroll dismisses the menu.
+    await attendance.scrollIntoViewIfNeeded();
+    await expect(attendance).toBeInViewport({ ratio: 1 });
     await attendance.focus();
     await page.keyboard.press("Shift+F10");
     const undo = page.getByRole("menu", { name: "Attendance", exact: true });
