@@ -45,11 +45,16 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
     });
     const role = assigned.sort(compareRoles)[0] ?? { shortName: "student", name: "", sortOrder: 0 };
     const person = moodlePersonName(fullname);
-    return { id, role, isMe: id === ownId, name: person.name,
-      studentId: (typeof idnumber === "string" && idnumber.trim()) || person.studentId };
+    const studentId = (typeof idnumber === "string" && idnumber.trim()) || person.studentId;
+    return { id, role, isMe: id === ownId, name: person.name, studentId };
   });
+  return normalizeCourseMembers(members);
+}
+
+export function normalizeCourseMembers(members: CourseMember[]): CourseMember[] {
+  const normalized = members.map(member => ({ ...member, studentId: member.studentId.trim().toUpperCase() }));
   const collator = new Intl.Collator(undefined, { numeric: true });
-  return members.sort((a, b) => {
+  return normalized.sort((a, b) => {
     const order = compareRoles(a.role, b.role);
     if (order) return order;
     if (placement(a.role.shortName) >= 3 && a.studentId !== b.studentId) {
