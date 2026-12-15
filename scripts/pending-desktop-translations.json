@@ -28,6 +28,9 @@
     "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
+    "action_turn_off": "Turn off",
+    "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired.",
+    "sync_off_pen_pals_title": "Turn off %1$@?",
     "bulletin_sign_in_required_message": "Sign in to view bulletins",
     "desktop_forum_reply_hint": "Read discussions here. To reply, right-click a discussion and choose %1$s.",
     "desktop_show_in_folder": "Show in folder",
@@ -203,12 +206,18 @@
     "desktop_sign_out_failed": "未能完成登出。請再試一次。"
   },
   "zh-Hans": {
+    "action_turn_off": "关闭",
+    "desktop_sync_off_pen_pals_message": "将暂停与所有笔友分享课表，配对关系仍会保留。",
+    "sync_off_pen_pals_title": "关闭「%1$@」？",
     "bulletin_sign_in_required_message": "尚未登录，无法查看公告",
     "desktop_show_in_folder": "在文件夹中显示",
     "desktop_school_password_not_saved": "这台电脑无法安全保存你的学校密码。学校登录过期时，你需要重新输入密码。",
     "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
+    "action_turn_off": "關閉",
+    "desktop_sync_off_pen_pals_message": "將暫停與所有筆友分享課表，配對關係仍會保留。",
+    "sync_off_pen_pals_title": "關閉「%1$@」？",
     "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
     "desktop_forum_reply_hint": "桌面版可閱讀討論串。若要回覆，請在討論串上按右鍵，選擇「%1$s」。",
     "desktop_show_in_folder": "在資料夾中顯示",

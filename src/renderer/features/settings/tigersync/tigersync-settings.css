@@ -28,6 +28,11 @@
   padding: 0;
 }
 
+/* The destructive turn-off button of Mac's pen pal alert, in the system red. */
+.sync-off-turn-off {
+  color: light-dark(#ff3b30, #ff453a);
+}
+
 .tigersync-links {
   margin: 0.5rem 0 0;
   padding: 0;

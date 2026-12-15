@@ -6,7 +6,7 @@ import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
-import type { TigerSyncPreferences } from "../../shared/tigersync";
+import type { SyncOffSwitch, TigerSyncPreferences } from "../../shared/tigersync";
 import {
   checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncNotSignedIn,
   type SyncAccount, type TigerSyncClient,
@@ -66,6 +66,53 @@ export class TigerSyncCoordinator {
     this.marks.resetConflict();
     this.reported = undefined;
     this.lastApplyReport = undefined;
+  }
+
+  /**
+   * Turns a pausing switch off only after the backend took the change (#218; Mac
+   * `PushRegistrationService.confirmOff`): one preferences PATCH carrying the new values, and
+   * the local setting follows in the same turn, before any queued write can send it as still
+   * on. A refused or lost answer leaves the local switches untouched, so the student stays on
+   * the setting the backend still holds. Like Mac, the answer must carry the affected field
+   * explicitly false: an absent, wrongly typed, or still-on field is not a taken change. The
+   * sent preferences are marked reported, as a pass
+   * that sent them would, so confirming never sends the same change twice.
+   */
+  async confirmOff(which: SyncOffSwitch): Promise<TigerSyncPreferences> {
+    const session = this.school.getSession();
+    if (!session) throw new Error("School session changed");
+    const controller = new AbortController();
+    const account: SyncAccount = {
+      studentId: session.studentId,
+      signal: controller.signal,
+      isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
+    };
+    const { value: preferences } = await this.settings.read(session.studentId, account.isCurrent);
+    checkSyncAccount(account);
+    const connection = session.connection;
+    if (!connection) throw new Error("School session changed");
+    await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
+    checkSyncAccount(account);
+    const patch: Partial<TigerSyncPreferences> = which === "tigerSync"
+      ? { cloud_sync_enabled: false }
+      : which === "courses"
+        ? { sync_courses: false, sync_course_colors: false }
+        : { sync_courses: false, sync_course_colors: false, sync_course_names: false };
+    const merged: TigerSyncPreferences = { ...preferences, ...patch };
+    const field = which === "tigerSync" ? "cloud_sync_enabled" : "sync_courses";
+    const answer = await this.client.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {
+      method: "PATCH", body: () => merged,
+    });
+    checkSyncAccount(account);
+    if (answer[field] !== false) {
+      throw new Error("TigerSync preferences not taken by the server");
+    }
+    await this.settings.change(session.studentId, patch, account.isCurrent);
+    checkSyncAccount(account);
+    const { value } = await this.settings.read(session.studentId, account.isCurrent);
+    this.reported = { session, preferences: JSON.stringify(value) };
+    this.status.registered();
+    return value;
   }
 
   notifyAssignmentMarks() {

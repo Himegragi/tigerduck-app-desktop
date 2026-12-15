@@ -726,6 +726,36 @@ export function registerDesktopIpc(
       void tigerSync.request();
     }
   });
+  windows.handle(IPC_CHANNELS.penPalLastSharingDevice, (args) => {
+    const session = school.getSession();
+    if (args.length !== 0) throw new Error("Invalid pen pal sharing-device request");
+    if (!session) return null;
+    return penPals.isLastSharingDevice({
+      studentId: session.studentId, signal: AbortSignal.timeout(15_000),
+      isCurrent: () => school.getSession() === session,
+    });
+  });
+  windows.handle(IPC_CHANNELS.confirmTigerSyncOff, async (args) => {
+    const [which] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || !session || signingOut || writingSyncPreferences ||
+        (which !== "tigerSync" && which !== "syncedContent" && which !== "courses")) {
+      throw new Error("Invalid confirmed TigerSync turn-off");
+    }
+    writingSyncPreferences = true;
+    tigerSync.cancel();
+    tigerSync.resetConflict();
+    try {
+      const value = await tigerSync.confirmOff(which);
+      if (school.getSession() !== session) throw new Error("School session changed");
+      // Turning sync off hides pen pals at once, as in setTigerSyncPreferences above.
+      windows.broadcast(IPC_CHANNELS.penPalsSynced);
+      return value;
+    } finally {
+      writingSyncPreferences = false;
+      void tigerSync.request();
+    }
+  });
   windows.handle(IPC_CHANNELS.getTigerSyncConflict, (args) => {
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
