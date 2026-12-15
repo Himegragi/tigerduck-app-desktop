@@ -7,7 +7,8 @@ import { TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn, type SyncAc
  *
  * The coordinator settles each pass through {@link decideSyncApplyReport} after every
  * step of the pass has settled (Mac `SyncApplyReport.afterSettings`): the device
- * preferences write and the `schedule_display` document sync (#206) each feed the
+ * preferences write and the `schedule_display` (#206) and `pen_pals` (#219) document
+ * syncs each feed the
  * settings marks from that same pass's actual result. A settings step that completed
  * and failed reports `settings`; one that was deferred or lost to a transport failure
  * owes a verdict (`settingsPending` below), so no applied report is sent early. That

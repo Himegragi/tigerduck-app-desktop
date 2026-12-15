@@ -12,6 +12,7 @@ import {
   type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
+import type { PenPalDocumentSync } from "./pen-pals-document";
 import type { ScheduleDisplaySync } from "./schedule-display";
 import type { TigerSyncSettings } from "./settings";
 import {
@@ -38,6 +39,8 @@ export class TigerSyncCoordinator {
     private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
     private readonly scheduleDisplay?: ScheduleDisplaySync,
+    /** The synced `pen_pals` document (#219); its outcome settles settings like `schedule_display`. */
+    private readonly penPalsDocument?: PenPalDocumentSync,
     /** Read-only pen pal passes (#216); runs inside this pass's coalescing, never beside it. */
     private readonly penPals?: (pass: SyncPass, preferences: TigerSyncPreferences) => Promise<void>,
   ) {
@@ -148,38 +151,41 @@ export class TigerSyncCoordinator {
         this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
         this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
+        this.penPalsDocument?.sync(session, account, preferences.cloud_sync_enabled),
         // Pen pals read while TigerSync and course sync are both on (#216); its failures stay
         // out of the TigerSync status and the apply report, as Mac keeps them out of its
         // sync result too, so its settled outcome is never read below.
         syncEnabled(preferences, "sync_courses") ? this.penPals?.(pass, preferences) : undefined,
       ]);
-      for (const outcome of outcomes.slice(0, 3)) {
+      for (const outcome of outcomes.slice(0, 4)) {
         if (outcome.status === "rejected") failures.push(outcome.reason);
       }
       if (account.isCurrent()) {
-        // Settle settings from THIS pass's schedule_display result (outcomes[2]), never a
-        // stored last outcome a later pass could have overwritten (Mac `afterSettings`
-        // waits for this pass's settings): `synced` marks nothing; `deferred` owes a
-        // verdict, not a failure; a completed refusal marks settings failed, while a
-        // transport loss (no code from the failure classification) only owes a verdict.
-        // The schedule error still joins the pass's failures for the sync status, but
-        // is excluded from the apply classification so it cannot read as `apply`.
-        const schedule = outcomes[2];
-        let scheduleError: unknown;
-        if (schedule.status === "fulfilled" && schedule.value === "deferred") {
-          noteSyncSettingsPending(account);
-        } else if (schedule.status === "rejected") {
-          scheduleError = schedule.reason;
-          if (scheduleError instanceof TigerSyncDecodeError ||
-              syncApplyFailureCode(scheduleError, true) !== undefined) {
-            noteSyncSettingsFailed(account);
-          } else {
+        // Settle settings from THIS pass's settings-document results (schedule_display at
+        // outcomes[2], pen_pals at outcomes[3]), never a stored last outcome a later pass
+        // could have overwritten (Mac `afterSettings` waits for this pass's settings):
+        // `synced` marks nothing; `deferred` owes a verdict, not a failure; a completed
+        // refusal marks settings failed, while a transport loss (no code from the failure
+        // classification) only owes a verdict. A settings error still joins the pass's
+        // failures for the sync status, but is excluded from the apply classification so
+        // it cannot read as `apply`.
+        const settingsErrors: unknown[] = [];
+        for (const outcome of [outcomes[2], outcomes[3]]) {
+          if (outcome.status === "fulfilled" && outcome.value === "deferred") {
             noteSyncSettingsPending(account);
+          } else if (outcome.status === "rejected") {
+            settingsErrors.push(outcome.reason);
+            if (outcome.reason instanceof TigerSyncDecodeError ||
+                syncApplyFailureCode(outcome.reason, true) !== undefined) {
+              noteSyncSettingsFailed(account);
+            } else {
+              noteSyncSettingsPending(account);
+            }
           }
         }
         const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
         const code = decideSyncApplyReport(
-          failures.filter((error) => error !== preferencesError && error !== scheduleError),
+          failures.filter((error) => error !== preferencesError && !settingsErrors.includes(error)),
           applyReport, deferred,
         );
         if (code !== undefined) this.reportApplied(session, account, code);
