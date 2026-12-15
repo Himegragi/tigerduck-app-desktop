@@ -1,6 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { desktopProfilePath } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
@@ -37,7 +38,9 @@ function backend(state: BackendState) {
         ...(etag ? { etag } : {}),
       }).end(JSON.stringify(value));
     };
-    if (url.pathname === "/v4/settings/schedule_display") {
+    if (url.pathname === "/v4/settings/schedule_display" || url.pathname === "/v4/settings/pen_pals") {
+      // A never-written settings document (schedule_display #206, pen_pals #219) reads as
+      // empty on the Mac backend: 404 with this error code, not a bare 404.
       if (request.method === "GET") {
         request.resume();
         return response.writeHead(404, { "content-type": "application/json" })
@@ -211,6 +214,46 @@ test.describe("English", () => {
       .toEqual([pennyId]);
     await shot(settings, "en-restored.png");
     expect(listsBefore).toBeGreaterThan(0);
+  });
+
+  test("when the imported list cannot be read, turning TigerSync off asks instead of pausing silently", async ({
+    desktop, page, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const state = newState();
+    backendHandler.respond = backend(state);
+    schoolHandler.respond = fakeTimetable("Software Engineering", {
+      importedCourse: (_semester, courseNo) => ({
+        CourseName: `${courseNo} Lecture`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+      }),
+    });
+    await signInWithPenPal(page);
+    await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
+    const settings = await openSettings(desktop, page, "tigersync");
+    const text = await messages(settings);
+    const tigerSync = settings.getByRole("switch", { name: text.sync_courses_toggle });
+    await expect(tigerSync).toBeChecked();
+    expect(await importedPenPals(page)).toHaveLength(1);
+
+    // A directory at the imported-list cache path makes the local read reject (EISDIR),
+    // as an unreadable cache file would; the separate preferences file still reads fine.
+    const imported = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json");
+    await rm(imported);
+    await mkdir(imported);
+    try {
+      const patchesBefore = state.preferencesPatches.length;
+      await tigerSync.click();
+      const dialog = settings.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(text.sync_off_pen_pals_title.replace("%1$@", text.sync_courses_toggle));
+      await expect(dialog).toContainText("Class table sharing with all pen pals will pause. You’ll stay paired.");
+      await dialog.getByRole("button", { name: text.action_cancel, exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(tigerSync).toBeChecked();
+      expect((await preferences(page)).cloud_sync_enabled).toBe(true);
+      expect(state.preferencesPatches).toHaveLength(patchesBefore);
+    } finally {
+      await rm(imported, { recursive: true, force: true });
+    }
   });
 
   test("a device that is not the last sharing one turns All courses off without asking", async ({
