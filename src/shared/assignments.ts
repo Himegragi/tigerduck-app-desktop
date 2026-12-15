@@ -30,4 +30,4 @@ export interface AssignmentSnapshot {
 export type AssignmentError = "unreachable" | "session-expired" | "sign-in-failed" | "unavailable";
 export type AssignmentRefresh =
   | { snapshot: AssignmentSnapshot }
-  | { error: AssignmentError; snapshot?: AssignmentSnapshot };
+  | { error: AssignmentError; snapshot?: AssignmentSnapshot; partial?: true };

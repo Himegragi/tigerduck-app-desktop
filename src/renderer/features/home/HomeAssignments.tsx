@@ -147,8 +147,9 @@ export function HomeAssignments() {
       const result = await (refresh.assignments ?? refreshAssignments()).catch(() => undefined);
       if (!active || !result?.snapshot) return;
       const refreshed = result.snapshot;
-      // Offline, the list already shown stays in place of whatever the failed refresh returned.
-      setSnapshot((previous) => "error" in result && result.error === "unreachable" ? previous ?? refreshed : refreshed);
+      // Keep the displayed list when Moodle was unreachable for the entire round.
+      setSnapshot((previous) => "error" in result && result.error === "unreachable" && !result.partial
+        ? previous ?? refreshed : refreshed);
     })();
     return () => { active = false; };
   }, [refresh]);

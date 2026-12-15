@@ -1,6 +1,7 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { withDesktop } from "./fixtures/electron";
+import { assignmentFilter, assignmentRow } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -167,6 +168,60 @@ test("a Moodle deadline marks its Taipei date and opens its Moodle assignment pa
   await expect.poll(() => openedUrls(desktop)).toEqual([`${schoolOrigin}/mod/assign/view.php?id=1011`]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Calendar");
   await expect(deadline).toBeVisible();
+});
+
+test("a partial Moodle connection loss applies the fresh grade and reports failure in Sync status", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const due = Date.parse("2027-02-04T18:00:00Z") / 1000;
+  const droppedAssignmentStatuses = new Set<number>();
+  const assignmentStatus = new Map<number, unknown>();
+  const moodle = fakeAssignmentSchool({
+    selectionTerm: "1152",
+    enrollmentTerm: "1152",
+    rosterCourse: "CS100001",
+    graphDueAt: due,
+    extraAlgorithmAssignments: [
+      { id: 12, cmid: 1012, name: "Participation", duedate: due, nosubmissions: 1 },
+    ],
+    droppedAssignmentStatuses,
+    assignmentStatus,
+  });
+  schoolHandler.respond = (request, response) =>
+    request.url?.startsWith("/webservice/") ? moodle(request, response) : schoolCalendar(request, response);
+  backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
+  await openCalendar(page);
+  const nav = page.getByRole("navigation");
+  const status = page.getByRole("button", { name: "Sync status" });
+  const refreshAlert = page.getByRole("alert").filter({ hasText: /Moodle · Couldn't refresh/ });
+  const participation = assignmentRow(page, "Participation");
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
+  await assignmentFilter(page, "All").click();
+  await expect(participation).toBeVisible();
+  await expect(participation).not.toContainText("Submitted");
+  await expect(status).toHaveAccessibleDescription("OK");
+
+  droppedAssignmentStatuses.add(11);
+  assignmentStatus.set(12, { feedback: { gradefordisplay: "0 / 100" } });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await refresh.click();
+  await expect(participation).toContainText("Submitted");
+  await expect(refreshAlert).toHaveCount(0);
+
+  await nav.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /February 5, 2027/ }).click();
+  await expect(page.getByRole("button", { name: /Participation/ })).toBeVisible();
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(status).toHaveAccessibleDescription("Failed");
+  await status.click();
+  const details = page.getByRole("group", { name: "Sync status" });
+  await expect(details.getByRole("term").first()).toHaveText("Moodle");
+  await expect(details.getByRole("definition").first()).toHaveText("Failed");
+  await expect(details.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(refreshAlert).toHaveCount(0);
 });
 
 test("a day with four kinds of events shows only the first three dots in the Mac order", async ({
