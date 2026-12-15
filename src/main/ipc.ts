@@ -946,9 +946,13 @@ export function registerDesktopIpc(
   });
   const members = cachedMoodlePage("members", isMembers, fetchCourseMembers);
   windows.handle(IPC_CHANNELS.getCourseMembers, async args => {
+    const session = school.getSession();
     const result = await members.read(args);
+    if (school.getSession() !== session) return { error: "session-expired" };
     // Older offline snapshots can still contain mixed-case IDs in the original sort order.
-    return result.error && result.data ? { ...result, data: normalizeCourseMembers(result.data) } : result;
+    if (!result.error || !result.data) return result;
+    const data = normalizeCourseMembers(result.data);
+    return school.getSession() === session ? { ...result, data } : { error: "session-expired" };
   });
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);

@@ -4,28 +4,71 @@ import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { glob, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("student IDs are uppercase in live and legacy cached member pages", async ({
+test("sign-out before a cached members response discards the roster", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("core_enrol_get_enrolled_users"))
+      return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B11215001" }]));
+    return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await expect(page.getByRole("button", { name: "Members 1" })).toBeVisible();
+  const readMembers = () => page.evaluate(() => window.tigerDuck.getCourseMembers("1142", "CS200001"));
+  expect((await readMembers()).data).toMatchObject([{ name: "Jo" }]);
+  schoolHandler.respond = request => request.destroy();
+  await desktop.evaluate(({ ipcMain, BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    const signOut = Reflect.get(ipcMain, "_invokeHandlers").get("account:sign-out");
+    const Collator = Intl.Collator;
+    // Let the offline read finish, then sign out while the IPC handler is preparing its reply.
+    Intl.Collator = class extends Collator {
+      constructor(...args: ConstructorParameters<typeof Collator>) {
+        super(...args);
+        Intl.Collator = Collator;
+        Reflect.set(process, "membersTestSignOut", signOut({ sender: contents, senderFrame: contents.mainFrame }));
+      }
+    } as typeof Collator;
+  });
+  const reply = await readMembers();
+  await desktop.evaluate(async () => {
+    const leaving = Reflect.get(process, "membersTestSignOut");
+    if (!leaving) throw new Error("The cached members reply did not reach the sign-out trigger");
+    await leaving;
+  });
+  expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+  expect(reply).toEqual({ error: "session-expired" });
+});
+
+test("member rows and photos stay consistent across legacy caches and case-variant refreshes", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool({ memberCourses: new Map([[55, []]]) });
   const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=", "base64");
   let photoRequests = 0;
-  schoolHandler.respond = (request, response) => {
+  let memberName = "MiXeD Name";
+  let memberStudentId = " b11215002 ";
+  const online: typeof schoolHandler.respond = (request, response) => {
     if (request.url?.includes("/42/user/icon/")) {
       photoRequests++;
       return response.writeHead(200, { "content-type": "image/png" }).end(picture);
     }
     if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
       return response.end(JSON.stringify([
-        { id: 42, fullname: "MiXeD Name", idnumber: " b11215002 ",
+        { id: 42, fullname: memberName, idnumber: memberStudentId,
           profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/42/user/icon/moove/f1" },
         { id: 53, fullname: "Alex", idnumber: "B11215001a" },
         { id: 54, fullname: "m11215003 @ Casey" },
@@ -34,16 +77,20 @@ test("student IDs are uppercase in live and legacy cached member pages", async (
     }
     return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
   };
+  schoolHandler.respond = online;
   backendHandler.respond = fakeTeachingTerm;
   const options = { ...desktopOptions, testKeystore: "available" } as const;
-  async function checkRosterAndProfile(page: Page) {
+  const roster = (name: string) => [
+    "Alex B11215001A", `${name} Me B11215002`, "Casey M11215003", "No ID",
+  ];
+  async function openRoster(page: Page) {
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await page.getByRole("button", { name: "Members 4" }).click();
-    const list = page.getByRole("dialog", { name: "Members" });
-    await expect(list.getByRole("listitem")).toHaveText([
-      "Alex B11215001A", "MiXeD Name Me B11215002", "Casey M11215003", "No ID",
-    ]);
+    return page.getByRole("dialog", { name: "Members" });
+  }
+  async function checkRosterAndProfile(page: Page, list: Locator) {
+    await expect(list.getByRole("listitem")).toHaveText(roster("MiXeD Name"));
     for (const query of ["b11215002", "B11215002"]) {
       await list.getByRole("searchbox").fill(query);
       await expect(list.getByRole("listitem")).toHaveText(["MiXeD Name Me B11215002"]);
@@ -63,22 +110,39 @@ test("student IDs are uppercase in live and legacy cached member pages", async (
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
     await signInToSchool(page);
-    await checkRosterAndProfile(page);
+    await checkRosterAndProfile(page, await openRoster(page));
   }, testInfo, options);
   expect(photoRequests).toBe(1);
 
-  // Reproduce the saved roster from a build that stored Moodle IDs as received.
+  // Seed a legacy roster ordered by the raw IDs, with lowercase b after uppercase M.
   const root = desktopProfilePath(testInfo);
   const rosterFiles: string[] = [];
   for await (const file of glob("feature-cache/personal/moodle/*/members/*.json", { cwd: root })) rosterFiles.push(file);
   expect(rosterFiles).toHaveLength(1);
   const rosterPath = join(root, rosterFiles[0]);
-  const snapshot = await readFile(rosterPath, "utf8");
-  await writeFile(rosterPath, snapshot.replace("B11215002", "b11215002")
-    .replace("B11215001A", "B11215001a").replace("M11215003", "m11215003"));
-  schoolHandler.respond = backendHandler.respond = request => request.destroy();
+  const snapshot = JSON.parse(await readFile(rosterPath, "utf8"));
+  const [alex, self, casey, withoutId] = snapshot.data;
+  snapshot.data = [{ ...alex, studentId: "B11215001a" }, casey, { ...self, studentId: "b11215002" }, withoutId];
+  await writeFile(rosterPath, JSON.stringify(snapshot));
+  const offline: typeof schoolHandler.respond = request => request.destroy();
+  schoolHandler.respond = backendHandler.respond = offline;
   await withDesktop(async desktop => {
-    await checkRosterAndProfile(await desktop.firstWindow());
+    const page = await desktop.firstWindow();
+    const list = await openRoster(page);
+    await expect(list.getByRole("listitem")).toHaveText(roster("MiXeD Name"));
+    schoolHandler.respond = online;
+    backendHandler.respond = fakeTeachingTerm;
+    for (const [id, name] of [["B11215002", "Updated Name"], ["b11215002", "MiXeD Name"]]) {
+      memberStudentId = id;
+      memberName = name;
+      await page.keyboard.press("Control+r");
+      await expect(list.getByRole("listitem")).toHaveText(roster(name));
+    }
+  }, testInfo, options);
+  schoolHandler.respond = backendHandler.respond = offline;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await checkRosterAndProfile(page, await openRoster(page));
   }, testInfo, options);
   expect(photoRequests).toBe(1);
 });
