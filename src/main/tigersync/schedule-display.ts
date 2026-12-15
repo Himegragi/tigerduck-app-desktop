@@ -9,7 +9,7 @@ import {
   type ScheduleDisplaySettingKey,
 } from "../../shared/device-settings";
 import { isRecord } from "../timetable/course-selection";
-import { checkSyncAccount, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
+import { checkSyncAccount, isRevision, TigerSyncDecodeError, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
 
 /**
  * The class-table display choices, synced per student as the `schedule_display` settings
@@ -252,22 +252,27 @@ export class ScheduleDisplayStore {
       return false;
     }
     const owner = saved.owner;
-    const document = parseScheduleDisplay(saved.document);
-    if (effectiveValues(document)[key] === value) {
-      // Another student's sign-in may have adopted the document since the read above; a
-      // choice that is no longer this owner's must not be applied to their settings.
-      if (await this.savedFor(owner)) await this.deviceSettings.applyScheduleDisplay({ [key]: value });
-      return false;
-    }
-    const stamp = stampAfter(entryTimes(document), this.now());
-    document.flags[scheduleDisplayWireKeys[key]] = { value, at: stamp, time: Date.parse(stamp) };
-    const wire = toWire(document);
+    // Apply the edit to the document the cache holds inside the queued update (Mac
+    // `StampedDocumentBox.change` edits the current document): two switches changed
+    // together each build on the other's saved choice instead of overwriting it.
     let persisted = false;
+    let alreadyInEffect = false;
     await this.cache.update((previous) => {
       if (previous?.owner !== owner) return undefined;
+      const document = parseScheduleDisplay(previous.document);
+      if (effectiveValues(document)[key] === value) {
+        alreadyInEffect = true;
+        return undefined;
+      }
+      const stamp = stampAfter(entryTimes(document), this.now());
+      document.flags[scheduleDisplayWireKeys[key]] = { value, at: stamp, time: Date.parse(stamp) };
       persisted = true;
-      return { owner, document: wire, unsent: true };
+      return { owner, document: toWire(document), unsent: true };
     });
+    if (alreadyInEffect) {
+      await this.deviceSettings.applyScheduleDisplay({ [key]: value });
+      return false;
+    }
     if (!persisted) return false;
     await this.deviceSettings.applyScheduleDisplay({ [key]: value });
     return true;
@@ -383,8 +388,9 @@ export class ScheduleDisplaySync {
       }
       const update = toWire(merged);
       const written = removingObjects(toWire(merged), update, mergingObjects(update, existing));
+      let answer: Record<string, unknown>;
       try {
-        await this.client.request(account, `/settings/${scheduleDisplayNamespace}`, {
+        answer = await this.client.request(account, `/settings/${scheduleDisplayNamespace}`, {
           method: "PUT",
           body: () => ({
             schema_version: 1,
@@ -400,6 +406,12 @@ export class ScheduleDisplaySync {
         continue;
       }
       checkSyncAccount(account);
+      // A successful PUT must acknowledge the write with its revision (Mac
+      // `SettingsDocumentClient.write`): without one the edit stays unsent locally,
+      // this pass's settings step fails, and the next pass retries the write.
+      if (!isRevision(answer.revision)) {
+        throw new TigerSyncDecodeError("Invalid schedule_display write response");
+      }
       await this.store.adoptSynced(owner, merged, account.isCurrent);
       return;
     }
