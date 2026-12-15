@@ -383,3 +383,148 @@ test("same display names stay distinct pairings, and the document never crosses 
   expect(await page.evaluate(() => window.tigerDuck.getOwnNickname())).toBe("");
   await expect(page.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
 });
+
+// #219 correction (P3): confirming sign-out promises unsynced data will be deleted, so the
+// account-scoped pen_pals document and its queued changes must be forgotten with the sign-out,
+// independently of TigerSync/backend availability — a later sign-in must not show the discarded
+// edit, and must not POST/PUT it once the settings endpoint answers again.
+test("signing out after an unsent name edit then signing back in discards the edit and re-fetches the server names", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const st = state({
+    own: { nickname: "My Old Name", nickname_at: t1 },
+    pen_pals: { [pennyId]: { nickname: "On Server", nickname_at: t1 } },
+  });
+  const routes = backend(st);
+  let held = false;
+  let ignored = 0;
+  backendHandler.respond = (req, res) => {
+    if (held && req.url === "/v4/settings/pen_pals") {
+      ignored++;
+      req.resume();
+      return res.writeHead(503).end();
+    }
+    return routes(req, res);
+  };
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    importedCourse: (_semester, courseNo) => ({
+      CourseName: `${courseNo} Lecture`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+    }),
+  });
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const first = await openPeople(page);
+  await expect(first).toHaveText("My Old Name");
+  await choosePerson(page, "On Server");
+
+  // While writes fail, a rename queues offline but never reaches the server.
+  st.failPuts = 90;
+  await renameShown(page, "Offline Edit");
+  await expect(first).toHaveText("Offline Edit");
+  expect(entry(st.doc, pennyId).nickname).toBe("On Server");
+
+  const button = await signOutButton(desktop, page);
+  await button.click();
+  const dialog = button.page().getByRole("alertdialog", { name: "Sign out" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Data not synced with TigerSync will be deleted.");
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+
+  // Sign back into the same account with the pen_pals settings endpoint unavailable:
+  // nothing of the discarded local document may show.
+  held = true;
+  st.failPuts = 0;
+  await page.getByRole("switch", { name: "Enable TigerSync", exact: true }).check();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const next = await openPeople(page);
+  await expect.poll(() => ignored).toBeGreaterThan(0);
+  await expect(next).toHaveText("FIXTURE-STUDENT");
+  await expect(page.evaluate(() => window.tigerDuck.getOwnNickname())).resolves.toBe("");
+  await next.click();
+  await expect(page.getByRole("menuitemradio", { name: "Offline Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitemradio", { name: "On Server", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitemradio", { name: "Penny", exact: true })).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Penny", exact: true }).click();
+  await expect(next).toHaveText("Penny");
+  expect(entry(st.doc, pennyId).nickname).toBe("On Server");
+
+  // When the endpoint answers, the synced server names are re-fetched and shown, and the
+  // discarded edit is never written.
+  held = false;
+  await requestSync(page);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => entry(st.doc, pennyId).nickname).toBe("On Server");
+  await expect.poll(() => page.evaluate(() => window.tigerDuck.getOwnNickname())).toBe("My Old Name");
+  await requestSync(page);
+  await expect.poll(() => st.puts.some(put => JSON.stringify(put.document).includes("Offline Edit"))).toBe(false);
+  expect(entry(st.doc, pennyId).nickname).toBe("On Server");
+  await next.click();
+  await expect(page.getByRole("menuitemradio", { name: "On Server", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitemradio", { name: "Offline Edit", exact: true })).toHaveCount(0);
+});
+
+// Strengthened cross-account coverage (from obs219 two2): both accounts actually sync, each
+// seeing and saving only its own document. This passes on the unchanged #219 baseline too;
+// sensitivity is shown separately by mutating the product's owner check.
+test("both students sync and the second sees and saves only their own pen pal document", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const a = state({
+    own: { nickname: "First Account", nickname_at: t1 },
+    pen_pals: { [pennyId]: { nickname: "Old Friend", nickname_at: t1 } },
+  });
+  a.list = [a.list[0]];
+  const b = state({
+    own: { nickname: "Second Account", nickname_at: t1 },
+    pen_pals: { [hanaId]: { nickname: "New Friend", nickname_at: t1 } },
+  });
+  b.list = [b.list[1]];
+  const routeA = backend(a);
+  const routeB = backend(b);
+  backendHandler.respond = async (req, res) => {
+    if (req.method === "POST" && req.url === "/v4/auth/login") {
+      const chunks: Buffer[] = [];
+      for await (const part of req) chunks.push(part as Buffer);
+      const { student_id } = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { student_id: string };
+      const second = student_id === "B00015991";
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        access_token: second ? "fixture-b" : "fixture-a", refresh_token: "fixture-refresh-token",
+        token_type: "Bearer", expires_in: 3600,
+        user: { id: second ? "user-b" : "user-a", student_id, display_name: null },
+        device_id: "fixture-server-device",
+      }));
+      return;
+    }
+    return (req.headers.authorization === "Bearer fixture-b" ? routeB : routeA)(req, res);
+  };
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    studentIds: ["FIXTURE-STUDENT", "B00015991"],
+    importedCourse: (_semester, courseNo) => ({
+      CourseName: `${courseNo} Lecture`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+    }),
+  });
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const first = await openPeople(page);
+  await expect(first).toHaveText("First Account");
+  await choosePerson(page, "Old Friend");
+  await renameShown(page, "Edited A");
+  await expect.poll(() => entry(a.doc, pennyId).nickname).toBe("Edited A");
+  const aSends = a.puts.length;
+
+  const button = await signOutButton(desktop, page);
+  await button.click();
+  await button.page().getByRole("alertdialog", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("switch", { name: "Enable TigerSync", exact: true }).check();
+  await expect(await signInToSchool(page, { studentId: "B00015991" })).toHaveCount(0);
+  const next = await openPeople(page);
+  await expect(next).toHaveText("Second Account");
+  await next.click();
+  await expect(page.getByRole("menuitemradio", { name: /Old Friend|Edited A|First Account/ })).toHaveCount(0);
+  await page.getByRole("menuitemradio", { name: "New Friend", exact: true }).click();
+  await renameShown(page, "Edited B");
+  await expect.poll(() => entry(b.doc, hanaId).nickname).toBe("Edited B");
+  expect(JSON.stringify(b.puts)).not.toContain(pennyId);
+  expect(JSON.stringify(b.puts)).not.toContain("First Account");
+  expect(JSON.stringify(b.puts)).not.toContain("Old Friend");
+  expect(a.puts.length).toBe(aSends);
+});

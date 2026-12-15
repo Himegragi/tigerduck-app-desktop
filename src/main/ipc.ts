@@ -267,6 +267,14 @@ export function registerDesktopIpc(
       backend.signOut(),
       deviceSettings.set("cloudSyncEnabled", false),
     ]);
+    // The pen_pals document is not a personal cache, so it is forgotten here explicitly
+    // (Mac `SignOutPlan.forgetAccount`): the confirmed sign-out deletes the local copy and
+    // its queued changes whatever TigerSync or the backend then do, and the next sign-in
+    // re-fetches what the server holds. This also runs on an account change, which signs
+    // the previous student out first. It runs after the school sign-out above has settled,
+    // so a sync pass from the ended session sees itself as no longer current and cannot
+    // write the document back behind the clear.
+    outcomes.push(...await Promise.allSettled([penPalPreferences.forgetAccount()]));
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }

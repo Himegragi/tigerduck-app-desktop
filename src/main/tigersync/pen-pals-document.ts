@@ -272,13 +272,26 @@ export function isOwnedPenPalsDocument(value: unknown): value is OwnedPenPalsDoc
  * What this device keeps of the `pen_pals` document (Mac `PenPalPreferences`): the stored
  * copy per account and whether a change here has yet to reach the server. Kept outside the
  * personal caches like the schedule display choices, owner-keyed, and forgotten when
- * another student takes the document over — never applied across accounts.
+ * another student takes the document over — never applied across accounts. Unlike the
+ * schedule display choices, which stay through a sign-out for the same student's return
+ * (#206), an explicit sign-out forgets this document and its queued changes with the
+ * account (`forgetAccount`, Mac `SignOutPlan`): what the server holds is re-fetched at the
+ * next sign-in, and a discarded edit never resurrects.
  */
 export class PenPalPreferencesStore {
   constructor(
     private readonly cache: LocalCache<OwnedPenPalsDocument>,
     private readonly now: () => number = () => Date.now(),
   ) {}
+
+  /**
+   * Mac `PenPalPreferences.forgetAccount`: clears the stored document and whether a change
+   * waits to be sent. The cache serializes the clear behind writes already queued, and a
+   * sync pass whose session has ended cannot rewrite it (`isCurrent` guards in `update`).
+   */
+  async forgetAccount(): Promise<void> {
+    await this.cache.clear();
+  }
 
   private async savedFor(owner: string): Promise<OwnedPenPalsDocument | undefined> {
     const saved = (await this.cache.read())?.data;
