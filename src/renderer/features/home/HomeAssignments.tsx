@@ -24,12 +24,11 @@ const emptyStates = {
 } satisfies Record<AssignmentFilter, { key: TranslationKey; Icon: typeof Inbox }>;
 
 type RowStatus =
-  | "pending" | "graded" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived" | "locallyCompleted";
+  | "pending" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived" | "locallyCompleted";
 
 // Badge wording and tint follow the Mac app's AssignmentStatus.
 const badges: Record<RowStatus, { key?: TranslationKey; tint: string }> = {
   pending: { tint: "secondary" },
-  graded: { key: "assignment_detail_graded_at", tint: "green" },
   submitted: { key: "assignment_status_submitted", tint: "green" },
   submittedLate: { key: "assignment_status_submitted_late", tint: "orange" },
   overdue: { key: "assignment_status_overdue", tint: "red" },
@@ -55,7 +54,7 @@ function rowStatus({ item, archived, locallyCompleted, complete }: Row, now: num
   const { submission, dueAt, cutoffAt } = item;
   // Without a formal Moodle status the row makes no claim about it.
   if (!submission) return undefined;
-  if (submission.status === "graded") return "graded";
+  if (submission.status === "graded") return "submitted";
   if (submission.status === "submitted") {
     return dueAt !== null && submission.submittedAt !== null && submission.submittedAt > dueAt
       ? "submittedLate" : "submitted";

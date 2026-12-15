@@ -109,8 +109,8 @@ function parseSubmission(response: unknown, noSubmissions: boolean | undefined):
   };
 }
 
-function previousSubmission(row: Assignment, previous?: Assignment) {
-  if (Boolean(row.noSubmissions) !== Boolean(previous?.noSubmissions)) return null;
+function previousSubmission(noSubmissions: boolean | undefined, previous?: Assignment) {
+  if (Boolean(noSubmissions) !== Boolean(previous?.noSubmissions)) return null;
   return previous?.submission ?? null;
 }
 
@@ -196,9 +196,7 @@ export class Assignments {
     return course.assignments.map(entry => {
       const { id: assignmentId, cmid, name, duedate, nosubmissions } = record(entry);
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
-      const previous = listed.get(assignmentId);
-      const submission = Boolean(previous?.noSubmissions) === takesNoSubmissions(nosubmissions)
-        ? previous?.submission ?? null : null;
+      const submission = previousSubmission(takesNoSubmissions(nosubmissions), listed.get(assignmentId));
       const dueAt = date(duedate);
       const extension = submission?.extensionDueAt;
       return { cmid, title: name, submission, dueAt: extension ? Math.max(extension, dueAt ?? 0) : dueAt };
@@ -284,6 +282,7 @@ export class Assignments {
 
       const previousRows = new Map(previous?.data.items.map((item) => [item.id, item]));
       let error: AssignmentError | undefined;
+      let answered = false;
       // Bound concurrent status calls for large classes. A partial answer keeps known status.
       for (let start = 0; start < items.length; start += 6) {
         if (this.school.getSession() !== session) return { error: "session-expired" };
@@ -294,19 +293,20 @@ export class Assignments {
         for (const [index, result] of statuses.entries()) {
           const item = batch[index];
           if (result.status === "fulfilled") {
+            answered = true;
             items[start + index] = withSubmission(item, result.value);
           } else {
             const kind = assignmentError(result.reason);
             if (!error || kind === "session-expired" || (kind === "unreachable" && error !== "session-expired")) {
               error = kind;
             }
-            items[start + index] = withSubmission(item, previousSubmission(item, previousRows.get(item.id)));
+            items[start + index] = withSubmission(item, previousSubmission(item.noSubmissions, previousRows.get(item.id)));
           }
         }
-        if (error === "session-expired" || error === "unreachable") {
+        if (error === "session-expired") {
           for (let index = start + batch.length; index < items.length; index += 1) {
             const item = items[index];
-            items[index] = withSubmission(item, previousSubmission(item, previousRows.get(item.id)));
+            items[index] = withSubmission(item, previousSubmission(item.noSubmissions, previousRows.get(item.id)));
           }
           break;
         }
@@ -314,19 +314,26 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (this.generation !== generation) return { error: "unavailable" };
       const data = { items, semester: term, moodleCourseIds, weeklyStarts };
-      if (error) {
+      if (error === "session-expired" || (error === "unreachable" && !answered)) {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
           this.latest.set(session, data);
         }
         return { error, snapshot: snapshot(data, previous?.lastUpdatedAt ?? null) };
       }
-      await cache.write(data);
+      // Save fresh answers along with the cached status of rows Moodle could not answer.
+      if (error) {
+        await cache.update(() => data, previous?.lastUpdatedAt);
+      } else {
+        await cache.write(data);
+      }
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const saved = await cache.read();
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (this.generation !== generation) return { error: "unavailable" };
       this.latest.set(session, data);
-      return { snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
+      // A partial round with fresh answers is available even if some requests lost their connection.
+      const partialError = error === "unreachable" ? "unavailable" : error;
+      return { ...(partialError && { error: partialError }), snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
     } catch (error) {
       return { error: assignmentError(error) };
     }
