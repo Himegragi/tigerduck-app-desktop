@@ -67,7 +67,7 @@ import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cac
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
-import { TigerSyncClient, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
+import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import {
@@ -497,8 +497,7 @@ export function registerDesktopIpc(
         return { ok: false, reason: "http", status: error.status, snippet: error.snippet };
       }
       // A successful response can fail JSON decoding in TigerSync or schema validation in BulletinClient.
-      if (cursor === null && (error instanceof BulletinDecodingError ||
-          (error instanceof TigerSyncError && error.status >= 200 && error.status < 300))) {
+      if (cursor === null && (error instanceof BulletinDecodingError || error instanceof TigerSyncDecodeError)) {
         return { ok: false, reason: "decoding" };
       }
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
