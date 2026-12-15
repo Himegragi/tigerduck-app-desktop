@@ -63,12 +63,16 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       },
       summary: () => api.getCourseMoodleSummary(...args),
       assignments: async (scheduled: boolean) => {
+        let error: AssignmentError | undefined;
         if (scheduled) {
           const refresh = await refreshAssignments();
-          if ("error" in refresh) return { error: refresh.error };
+          if ("error" in refresh) {
+            if (!refresh.partial) return { error: refresh.error };
+            error = refresh.error;
+          }
         }
         const result = await api.getCourseMoodleAssignments(...args);
-        return "items" in result ? { data: result.items } : result;
+        return "items" in result ? { data: result.items, error } : result;
       },
     };
   }, [api, semester, courseNo]);
