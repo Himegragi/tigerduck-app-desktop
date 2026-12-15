@@ -92,9 +92,11 @@ function fakeBackend(servers: Servers): RequestListener {
       });
     }
     if (!path.startsWith("/v4/sync") && !path.endsWith("/preferences") &&
-      path !== "/v4/settings/schedule_display") return reply(404, {});
+      path !== "/v4/settings/schedule_display" && path !== "/v4/settings/pen_pals") return reply(404, {});
     if (servers.tigerSyncDown) return reply(503, { error: "fixture_unavailable" });
-    if (path === "/v4/settings/schedule_display") {
+    if (path === "/v4/settings/schedule_display" || path === "/v4/settings/pen_pals") {
+      // A never-written settings document (schedule_display #206, pen_pals #219) reads as
+      // empty on the Mac backend: 404 with this error code, not a bare 404.
       return request.method === "PUT"
         ? reply(200, { revision: 1 }) : reply(404, { error: "settings_document_not_found" });
     }

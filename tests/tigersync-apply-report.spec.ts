@@ -70,6 +70,13 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
       }
       return reply(200, { revision: 1 });
     }
+    if (path === "/v4/settings/pen_pals") {
+      // The pen_pals settings document (#219): never written reads as empty on the Mac
+      // backend (404 with this error code), like schedule_display above.
+      request.resume();
+      return request.method === "GET"
+        ? reply(404, { error: "settings_document_not_found" }) : reply(200, { revision: 1 });
+    }
     if (path === "/v4/pen-pals") {
       state.penPalRequests++;
       request.resume();
@@ -272,7 +279,9 @@ test("sync apply report: a conflict deferred for the student is reported only af
       reports.push({ body: await readJson(request) });
       return response.writeHead(204).end();
     }
-    if (path === "/v4/settings/schedule_display") {
+    if (path === "/v4/settings/schedule_display" || path === "/v4/settings/pen_pals") {
+      // A never-written settings document (schedule_display #206, pen_pals #219) reads as
+      // empty on the Mac backend: 404 with this error code, not a bare 404.
       request.resume();
       return request.method === "GET"
         ? reply(404, { error: "settings_document_not_found" }) : reply(200, { revision: 1 });
