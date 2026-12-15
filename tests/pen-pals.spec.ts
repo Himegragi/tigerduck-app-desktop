@@ -31,6 +31,8 @@ interface PenPalBackend {
   requests: { method?: string; url: string; ifNoneMatch?: string }[];
   gateClassTable?: Promise<void>;
   releaseGate?: () => void;
+  /** Pairings whose class table answers 200 with a JSON array instead of the table object. */
+  malformedClassTables?: string[];
   terms?: Record<string, { semester: string; courses: { course_no: string; color: string | null }[] }[]>;
   changeRequests: { term: string; courses: string[]; version?: string; kinds?: string[] }[];
   changes: { id: number; course_no: string; kind: string; room?: string; periods?: string[] | null;
@@ -97,6 +99,7 @@ function penPalBackend(state: PenPalBackend) {
         request.resume();
         return response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "pen_pal_not_found" }));
       }
+      if (state.malformedClassTables?.includes(table[1])) return json([{ unexpected: "array" }]);
       const answer = () => json({
         terms: state.terms?.[table[1]] ?? [{ semester: "1151", courses: held.courses }],
         version: held.version,
@@ -583,6 +586,52 @@ test("a delayed course-change answer cannot reappear after the pairing is revoke
   await expect(table.getByRole("button", { name: /ZZ-111/ })).toHaveCount(0);
   const cached = await page.evaluate(() => window.tigerDuck.getCachedCourseChanges());
   expect(cached?.changes.some(change => change.course_no === "CS1010001")).not.toBe(true);
+});
+
+test("one pen pal's undecodable class table does not stop the other pen pal", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.malformedClassTables = [pennyId];
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length)
+    .toBeGreaterThan(0);
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${hanaId}/class-table`).length)
+    .toBeGreaterThan(0);
+  await choosePerson(page, "Hana");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table.getByRole("button", { name: /CS1020001 Lecture.*IB-405/ }).first()).toBeVisible();
+});
+
+test("dropping the only pen pal removes them from the open class table page without a reload", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length)
+    .toBeGreaterThan(0);
+  await choosePerson(page, "Penny");
+  const table = page.getByRole("table", { name: "Class table" });
+  const tile = table.getByRole("button", { name: /Penny Algorithms.*IB-405/ }).first();
+  await expect(tile).toBeVisible();
+  await tile.click();
+  await expect(page.locator(".course-detail-panel")).toContainText("Penny Algorithms");
+
+  state.list = [];
+  state.etag = '"v2"';
+  await requestSync(page);
+  await expect(page.locator(".course-detail-panel")).toHaveCount(0);
+  await expect(table.getByRole("button", { name: /Penny Algorithms/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: /Software Eng/ }).first()).toBeVisible();
 });
 
 test("course changes cached for one account do not leak to the next account", async ({
