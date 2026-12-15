@@ -333,6 +333,14 @@ export class PenPalTimetables {
 
   private async takeList(session: SchoolSession, value: Record<string, unknown>, etag: string | undefined,
     current: () => boolean) {
+    // Rewriting the drawn list and projecting the stored document onto it are one step
+    // against a local rename (the store lock), like a synced adoption.
+    if (this.preferences) return this.preferences.exclusive(() => this.takeListNow(session, value, etag, current));
+    return this.takeListNow(session, value, etag, current);
+  }
+
+  private async takeListNow(session: SchoolSession, value: Record<string, unknown>, etag: string | undefined,
+    current: () => boolean) {
     const wire = value.pen_pals;
     if (!Array.isArray(wire)) return false;
     const listed: ListedPenPal[] = [];
@@ -395,24 +403,30 @@ export class PenPalTimetables {
     }, etag ?? null);
     if (applied && this.preferences && current()) {
       // Mac `take`: a replaced import keeps its nickname/section/order stamped at pairing,
-      // then the stored document applies to the whole list.
-      if (replacedKeys.size) {
-        const people = (await this.imports.readAll())?.people ?? [];
-        if (!current()) return false;
-        await this.preferences.keepImports(session.studentId, current, people, replacedKeys);
-      }
-      if (current()) {
-        const document = await this.preferences.localDocument(accountCacheKey(session.studentId));
-        if (!current()) return false;
-        let appliedDocument = false;
-        const drew = await this.imports.replace(session, people => {
-          const next = appliedToPeople(document, people);
-          appliedDocument = JSON.stringify(next.map(person => [person.id, person.nickname, person.placement])) !==
-            JSON.stringify(people.map(person => [person.id, person.nickname, person.placement]));
-          return next;
-        });
-        if (drew && appliedDocument) changed = true;
-      }
+      // then the stored document applies to the whole list. The store lock makes reading
+      // the document and projecting it atomic against a local rename, like an adoption.
+      const preferences = this.preferences;
+      const proceeded = await preferences.exclusive(async () => {
+        if (replacedKeys.size) {
+          const people = (await this.imports.readAll())?.people ?? [];
+          if (!current()) return false;
+          await preferences.keepImports(session.studentId, current, people, replacedKeys);
+        }
+        if (current()) {
+          const document = await preferences.localDocument(accountCacheKey(session.studentId));
+          if (!current()) return false;
+          let appliedDocument = false;
+          const drew = await this.imports.replace(session, people => {
+            const next = appliedToPeople(document, people);
+            appliedDocument = JSON.stringify(next.map(person => [person.id, person.nickname, person.placement])) !==
+              JSON.stringify(people.map(person => [person.id, person.nickname, person.placement]));
+            return next;
+          });
+          if (drew && appliedDocument) changed = true;
+        }
+        return true;
+      });
+      if (!proceeded) return false;
     }
     if (applied && changed) this.changed();
     return current();

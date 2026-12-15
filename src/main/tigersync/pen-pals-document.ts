@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { accountCacheKey } from "../account-cache-key";
 import type { LocalCache } from "../local-cache";
 import type { SchoolSession } from "../school/school-login";
@@ -257,10 +260,34 @@ function recordPeople(document: PenPalsDocument, people: ImportedTimetable[], st
   recordOrder(document, people, stamp);
 }
 
-interface OwnedPenPalsDocument {
+export interface OwnedPenPalsDocument {
   owner: string;
   document: Record<string, unknown>;
   unsent: boolean;
+}
+
+/** The registered personal-cache name of the stored document (docs/agents/personal-caches.md). */
+export const penPalsDocumentCacheName = "tigersync/pen-pals.json";
+
+/**
+ * Older builds kept the document in a standalone `pen-pals-document.json` beside userData.
+ * Move it into the personal caches at startup (deleting it when the registered copy already
+ * exists, or when it cannot be moved), so no stale copy survives the shared sign-out clear.
+ */
+export function migrateLegacyPenPalsDocument(legacyPath: string, targetPath: string): void {
+  try {
+    if (!existsSync(legacyPath)) return;
+    if (existsSync(targetPath)) {
+      rmSync(legacyPath, { force: true });
+      return;
+    }
+    mkdirSync(dirname(targetPath), { recursive: true });
+    renameSync(legacyPath, targetPath);
+  } catch {
+    try {
+      rmSync(legacyPath, { force: true });
+    } catch { /* nothing more can be done for the legacy copy */ }
+  }
 }
 
 export function isOwnedPenPalsDocument(value: unknown): value is OwnedPenPalsDocument {
@@ -270,19 +297,46 @@ export function isOwnedPenPalsDocument(value: unknown): value is OwnedPenPalsDoc
 
 /**
  * What this device keeps of the `pen_pals` document (Mac `PenPalPreferences`): the stored
- * copy per account and whether a change here has yet to reach the server. Kept outside the
- * personal caches like the schedule display choices, owner-keyed, and forgotten when
- * another student takes the document over — never applied across accounts. Unlike the
+ * copy per account and whether a change here has yet to reach the server. Registered with
+ * the shared personal caches (docs/agents/personal-caches.md), owner-keyed, and forgotten
+ * when another student takes the document over — never applied across accounts. Unlike the
  * schedule display choices, which stay through a sign-out for the same student's return
  * (#206), an explicit sign-out forgets this document and its queued changes with the
  * account (`forgetAccount`, Mac `SignOutPlan`): what the server holds is re-fetched at the
  * next sign-in, and a discarded edit never resurrects.
+ *
+ * Like Mac, adopting a synced document and projecting it onto the drawn list is atomic with
+ * respect to recording a local rename (`exclusive`): Mac applies the list before saving the
+ * adopted document on one actor, so a rename can never stamp another pen pal's stale list
+ * name over a name another device set.
  */
 export class PenPalPreferencesStore {
+  private readonly lockContext = new AsyncLocalStorage<true>();
+  private lockTail: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly cache: LocalCache<OwnedPenPalsDocument>,
     private readonly now: () => number = () => Date.now(),
+    /** The drawn list, re-read inside the lock by `recordList` (Mac holds the list store). */
+    private readonly readPeople?: () => Promise<ImportedTimetable[]>,
   ) {}
+
+  /** Runs `operation` serialized against every other store mutation; re-entrant for the holder. */
+  async exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    if (this.lockContext.getStore()) return operation();
+    let release!: () => void;
+    const acquired = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const previous = this.lockTail;
+    this.lockTail = previous.then(() => acquired);
+    await previous;
+    try {
+      return await this.lockContext.run(true, operation);
+    } finally {
+      release();
+    }
+  }
 
   /**
    * Mac `PenPalPreferences.forgetAccount`: clears the stored document and whether a change
@@ -290,7 +344,7 @@ export class PenPalPreferencesStore {
    * sync pass whose session has ended cannot rewrite it (`isCurrent` guards in `update`).
    */
   async forgetAccount(): Promise<void> {
-    await this.cache.clear();
+    await this.exclusive(() => this.cache.clear());
   }
 
   private async savedFor(owner: string): Promise<OwnedPenPalsDocument | undefined> {
@@ -300,6 +354,10 @@ export class PenPalPreferencesStore {
 
   /** Takes `studentId` as the owner: another student's stored document is forgotten. */
   async adoptOwner(studentId: string, isCurrent: () => boolean): Promise<void> {
+    return this.exclusive(() => this.adoptOwnerNow(studentId, isCurrent));
+  }
+
+  private async adoptOwnerNow(studentId: string, isCurrent: () => boolean): Promise<void> {
     const owner = accountCacheKey(studentId);
     const saved = (await this.cache.read())?.data;
     if (!isCurrent()) throw new Error("School session changed");
@@ -315,9 +373,14 @@ export class PenPalPreferencesStore {
     return saved ? parsePenPalsDocument(saved.document) : emptyDocument;
   }
 
-  /** The student's own nickname as this device holds it; empty when none was set or it was cleared. */
-  async ownNickname(studentId: string): Promise<string> {
+  /**
+   * The student's own nickname as this device holds it; empty when none was set or it was
+   * cleared — and empty when the session that asked is no longer current once the read
+   * settles (docs/agents/personal-caches.md: recheck before returning personal data).
+   */
+  async ownNickname(studentId: string, isCurrent: () => boolean = () => true): Promise<string> {
     const saved = await this.savedFor(accountCacheKey(studentId));
+    if (!isCurrent()) return "";
     return saved ? (parsePenPalsDocument(saved.document).ownNickname?.value ?? "") : "";
   }
 
@@ -348,6 +411,10 @@ export class PenPalPreferencesStore {
    * and stays — and nothing is left unsent once the two agree.
    */
   async adoptSynced(owner: string, synced: PenPalsDocument, isCurrent: () => boolean): Promise<PenPalsDocument> {
+    return this.exclusive(() => this.adoptSyncedNow(owner, synced, isCurrent));
+  }
+
+  private async adoptSyncedNow(owner: string, synced: PenPalsDocument, isCurrent: () => boolean): Promise<PenPalsDocument> {
     const saved = await this.savedFor(owner);
     if (!isCurrent()) throw new Error("School session changed");
     const local = saved ? parsePenPalsDocument(saved.document) : emptyDocument;
@@ -367,10 +434,17 @@ export class PenPalPreferencesStore {
 
   /**
    * Records the drawn list's pen pals in the document (Mac `recordList`, fired after a
-   * rename or move on this device). Returns whether a change was queued to send.
+   * rename or move on this device). Returns whether a change was queued to send. With a
+   * drawn-list reader wired in, the list is re-read inside the lock — a snapshot taken
+   * before a sync adopted another device's newer name must not stamp the stale name back —
+   * and `people` is then only a fallback for callers without one.
    */
-  async recordList(studentId: string, isCurrent: () => boolean, people: ImportedTimetable[]): Promise<boolean> {
-    return this.change(studentId, isCurrent, (document, stamp) => recordPeople(document, people, stamp));
+  async recordList(studentId: string, isCurrent: () => boolean, people: ImportedTimetable[] = []): Promise<boolean> {
+    return this.exclusive(async () => {
+      const drawn = this.readPeople ? await this.readPeople() : people;
+      if (!isCurrent()) return false;
+      return this.changeNow(studentId, isCurrent, (document, stamp) => recordPeople(document, drawn, stamp));
+    });
   }
 
   /**
@@ -379,7 +453,7 @@ export class PenPalPreferencesStore {
    */
   async keepImports(studentId: string, isCurrent: () => boolean, people: ImportedTimetable[],
     replacedKeys: ReadonlySet<string>): Promise<boolean> {
-    return this.change(studentId, isCurrent, document => {
+    return this.exclusive(() => this.changeNow(studentId, isCurrent, document => {
       for (const person of people) {
         if (!person.penPal || !replacedKeys.has(pairKey(person))) continue;
         const pairedTime = Date.parse(person.penPal.pairedAt);
@@ -394,10 +468,10 @@ export class PenPalPreferencesStore {
         if (!entry?.section) setSection(document, id, person.placement ?? firstSection, stamp);
         if ((document.order?.time ?? Number.NEGATIVE_INFINITY) < pairedTime) recordOrder(document, people, stamp);
       }
-    });
+    }));
   }
 
-  private async change(studentId: string, isCurrent: () => boolean,
+  private async changeNow(studentId: string, isCurrent: () => boolean,
     edit: (document: PenPalsDocument, stamp: string) => void): Promise<boolean> {
     const owner = accountCacheKey(studentId);
     let queued = false;
@@ -515,8 +589,9 @@ export class PenPalDocumentSync {
         return;
       }
       const written = mergingObjects(toWire(merged), existing);
+      let acknowledgement: Record<string, unknown>;
       try {
-        await this.client.request(account, `/settings/${penPalsDocumentNamespace}`, {
+        acknowledgement = await this.client.request(account, `/settings/${penPalsDocumentNamespace}`, {
           method: "PUT",
           body: () => ({ schema_version: 1, document: written, base_revision: current?.revision ?? null }),
         });
@@ -528,6 +603,11 @@ export class PenPalDocumentSync {
         continue;
       }
       checkSyncAccount(account);
+      // Mac `SettingsDocumentClient.write` requires a revision in a successful PUT answer:
+      // a 200 {} that recorded nothing leaves the edit unsent (and unadopted) for the next pass.
+      if (!isRevision(acknowledgement.revision)) {
+        throw new Error("Invalid pen_pals write acknowledgement");
+      }
       await this.adoptAndApply(session, account, owner, merged);
       return;
     }
@@ -536,12 +616,16 @@ export class PenPalDocumentSync {
 
   private async adoptAndApply(session: SchoolSession, account: SyncAccount, owner: string,
     merged: PenPalsDocument) {
-    const before = (await this.store.localDocument(owner)).ownNickname?.value ?? "";
-    const adopted = await this.store.adoptSynced(owner, merged, account.isCurrent);
-    await this.applyToPeople(session, account, adopted);
-    // The own nickname shows in the title/menu but is no person's shape, so a change to it
-    // alone still has to reach the renderer (which re-reads people and the own nickname).
-    if ((adopted.ownNickname?.value ?? "") !== before && account.isCurrent()) this.changed();
+    // Adopting and projecting are one atomic step against a local rename (see the store):
+    // a rename queued meanwhile re-reads the projected list when it gets the lock.
+    await this.store.exclusive(async () => {
+      const before = (await this.store.localDocument(owner)).ownNickname?.value ?? "";
+      const adopted = await this.store.adoptSynced(owner, merged, account.isCurrent);
+      await this.applyToPeople(session, account, adopted);
+      // The own nickname shows in the title/menu but is no person's shape, so a change to it
+      // alone still has to reach the renderer (which re-reads people and the own nickname).
+      if ((adopted.ownNickname?.value ?? "") !== before && account.isCurrent()) this.changed();
+    });
   }
 }
 

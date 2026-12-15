@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import type { RequestListener } from "node:http";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
@@ -5,7 +8,7 @@ import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 
 test.use({
   systemLanguages: ["en-US"],
@@ -35,6 +38,9 @@ interface Backend {
   revision: number;
   puts: { document: Doc; base_revision: unknown }[];
   failPuts: number;
+  /** Answers PUTs with 200 {} and records nothing, like a backend that lost the write. */
+  ackBlank?: boolean;
+  blankAcks: number;
   conflictOnce?: () => void;
   requests: string[];
 }
@@ -99,6 +105,10 @@ function backend(state: Backend) {
           mutate();
           return reply(409, { server: { document: state.doc, revision: state.revision } });
         }
+        if (state.ackBlank) {
+          state.blankAcks += 1;
+          return reply(200, {});
+        }
         const expected = state.doc ? state.revision : null;
         if (body.base_revision !== expected) {
           return reply(409, { server: { document: state.doc ?? {}, revision: state.revision } });
@@ -141,6 +151,7 @@ function state(doc?: Doc): Backend {
     revision: doc ? 3 : 0,
     puts: [],
     failPuts: 0,
+    blankAcks: 0,
     requests: [],
   };
 }
@@ -528,3 +539,82 @@ test("both students sync and the second sees and saves only their own pen pal do
   expect(JSON.stringify(b.puts)).not.toContain("Old Friend");
   expect(a.puts.length).toBe(aSends);
 });
+
+// Mac `SettingsDocumentClient.write` requires a revision in a successful PUT answer: a
+// 200 {} that recorded nothing must leave the rename queued and retried, not adopted.
+test("a document write answered without a revision stays queued and is retried", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const st = state();
+  backendHandler.respond = backend(st);
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    importedCourse: (_semester, courseNo) => ({
+      CourseName: `${courseNo} Lecture`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+    }),
+  });
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const switcher = await openPeople(page);
+  await choosePerson(page, "Penny");
+
+  st.ackBlank = true;
+  await renameShown(page, "Plymouth");
+  await expect(switcher).toHaveText("Plymouth");
+  await expect.poll(() => st.blankAcks, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(entry(st.doc, pennyId).nickname).toBeUndefined();
+
+  // The next pass retries the queued rename; a properly acknowledged write lands it.
+  st.ackBlank = false;
+  await requestSync(page);
+  await expect.poll(() => entry(st.doc, pennyId).nickname, { timeout: 15_000 }).toBe("Plymouth");
+});
+
+// The pen_pals document is an account-owned snapshot: it lives in the shared personal
+// caches, so the sign-out clear forgets it, and the legacy standalone file is migrated
+// away at startup instead of surviving as a stale copy.
+test("the pen pal document lives in the personal caches and the legacy file is migrated away", async ({
+  desktop, desktopOptions, page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const st = state({ own: { nickname: "Me Myself", nickname_at: t1 } });
+  backendHandler.respond = backend(st);
+  schoolHandler.respond = fakeTimetable("Software Engineering", {
+    importedCourse: (_semester, courseNo) => ({
+      CourseName: `${courseNo} Lecture`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+    }),
+  });
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openPeople(page);
+  const registered = desktopProfilePath(testInfo, "feature-cache/personal/tigersync/pen-pals.json");
+  const legacy = desktopProfilePath(testInfo, "pen-pals-document.json");
+  await expect.poll(() => existsSync(registered), { timeout: 15_000 }).toBe(true);
+  expect(existsSync(legacy)).toBe(false);
+
+  // Sign out (the shared clear forgets the registered document), then leave only a
+  // legacy-format file behind, as an older build would have on disk.
+  const button = await signOutButton(desktop, page);
+  await button.click();
+  await button.page().getByRole("alertdialog", { name: "Sign out" })
+    .getByRole("button", { name: "Sign out" }).click();
+  expect(existsSync(registered)).toBe(false);
+  await writeFile(legacy, JSON.stringify({
+    data: {
+      owner: createHash("sha256").update("FIXTURE-STUDENT").digest("hex"),
+      document: { pen_pals: {}, own: { nickname: "Legacy Me", nickname_at: t2 } },
+      unsent: false,
+    },
+    lastUpdatedAt: new Date().toISOString(),
+  }), "utf8");
+  await desktop.close();
+
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("switch", { name: "Enable TigerSync", exact: true }).check();
+    await expect(await signInToSchool(reopened)).toHaveCount(0);
+    await expect.poll(() => pageOwnNickname(reopened), { timeout: 15_000 }).toBe("Legacy Me");
+    await expect.poll(() => existsSync(legacy), { timeout: 15_000 }).toBe(false);
+    expect(existsSync(registered)).toBe(true);
+  }, testInfo, desktopOptions);
+});
+
+async function pageOwnNickname(page: Page) {
+  return page.evaluate(() => window.tigerDuck.getOwnNickname());
+}

@@ -70,7 +70,10 @@ import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
-import { isOwnedPenPalsDocument, PenPalDocumentSync, PenPalPreferencesStore } from "./tigersync/pen-pals-document";
+import {
+  isOwnedPenPalsDocument, migrateLegacyPenPalsDocument, penPalsDocumentCacheName,
+  PenPalDocumentSync, PenPalPreferencesStore,
+} from "./tigersync/pen-pals-document";
 import { penPalDefaultNickname } from "../shared/timetable";
 import { isOwnedScheduleDisplay, ScheduleDisplayStore, ScheduleDisplaySync } from "./tigersync/schedule-display";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
@@ -142,10 +145,17 @@ export function registerDesktopIpc(
   const syncClient = new TigerSyncClient(backend, backendHttp, transientReads);
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
-  // The synced `pen_pals` document store (#219), owner-keyed outside the personal caches
-  // like the schedule display choices; constructed here so pen pal reads can apply it.
+  // The synced `pen_pals` document store (#219): an account-owned snapshot registered with
+  // the shared personal caches, so the sign-out clear forgets it like every other snapshot.
+  // Older builds kept it in a standalone file; migrate that copy in before anything reads it.
+  migrateLegacyPenPalsDocument(join(userData, "pen-pals-document.json"),
+    join(userData, "feature-cache", "personal", penPalsDocumentCacheName));
   const penPalPreferences = new PenPalPreferencesStore(
-    new LocalCache(join(userData, "pen-pals-document.json"), isOwnedPenPalsDocument));
+    personalCaches.register(penPalsDocumentCacheName, isOwnedPenPalsDocument),
+    undefined,
+    // Mac `PenPalPreferences` holds the list store: a rename records the list as drawn when
+    // it takes the store lock, never a snapshot read before a sync adopted newer names.
+    async () => (await imports.readAll())?.people ?? []);
   const penPals = new PenPalTimetables(school, endpoints.school, imports, syncClient,
     () => courseLanguage(localization.getCurrent().locale),
     () => windows.broadcast(IPC_CHANNELS.penPalsSynced), penPalPreferences);
@@ -267,8 +277,9 @@ export function registerDesktopIpc(
       backend.signOut(),
       deviceSettings.set("cloudSyncEnabled", false),
     ]);
-    // The pen_pals document is not a personal cache, so it is forgotten here explicitly
-    // (Mac `SignOutPlan.forgetAccount`): the confirmed sign-out deletes the local copy and
+    // The pen_pals document is a registered personal cache, so the shared clear above
+    // already forgot it; it is also forgotten here explicitly (Mac
+    // `SignOutPlan.forgetAccount`): the confirmed sign-out deletes the local copy and
     // its queued changes whatever TigerSync or the backend then do, and the next sign-in
     // re-fetches what the server holds. This also runs on an account change, which signs
     // the previous student out first. It runs after the school sign-out above has settled,
@@ -1296,7 +1307,12 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getOwnNickname, async (args) => {
     if (args.length) throw new Error("Invalid own nickname request");
     const session = school.getSession();
-    return session ? penPalPreferences.ownNickname(session.studentId) : "";
+    if (!session) return "";
+    // Recheck the live session before returning (docs/agents/personal-caches.md): a read
+    // started under a session that has since ended reports nothing.
+    const nickname = await penPalPreferences.ownNickname(session.studentId,
+      () => school.getSession() === session);
+    return school.getSession() === session ? nickname : "";
   });
   windows.handle(IPC_CHANNELS.importTimetable, (args) => {
     const [code, nickname, replaceId] = args;
@@ -1320,12 +1336,18 @@ export function registerDesktopIpc(
       // Mac `saveNickname`: an empty field restores the default (backend name or student ID);
       // the rename is then recorded in the synced document (Mac `recordList` on edit).
       const display = nickname.trim() ? nickname.trim() : penPalDefaultNickname(person);
-      const saved = await imports.rename(id, display);
-      if (school.getSession() !== session) throw new Error("School session changed");
-      const queued = await penPalPreferences.recordList(session.studentId,
-        () => school.getSession() === session, (await imports.readAll())?.people ?? []);
-      if (queued) void tigerSync.request();
-      return saved;
+      // Editing the drawn list and recording it are one step against a sync adopting and
+      // projecting a newer document: neither half may land between the other's halves.
+      const renamed = await penPalPreferences.exclusive(async () => {
+        const saved = await imports.rename(id, display);
+        if (school.getSession() !== session) throw new Error("School session changed");
+        // `recordList` re-reads the drawn list inside the store lock (see the store wiring).
+        const recorded = await penPalPreferences.recordList(session.studentId,
+          () => school.getSession() === session);
+        return { saved, recorded };
+      });
+      if (renamed.recorded) void tigerSync.request();
+      return renamed.saved;
     }
     // A share-code copy's rename stays on this device only (Mac: never in the document).
     if (!nickname.trim()) throw new Error("Invalid imported classmate nickname");
