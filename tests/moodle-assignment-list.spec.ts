@@ -116,6 +116,43 @@ test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, sch
   await expect(list.getByRole("alert")).toHaveCount(0);
 });
 
+test("a scheduled course refresh shows the fresh grade and warns when another status is dropped", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const droppedAssignmentStatuses = new Set<number>();
+  const assignmentStatus = new Map<number, unknown>();
+  const moodle = fakeAssignmentSchool({
+    extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
+    droppedAssignmentStatuses,
+    assignmentStatus,
+  });
+  schoolHandler.respond = (request, response) =>
+    request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.clock.install();
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 2" }).click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  const report = list.getByRole("button", { name: /^Group network report/ });
+  const participation = list.getByRole("button", { name: /^Participation/ });
+  const alert = list.getByRole("alert");
+  await expect(report).toContainText("Submitted");
+  await expect(participation).toBeVisible();
+  await expect(participation).not.toContainText("Submitted");
+  await expect(alert).toHaveCount(0);
+
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  droppedAssignmentStatuses.add(31);
+  assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
+  await page.clock.fastForward(60_000);
+  await expect(alert).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(report).toContainText("Submitted");
+  await expect(participation).toContainText("Submitted");
+});
+
 test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
   page, schoolHandler, backendHandler,
 }) => {

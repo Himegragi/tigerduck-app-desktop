@@ -89,19 +89,20 @@ test("member rows and photos stay consistent across legacy caches and case-varia
     await page.getByRole("button", { name: "Members 4" }).click();
     return page.getByRole("dialog", { name: "Members" });
   }
-  async function checkRosterAndProfile(page: Page, list: Locator) {
-    await expect(list.getByRole("listitem")).toHaveText(roster("MiXeD Name"));
+  async function checkRosterAndProfile(page: Page, list: Locator, name = "MiXeD Name") {
+    await expect(list.getByRole("listitem")).toHaveText(roster(name));
     for (const query of ["b11215002", "B11215002"]) {
       await list.getByRole("searchbox").fill(query);
-      await expect(list.getByRole("listitem")).toHaveText(["MiXeD Name Me B11215002"]);
+      await expect(list.getByRole("listitem")).toHaveText([`${name} Me B11215002`]);
     }
-    await list.getByRole("button", { name: /^MiXeD Name/ }).click();
-    const profile = page.getByRole("dialog", { name: "MiXeD Name" });
+    const member = list.getByRole("button", { name: `${name} Me B11215002`, exact: true });
+    await member.click();
+    const profile = page.getByRole("dialog", { name, exact: true });
     await expect(profile.getByRole("article").getByText("B11215002", { exact: true })).toBeVisible();
-    await expect.poll(() => profile.getByRole("img", { name: "MiXeD Name" })
+    await expect.poll(() => profile.getByRole("img", { name, exact: true })
       .evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
     await page.keyboard.press("Escape");
-    await expect(list.getByRole("button", { name: /^MiXeD Name/ })).toBeFocused();
+    await expect(member).toBeFocused();
     await list.getByRole("button", { name: "Clear text" }).click();
     await expect(list.getByRole("searchbox")).toHaveValue("");
     await list.getByRole("button", { name: "No ID", exact: true }).click();
@@ -127,7 +128,10 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   const [alex, self, casey, withoutId] = snapshot.data;
   snapshot.data = [{ ...alex, studentId: "B11215001a" }, casey, { ...self, studentId: "b11215002" }, withoutId];
   await writeFile(rosterPath, JSON.stringify(snapshot));
-  const offline: typeof schoolHandler.respond = request => request.destroy();
+  const offline: typeof schoolHandler.respond = request => {
+    if (request.url?.includes("/42/user/icon/")) photoRequests++;
+    request.destroy();
+  };
   schoolHandler.respond = backendHandler.respond = offline;
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
@@ -135,12 +139,17 @@ test("member rows and photos stay consistent across legacy caches and case-varia
     await checkRosterAndProfile(page, list);
     schoolHandler.respond = online;
     backendHandler.respond = fakeTeachingTerm;
-    for (const [id, name] of [["B11215002", "Updated Name"], ["b11215002", "MiXeD Name"]]) {
+    for (const [id, name] of [["B11215002", "Updated Name"], ["b11215002", "Refreshed Name"]]) {
       memberStudentId = id;
       memberName = name;
       await page.keyboard.press("Control+r");
       await expect(list.getByRole("listitem")).toHaveText(roster(name));
     }
+  }, testInfo, options);
+  schoolHandler.respond = backendHandler.respond = offline;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await checkRosterAndProfile(page, await openRoster(page), "Refreshed Name");
   }, testInfo, options);
   expect(photoRequests).toBe(1);
 });
