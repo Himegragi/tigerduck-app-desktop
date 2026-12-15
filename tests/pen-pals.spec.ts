@@ -22,6 +22,8 @@ interface ListedPenPal {
   paused_by?: string | null;
   allows_live?: boolean;
   class_table_version?: string;
+  /** Serves this row with a wrongly typed `allows_me.live_class_table` (a string, not a boolean). */
+  allows_me_wrong_type?: boolean;
 }
 
 interface PenPalBackend {
@@ -48,7 +50,11 @@ function listedPenPal(entry: ListedPenPal) {
     student_id: entry.student_id,
     name: entry.name,
     paired_at: "2026-12-09T01:45:00.000Z",
-    allows_me: {
+    allows_me: entry.allows_me_wrong_type ? {
+      live_class_table: "yes",
+      clubs: false,
+      assignments: false,
+    } : {
       live_class_table: entry.allows_live ?? true,
       clubs: false,
       assignments: false,
@@ -605,6 +611,46 @@ test("one pen pal's undecodable class table does not stop the other pen pal", as
   await choosePerson(page, "Hana");
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /CS1020001 Lecture.*IB-405/ }).first()).toBeVisible();
+});
+
+test("an undecodable list row keeps the existing pen pal and table and the old ETag, and a later valid list still applies", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length)
+    .toBeGreaterThan(0);
+  await choosePerson(page, "Penny");
+  const table = page.getByRole("table", { name: "Class table" });
+  const tile = table.getByRole("button", { name: /Penny Algorithms.*IB-405/ }).first();
+  await expect(tile).toBeVisible();
+
+  // The next list carries Penny's row with a wrongly typed allows_me: the whole list is
+  // undecodable, so the existing pen pals stay and the new ETag is not stored.
+  state.list = state.list.map(entry => entry.id === pennyId
+    ? { ...entry, allows_me_wrong_type: true } : entry);
+  state.etag = '"v2"';
+  const v1ReadsBefore = state.requests.filter(r => r.url === "/v4/pen-pals" && r.ifNoneMatch === '"v1"').length;
+  await requestSync(page);
+  await expect.poll(() => state.requests.filter(r => r.url === "/v4/pen-pals" && r.ifNoneMatch === '"v1"').length)
+    .toBeGreaterThan(v1ReadsBefore);
+  await expect(tile).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
+  const people: { nickname: string; terms: { courseNos?: string[] }[]; penPal?: { pairingId: string } }[] =
+    await page.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const penny = people.find(person => person.penPal?.pairingId === pennyId);
+  expect(penny).toBeDefined();
+  expect(penny!.terms.flatMap(term => term.courseNos ?? [])).toContain("CS1010001");
+
+  // A later valid list still applies (and its read proves the "v2" ETag was never stored).
+  state.list = state.list.filter(entry => entry.id !== pennyId);
+  state.etag = '"v3"';
+  await requestSync(page);
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("FIXTURE-STUDENT");
+  expect(state.requests.some(request => request.ifNoneMatch === '"v2"')).toBe(false);
 });
 
 test("dropping the only pen pal removes them from the open class table page without a reload", async ({

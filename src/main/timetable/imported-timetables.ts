@@ -338,7 +338,10 @@ export class PenPalTimetables {
     const listed: ListedPenPal[] = [];
     for (const entry of wire) {
       const parsed = parseListedPenPal(entry);
-      if (parsed) listed.push(parsed);
+      // Mac decodes the list as a whole: one undecodable row fails the read, so the existing
+      // pen pals (and their last read tables) stay and the new ETag is not stored.
+      if (!parsed) return false;
+      listed.push(parsed);
     }
     const listedIds = new Set(listed.map(entry => entry.pairingId));
     const replacedKeys = new Set<string>();

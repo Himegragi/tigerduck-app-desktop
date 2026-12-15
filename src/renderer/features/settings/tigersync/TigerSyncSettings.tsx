@@ -75,7 +75,13 @@ function TigerSyncSwitches() {
 
   async function turnOff(which: SyncOffSwitch, patch: Partial<TigerSyncPreferences>) {
     if (saving || sendingOff || asked || reading) return;
-    const people = await window.tigerDuck.getImportedTimetables().catch(() => []);
+    const people = await window.tigerDuck.getImportedTimetables().catch(() => undefined);
+    // The local list could not be read, so whether pen pals exist is unknown: ask rather
+    // than pause sharing silently (Mac's SyncOffQuestion asks when it cannot tell).
+    if (people === undefined) {
+      setAsked(which);
+      return;
+    }
     if (!people.some((person) => person.penPal)) {
       void change(patch);
       return;
