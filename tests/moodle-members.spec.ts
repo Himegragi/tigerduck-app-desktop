@@ -101,7 +101,9 @@ test("member rows and photos stay consistent across legacy caches and case-varia
     await expect.poll(() => profile.getByRole("img", { name: "MiXeD Name" })
       .evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
     await page.keyboard.press("Escape");
-    await list.getByRole("searchbox").fill("");
+    await expect(list.getByRole("button", { name: /^MiXeD Name/ })).toBeFocused();
+    await list.getByRole("button", { name: "Clear text" }).click();
+    await expect(list.getByRole("searchbox")).toHaveValue("");
     await list.getByRole("button", { name: "No ID", exact: true }).click();
     const withoutId = page.getByRole("dialog", { name: "No ID" }).getByRole("article");
     await expect(withoutId.getByText("no-id@example.edu")).toBeVisible();
