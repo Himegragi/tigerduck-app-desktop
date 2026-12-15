@@ -146,6 +146,7 @@ export const translationKeys = [
   "sync_content_nav_label",
   "sync_courses_footer",
   "sync_courses_toggle",
+  "assignment_detail_graded_at",
   "assignment_filter_all",
   "assignment_filter_ignored",
   "assignment_filter_incomplete",

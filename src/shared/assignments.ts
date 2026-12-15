@@ -6,11 +6,16 @@ export interface Assignment {
   courseName: string;
   dueAt: number | null;
   cutoffAt: number | null;
+  noSubmissions?: boolean;
   submission: {
-    status: "submitted" | "unsubmitted";
+    status: "submitted" | "unsubmitted" | "graded";
     submittedAt: number | null;
     extensionDueAt: number | null;
   } | null;
+}
+
+export function isAssignmentComplete({ submission }: Pick<Assignment, "submission">) {
+  return submission?.status === "submitted" || submission?.status === "graded";
 }
 
 export type CourseMoodleAssignment = Pick<Assignment, "cmid" | "title" | "dueAt" | "submission">;

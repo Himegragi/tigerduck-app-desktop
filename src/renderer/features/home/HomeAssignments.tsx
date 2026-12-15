@@ -1,7 +1,7 @@
 import { CheckCircle2, Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
-import type { Assignment, AssignmentRefresh, AssignmentSnapshot } from "../../../shared/assignments";
+import { isAssignmentComplete, type Assignment, type AssignmentRefresh, type AssignmentSnapshot } from "../../../shared/assignments";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
@@ -24,11 +24,12 @@ const emptyStates = {
 } satisfies Record<AssignmentFilter, { key: TranslationKey; Icon: typeof Inbox }>;
 
 type RowStatus =
-  | "pending" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived" | "locallyCompleted";
+  | "pending" | "graded" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived" | "locallyCompleted";
 
 // Badge wording and tint follow the Mac app's AssignmentStatus.
 const badges: Record<RowStatus, { key?: TranslationKey; tint: string }> = {
   pending: { tint: "secondary" },
+  graded: { key: "assignment_detail_graded_at", tint: "green" },
   submitted: { key: "assignment_status_submitted", tint: "green" },
   submittedLate: { key: "assignment_status_submitted_late", tint: "orange" },
   overdue: { key: "assignment_status_overdue", tint: "red" },
@@ -43,18 +44,19 @@ interface Row {
   ignoredByCourse: boolean;
   archived: boolean;
   locallyCompleted: boolean;
-  submitted: boolean;
+  complete: boolean;
 }
 
-function rowStatus({ item, archived, locallyCompleted, submitted }: Row, now: number): RowStatus | undefined {
-  if (!submitted) {
+function rowStatus({ item, archived, locallyCompleted, complete }: Row, now: number): RowStatus | undefined {
+  if (!complete) {
     if (archived) return "archived";
     if (locallyCompleted) return "locallyCompleted";
   }
   const { submission, dueAt, cutoffAt } = item;
   // Without a formal Moodle status the row makes no claim about it.
   if (!submission) return undefined;
-  if (submitted) {
+  if (submission.status === "graded") return "graded";
+  if (submission.status === "submitted") {
     return dueAt !== null && submission.submittedAt !== null && submission.submittedAt > dueAt
       ? "submittedLate" : "submitted";
   }
@@ -98,7 +100,7 @@ function byDueDate(direction: 1 | -1, locale: string) {
 
 function visibleRows(rows: Row[], filter: AssignmentFilter, now: number, locale: string) {
   if (filter === "incomplete") {
-    return rows.filter((row) => !row.submitted && !row.archived && !row.locallyCompleted)
+    return rows.filter((row) => !row.complete && !row.archived && !row.locallyCompleted)
       .sort(byDueDate(1, locale));
   }
   if (filter === "ignored") return rows.filter((row) => row.archived).sort(byDueDate(-1, locale));
@@ -201,7 +203,7 @@ export function HomeAssignments() {
       ignoredByCourse,
       archived: ignoredByCourse || marks[item.id] === "archived",
       locallyCompleted: marks[item.id] === "locally_completed",
-      submitted: item.submission?.status === "submitted",
+      complete: isAssignmentComplete(item),
     };
   }) : [];
   const visible = visibleRows(rows, filter, now, locale);
@@ -220,9 +222,9 @@ export function HomeAssignments() {
   }
 
   // The Mac app's context menu: Open in Moodle, then the personal marks that fit the row's status.
-  // Submitted work and courses whose assignments are all ignored offer no marks.
-  function menuEntries({ item, mark, ignoredByCourse, submitted }: Row): ContextMenuEntry[] {
-    const marking: ContextMenuEntry[] = ignoredByCourse || submitted ? [] : mark === "archived"
+  // Completed work and courses whose assignments are all ignored offer no marks.
+  function menuEntries({ item, mark, ignoredByCourse, complete }: Row): ContextMenuEntry[] {
+    const marking: ContextMenuEntry[] = ignoredByCourse || complete ? [] : mark === "archived"
       ? [{ label: messages.assignment_ignore_undo, onSelect: () => saveMark(item.id, null) }]
       : mark === "locally_completed"
         ? [{ label: messages.assignment_mark_complete_undo, onSelect: () => saveMark(item.id, null) }]
