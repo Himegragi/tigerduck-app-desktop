@@ -331,9 +331,8 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       if (this.generation !== generation) return { error: "unavailable" };
       this.latest.set(session, data);
-      // A partial round with fresh answers is available even if some requests lost their connection.
-      const partialError = error === "unreachable" ? "unavailable" : error;
-      return { ...(partialError && { error: partialError }), snapshot: snapshot(data, saved?.lastUpdatedAt ?? null) };
+      const refreshed = snapshot(data, saved?.lastUpdatedAt ?? null);
+      return error ? { error, snapshot: refreshed, partial: true } : { snapshot: refreshed };
     } catch (error) {
       return { error: assignmentError(error) };
     }
