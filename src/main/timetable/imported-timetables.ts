@@ -286,13 +286,25 @@ export class PenPalTimetables {
         if (!(await this.takeList(session, answer.value, answer.etag, current))) return;
       }
       // Read each changed live class table, then describe its missing numbers at the school.
+      // One person's failed read keeps their last read table and never stops the others
+      // (Mac isolates each person's read in `PenPalRefresh.read`); an account change aborts.
       for (const person of (await this.imports.readAll())?.people ?? []) {
         if (!person.penPal || !current()) continue;
-        await this.readClassTable(account, session, person, current);
+        try {
+          await this.readClassTable(account, session, person, current);
+        } catch {
+          if (!current()) return;
+          console.warn("Pen pal refresh failed");
+        }
       }
       for (const person of (await this.imports.readAll())?.people ?? []) {
         if (!person.penPal || !current()) continue;
-        await this.lookUpMissing(account, session, person, current);
+        try {
+          await this.lookUpMissing(account, session, person, current);
+        } catch {
+          if (!current()) return;
+          console.warn("Pen pal refresh failed");
+        }
       }
     } catch {
       // Like Mac, a failed pen pal read keeps the last read tables and says nothing to sync status.
@@ -313,6 +325,9 @@ export class PenPalTimetables {
     let changed = false;
     const applied = await this.imports.replace(session, people => {
       const next = people.filter(person => !person.penPal || listedIds.has(person.penPal.pairingId));
+      // A removal alone is a change: Mac's store write always notifies, so the renderer
+      // drops the removed pen pal without a reload even when nobody is left to list.
+      if (next.length !== people.length) changed = true;
       for (const entry of listed) {
         const known = next.find(person => person.penPal?.pairingId === entry.pairingId);
         if (known?.penPal) {
