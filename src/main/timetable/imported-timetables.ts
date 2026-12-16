@@ -258,7 +258,7 @@ function parseClassTable(value: Record<string, unknown>): ListedClassTable | und
  * Reads the pen pal list and each live shared class table into the imported-timetables cache
  * (#216), behind TigerSync with course sync. Mirrors Mac's `PenPalRefresh` for class tables
  * only: clubs and assignments reads and their versions stay for their own tickets. Pairing,
- * confirmation are #217/#218; live numbers join the course-change query in
+ * confirmation are #217/#218; drawn numbers join the course-change query in
  * `courseChangeList` (#226); the alias document is #219.
  */
 export class PenPalTimetables {
