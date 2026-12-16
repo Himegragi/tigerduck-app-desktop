@@ -8,6 +8,7 @@ import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
+import { switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -479,7 +480,7 @@ const roomChange = (id: number, courseNo: string, room: string) => ({
   id, course_no: courseNo, kind: "room", room, periods: null, class_days: ["2026-07-20"],
 });
 
-test("live pen pal courses join the teaching-term query once and follow drops, pause, revoke and restoration", async ({
+test("drawn pen pal courses join the teaching-term query once and follow drops, pause, revoke and restoration", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const state = twoPenPalBackend();
@@ -526,38 +527,114 @@ test("live pen pal courses join the teaching-term query once and follow drops, p
   await expect.poll(() => state.changeRequests.some(request =>
     request.courses.includes("CS1010001") && !request.courses.includes("MA1010001"))).toBe(true);
 
-  // Penny pauses: her table stays drawn but takes no changes, even for CS1010001, which Hana
-  // still queries live for her own table.
+  // Penny pauses: her last read table is still on screen, so it keeps its changes, as on Mac.
   state.list = state.list.map(entry => entry.id === pennyId
     ? { ...entry, paused: true, paused_by: "them", class_table_version: "0" } : entry);
   state.etag = '"v3"';
   await requestSync(page);
-  await expect.poll(() => state.requests.filter(r => r.url === "/v4/pen-pals" && r.ifNoneMatch === '"v2"').length)
-    .toBeGreaterThan(0);
-  await choosePerson(page, "Penny");
-  await expect(table.getByRole("button", { name: /Penny Algorithms.*IB-405/ }).first()).toBeVisible();
-  await expect(table.getByRole("button", { name: /ZZ-999/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Switch class table" }).click();
+  await expect(page.getByRole("menuitemradio", { name: /Penny/ }).locator("[data-pen-pal-mark='paused']")).toBeVisible();
+  await page.getByRole("menuitemradio", { name: /Penny/ }).click();
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
 
-  // Hana is revoked: her numbers leave the query as well, and Penny's paused table stays clean.
+  // Hana is revoked: her own number leaves the query; the one Penny's table still shows stays.
   state.list = state.list.filter(entry => entry.id !== hanaId);
   state.etag = '"v4"';
   state.changeRequests.length = 0;
   await requestSync(page);
-  await expect.poll(() => state.changeRequests.length).toBeGreaterThan(0);
   await expect.poll(() => state.changeRequests.some(request =>
-    !request.courses.includes("CS1010001") && !request.courses.includes("CS1020001"))).toBe(true);
-  await expect(table.getByRole("button", { name: /ZZ-999/ })).toHaveCount(0);
+    request.courses.includes("CS1010001") && !request.courses.includes("CS1020001"))).toBe(true);
+  await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
 
-  // Penny shares again: her current courses rejoin the query and her table shows changes again.
+  // Penny shares again: the course her fresh table adds back rejoins the query.
   state.tables[pennyId] = { version: "a3", courses: [
-    { course_no: "CS1010001", color: "#D35400" }] };
+    { course_no: "CS1010001", color: "#D35400" }, { course_no: "MA1010001", color: null }] };
   state.list = state.list.map(entry => entry.id === pennyId
     ? { ...entry, paused: false, paused_by: null, class_table_version: "a3" } : entry);
   state.etag = '"v5"';
   state.changeRequests.length = 0;
   await requestSync(page);
-  await expect.poll(() => state.changeRequests.some(request => request.courses.includes("CS1010001"))).toBe(true);
+  await expect.poll(() => state.changeRequests.some(request => request.courses.includes("MA1010001"))).toBe(true);
   await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-999/ }).first()).toBeVisible();
+});
+
+test("paused and frozen tables keep taking refreshed course changes until sync off hides them", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  // Both share CS1010001. Hana's row announces the version her table answers with.
+  state.tables[hanaId].courses.push({ course_no: "CS1010001", color: null });
+  state.list[1] = { ...state.list[1], class_table_version: state.tables[hanaId].version };
+  const publish = (version: string, shared: string, hanaOnly: string) => {
+    state.changeVersion = version;
+    state.changes = [roomChange(1, "CS1010001", shared),
+      { ...roomChange(2, "CS1020001", hanaOnly), class_days: ["2026-07-22"] }];
+  };
+  publish("cc1", "ZZ-111", "ZZ-222");
+  backendHandler.respond = withTeachingTerm("1151", penPalBackend(state));
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  const table = page.getByRole("table", { name: "Class table" });
+  const tile = (course: string, room: string) =>
+    table.getByRole("button", { name: new RegExp(`${course}.*${room}`) }).first();
+  await choosePerson(page, "Hana");
+  await expect(tile("CS1020001 Lecture", "ZZ-222")).toBeVisible();
+
+  // Penny pauses and Hana stops sharing: both tables stay on their last read.
+  state.list = [
+    { id: pennyId, student_id: "B20000001", name: "Penny", paused: true, paused_by: "them", class_table_version: "0" },
+    { id: hanaId, student_id: "B20000002", name: "Hana", allows_live: false, class_table_version: "0" },
+  ];
+  state.etag = '"v2"';
+  const tableReads = () => state.requests.filter(r => r.url.endsWith("/class-table")).length;
+  const readsBefore = tableReads();
+  await requestSync(page);
+  const switcher = page.getByRole("button", { name: "Switch class table" });
+  await switcher.click();
+  await expect(page.getByRole("menuitemradio", { name: /Penny/ }).locator("[data-pen-pal-mark='paused']")).toBeVisible();
+  await expect(page.getByRole("menuitemradio", { name: /Hana/ }).locator("[data-pen-pal-mark='frozen']")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Changes published afterwards still reach both tables, asked for by course number only.
+  publish("cc2", "ZZ-333", "ZZ-444");
+  state.changeRequests.length = 0;
+  await switchAwayAndBack(page);
+  await expect.poll(() => state.changeRequests.at(-1)?.courses)
+    .toEqual(expect.arrayContaining(["CS1010001", "CS1020001", "MA1010001"]));
+  expect(state.changeRequests.at(-1)!.courses.filter(course => course === "CS1010001")).toHaveLength(1);
+  const sent = JSON.stringify(state.changeRequests);
+  for (const identity of ["Penny", "Hana", "B20000001", "B20000002", pennyId, hanaId]) {
+    expect(sent).not.toContain(identity);
+  }
+  await expect(tile("CS1020001 Lecture", "ZZ-444")).toBeVisible();
+  await expect(tile("Penny Algorithms", "ZZ-333")).toBeVisible();
+  await choosePerson(page, "Penny");
+  await expect(tile("Penny Algorithms", "ZZ-333")).toBeVisible();
+  expect(tableReads()).toBe(readsBefore);
+
+  // TigerSync off hides pen pals: an answer already on its way for them must not land.
+  let release!: () => void;
+  let startedResolve!: () => void;
+  const started = new Promise<void>(resolveStarted => { startedResolve = resolveStarted; });
+  state.gateChanges = new Promise<void>(resolveGate => { release = resolveGate; });
+  state.changeStarted = startedResolve;
+  try {
+    publish("cc3", "ZZ-555", "ZZ-666");
+    await switchAwayAndBack(page);
+    await started;
+    await page.evaluate(() => window.tigerDuck.setTigerSyncPreferences({ cloud_sync_enabled: false }));
+    await expect(switcher).toHaveCount(0);
+  } finally {
+    state.gateChanges = undefined;
+    release();
+  }
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getCachedCourseChanges()))?.changes)
+    .toEqual([]);
+  expect(state.changeRequests.at(-1)!.courses).not.toContain("CS1010001");
+  expect(state.changeRequests.at(-1)!.courses).not.toContain("CS1020001");
+  await expect(table.getByRole("button", { name: /ZZ-/ })).toHaveCount(0);
 });
 
 test("a delayed course-change answer cannot reappear after the pairing is revoked", async ({

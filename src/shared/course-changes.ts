@@ -1,4 +1,4 @@
-import { penPalMayReadClassTable, type ImportedTimetable } from "./timetable";
+import type { ImportedTimetable } from "./timetable";
 
 export interface CourseChange {
   id: number;
@@ -20,15 +20,14 @@ export interface CourseChanges {
 
 /**
  * Mac's CourseChangeList gives the student's own courses priority at the server limit, then each
- * drawn table's numbers for the term. A pen pal contributes only while the backend would answer a
- * live class-table read (#226): paused, withdrawn and never-shared tables keep their last read
- * table on screen but leave the query, so their numbers cannot reappear through the cache or a
- * late answer. Their listed `courseNos` carry numbers the school has not described yet.
+ * drawn table's numbers for the term. A paused or frozen pen pal's last read table is still drawn,
+ * so it stays in the query and keeps taking changes (#226); a table never read has no numbers.
+ * `imports` holds only drawn people: unpairing or turning this device's sync off removes them.
+ * A pen pal's listed `courseNos` carry numbers the school has not described yet.
  */
 export function courseChangeList(term: string, own: string[], imports: ImportedTimetable[]) {
   const numbers = new Set(own);
   for (const person of imports) {
-    if (person.penPal && !penPalMayReadClassTable(person.penPal)) continue;
     const current = person.terms.find(table => table.semester === term);
     const listed = person.penPal
       ? current?.courseNos ?? current?.courses.map(course => course.courseNo) ?? []

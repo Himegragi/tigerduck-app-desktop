@@ -168,9 +168,9 @@ export function registerDesktopIpc(
         teachingTerms.current(), readOwnTimetable(session, isCurrent), imports.read(),
       ]);
       if (!isCurrent()) return;
-      // Live pen pal numbers join the teaching-term list in `courseChangeList` (#226); paused or
-      // withdrawn sharing is excluded there, and `imports.read()` already hides pen pals while
-      // this device's own sync is off. No pairing identity is sent with the query.
+      // Drawn pen pal numbers, paused and frozen tables included, join the teaching-term list in
+      // `courseChangeList` (#226). `imports.read()` already hides pen pals while this device's own
+      // sync is off. No pairing identity is sent with the query.
       const people = allPeople;
       if (own?.data.semester === semester) {
         return courseChangeList(semester, own.data.courses.map(course => course.courseNo), people);
