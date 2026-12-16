@@ -505,6 +505,8 @@ test("a pen pal without the viewed semester opens on their newest, however the b
   await choosePerson(page, "Penny");
   await expect(page.getByLabel("Semester", { exact: true }).locator("option:checked")).toHaveText("1151");
   await expect(page.getByRole("button", { name: /1151 MA1010001/ }).first()).toBeVisible();
+  // Mac `ImportedPerson.semesters`: newest first, the summer term between its neighbours.
+  await expect(page.getByLabel("Semester", { exact: true }).locator("option")).toHaveText(["1151", "114H", "1131"]);
 });
 
 test("an imported class table opens on the viewed semester, as a pen pal's does", async ({
@@ -574,7 +576,10 @@ test("removing the shown pen pal term shows empty for Penny and closes its detai
   await expect(page.locator(".course-detail-panel")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
   // The one semester Penny still shares can be picked from the empty one.
-  await page.getByLabel("Semester", { exact: true }).selectOption({ label: "1151" });
+  const semesters = page.getByRole("combobox", { name: "Semester", exact: true });
+  await expect(semesters.locator("option:checked")).toHaveText("");
+  await semesters.press("ArrowDown");
+  await expect(page.getByText("Semester 1151", { exact: true })).toBeVisible();
   await expect(table.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
 });
 

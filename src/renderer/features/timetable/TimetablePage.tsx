@@ -263,7 +263,12 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             setPersonSemester(person.terms[Number(event.target.value)].semester);
             setSelection(undefined);
           }}>
-          {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
+          {/* A missing term matches no option; without a blank one the next term would look picked. */}
+          {!imported && <option value={-1} disabled hidden />}
+          {/* Mac `ImportedPerson.semesters`: newest first. */}
+          {person.terms.map((term, i) => ({ semester: term.semester, i }))
+            .sort((a, b) => compareScoreTerms(b.semester, a.semester))
+            .map(({ semester, i }) => <option value={i} key={semester}>{semester}</option>)}
         </select> : person ? (
           imported ? <span>{messages.class_table_semester_picker_label} {imported.semester}</span> : null
         ) : current && (
