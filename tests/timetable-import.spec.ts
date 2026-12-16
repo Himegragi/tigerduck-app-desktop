@@ -302,7 +302,8 @@ test("person menu switches between own and the listed class tables", async ({ pa
   await picker.click();
   await page.getByRole("menuitemradio", { name: "Drew" }).click();
   await expect(picker).toHaveText("Drew");
-  await expect(page.getByRole("button", { name: /CS1001301.*IB-405/ })).toBeVisible();
+  // Drew's newest is 1153, but they also have 1151, the semester viewed on Alex's table.
+  await expect(page.getByRole("button", { name: /CS1002301.*IB-405/ })).toBeVisible();
   await expect(page.getByText("CS2001301", { exact: true })).toHaveCount(0);
   await picker.click();
   await page.getByRole("menuitemradio", { name: ownId }).click();
