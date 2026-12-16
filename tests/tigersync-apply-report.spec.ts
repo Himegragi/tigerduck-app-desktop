@@ -22,22 +22,27 @@ interface FakeSyncState {
   revision: number;
   changes: Array<{ entity_type: string; operation: string }>;
   fullMode: "ok" | "malformed" | "invalid-course" | "http500";
-  preferencesFailure?: number;
+  /** The device preferences write: a connection dropped with no answer, or an HTTP refusal. */
+  preferencesFailure?: "lost" | number;
   appliedFailure?: number;
   /** The schedule_display settings document (#206): ok (never written), an unreadable
-   * answer, or a lost/backend-down response. */
-  scheduleMode: "ok" | "invalid" | "http500";
+   * answer, a connection dropped with no answer, or an HTTP refusal with that status. */
+  scheduleMode: "ok" | "invalid" | "lost" | number;
+  /** The pen_pals settings document (#219): the same, without the unreadable answer. */
+  penPalDocumentMode: "ok" | "lost" | number;
   reports: AppliedReport[];
   order: string[];
   fullRequests: number;
+  preferencesRequests: number;
   scheduleRequests: number;
+  penPalDocumentRequests: number;
   penPalRequests: number;
 }
 
 function fakeSyncState(): FakeSyncState {
   return {
-    revision: 1, changes: [], fullMode: "ok", scheduleMode: "ok", reports: [], order: [], fullRequests: 0,
-    scheduleRequests: 0, penPalRequests: 0,
+    revision: 1, changes: [], fullMode: "ok", scheduleMode: "ok", penPalDocumentMode: "ok", reports: [],
+    order: [], fullRequests: 0, preferencesRequests: 0, scheduleRequests: 0, penPalDocumentRequests: 0, penPalRequests: 0,
   };
 }
 
@@ -62,8 +67,9 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
     if (path === "/v4/settings/schedule_display") {
       state.scheduleRequests++;
       state.order.push("schedule");
+      if (state.scheduleMode === "lost") return request.socket.destroy();
       request.resume();
-      if (state.scheduleMode === "http500") return reply(500, { error: "backend_down" });
+      if (typeof state.scheduleMode === "number") return reply(state.scheduleMode, { error: "fixture_refused" });
       if (request.method === "GET") {
         if (state.scheduleMode === "invalid") return reply(200, { document: "not-a-document", revision: 1 });
         return reply(404, { error: "settings_document_not_found" });
@@ -73,7 +79,12 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
     if (path === "/v4/settings/pen_pals") {
       // The pen_pals settings document (#219): never written reads as empty on the Mac
       // backend (404 with this error code), like schedule_display above.
+      state.penPalDocumentRequests++;
+      if (state.penPalDocumentMode === "lost") return request.socket.destroy();
       request.resume();
+      if (typeof state.penPalDocumentMode === "number") {
+        return reply(state.penPalDocumentMode, { error: "fixture_refused" });
+      }
       return request.method === "GET"
         ? reply(404, { error: "settings_document_not_found" }) : reply(200, { revision: 1 });
     }
@@ -83,6 +94,8 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
       return reply(200, { pen_pals: [], last_sharing_device: true, version: "v1" });
     }
     if (path.endsWith("/preferences")) {
+      state.preferencesRequests++;
+      if (state.preferencesFailure === "lost") return request.socket.destroy();
       request.resume();
       if (state.preferencesFailure) return reply(state.preferencesFailure, { error: "fixture_unavailable" });
       state.order.push("preferences");
@@ -123,6 +136,14 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
 async function requestTigerSync(page: Page) {
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
 }
+
+async function tigerSyncState(page: Page) {
+  return (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync.state;
+}
+
+/** The two settings documents whose outcome settles a pass's apply report. */
+const scheduleDisplayDocument = { label: "schedule display", mode: "scheduleMode", requests: "scheduleRequests" } as const;
+const penPalsDocument = { label: "pen pals", mode: "penPalDocumentMode", requests: "penPalDocumentRequests" } as const;
 
 test("sync apply report: an applied full answer is reported once without a code, after the read", async ({
   page, schoolHandler, backendHandler,
@@ -194,6 +215,42 @@ test("sync apply report: settings that did not finish are reported as settings, 
   }, { timeout: 15_000 }).toBe(true);
   expect(state.reports.map((report) => report.body))
     .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
+});
+
+test("sync apply report: an applied answer withheld for a lost device preference response is reported when it recovers unchanged", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.preferencesFailure = "lost";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // The full answer applies while the preferences write gets no response: the server
+  // refused nothing, so there is neither a settings failure nor an early applied report.
+  await expect.poll(() => state.preferencesRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await expect.poll(() => tigerSyncState(page)).toBe("failed");
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  // A retry that is lost again stays just as silent.
+  const dropped = state.preferencesRequests;
+  await requestTigerSync(page);
+  await expect.poll(() => state.preferencesRequests).toBeGreaterThan(dropped);
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  // Recovery reads no new answer: the revision has not moved, yet the owed report is sent once.
+  const reads = state.fullRequests;
+  state.preferencesFailure = undefined;
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+  await requestTigerSync(page);
+  await page.waitForTimeout(500);
+  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+  expect(state.fullRequests).toBe(reads);
 });
 
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
@@ -412,57 +469,101 @@ test("sync apply report: a completed schedule display failure is reported as set
     .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
 });
 
-test("sync apply report: a lost schedule display response is not reported until it recovers", async ({
-  page, schoolHandler, backendHandler,
-}) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
-  const state = fakeSyncState();
-  state.scheduleMode = "http500";
-  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
-  await expect(await signInToSchool(page)).toHaveCount(0);
+for (const document of [scheduleDisplayDocument, penPalsDocument]) {
+  test(`sync apply report: a lost ${document.label} response is not reported until it recovers`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    const state = fakeSyncState();
+    state[document.mode] = "lost";
+    backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+    await expect(await signInToSchool(page)).toHaveCount(0);
 
-  // The settings endpoint is unreachable: no applied report may claim the pass
-  // finished, and no settings failure may claim it refused. Pen pal reads still run.
-  await expect.poll(() => state.scheduleRequests).toBeGreaterThan(0);
-  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  expect(state.reports).toEqual([]);
+    // The settings endpoint is unreachable: no applied report may claim the pass
+    // finished, and no settings failure may claim it refused. Pen pal reads still run.
+    await expect.poll(() => state[document.requests]).toBeGreaterThan(0);
+    await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+    await expect.poll(() => tigerSyncState(page)).toBe("failed");
+    await page.waitForTimeout(500);
+    expect(state.reports).toEqual([]);
 
-  state.scheduleMode = "ok";
-  await expect.poll(async () => {
-    if (state.reports.some((report) => report.body.result === "applied")) return true;
+    state[document.mode] = "ok";
+    await expect.poll(async () => {
+      if (state.reports.some((report) => report.body.result === "applied")) return true;
+      state.revision++;
+      state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
+      await requestTigerSync(page);
+      await page.waitForTimeout(700);
+      return false;
+    }, { timeout: 15_000 }).toBe(true);
+    expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+  });
+
+  test(`sync apply report: an applied answer withheld for a lost ${document.label} response is reported when it recovers unchanged`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    const state = fakeSyncState();
+    state[document.mode] = "lost";
+    backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+    await expect(await signInToSchool(page)).toHaveCount(0);
+
+    // The full answer applies while the settings read is lost: the report is withheld
+    // because settings are still owed, and no new revision arrives afterwards.
+    await expect.poll(() => state[document.requests]).toBeGreaterThan(0);
+    await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+    await expect.poll(() => tigerSyncState(page)).toBe("failed");
+    await page.waitForTimeout(500);
+    expect(state.reports).toEqual([]);
+
+    state[document.mode] = "ok";
+    await requestTigerSync(page);
+    await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+      .toEqual([{ result: "applied" }]);
+    await page.waitForTimeout(500);
+    expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+  });
+}
+
+// An HTTP refusal is an answer, not a lost one: like Mac `StampedDocumentSyncer`, whose
+// every uncancelled failure is `.failed`, the pass's settings step completed and failed.
+for (const [document, status] of [
+  [scheduleDisplayDocument, 500], [penPalsDocument, 403], [penPalsDocument, 422],
+] as const) {
+  test(`sync apply report: an HTTP ${status} from the ${document.label} document is reported as settings, then applied`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    const state = fakeSyncState();
+    state[document.mode] = status;
+    backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+    await expect(await signInToSchool(page)).toHaveCount(0);
+
+    await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+      .toEqual([{ result: "failed", code: "settings" }]);
+
+    // A newer answer applied while the document is still refused is the same result.
+    const refused = state[document.requests];
     state.revision++;
     state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
     await requestTigerSync(page);
-    await page.waitForTimeout(700);
-    return false;
-  }, { timeout: 15_000 }).toBe(true);
-  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
-});
+    await expect.poll(() => state[document.requests]).toBeGreaterThan(refused);
+    await page.waitForTimeout(500);
+    expect(state.reports).toHaveLength(1);
 
-test("sync apply report: an applied answer withheld for pending settings is reported when settings recover unchanged", async ({
-  page, schoolHandler, backendHandler,
-}) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
-  const state = fakeSyncState();
-  state.scheduleMode = "http500";
-  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
-  await expect(await signInToSchool(page)).toHaveCount(0);
-
-  // The full answer applies while the schedule read is lost: the report is withheld
-  // because settings are still owed, and no new revision arrives afterwards.
-  await expect.poll(() => state.scheduleRequests).toBeGreaterThan(0);
-  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
-  await page.waitForTimeout(500);
-  expect(state.reports).toEqual([]);
-
-  state.scheduleMode = "ok";
-  await requestTigerSync(page);
-  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
-    .toEqual([{ result: "applied" }]);
-  await page.waitForTimeout(500);
-  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
-});
+    state[document.mode] = "ok";
+    await expect.poll(async () => {
+      if (state.reports.some((report) => report.body.result === "applied")) return true;
+      state.revision++;
+      state.changes = [{ entity_type: "bulletin", operation: "upsert" }];
+      await requestTigerSync(page);
+      await page.waitForTimeout(700);
+      return false;
+    }, { timeout: 15_000 }).toBe(true);
+    expect(state.reports.map((report) => report.body))
+      .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
+  });
+}
 
 test("sync apply report: a deferred schedule display waits silently until TigerSync is turned on", async ({
   desktop, page, schoolHandler, backendHandler,

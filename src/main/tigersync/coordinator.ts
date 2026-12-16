@@ -8,7 +8,7 @@ import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import type { SyncOffSwitch, TigerSyncPreferences } from "../../shared/tigersync";
 import {
-  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncNotSignedIn,
+  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn,
   type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
@@ -20,6 +20,21 @@ import {
   syncApplyRepeatAfterMs, trackSyncApply, type SyncApplyFailureCode,
 } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
+
+/**
+ * Settles a failed settings step of a pass (the device preferences write or a settings
+ * document): a completed failure marks settings failed, and that includes an HTTP refusal
+ * (the server answered), while a lost response or no sign-in (no code from the failure
+ * classification) only owes a verdict.
+ */
+function noteSettingsError(account: SyncAccount, error: unknown) {
+  if (error instanceof TigerSyncDecodeError || error instanceof TigerSyncError ||
+      syncApplyFailureCode(error, true) !== undefined) {
+    noteSyncSettingsFailed(account);
+  } else {
+    noteSyncSettingsPending(account);
+  }
+}
 
 export class TigerSyncCoordinator {
   private pending?: { controller: AbortController; result: Promise<void> };
@@ -187,11 +202,11 @@ export class TigerSyncCoordinator {
           this.reported = { session, preferences: value };
           this.status.registered();
         } catch (error) {
-          // Retry device preferences on a later pass. The pass's settings processing did
-          // not finish, which the apply report settles as "settings" once data is applied.
+          // Retry device preferences on a later pass; the apply report classifies this
+          // failure like a settings document's.
           checkSyncAccount(account);
           preferencesError = error;
-          noteSyncSettingsFailed(account);
+          noteSettingsError(account, error);
           failures.push(error);
           const foundNoSession = error instanceof TigerSyncNotSignedIn;
           this.status.registrationFailed(foundNoSession ? undefined : `register: ${describeSyncError(error)}`, foundNoSession);
@@ -219,9 +234,8 @@ export class TigerSyncCoordinator {
         // Settle settings from THIS pass's settings-document results (schedule_display at
         // outcomes[2], pen_pals at outcomes[3]), never a stored last outcome a later pass
         // could have overwritten (Mac `afterSettings` waits for this pass's settings):
-        // `synced` marks nothing; `deferred` owes a verdict, not a failure; a completed
-        // refusal marks settings failed, while a transport loss (no code from the failure
-        // classification) only owes a verdict. A settings error still joins the pass's
+        // `synced` marks nothing; `deferred` owes a verdict, not a failure; an error is
+        // classified by `noteSettingsError`. A settings error still joins the pass's
         // failures for the sync status, but is excluded from the apply classification so
         // it cannot read as `apply`.
         const settingsErrors: unknown[] = [];
@@ -230,12 +244,7 @@ export class TigerSyncCoordinator {
             noteSyncSettingsPending(account);
           } else if (outcome.status === "rejected") {
             settingsErrors.push(outcome.reason);
-            if (outcome.reason instanceof TigerSyncDecodeError ||
-                syncApplyFailureCode(outcome.reason, true) !== undefined) {
-              noteSyncSettingsFailed(account);
-            } else {
-              noteSyncSettingsPending(account);
-            }
+            noteSettingsError(account, outcome.reason);
           }
         }
         const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
