@@ -22,7 +22,8 @@ interface FakeSyncState {
   revision: number;
   changes: Array<{ entity_type: string; operation: string }>;
   fullMode: "ok" | "malformed" | "invalid-course" | "http500";
-  preferencesFailure?: number;
+  /** The device preferences write: a connection dropped with no answer, or an HTTP refusal. */
+  preferencesFailure?: "lost" | number;
   appliedFailure?: number;
   /** The schedule_display settings document (#206): ok (never written), an unreadable
    * answer, a connection dropped with no answer, or an HTTP refusal with that status. */
@@ -32,6 +33,7 @@ interface FakeSyncState {
   reports: AppliedReport[];
   order: string[];
   fullRequests: number;
+  preferencesRequests: number;
   scheduleRequests: number;
   penPalDocumentRequests: number;
   penPalRequests: number;
@@ -40,7 +42,7 @@ interface FakeSyncState {
 function fakeSyncState(): FakeSyncState {
   return {
     revision: 1, changes: [], fullMode: "ok", scheduleMode: "ok", penPalDocumentMode: "ok", reports: [],
-    order: [], fullRequests: 0, scheduleRequests: 0, penPalDocumentRequests: 0, penPalRequests: 0,
+    order: [], fullRequests: 0, preferencesRequests: 0, scheduleRequests: 0, penPalDocumentRequests: 0, penPalRequests: 0,
   };
 }
 
@@ -92,6 +94,8 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
       return reply(200, { pen_pals: [], last_sharing_device: true, version: "v1" });
     }
     if (path.endsWith("/preferences")) {
+      state.preferencesRequests++;
+      if (state.preferencesFailure === "lost") return request.socket.destroy();
       request.resume();
       if (state.preferencesFailure) return reply(state.preferencesFailure, { error: "fixture_unavailable" });
       state.order.push("preferences");
@@ -211,6 +215,42 @@ test("sync apply report: settings that did not finish are reported as settings, 
   }, { timeout: 15_000 }).toBe(true);
   expect(state.reports.map((report) => report.body))
     .toEqual([{ result: "failed", code: "settings" }, { result: "applied" }]);
+});
+
+test("sync apply report: an applied answer withheld for a lost device preference response is reported when it recovers unchanged", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.preferencesFailure = "lost";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  // The full answer applies while the preferences write gets no response: the server
+  // refused nothing, so there is neither a settings failure nor an early applied report.
+  await expect.poll(() => state.preferencesRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await expect.poll(() => tigerSyncState(page)).toBe("failed");
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  // A retry that is lost again stays just as silent.
+  const dropped = state.preferencesRequests;
+  await requestTigerSync(page);
+  await expect.poll(() => state.preferencesRequests).toBeGreaterThan(dropped);
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  // Recovery reads no new answer: the revision has not moved, yet the owed report is sent once.
+  const reads = state.fullRequests;
+  state.preferencesFailure = undefined;
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+  await requestTigerSync(page);
+  await page.waitForTimeout(500);
+  expect(state.reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
+  expect(state.fullRequests).toBe(reads);
 });
 
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
