@@ -26,6 +26,14 @@ import "./timetable.css";
 
 type TimetablePageProps = { shareLink?: { id: string; code: string }; subtitleHost?: HTMLDivElement | null };
 
+// Mac `semester(keeping:)`: the semester being viewed if they have it, otherwise their newest.
+// Someone with no semesters keeps the viewed one.
+function semesterKeeping(entry: ImportedTimetable | undefined, viewing: string | undefined) {
+  const semesters = entry?.terms.map(term => term.semester) ?? [];
+  return viewing && semesters.includes(viewing) ? viewing
+    : semesters.sort(compareScoreTerms).at(-1) ?? viewing;
+}
+
 export function TimetablePage({ studentId, ...props }: SchoolPageProps & TimetablePageProps) {
   const { onLogin } = props;
   if (studentId) return <SignedInTimetable key={studentId} studentId={studentId} {...props} />;
@@ -45,6 +53,8 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const imagePicker = useRef<HTMLInputElement>(null);
   // The shown person's semester (Mac `currentSemester`), by name so a refreshed table cannot move it.
   const [personSemester, setPersonSemester] = useState<string>();
+  // The shown person had no semesters when chosen, so theirs is still to be picked.
+  const [awaitingTerms, setAwaitingTerms] = useState(false);
   const person = people.find(entry => entry.id === personId);
   const imported = person?.terms.find(term => term.semester === personSemester);
   const [current, setSnapshot] = useState<CachedTimetable>();
@@ -100,6 +110,14 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
       setSelection(undefined);
     }
   }, [people, personId]);
+
+  // A pen pal chosen before their first class table arrives gets a semester when it does. Only
+  // then: a shown semester that a refresh removes stays blank for the student to pick another.
+  useEffect(() => {
+    if (!awaitingTerms || !person?.terms.length) return;
+    setPersonSemester(semesterKeeping(person, personSemester));
+    setAwaitingTerms(false);
+  }, [awaitingTerms, person, personSemester]);
 
   useEffect(() => {
     if (!selection) return;
@@ -199,14 +217,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     : undefined;
   const colors = assignCourseColors(displayed?.courses ?? [], person ? ownerColors : snapshot?.courseColors);
 
-  // Mac `semester(keeping:)`: the semester being viewed if they have it, otherwise their newest.
-  // Someone with no semesters keeps the viewed one for the next switch.
   function showPerson(entry: ImportedTimetable | undefined) {
     const viewing = person ? personSemester : picked ?? current?.data.semester;
-    const semesters = entry?.terms.map(term => term.semester) ?? [];
     setPersonId(entry?.id ?? "");
-    setPersonSemester(viewing && semesters.includes(viewing) ? viewing
-      : semesters.sort(compareScoreTerms).at(-1) ?? viewing);
+    setPersonSemester(semesterKeeping(entry, viewing));
+    setAwaitingTerms(!!entry && !entry.terms.length);
     setSelection(undefined);
   }
 

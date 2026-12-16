@@ -510,6 +510,118 @@ test("a pen pal without the viewed semester opens on their newest, however the b
   await expect(page.getByLabel("Semester", { exact: true }).locator("option")).toHaveText(["1151", "114H", "1131"]);
 });
 
+/** Holds Penny's class-table answer back; the returned function lets it through. */
+function holdClassTables(state: PenPalBackend) {
+  let release!: () => void;
+  state.gateClassTable = new Promise<void>(resolveGate => { release = resolveGate; });
+  return () => {
+    state.gateClassTable = undefined;
+    release();
+  };
+}
+
+/** Switches from the own 1142 table to Penny while her first class-table read is still unanswered. */
+async function choosePennyBeforeHerFirstTable(page: Page, state: PenPalBackend) {
+  await expect.poll(() => state.requests.some(r => r.url === `/v4/pen-pals/${pennyId}/class-table`)).toBe(true);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+  await choosePerson(page, "Penny");
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+}
+
+test("a pen pal chosen before their first table arrives opens on their newest semester", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [oneCourseTerm("1131", "MA1010001"), oneCourseTerm("1151", "CS1010001")] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+
+  release();
+  await expect(page.getByRole("button", { name: /1151 CS1010001/ }).first()).toBeVisible();
+  const picker = page.getByLabel("Semester", { exact: true });
+  await expect(picker.locator("option:checked")).toHaveText("1151");
+  await expect(picker.locator("option")).toHaveText(["1151", "1131"]);
+});
+
+test("a pen pal chosen before their first table arrives keeps the viewed semester when it has it", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [oneCourseTerm("1151", "CS1010001"), oneCourseTerm("1142", "MA1010001")] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+
+  release();
+  await expect(page.getByRole("button", { name: /1142 MA1010001/ }).first()).toBeVisible();
+  await expect(page.getByLabel("Semester", { exact: true }).locator("option:checked")).toHaveText("1142");
+});
+
+test("a first pen pal table that arrives after switching back leaves the own table shown", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [oneCourseTerm("1151", "CS1010001")] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+  await choosePerson(page, "FIXTURE-STUDENT");
+
+  release();
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getImportedTimetables()))
+    .find(person => person.nickname === "Penny")?.terms[0]?.courses.length).toBe(1);
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("FIXTURE-STUDENT");
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /1151 CS1010001/ })).toHaveCount(0);
+});
+
+test("a shown pen pal semester that a refresh removes stays blank through later refreshes", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [oneCourseTerm("1151", "CS1010001")] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+  release();
+  await expect(page.getByRole("button", { name: /1151 CS1010001/ }).first()).toBeVisible();
+
+  const publish = async (version: string, terms: ReturnType<typeof oneCourseTerm>[]) => {
+    state.terms = { [pennyId]: terms };
+    state.tables[pennyId] = { ...state.tables[pennyId], version };
+    state.list = [{ ...state.list[0], class_table_version: version }];
+    state.etag = `"${version}"`;
+    await requestSync(page);
+  };
+  await publish("a2", []);
+  const empty = page.getByText("No courses in this semester", { exact: true });
+  await expect(empty).toBeVisible();
+
+  await publish("a3", [oneCourseTerm("1131", "MA1010001")]);
+  const picker = page.getByRole("combobox", { name: "Semester", exact: true });
+  await expect(picker.locator("option", { hasText: "1131" })).toHaveCount(1);
+  await expect(picker.locator("option:checked")).toHaveText("");
+  await expect(empty).toBeVisible();
+  await expect(page.getByRole("button", { name: /Software Eng|1131 MA1010001/ })).toHaveCount(0);
+
+  await picker.selectOption({ label: "1131" });
+  await expect(page.getByRole("button", { name: /1131 MA1010001/ }).first()).toBeVisible();
+});
+
 test("an imported class table opens on the viewed semester, as a pen pal's does", async ({
   page, schoolHandler, backendHandler,
 }) => {
