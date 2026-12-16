@@ -279,6 +279,9 @@ test("paused and frozen pen pals keep their last read table marked, and turning 
   page, schoolHandler, backendHandler,
 }) => {
   const state = twoPenPalBackend();
+  // The list must announce the version Hana's table answers with, or every later pass reads it again.
+  state.list = state.list.map(entry => entry.id === hanaId
+    ? { ...entry, class_table_version: state.tables[hanaId].version } : entry);
   backendHandler.respond = penPalBackend(state);
   schoolHandler.respond = schoolWithPenPalCourses();
   await expect(await signInToSchool(page)).toHaveCount(0);
