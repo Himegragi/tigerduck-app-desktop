@@ -24,6 +24,24 @@ and details under `personal/bulletins/` and drain reading history under
 `personal/bulletin-history/` on sign-out. Do not display the old unowned
 `feature-cache/bulletins/` snapshots or reading history.
 
+## Class table display choices
+
+The `schedule_display` document is not a personal snapshot, so
+`PersonalCaches` does not register it. It holds how the class table is drawn:
+a persisted device preference with an owner, saved in
+`userData/schedule-display.json` under a hash of the student ID. It stays
+through sign-out, unsent changes included, for the same student's next
+sign-in, as `ScheduleDisplay` and `DisplayChoicesOwner` do on the Mac
+(ADR 0004, #206).
+
+It resets when a different student signs in or is restored:
+`ScheduleDisplayStore.adoptOwner` empties the saved document and returns the
+display settings to their defaults, without waiting for the backend. A choice
+is never shown or uploaded under another student.
+
+This covers these display choices only. Every account-owned snapshot still
+follows the registration and sign-out rules above.
+
 ## Course display names
 
 Desktop reads the first release's English and Chinese fields in place. For an

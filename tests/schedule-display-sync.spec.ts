@@ -425,3 +425,67 @@ test("a schedule write answered without a revision stays unsent and is retried",
   await expect.poll(() => settings.document).toMatchObject({ periods_abc: { value: true } });
   expect(settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
 });
+
+// Mac: a choice made while TigerSync is off stays queued (`scheduleDisplayPushPending`) and
+// merges field by field once it is back on.
+test("a choice made with TigerSync off waits, then merges with another device's change to a different field", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const settings: FakeSettings = { document: { room: { value: false, at: past } }, revision: 1, offline: false, puts: [] };
+  const backend = fakeBackend(settings);
+  let requests = 0;
+  backendHandler.respond = (req, res) => {
+    requests++;
+    return backend(req, res);
+  };
+
+  await signInToClassTable(page);
+  const general = await openSettings(desktop, page, "general");
+  const classrooms = general.getByRole("switch", { name: "Show classrooms" });
+  const outline = general.getByRole("switch", { name: "Outline required courses" });
+  // The server's classroom choice reaches this device before TigerSync goes off.
+  await expect(classrooms).not.toBeChecked();
+
+  await openSettings(desktop, page, "tigersync");
+  const tigerSync = general.getByRole("switch", { name: "Sync course information" });
+  await tigerSync.click();
+  await expect(tigerSync).not.toBeChecked();
+
+  // Another device turns classrooms back on; this one outlines required courses.
+  const remote = { room: { value: true, at: "2026-02-01T00:00:00.000Z" } };
+  settings.document = remote;
+  settings.revision = 2;
+  await openSettings(desktop, page, "general");
+  await outline.check();
+  await expect(outline).toBeChecked();
+
+  // Run one whole pass with TigerSync off, so an empty write list is not just an early look.
+  const lastSynced = () => page.evaluate(async () =>
+    (await window.tigerDuck.getSyncStatus()).services.tigerSync.lastSyncedAt ?? "");
+  await awaitBackendQuiescence(() => requests);
+  const syncedBefore = await lastSynced();
+  await page.evaluate(() => window.tigerDuck.requestTigerSync());
+  expect((await lastSynced()) > syncedBefore).toBe(true);
+  expect(settings.puts).toHaveLength(0);
+  await expect(classrooms).not.toBeChecked();
+  await expect(outline).toBeChecked();
+
+  await openSettings(desktop, page, "tigersync");
+  await tigerSync.click();
+  await expect(tigerSync).toBeChecked();
+  await expect.poll(() => settings.puts.length).toBe(1);
+  expect(settings.puts[0].baseRevision).toBe(2);
+  expect(settings.puts[0].document).toEqual({
+    ...remote,
+    outline_required: { value: true, at: expect.any(String) },
+  });
+  await openSettings(desktop, page, "general");
+  await expect(classrooms).toBeChecked();
+  await expect(outline).toBeChecked();
+
+  // Both changes are on the server, so a later pass has nothing left to write.
+  await awaitBackendQuiescence(() => requests);
+  await page.evaluate(() => window.tigerDuck.requestTigerSync());
+  expect(settings.puts).toHaveLength(1);
+});
