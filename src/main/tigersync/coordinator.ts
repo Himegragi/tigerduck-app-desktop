@@ -8,7 +8,7 @@ import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
 import type { SyncOffSwitch, TigerSyncPreferences } from "../../shared/tigersync";
 import {
-  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncNotSignedIn,
+  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn,
   type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
@@ -220,7 +220,8 @@ export class TigerSyncCoordinator {
         // outcomes[2], pen_pals at outcomes[3]), never a stored last outcome a later pass
         // could have overwritten (Mac `afterSettings` waits for this pass's settings):
         // `synced` marks nothing; `deferred` owes a verdict, not a failure; a completed
-        // refusal marks settings failed, while a transport loss (no code from the failure
+        // failure marks settings failed, and that includes an HTTP refusal (the server
+        // answered), while a lost response or no sign-in (no code from the failure
         // classification) only owes a verdict. A settings error still joins the pass's
         // failures for the sync status, but is excluded from the apply classification so
         // it cannot read as `apply`.
@@ -230,7 +231,7 @@ export class TigerSyncCoordinator {
             noteSyncSettingsPending(account);
           } else if (outcome.status === "rejected") {
             settingsErrors.push(outcome.reason);
-            if (outcome.reason instanceof TigerSyncDecodeError ||
+            if (outcome.reason instanceof TigerSyncDecodeError || outcome.reason instanceof TigerSyncError ||
                 syncApplyFailureCode(outcome.reason, true) !== undefined) {
               noteSyncSettingsFailed(account);
             } else {
