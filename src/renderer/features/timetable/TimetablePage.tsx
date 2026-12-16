@@ -2,6 +2,7 @@ import { useCourseDisplayName } from "./course-display-name";
 import { createPortal } from "react-dom";
 import { LoaderCircle, Pause, Snowflake } from "lucide-react";
 import { assignCourseColors } from "../../../shared/course-palette";
+import { compareScoreTerms } from "../../../shared/score-history";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import { penPalDefaultNickname, penPalMayReadClassTable, penPalVisibility, type CachedTimetable, type ImportedTimetable, type TimetableRefresh } from "../../../shared/timetable";
@@ -42,9 +43,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const [personId, setPersonId] = useState("");
   const [personMenu, setPersonMenu] = useState<ContextMenuPosition>();
   const imagePicker = useRef<HTMLInputElement>(null);
-  const [termIndex, setTermIndex] = useState(0);
+  // The shown person's semester (Mac `currentSemester`), by name so a refreshed table cannot move it.
+  const [personSemester, setPersonSemester] = useState<string>();
   const person = people.find(entry => entry.id === personId);
-  const imported = person?.terms[termIndex];
+  const imported = person?.terms.find(term => term.semester === personSemester);
   const [current, setSnapshot] = useState<CachedTimetable>();
   const [picked, setPicked] = useState<string>();
   const [history, setHistory] = useState<TimetableRefresh>();
@@ -200,6 +202,17 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     : undefined;
   const colors = assignCourseColors(displayed?.courses ?? [], person ? ownerColors : snapshot?.courseColors);
 
+  // Mac `semester(keeping:)`: the semester being viewed if they have it, otherwise their newest.
+  // Someone with no semesters keeps the viewed one for the next switch.
+  function showPerson(entry: ImportedTimetable | undefined) {
+    const viewing = person ? personSemester : picked ?? current?.data.semester;
+    const semesters = entry?.terms.map(term => term.semester) ?? [];
+    setPersonId(entry?.id ?? "");
+    setPersonSemester(viewing && semesters.includes(viewing) ? viewing
+      : semesters.sort(compareScoreTerms).at(-1) ?? viewing);
+    setSelection(undefined);
+  }
+
   function personEntry(id: string, label: string) {
     const entry = people.find(candidate => candidate.id === id);
     const visibility = entry ? penPalVisibility(entry) : undefined;
@@ -210,11 +223,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         : visibility === "frozen"
           ? <span data-pen-pal-mark="frozen" aria-hidden="true"> <Snowflake size={12} /></span>
           : undefined,
-      onSelect: () => {
-        setPersonId(id);
-        setTermIndex(0);
-        setSelection(undefined);
-      },
+      onSelect: () => showPerson(entry),
     };
   }
 
@@ -249,8 +258,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
               children: people.filter(p => p.placement === "other").map(p => personEntry(p.id, p.nickname)),
             }] : []),
           ]} />}
-        {person && person.terms.length > 1 ? <select aria-label={messages.class_table_semester_picker_label}
-          value={imported ? termIndex : -1} onChange={event => { setTermIndex(Number(event.target.value)); setSelection(undefined); }}>
+        {person && person.terms.length > (imported ? 1 : 0) ? <select aria-label={messages.class_table_semester_picker_label}
+          value={imported ? person.terms.indexOf(imported) : -1} onChange={event => {
+            setPersonSemester(person.terms[Number(event.target.value)].semester);
+            setSelection(undefined);
+          }}>
           {person.terms.map((term, i) => <option value={i} key={term.semester}>{term.semester}</option>)}
         </select> : person ? (
           imported ? <span>{messages.class_table_semester_picker_label} {imported.semester}</span> : null
@@ -278,9 +290,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         <TimetableImageImport key={shareLink?.id} picker={imagePicker} shareCode={shareLink?.code} studentId={studentId} onImport={entry => {
           setPeople(current => current.some(person => person.id === entry.id)
             ? current.map(person => person.id === entry.id ? entry : person) : [...current, entry]);
-          setPersonId(entry.id);
-          setTermIndex(0);
-          setSelection(undefined);
+          showPerson(entry);
         }}>
           {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
             canDelete={!person.penPal}

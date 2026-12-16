@@ -436,6 +436,105 @@ test("a pen pal term that exists but is empty shows the empty state, not the own
   await expect(page.getByRole("button", { name: /Software Eng/ })).toHaveCount(0);
 });
 
+// The school's current term is 1142, so that is the semester being viewed before anyone is switched to.
+function schoolInTerm1142() {
+  return fakeTimetable("Software Engineering", {
+    term: "1142",
+    importedCourse: (semester, courseNo) => ({
+      CourseName: `${semester} ${courseNo}`, Node: "M1", ClassRoomNo: "IB-405", CreditPoint: 3,
+    }),
+  });
+}
+
+/** Waits until every pen pal term is described, then opens the class table, which reads them on mount. */
+async function openClassTableWithPennyTerms(page: Page, terms: number) {
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getImportedTimetables()))
+    .find(person => person.nickname === "Penny")?.terms.filter(term => term.courses.length).length).toBe(terms);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+}
+
+const oneCourseTerm = (semester: string, courseNo: string) =>
+  ({ semester, courses: [{ course_no: courseNo, color: null }] });
+
+test("switching to a pen pal keeps the semester being viewed when they have it", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list[1] = { ...state.list[1], allows_live: false, class_table_version: "0" };
+  state.terms = { [pennyId]: [oneCourseTerm("1151", "CS1010001"), oneCourseTerm("1142", "MA1010001")] };
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openClassTableWithPennyTerms(page, 2);
+
+  await choosePerson(page, "Penny");
+  const picker = page.getByLabel("Semester", { exact: true });
+  const shown = picker.locator("option:checked");
+  await expect(shown).toHaveText("1142");
+  await expect(page.getByRole("button", { name: /1142 MA1010001/ }).first()).toBeVisible();
+
+  // The semester picked on Penny's table is now the viewed one, even past someone with nothing to show.
+  await picker.selectOption({ label: "1151" });
+  await choosePerson(page, "Hana");
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+  await choosePerson(page, "Penny");
+  await expect(shown).toHaveText("1151");
+
+  // The own table keeps its own semester.
+  await choosePerson(page, "FIXTURE-STUDENT");
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+});
+
+test("a pen pal without the viewed semester opens on their newest, however the backend orders them", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.terms = { [pennyId]: [
+    oneCourseTerm("1131", "CS1010001"), oneCourseTerm("1151", "MA1010001"), oneCourseTerm("114H", "CS1020001"),
+  ] };
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await openClassTableWithPennyTerms(page, 3);
+
+  await choosePerson(page, "Penny");
+  await expect(page.getByLabel("Semester", { exact: true }).locator("option:checked")).toHaveText("1151");
+  await expect(page.getByRole("button", { name: /1151 MA1010001/ }).first()).toBeVisible();
+});
+
+test("an imported class table opens on the viewed semester, as a pen pal's does", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [];
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+
+  // The image lists 1151, 114H, 1142 and 1141.
+  const png = readFileSync(resolve(__dirname, "fixtures/share-codes/SEVERAL_TERMS_WITH_SUMMER.png.base64"), "ascii");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Add class table" }).click(),
+  ]);
+  await chooser.setFiles({ name: "terms.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill("Alex");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  const picker = page.getByLabel("Semester", { exact: true });
+  const shown = picker.locator("option:checked");
+  await expect(shown).toHaveText("1142");
+
+  // Back from the own table, the viewed semester is the own one again.
+  await picker.selectOption({ label: "1151" });
+  await choosePerson(page, "FIXTURE-STUDENT");
+  await choosePerson(page, "Alex");
+  await expect(shown).toHaveText("1142");
+});
+
 test("removing the shown pen pal term shows empty for Penny and closes its details, not the own table", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -443,7 +542,8 @@ test("removing the shown pen pal term shows empty for Penny and closes its detai
   state.terms = {
     [pennyId]: [
       { semester: "1151", courses: [{ course_no: "CS1010001", color: "#D35400" }] },
-      { semester: "1152", courses: [{ course_no: "MA1010001", color: null }] },
+      // Older than 1151: Penny opens on 1151, their newest, as the viewed 1232 is not theirs.
+      { semester: "1142", courses: [{ course_no: "MA1010001", color: null }] },
     ],
   };
   backendHandler.respond = penPalBackend(state);
@@ -469,6 +569,9 @@ test("removing the shown pen pal term shows empty for Penny and closes its detai
   await expect(page.getByRole("button", { name: /Software Eng/ })).toHaveCount(0);
   await expect(page.locator(".course-detail-panel")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
+  // The one semester Penny still shares can be picked from the empty one.
+  await page.getByLabel("Semester", { exact: true }).selectOption({ label: "1151" });
+  await expect(table.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
 });
 
 const roomChange = (id: number, courseNo: string, room: string) => ({
