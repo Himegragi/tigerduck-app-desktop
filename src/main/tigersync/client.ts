@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
-import { isNetworkUnavailable, TransportError } from "../network-unavailable";
+import { isNetworkUnavailable } from "../network-unavailable";
 import { isRecord } from "../timetable/course-selection";
 import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
 import { noteSyncAnswerRead, type SyncApplyFailureCode } from "./sync-apply-report";
@@ -49,8 +49,15 @@ export class TigerSyncNotSignedIn extends Error {
   }
 }
 
-/** No complete HTTP response arrived from TigerSync (lost connection, timeout, or truncated body). */
-export class TigerSyncTransportError extends TransportError {}
+/**
+ * No complete HTTP response arrived from TigerSync (lost connection, timeout, or truncated
+ * body). The original failure stays as `cause`, so `isNetworkUnavailable` still classifies it.
+ */
+export class TigerSyncTransportError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
 
 /** Diagnostic text for a failed TigerSync request, in the spirit of Mac's `PushAPIError` descriptions. */
 export function describeSyncError(error: unknown) {
@@ -171,7 +178,7 @@ export class TigerSyncClient {
       checkSyncAccount(account);
       authorization = await this.backend.getAuthorization();
     }
-    throw new TigerSyncNotSignedIn();
+    throw new Error("TigerDuck authorization unavailable");
   }
 
   async pull(
