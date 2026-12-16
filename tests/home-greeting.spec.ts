@@ -61,6 +61,42 @@ test("Home displays the Mac vector's weighted Taipei greeting from the public ba
   });
 });
 
+test("Home never draws a rule outside ISO weekdays and keeps the other rules", async ({
+  backendHandler, desktopOptions,
+}, testInfo) => {
+  const allDay = { ...rules[0], start: "00:00", end: "00:00" };
+  let greetings: unknown[] = [...rules, { ...allDay, id: 3, weight: 100, weekdays: [0, 8], text_en: "Impossible day" }];
+  let requests = 0;
+  backendHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/v4/app-home?")) return response.writeHead(404).end();
+    requests += 1;
+    return response.writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ greetings, icon_order: [] }));
+  };
+  await mkdir(desktopProfilePath(testInfo), { recursive: true });
+  await writeFile(desktopProfilePath(testInfo, "client-device-id.json"),
+    JSON.stringify({ data: deviceId, lastUpdatedAt: new Date(morning).toISOString() }));
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    // A minute of slack: pauseAt fails if real time has already passed the requested instant.
+    await page.clock.install({ time: Date.parse(morning) - 60_000 });
+    await page.clock.pauseAt(morning);
+    await skipStartupLogin(page, "Skip for now");
+    await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+    const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
+    await expect(greeting).toHaveText("en2");
+
+    // A weekday that is not a whole number still rejects the whole answer and keeps the previous copy.
+    greetings = [{ ...allDay, text_en: "Replacement" }, { ...allDay, id: 4, weekdays: [1.5] }];
+    const before = requests;
+    await page.evaluate(() => window.tigerDuck.refreshHomeGreeting());
+    expect(requests).toBeGreaterThan(before);
+    await page.clock.fastForward(300 * 60_000);
+    await expect(greeting).toHaveText("Good morning");
+  }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"], mainClockStartsAt: Date.parse(morning) });
+});
+
 test("Ctrl+R on Home revalidates the greeting and displays the new text", async ({
   backendHandler, schoolHandler, desktopOptions,
 }, testInfo) => {
