@@ -26,7 +26,8 @@ function isOptionalText(value: unknown): value is string | null | undefined {
 function isRule(value: unknown): value is GreetingRule {
   return isRecord(value) && Number.isSafeInteger(value.id) && Number.isSafeInteger(value.weight) &&
     typeof value.start === "string" && typeof value.end === "string" &&
-    Array.isArray(value.weekdays) && value.weekdays.every((day) => Number.isInteger(day) && day >= 1 && day <= 7) &&
+    // As on Mac, an integer outside ISO 1 to 7 only keeps its own day from matching.
+    Array.isArray(value.weekdays) && value.weekdays.every((day) => Number.isInteger(day)) &&
     isOptionalText(value.date_from) && isOptionalText(value.date_to) &&
     typeof value.text_zh === "string" && typeof value.text_en === "string";
 }
