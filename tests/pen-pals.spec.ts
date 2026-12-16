@@ -298,12 +298,13 @@ test("paused and frozen pen pals keep their last read table marked, and turning 
   await requestSync(page);
   await expect.poll(() => state.requests.filter(r => r.url === "/v4/pen-pals" && r.ifNoneMatch === '"v1"').length)
     .toBeGreaterThan(0);
-  expect(state.requests.filter(r => r.url.endsWith("/class-table"))).toHaveLength(reads);
 
   const switcher = page.getByRole("button", { name: "Switch class table" });
   await switcher.click();
   await expect(page.getByRole("menuitemradio", { name: /Penny/ }).locator("[data-pen-pal-mark='paused']")).toBeVisible();
   await expect(page.getByRole("menuitemradio", { name: /Hana/ }).locator("[data-pen-pal-mark='frozen']")).toBeVisible();
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  expect(state.requests.filter(r => r.url.endsWith("/class-table"))).toHaveLength(reads);
   await page.getByRole("menuitemradio", { name: /Penny/ }).click();
   await expect(page.getByRole("table", { name: "Class table" }).getByRole("button", { name: /Penny Algorithms/ }).first())
     .toBeVisible();
