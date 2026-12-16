@@ -268,9 +268,11 @@ test.describe("English", () => {
     const text = await messages(settings);
     const allCourses = settings.getByRole("switch", { name: text.sync_content_class_table_all });
     await allCourses.click();
-    await expect(allCourses).not.toBeChecked();
+    // The switch also shows off while the backend's answer is still being read, so wait for
+    // the saved setting before checking what the turn-off left behind.
+    await expect.poll(async () => (await preferences(page)).sync_courses).toBe(false);
     await expect(settings.getByRole("alertdialog")).toHaveCount(0);
-    expect((await preferences(page)).sync_courses).toBe(false);
+    await expect(allCourses).not.toBeChecked();
     expect(state.preferencesPatches.filter((body) => body.sync_courses === false)).toHaveLength(1);
   });
 
