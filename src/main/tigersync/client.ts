@@ -42,6 +42,15 @@ export class TigerSyncDecodeError extends Error {
   }
 }
 
+function isCompressedBodyError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && isRecord(current); depth++) {
+    if (typeof current.code === "string" && current.code.startsWith("Z_")) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 /** No TigerDuck session exists for the signed-in student (Mac's `PushAPIError.notSignedIn`). */
 export class TigerSyncNotSignedIn extends Error {
   constructor() {
@@ -145,7 +154,7 @@ export class TigerSyncClient {
             ...(options?.etag ? { "if-none-match": options.etag } : {}),
           },
           body,
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
         }, authorization.backend);
       } catch (error) {
@@ -165,6 +174,7 @@ export class TigerSyncClient {
         const value: unknown = response.status === 204 ? {} : await response.json().catch((error: unknown) => {
           if (error instanceof SyntaxError) return undefined;
           checkSyncAccount(account);
+          if (isCompressedBodyError(error)) throw new TigerSyncDecodeError();
           throw new TigerSyncTransportError(error);
         });
         checkSyncAccount(account);

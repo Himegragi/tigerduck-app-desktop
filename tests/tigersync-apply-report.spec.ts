@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
+import { gzipSync } from "node:zlib";
 import { withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
@@ -401,6 +402,60 @@ test("sync apply report: a settings body that fails mid-read with an unknown tra
   await requestTigerSync(page);
   await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
     .toEqual([{ result: "applied" }]);
+});
+
+test("sync apply report: a 302 settings response is reported as settings without following the location", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  const sync = fakeSyncBackend(state);
+  let redirectTargetRequests = 0;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/v4/settings/redirect-target") {
+      redirectTargetRequests += 1;
+      return response.writeHead(200).end("{}");
+    }
+    if (path === "/v4/settings/schedule_display") {
+      state.scheduleRequests++;
+      request.resume();
+      return response.writeHead(302, { location: "/v4/settings/redirect-target" }).end();
+    }
+    return sync(request, response);
+  });
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "failed", code: "settings" }]);
+  await page.waitForTimeout(300);
+  expect(redirectTargetRequests).toBe(0);
+  expect(state.scheduleRequests).toBeGreaterThan(0);
+});
+
+test("sync apply report: a corrupt compressed settings body is reported as settings", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  const sync = fakeSyncBackend(state);
+  const corrupt = gzipSync(Buffer.from(JSON.stringify({ document: {}, revision: 1 })));
+  corrupt[corrupt.length - 8] = (corrupt[corrupt.length - 8] ?? 0) ^ 0xff;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/v4/settings/schedule_display") {
+      state.scheduleRequests++;
+      request.resume();
+      return response.writeHead(200, {
+        "content-type": "application/json", "content-encoding": "gzip",
+      }).end(corrupt);
+    }
+    return sync(request, response);
+  });
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "failed", code: "settings" }]);
 });
 
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
