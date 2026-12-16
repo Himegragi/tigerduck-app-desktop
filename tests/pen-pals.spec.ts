@@ -565,6 +565,57 @@ test("a pen pal chosen before their first table arrives keeps the viewed semeste
   await expect(page.getByLabel("Semester", { exact: true }).locator("option:checked")).toHaveText("1142");
 });
 
+test("a pen pal whose first table has zero semesters opens on the first semester a later sync adds", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+
+  // First arrival lands with zero semesters: stays empty and still awaits the first semester.
+  release();
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getImportedTimetables()))
+    .find(person => person.penPal?.pairingId === pennyId)?.penPal?.appliedClassTableVersion).toBe("a1");
+  await expect(page.getByText("No courses in this semester", { exact: true })).toBeVisible();
+
+  // A later sync adds Penny's first semester: it is picked and its courses show.
+  state.terms = { [pennyId]: [oneCourseTerm("1151", "CS1010001")] };
+  state.tables[pennyId] = { ...state.tables[pennyId], version: "a2" };
+  state.list = [{ ...state.list[0], class_table_version: "a2" }];
+  state.etag = '"a2"';
+  await requestSync(page);
+
+  await expect(page.getByText("Semester 1151", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /1151 CS1010001/ }).first()).toBeVisible();
+});
+
+test("revoking a pen pal while awaiting their first table falls back to the own table", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.list = [state.list[0]];
+  state.terms = { [pennyId]: [] };
+  const release = holdClassTables(state);
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolInTerm1142();
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await choosePennyBeforeHerFirstTable(page, state);
+
+  // Revoke while still awaiting terms, then release the held response.
+  state.list = [];
+  state.etag = '"v2"';
+  release();
+  await requestSync(page);
+
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Semester 1142" })).toBeVisible();
+});
+
 test("a first pen pal table that arrives after switching back leaves the own table shown", async ({
   page, schoolHandler, backendHandler,
 }) => {

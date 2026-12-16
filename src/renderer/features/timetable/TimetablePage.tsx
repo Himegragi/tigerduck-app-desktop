@@ -107,6 +107,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   useEffect(() => {
     if (personId && !people.some(entry => entry.id === personId)) {
       setPersonId("");
+      setAwaitingTerms(false);
       setSelection(undefined);
     }
   }, [people, personId]);
