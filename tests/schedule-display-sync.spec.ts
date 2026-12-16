@@ -404,16 +404,15 @@ test("a schedule write answered without a revision stays unsent and is retried",
 
   await signInToClassTable(page);
   const general = await openSettings(desktop, page);
-  // Let the sign-in pass report applied, then advance the sync revision so the
-  // toggling pass also applies a fresh answer (a settings verdict is owed then).
   await expect.poll(() => settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
-  settings.syncRevision = 2;
-  settings.syncChanges = [{ entity_type: "bulletin", operation: "upsert" }];
   await general.getByRole("switch", { name: "Show all periods" }).check();
   await expect.poll(() => settings.puts.length).toBeGreaterThan(0);
-  // The toggling pass settles as a settings failure, never as applied: the write
-  // was not acknowledged, so the edit is still unsent (the fake never recorded
-  // it). The sign-in pass's own applied report is the only applied one.
+
+  // A background sync can take a new revision before the toggle. Offer it only once
+  // the unacknowledged edit is queued, then retry with the answer still incomplete.
+  settings.syncRevision = 2;
+  settings.syncChanges = [{ entity_type: "bulletin", operation: "upsert" }];
+  await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await expect.poll(() => settings.reports?.some((report) => report.code === "settings")).toBe(true);
   expect(settings.reports?.filter((report) => report.result === "applied")).toHaveLength(1);
   expect(settings.document).toBeNull();
