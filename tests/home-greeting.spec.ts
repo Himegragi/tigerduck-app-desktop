@@ -92,7 +92,10 @@ test("Home never draws a rule outside ISO weekdays and keeps the other rules", a
     const before = requests;
     await page.evaluate(() => window.tigerDuck.refreshHomeGreeting());
     expect(requests).toBeGreaterThan(before);
-    await page.clock.fastForward(300 * 60_000);
+    // Still inside 06:00-11:00: the previous copy ("en2") is kept and "Replacement" never appears.
+    await page.clock.fastForward(299 * 60_000);
+    await expect(greeting).toHaveText("en2");
+    await page.clock.fastForward(60_000);
     await expect(greeting).toHaveText("Good morning");
   }, testInfo, { ...desktopOptions, systemLanguages: ["en-US"], mainClockStartsAt: Date.parse(morning) });
 });
