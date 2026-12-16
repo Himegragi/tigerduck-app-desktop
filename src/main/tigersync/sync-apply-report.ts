@@ -1,5 +1,7 @@
 import { isNetworkUnavailable } from "../network-unavailable";
-import { TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn, type SyncAccount } from "./client";
+import {
+  TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn, TigerSyncTransportError, type SyncAccount,
+} from "./client";
 
 /**
  * Whether this device applied a sync answer it read, reported to `POST /v4/sync/applied`
@@ -77,7 +79,7 @@ export function syncApplyFailureCode(
   error: unknown, afterRead: boolean,
 ): SyncApplyFailureCode | undefined {
   if (error instanceof TigerSyncDecodeError || error instanceof SyntaxError) return "decode";
-  if (isNetworkUnavailable(error)) return undefined;
+  if (error instanceof TigerSyncTransportError || isNetworkUnavailable(error)) return undefined;
   if (error instanceof TigerSyncError || error instanceof TigerSyncNotSignedIn) return undefined;
   if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
     return undefined;

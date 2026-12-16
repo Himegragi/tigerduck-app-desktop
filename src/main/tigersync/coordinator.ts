@@ -9,7 +9,7 @@ import type { AssignmentMarkSync } from "./assignment-marks";
 import type { SyncOffSwitch, TigerSyncPreferences } from "../../shared/tigersync";
 import {
   checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn,
-  type SyncAccount, type TigerSyncClient,
+  TigerSyncTransportError, type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
 import type { PenPalDocumentSync } from "./pen-pals-document";
@@ -23,12 +23,14 @@ import type { SyncPass } from "./sync-pass";
 
 /**
  * Settles a failed settings step of a pass (the device preferences write or a settings
- * document): a completed failure marks settings failed, and that includes an HTTP refusal
- * (the server answered), while a lost response or no sign-in (no code from the failure
- * classification) only owes a verdict.
+ * document): an explicit server reply (HTTP refusal), an undecodable reply, or a local
+ * settings application failure marks settings failed; a transport failure (no complete
+ * reply), timeout, abort, or missing sign-in stays pending until a later pass settles it.
  */
 function noteSettingsError(account: SyncAccount, error: unknown) {
-  if (error instanceof TigerSyncDecodeError || error instanceof TigerSyncError ||
+  if (error instanceof TigerSyncTransportError || error instanceof TigerSyncNotSignedIn) {
+    noteSyncSettingsPending(account);
+  } else if (error instanceof TigerSyncDecodeError || error instanceof TigerSyncError ||
       syncApplyFailureCode(error, true) !== undefined) {
     noteSyncSettingsFailed(account);
   } else {

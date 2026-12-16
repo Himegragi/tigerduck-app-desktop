@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import type { BackendHttp } from "../backend-http";
 import type { BackendSession } from "../backend-session";
-import { isNetworkUnavailable } from "../network-unavailable";
+import { isNetworkUnavailable, TransportError } from "../network-unavailable";
 import { isRecord } from "../timetable/course-selection";
 import { isTransientHttpStatus, type TransientReads } from "../transient-reads";
 import { noteSyncAnswerRead, type SyncApplyFailureCode } from "./sync-apply-report";
@@ -48,6 +48,9 @@ export class TigerSyncNotSignedIn extends Error {
     super("TigerDuck authorization unavailable");
   }
 }
+
+/** No complete HTTP response arrived from TigerSync (lost connection, timeout, or truncated body). */
+export class TigerSyncTransportError extends TransportError {}
 
 /** Diagnostic text for a failed TigerSync request, in the spirit of Mac's `PushAPIError` descriptions. */
 export function describeSyncError(error: unknown) {
@@ -124,17 +127,24 @@ export class TigerSyncClient {
       checkSyncAccount(account);
       if (authorization?.studentId !== account.studentId) throw new TigerSyncNotSignedIn();
       const endpoint = typeof path === "function" ? path(authorization.clientDeviceId) : path;
-      const response = await this.http.fetch("/v4" + endpoint, {
-        method: options?.method,
-        headers: {
-          authorization: `Bearer ${authorization.accessToken}`,
-          "content-type": "application/json",
-          ...(options?.etag ? { "if-none-match": options.etag } : {}),
-        },
-        body: options?.body && JSON.stringify(options.body()),
-        redirect: "error",
-        signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
-      }, authorization.backend);
+      const body = options?.body && JSON.stringify(options.body());
+      let response: Response;
+      try {
+        response = await this.http.fetch("/v4" + endpoint, {
+          method: options?.method,
+          headers: {
+            authorization: `Bearer ${authorization.accessToken}`,
+            "content-type": "application/json",
+            ...(options?.etag ? { "if-none-match": options.etag } : {}),
+          },
+          body,
+          redirect: "error",
+          signal: AbortSignal.any([account.signal, AbortSignal.timeout(8_000)]),
+        }, authorization.backend);
+      } catch (error) {
+        checkSyncAccount(account);
+        throw new TigerSyncTransportError(error);
+      }
       if (!account.isCurrent()) void response.body?.cancel().catch(() => {});
       checkSyncAccount(account);
       if (response.status === 304) {
@@ -146,7 +156,9 @@ export class TigerSyncClient {
         // A truncated response is a transport failure. A complete body that cannot be
         // decoded is a bad answer. Keep that distinction when deciding whether to retry a read.
         const value: unknown = response.status === 204 ? {} : await response.json().catch((error: unknown) => {
-          if (!(error instanceof SyntaxError)) throw error;
+          if (error instanceof SyntaxError) return undefined;
+          checkSyncAccount(account);
+          throw new TigerSyncTransportError(error);
         });
         checkSyncAccount(account);
         if (isRecord(value)) return { status: response.status, value, etag: response.headers.get("etag") ?? undefined };
@@ -159,7 +171,7 @@ export class TigerSyncClient {
       checkSyncAccount(account);
       authorization = await this.backend.getAuthorization();
     }
-    throw new Error("TigerDuck authorization unavailable");
+    throw new TigerSyncNotSignedIn();
   }
 
   async pull(

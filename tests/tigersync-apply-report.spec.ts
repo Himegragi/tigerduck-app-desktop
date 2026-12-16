@@ -253,6 +253,52 @@ test("sync apply report: an applied answer withheld for a lost device preference
   expect(state.fullRequests).toBe(reads);
 });
 
+test("sync apply report: a transport failure with an unknown error code keeps settings pending instead of failed", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+
+  // Reject settings transport calls with an error code outside connectionErrorCodes before sign-in.
+  await desktop.evaluate(() => {
+    const original = globalThis.fetch;
+    let intercepted = 0;
+    Reflect.set(globalThis, "__tigerSyncTransportTest", {
+      restore: () => { globalThis.fetch = original; },
+      intercepted: () => intercepted,
+    });
+    globalThis.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/preferences") || url.includes("/v4/settings/schedule_display")) {
+        intercepted += 1;
+        const cause = Object.assign(new Error("broken pipe"), { code: "EPIPE" });
+        return Promise.reject(new TypeError("fetch failed", { cause }));
+      }
+      return original(input, init);
+    };
+  });
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+
+  await expect.poll(() => desktop.evaluate(() =>
+    (Reflect.get(globalThis, "__tigerSyncTransportTest") as { intercepted: () => number }).intercepted(),
+  )).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await expect.poll(() => tigerSyncState(page)).toBe("failed");
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  const reads = state.fullRequests;
+  await desktop.evaluate(() => {
+    (Reflect.get(globalThis, "__tigerSyncTransportTest") as { restore: () => void }).restore();
+  });
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+  expect(state.fullRequests).toBe(reads);
+});
+
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
