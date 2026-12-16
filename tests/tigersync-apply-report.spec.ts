@@ -299,6 +299,110 @@ test("sync apply report: a transport failure with an unknown error code keeps se
   expect(state.fullRequests).toBe(reads);
 });
 
+test("sync apply report: an unknown-code transport failure on a course upload keeps the report pending instead of apply", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.preferencesFailure = "lost";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+
+  // Reject the course roster upload after the answer was read with an error code outside
+  // connectionErrorCodes, while the lost preferences response leaves settings pending.
+  await desktop.evaluate(() => {
+    const original = globalThis.fetch;
+    let uploads = 0;
+    Reflect.set(globalThis, "__tigerSyncUploadTransportTest", {
+      restore: () => { globalThis.fetch = original; },
+      uploads: () => uploads,
+    });
+    globalThis.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v4/sync/courses/upload")) {
+        uploads += 1;
+        const cause = Object.assign(new Error("broken pipe"), { code: "EPIPE" });
+        return Promise.reject(new TypeError("fetch failed", { cause }));
+      }
+      return original(input, init);
+    };
+  });
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Class table" }).getByRole("button").first()).toBeVisible();
+  await requestTigerSync(page);
+  await expect.poll(() => desktop.evaluate(() =>
+    (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { uploads: () => number }).uploads(),
+  )).toBeGreaterThan(0);
+  await expect.poll(() => state.preferencesRequests).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await expect.poll(() => tigerSyncState(page)).toBe("failed");
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  const reads = state.fullRequests;
+  await desktop.evaluate(() => {
+    (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { restore: () => void }).restore();
+  });
+  state.preferencesFailure = undefined;
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+  expect(state.fullRequests).toBe(reads);
+});
+
+test("sync apply report: a settings body that fails mid-read with an unknown transport error keeps settings pending", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+
+  // A 200 settings response whose body errors with a code outside connectionErrorCodes and
+  // zlib's Z_* codes, after the full answer has been read.
+  await desktop.evaluate(() => {
+    const original = globalThis.fetch;
+    let intercepted = 0;
+    Reflect.set(globalThis, "__tigerSyncBodyReadTest", {
+      restore: () => { globalThis.fetch = original; },
+      intercepted: () => intercepted,
+    });
+    globalThis.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/v4/settings/schedule_display")) {
+        intercepted += 1;
+        const failure = Object.assign(new Error("body read interrupted"), { code: "EBROKEN_BODY" });
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"document":'));
+            controller.error(failure);
+          },
+        });
+        return Promise.resolve(new Response(stream, {
+          status: 200, headers: { "content-type": "application/json" },
+        }));
+      }
+      return original(input, init);
+    };
+  });
+
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect.poll(() => desktop.evaluate(() =>
+    (Reflect.get(globalThis, "__tigerSyncBodyReadTest") as { intercepted: () => number }).intercepted(),
+  )).toBeGreaterThan(0);
+  await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
+  await expect.poll(() => tigerSyncState(page)).toBe("failed");
+  await page.waitForTimeout(500);
+  expect(state.reports).toEqual([]);
+
+  await desktop.evaluate(() => {
+    (Reflect.get(globalThis, "__tigerSyncBodyReadTest") as { restore: () => void }).restore();
+  });
+  await requestTigerSync(page);
+  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+    .toEqual([{ result: "applied" }]);
+});
+
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
