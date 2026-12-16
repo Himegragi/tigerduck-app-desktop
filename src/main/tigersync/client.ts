@@ -42,10 +42,14 @@ export class TigerSyncDecodeError extends Error {
   }
 }
 
+/** Decoder error codes: zlib (gzip, deflate) `Z_…`, Brotli `ERR__ERROR_…`, zstd `ZSTD_error_…`. */
+const decompressionErrorCode = /^(?:Z_|ERR__ERROR_|ZSTD_error_)/;
+
+/** A body that arrived whole but whose `content-encoding` could not be decoded. */
 function isCompressedBodyError(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 6 && isRecord(current); depth++) {
-    if (typeof current.code === "string" && current.code.startsWith("Z_")) return true;
+    if (typeof current.code === "string" && decompressionErrorCode.test(current.code)) return true;
     current = current.cause;
   }
   return false;

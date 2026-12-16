@@ -433,30 +433,35 @@ test("sync apply report: a 302 settings response is reported as settings without
   expect(state.scheduleRequests).toBeGreaterThan(0);
 });
 
-test("sync apply report: a corrupt compressed settings body is reported as settings", async ({
-  page, schoolHandler, backendHandler,
-}) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
-  const state = fakeSyncState();
-  const sync = fakeSyncBackend(state);
-  const corrupt = gzipSync(Buffer.from(JSON.stringify({ document: {}, revision: 1 })));
-  corrupt[corrupt.length - 8] = (corrupt[corrupt.length - 8] ?? 0) ^ 0xff;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-    if (path === "/v4/settings/schedule_display") {
-      state.scheduleRequests++;
-      request.resume();
-      return response.writeHead(200, {
-        "content-type": "application/json", "content-encoding": "gzip",
-      }).end(corrupt);
-    }
-    return sync(request, response);
-  });
+const corruptGzip = gzipSync(Buffer.from(JSON.stringify({ document: {}, revision: 1 })));
+corruptGzip[corruptGzip.length - 8] = (corruptGzip[corruptGzip.length - 8] ?? 0) ^ 0xff;
+// HTTPS fetches also accept Brotli, and each decoder fails with its own error code.
+for (const [encoding, corrupt] of [
+  ["gzip", corruptGzip], ["br", Buffer.from("not a brotli stream")], ["zstd", Buffer.from("not a zstd frame")],
+] as const) {
+  test(`sync apply report: a corrupt ${encoding} settings body is reported as settings`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    const state = fakeSyncState();
+    const sync = fakeSyncBackend(state);
+    backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+      const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      if (path === "/v4/settings/schedule_display") {
+        state.scheduleRequests++;
+        request.resume();
+        return response.writeHead(200, {
+          "content-type": "application/json", "content-encoding": encoding,
+        }).end(corrupt);
+      }
+      return sync(request, response);
+    });
 
-  await expect(await signInToSchool(page)).toHaveCount(0);
-  await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
-    .toEqual([{ result: "failed", code: "settings" }]);
-});
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })
+      .toEqual([{ result: "failed", code: "settings" }]);
+  });
+}
 
 test("sync apply report: the same result repeats only after ten minutes, a changed one at once", async ({
   desktopOptions, schoolHandler, backendHandler,
