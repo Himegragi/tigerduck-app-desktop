@@ -1,5 +1,6 @@
+import { stat } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { withDesktop } from "./fixtures/electron";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
@@ -69,6 +70,7 @@ for (const entry of entries) {
     const { state, respond } = fakeMoodleCourse();
     schoolHandler.respond = respond;
     backendHandler.respond = fakeTeachingTerm;
+    const tokenFile = desktopProfilePath(testInfo, "moodle-token.json");
     await withDesktop(async desktop => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
@@ -77,6 +79,7 @@ for (const entry of entries) {
       if (entry.page === "Summary") await panel.getByText("Course summary", { exact: true }).click();
       for (const name of entry.path) await panel.getByRole("button", { name }).click();
       await expect(panel).toContainText(`${entry.text} 1`);
+      await expect(stat(tokenFile)).rejects.toMatchObject({ code: "ENOENT" });
       state.token = "expired-session-replacement";
       await page.keyboard.press("Control+r");
       await expect(panel.getByRole("alert")).toContainText("Session expired");
@@ -84,5 +87,6 @@ for (const entry of entries) {
       await panel.getByRole("button", { name: "Sign in again" }).click();
       await expect(page.getByRole("textbox", { name: "Student ID" })).toBeVisible();
     }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
+    await expect(stat(tokenFile)).rejects.toMatchObject({ code: "ENOENT" });
   });
 }

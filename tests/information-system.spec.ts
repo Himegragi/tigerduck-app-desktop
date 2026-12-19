@@ -3,6 +3,7 @@ import { glob } from "node:fs/promises";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { advanceMainClock as advanceRetryClock, mainClockWaits } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
@@ -165,7 +166,7 @@ portalTest("reopening the directory shows the saved read before any school refre
   const main = page.getByRole("main");
   const record = main.getByRole("button", { name: "學籍資料", exact: true });
   const dot = main.getByRole("button", { name: "同步狀態", exact: true });
-  const details = page.getByRole("group", { name: "同步狀態" });
+  const progress = main.getByRole("status", { name: "同步狀態", exact: true });
   const refresh = main.getByRole("button", { name: "重新整理", exact: true });
   await expect(record).toBeVisible();
   await expect(refresh).toBeEnabled();
@@ -175,7 +176,7 @@ portalTest("reopening the directory shows the saved read before any school refre
   await main.getByRole("button", { name: "返回", exact: true }).click();
   // Record even a brief syncing announcement before Playwright can query the reopened toolbar.
   const activity = await main.evaluateHandle((element) => {
-    const selector = 'button[aria-label="同步狀態"]';
+    const selector = '[role="status"][aria-label="同步狀態"]';
     const descriptions: string[] = [];
     const observer = new MutationObserver(mutations => {
       for (const mutation of mutations) {
@@ -196,12 +197,9 @@ portalTest("reopening the directory shows the saved read before any school refre
     observer.disconnect();
     return descriptions.slice();
   });
-  expect(descriptions).toContain("正常");
-  expect(descriptions.join("\n")).not.toContain("同步中");
+  expect(descriptions).toEqual([]);
   expect(reads).toBe(initialReads);
-  await dot.click();
-  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
 
   await advanceMainClock(desktop, 25);
   holdRefresh = true;
@@ -209,14 +207,13 @@ portalTest("reopening the directory shows the saved read before any school refre
     await reopenChineseDirectory(page);
     await expect.poll(() => reads).toBe(initialReads + 1);
     await expect(record).toBeVisible();
-    await expect(dot).toHaveAccessibleDescription(/同步中….*正常/);
-    await dot.click();
-    await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
+    await expect(progress).toHaveAccessibleDescription(/同步中….*正常/);
+    await expect(dot).toHaveCount(0);
   } finally {
     release.resolve();
   }
   await expect(main.getByRole("button", { name: "學籍資料更新", exact: true })).toBeVisible();
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
 });
 
 portalTest("Ctrl+R refreshes the school directory even with a fresh cached list", async ({ page, schoolHandler }) => {
@@ -307,18 +304,14 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   const refresh = page.getByRole("main").getByRole("button", { name: "重新整理", exact: true });
   await expect(refresh).toBeEnabled();
   const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
   holdRefresh = true;
   try {
     await refresh.click();
     await expect.poll(() => refreshRequests).toBe(1);
     await expect(refresh).toBeDisabled();
-    await expect(dot).toHaveAccessibleDescription(/同步中…/);
-    await dot.click();
-    const details = page.getByRole("group", { name: "同步狀態" });
-    await expect(details.getByText("同步中…", { exact: true })).toBeVisible();
-    await expect(details.getByText("校務系統", { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("status", { name: "同步狀態", exact: true })).toHaveAccessibleDescription(/同步中…/);
+    await expect(dot).toHaveCount(0);
     await expect(oldRecord).toBeVisible();
     await page.keyboard.press("Control+r");
   } finally {
@@ -326,7 +319,7 @@ portalTest("the school directory Refresh button is disabled and shows progress u
   }
   await expect(page.getByRole("button", { name: "更新的學籍資料", exact: true })).toBeVisible();
   await expect(refresh).toBeEnabled();
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
   expect(refreshRequests).toBe(1);
 });
 
@@ -350,14 +343,11 @@ portalTest("the directory status keeps the last successful read time across a fa
 
   const dot = page.getByRole("main").getByRole("button", { name: "同步狀態", exact: true });
   const details = page.getByRole("group", { name: "同步狀態" });
-  await dot.click();
-  await expect(details.getByText("上次更新", { exact: true })).toBeVisible();
-  await expect(details.getByText("2 分鐘前", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(dot).toHaveCount(0);
 
   reachable = false;
   await page.getByRole("main").getByRole("button", { name: "重新整理", exact: true }).click();
-  await expect(dot).toHaveAccessibleDescription("失敗");
+  await expect(dot).toHaveAccessibleDescription("失敗", { timeout: 12_000 });
   await expect(record).toBeVisible();
   await dot.click();
   await expect(details.getByText("失敗", { exact: true })).toBeVisible();
@@ -1209,7 +1199,11 @@ portalTest("an invalid directory still unreadable after school sign-in displays 
   await page.getByRole("button", { name: "重試", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "學籍資料" })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(dot).toHaveAccessibleDescription("正常");
+  await expect(dot).toHaveCount(0);
+
+  schoolHandler.respond = school;
+  await page.getByRole("button", { name: "重新整理", exact: true }).click();
+  await expect(dot).toHaveAccessibleDescription("失敗");
   await dot.click();
   await expect(details.getByText("剛剛", { exact: true })).toBeVisible();
 });
@@ -1253,6 +1247,92 @@ for (const recovery of ["Retry", "Refresh", "24 hours", "a new sign-in"] as cons
   });
 }
 
+portalTest("the directory keeps its links while a dropped connection waits, recovers, or is hurried", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const updated = portalPage.replace("學籍資料", "學籍資料更新");
+  const nextStudent = "NEXT-STUDENT";
+  const school = fakeSchoolLogin({ studentIds: [fakeStudentId, nextStudent] });
+  let directory = portalPage;
+  let disconnect = false;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/student" && request.headers["x-tigerduck-test-school-origin"] === "https://i.ntust.edu.tw") {
+      reads += 1;
+      if (disconnect) return void response.destroy();
+      return response.end(directory);
+    }
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openSchoolSystem(page);
+    const refresh = page.getByRole("button", { name: "重新整理", exact: true });
+    const progress = page.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = page.getByRole("button", { name: "同步狀態", exact: true });
+    const cached = page.getByRole("button", { name: "學籍資料", exact: true });
+    const replacement = page.getByRole("button", { name: "學籍資料更新", exact: true });
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(1);
+    const initialPosts = posts;
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(cached).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await advanceRetryClock(desktop, 999);
+    expect(reads).toBe(2);
+    disconnect = false;
+    directory = updated;
+    await advanceRetryClock(desktop, 1);
+    await expect(replacement).toBeVisible();
+    expect(reads).toBe(3);
+
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    disconnect = false;
+    directory = portalPage;
+    await refresh.click();
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(5);
+    expect(posts).toBe(initialPosts);
+
+    disconnect = true;
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(6 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(cached).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription(/^同步中…/);
+      await expect(failure).toHaveCount(0);
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await advanceRetryClock(desktop, delay);
+    }
+    await expect(failure).toHaveAccessibleDescription("失敗");
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(9);
+
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await signOutInSettings(desktop, page);
+    await expect(cached).toHaveCount(0);
+    await advanceRetryClock(desktop, 9000);
+    expect(reads).toBe(10);
+    expect(posts).toBe(initialPosts);
+
+    disconnect = false;
+    directory = updated;
+    await expect(await signInToSchool(page, { studentId: nextStudent })).toHaveCount(0);
+    await navigateToSchoolSystem(page);
+    await expect(replacement).toBeVisible();
+    await expect(cached).toHaveCount(0);
+    expect(reads).toBe(11);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
 portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
   const school = fakeSchoolLogin({ portalPage });
   await desktop.evaluate(({ shell }) => {
@@ -1269,7 +1349,7 @@ portalTest("a dropped portal connection explains the failure and Retry loads the
   };
 
   await openSchoolSystem(page);
-  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "無法載入資訊系統" })).toBeVisible({ timeout: 12_000 });
   await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
 
   schoolHandler.respond = school;

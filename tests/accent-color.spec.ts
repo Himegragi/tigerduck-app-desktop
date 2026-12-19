@@ -1,7 +1,7 @@
 import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, showBulletins, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -114,15 +114,15 @@ function stopHexes(editor: Locator) {
 }
 
 test("自訂漸層：新增顏色、改顏色與方向後套用，兩個視窗一起換成漸層，重開 App 後保留", async (
-  { systemLanguages, backendHandler, backendOrigin, schoolOrigin }, testInfo,
+  { systemLanguages, bulletinHandler, backendOrigin, schoolOrigin }, testInfo,
 ) => {
-  serveOneUnreadBulletin(backendHandler);
-  const options = { systemLanguages, testEndpoints: { backend: backendOrigin, school: schoolOrigin } };
+  serveOneUnreadBulletin(bulletinHandler);
+  const options = { systemLanguages, testKeystore: "available" as const, testEndpoints: { backend: backendOrigin, school: schoolOrigin } };
   const gradient = "linear-gradient(to right, rgb(0, 122, 255), rgb(255, 45, 85))";
 
   await withDesktop(async (desktop) => {
     const page = await firstWindow(desktop);
-    await skipStartupLogin(page);
+    await signInAndShowBulletins(page);
     const settings = await openAppearanceSettings(desktop, page);
     await chooseColorTheme(settings, "亮色模式");
     await accentSection(settings).getByRole("button", { name: "自訂漸層" }).click();
@@ -157,7 +157,7 @@ test("自訂漸層：新增顏色、改顏色與方向後套用，兩個視窗�
 
   await withDesktop(async (desktop) => {
     const page = await firstWindow(desktop);
-    await skipStartupLogin(page);
+    await showBulletins(page);
     await expect.poll(() => unreadDotFill(page)).toBe(gradient);
     const settings = await openAppearanceSettings(desktop, page);
     await accentSection(settings).getByRole("button", { name: "自訂漸層" }).click();

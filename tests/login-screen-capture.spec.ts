@@ -38,7 +38,7 @@ test("signing in lifts the protection", async ({ desktop, page, schoolHandler })
   await expectProtection(desktop, true);
 
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   await expectProtection(desktop, false);
 });
 

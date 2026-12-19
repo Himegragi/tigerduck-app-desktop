@@ -6,6 +6,7 @@ import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -58,7 +59,7 @@ async function hoverGpaTerm(trend: Locator, term: string) {
   await trend.page().mouse.move(x, bounds.y + bounds.height / 2);
 }
 
-test("the score toolbar shows one status dot next to refresh with only the score system", async ({
+test("after a successful score read the score toolbar tabs from ranking scope to refresh", async ({
   page, backendHandler, schoolHandler,
 }) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
@@ -67,17 +68,12 @@ test("the score toolbar shows one status dot next to refresh with only the score
   const main = await openScores(page);
   await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
   const header = main.locator(":scope > header");
-  const dot = page.getByRole("button", { name: "同步狀態", exact: true });
-  await expect(dot).toHaveCount(1);
-  await expect(header.getByRole("button", { name: "同步狀態", exact: true })).toBeVisible();
-  await dot.focus();
+  const refresh = header.getByRole("button", { name: "重新整理", exact: true });
+  await expect(refresh).toBeEnabled();
+  await expect(header.getByRole("button", { name: "同步狀態", exact: true })).toHaveCount(0);
+  await header.getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("Tab");
-  await expect(header.getByRole("button", { name: "重新整理", exact: true })).toBeFocused();
-  await expect(dot).toHaveAccessibleDescription("正常");
-  await dot.click();
-  const details = page.getByRole("group", { name: "同步狀態" });
-  await expect(details.getByRole("term")).toHaveText(["成績系統", "上次更新"]);
-  await expect(details.getByRole("definition")).toHaveText(["正常", "剛剛"]);
+  await expect(refresh).toBeFocused();
 });
 
 test("the global class table dot shows the latest score query result without a row timestamp", async ({
@@ -521,7 +517,10 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
     ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
       <td>程式設計</td><td>3</td><td>A</td><td></td><td></td><td>否</td></tr></table>`)}`);
 
-  const main = await openScores(page);
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  // Enter from the sidebar so the pointer stays clear of the chart as it loads.
+  await page.getByRole("navigation").getByRole("button", { name: "歷年成績", exact: true }).click();
+  const main = page.getByRole("main");
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   await expect(trend.getByRole("img", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
   await main.getByRole("radio", { name: "累積", exact: true }).check();
@@ -1052,6 +1051,111 @@ function schoolWithGradeRows(grades: string[]): ReturnType<typeof fakeSchoolLogi
   return schoolWithCourseRows(grades.map((grade) => ({ term: "1142", grade })));
 }
 
+test("fresh saved scores after relaunch need no query or status control", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const school = schoolWithGradeRows(["A+"]);
+  let queries = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") queries++;
+    return school(request, response);
+  };
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+  }, testInfo, options);
+  expect(queries).toBe(1);
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await visitScores(page);
+    await expect(main.getByRole("cell", { name: "A+", exact: true })).toBeVisible();
+    await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
+    await expect(main.getByRole("button", { name: "同步狀態", exact: true })).toHaveCount(0);
+    await expect(main.getByRole("status", { name: "同步狀態", exact: true })).toHaveCount(0);
+    expect(queries).toBe(1);
+  }, testInfo, options);
+});
+
+test("score refresh retries connectivity, hurries, and classifies a 503 body without retrying it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const original = schoolWithGradeRows(["A+"]);
+  const updated = schoolWithGradeRows(["B+"]);
+  let mode: "original" | "updated" | "disconnect" | "http" = "original";
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      reads += 1;
+      if (mode === "disconnect") return void response.destroy();
+      if (mode === "http") return response.writeHead(503).end("Unavailable");
+    }
+    return (mode === "original" ? original : updated)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+    const progress = main.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = main.getByRole("button", { name: "同步狀態", exact: true });
+    const cached = main.getByRole("cell", { name: "A+", exact: true });
+    const replacement = main.getByRole("cell", { name: "B+", exact: true });
+    await expect(cached).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    expect(reads).toBe(1);
+    const initialPosts = posts;
+    mode = "disconnect";
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(refresh).toHaveAttribute("aria-busy", "true");
+    await expect(cached).toBeVisible();
+    await expect(main.getByRole("alert")).toHaveCount(0);
+    mode = "updated";
+    await refresh.click();
+    await expect(replacement).toBeVisible();
+    expect(reads).toBe(3);
+
+    mode = "http";
+    await refresh.click();
+    await expect(main.getByRole("alert")).toBeVisible();
+    await expect(replacement).toBeVisible();
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(4);
+    expect(posts).toBe(initialPosts);
+
+    mode = "disconnect";
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(5 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(replacement).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription("同步中…");
+      await expect(failure).toHaveCount(0);
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+    await expect(failure).toHaveAccessibleDescription("失敗");
+    await expect(replacement).toBeVisible();
+    expect(reads).toBe(8);
+    expect(posts).toBe(initialPosts);
+
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await signOutInSettings(desktop, page);
+    await expect(replacement).toHaveCount(0);
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(9);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
 test("shows saved scores after relaunch while the school sends updated scores", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -1119,7 +1223,7 @@ test("keeps saved scores and their update time when the school is offline or ret
     response.destroy();
   };
   await reopenScores(main);
-  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
+  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線", { timeout: 12_000 });
   await expect(grade).toBeVisible();
   await expect(timestamp).toBeVisible();
   const dot = page.getByRole("button", { name: "同步狀態", exact: true });
@@ -1151,28 +1255,83 @@ test("keeps saved scores and their update time when the school is offline or ret
   await expect(details.getByText("無法解析成績資料。", { exact: true })).toBeVisible();
 });
 
-test("shows an offline error with fresh saved scores without querying the school", async ({
-  page, desktop, backendHandler, schoolHandler,
-}) => {
+test("scores wait for network recovery with fresh saved scores and report offline after exhaustion", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
-  const school = schoolWithGradeRows(["A+"]);
+  let school = schoolWithGradeRows(["A+"]);
   let scoreRequests = 0;
   schoolHandler.respond = (request, response) => {
     if (request.headers["x-tigerduck-test-school-origin"] === scoreOrigin) scoreRequests += 1;
     return school(request, response);
   };
 
-  const main = await openScores(page);
-  const grade = main.getByRole("cell", { name: "A+", exact: true });
-  await expect(grade).toBeVisible();
-  const initialRequests = scoreRequests;
-  expect(initialRequests).toBeGreaterThan(0);
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const main = await openScores(page);
+    const grade = (name: string) => main.getByRole("cell", { name, exact: true });
+    const refresh = main.getByRole("button", { name: "重新整理", exact: true });
+    const progress = main.getByRole("status", { name: "同步狀態", exact: true });
+    const failure = main.getByRole("button", { name: "同步狀態", exact: true });
+    const alert = main.getByRole("alert");
+    const setOnline = (online: boolean) => desktop.evaluate(({ net }, value) => {
+      net.isOnline = () => value;
+    }, online);
+    await expect(grade("A+")).toBeVisible();
+    expect(scoreRequests).toBe(1);
 
-  await desktop.evaluate(({ net }) => { net.isOnline = () => false; });
-  await reopenScores(main);
-  await expect(main.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
-  await expect(grade).toBeVisible();
-  expect(scoreRequests).toBe(initialRequests);
+    await setOnline(false);
+    await reopenScores(main);
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(grade("A+")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(refresh).toBeEnabled();
+    expect(scoreRequests).toBe(1);
+
+    school = schoolWithGradeRows(["B+"]);
+    await setOnline(true);
+    await advanceMainClock(desktop, 1000);
+    await expect(grade("B+")).toBeVisible();
+    await expect(progress).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
+    expect(scoreRequests).toBe(2);
+
+    await setOnline(false);
+    await refresh.click();
+    for (const wait of [1000, 3000, 5000]) {
+      await expect.poll(() => mainClockWaits(desktop)).toContain(wait);
+      await expect(progress).toHaveAccessibleDescription("同步中…");
+      await expect(grade("B+")).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      await expect(failure).toHaveCount(0);
+      expect(scoreRequests).toBe(2);
+      await advanceMainClock(desktop, wait);
+    }
+    await expect(alert).toHaveText("無法連線，請檢查網路連線");
+    await expect(failure).toHaveAccessibleDescription("失敗");
+    await expect(grade("B+")).toBeVisible();
+    expect(scoreRequests).toBe(2);
+
+    await refresh.click();
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(refresh).toBeEnabled();
+    school = schoolWithGradeRows(["C+"]);
+    await setOnline(true);
+    await refresh.click();
+    await expect(grade("C+")).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(scoreRequests).toBe(3);
+
+    await setOnline(false);
+    await refresh.click();
+    await expect(progress).toHaveAccessibleDescription("同步中…");
+    await expect(refresh).toBeEnabled();
+    await signOutInSettings(desktop, page);
+    await expect(grade("C+")).toHaveCount(0);
+    await setOnline(true);
+    await advanceMainClock(desktop, 9000);
+    expect(scoreRequests).toBe(3);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.now() });
 });
 
 

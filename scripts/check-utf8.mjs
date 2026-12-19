@@ -1,13 +1,17 @@
+import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import console from "node:console";
 import process from "node:process";
 import { TextDecoder } from "node:util";
 
+const acceptanceScreenshot = /^docs\/acceptance\/\d+\/\d+\/(?:before|after)\/[^/]+\.png$/;
+const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 const index = execFileSync("git", ["ls-files", "--stage", "-z"], { encoding: "utf8" });
 const files = [];
 for (const entry of index.split("\0")) {
   const match = /^(100644|100755) ([0-9a-f]+) 0\t(.*)$/s.exec(entry);
-  // All tracked regular files are text. Symlinks and submodules have distinct modes.
+  // Symlinks and submodules have distinct modes.
   if (match) files.push({ oid: match[2], path: match[3] });
 }
 
@@ -24,6 +28,8 @@ for (const { oid, path } of files) {
   const end = newline + 1 + Number(size);
   const bytes = batch.subarray(newline + 1, end);
   offset = end + 1;
+
+  if (acceptanceScreenshot.test(path) && bytes.subarray(0, pngSignature.length).equals(pngSignature)) continue;
 
   const prefix = bytes.length >= 2 && bytes.readUInt16BE(0);
   if (prefix === 0xfffe || prefix === 0xfeff) {

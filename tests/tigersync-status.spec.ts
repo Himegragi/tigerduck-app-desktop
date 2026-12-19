@@ -78,7 +78,8 @@ test("every TigerSync pass reports its result to the sync status windows hear ab
   const server: { failure?: number } = { failure: 500 };
   backendHandler.respond = fakeEmptyTigerSync(server);
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync)
+  await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync,
+    { timeout: 15_000 })
     .toEqual({
       state: "failed", syncing: false, error: "failed", detail: "TigerSync server returned HTTP 500: fixture_unavailable",
     });

@@ -14,6 +14,13 @@ export function fakeMarkRecordingTigerSync() {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     const reply = (status: number, body: unknown) =>
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (path === "/v4/settings/schedule_display" || path === "/v4/settings/pen_pals") {
+      // A never-written settings document (schedule_display #206, pen_pals #219) reads as
+      // empty on the Mac backend: 404 with this error code, not a bare 404.
+      request.resume();
+      return request.method === "PUT"
+        ? reply(200, { revision: 1 }) : reply(404, { error: "settings_document_not_found" });
+    }
     if (path.endsWith("/preferences")) return reply(200, {});
     if (path === "/v4/sync/revision") return reply(200, { revision });
     if (path === "/v4/sync") return reply(409, { error: "sync_revision_expired" });

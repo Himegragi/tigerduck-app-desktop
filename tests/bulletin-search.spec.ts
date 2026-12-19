@@ -1,5 +1,4 @@
-import { skipStartupLogin } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -22,8 +21,8 @@ const bulletins = {
   next_cursor: null,
 };
 
-test.beforeEach(({ backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test.beforeEach(({ bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     const data = path === "/v4/bulletins" ? bulletins : path === "/v4/bulletins/taxonomy" ? taxonomy : null;
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
@@ -31,7 +30,7 @@ test.beforeEach(({ backendHandler }) => {
 });
 
 test("搜尋公告只列出標題或摘要符合的公告，清除後回到原本列表", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   const rows = list.locator(".bulletin-row");
   const search = list.getByRole("searchbox", { name: "搜尋公告" });
@@ -57,7 +56,7 @@ test("搜尋公告只列出標題或摘要符合的公告，清除後回到原�
 });
 
 test("搜尋與處室、只看未讀篩選同時生效", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   const rows = list.locator(".bulletin-row");
   const search = list.getByRole("searchbox", { name: "搜尋公告" });

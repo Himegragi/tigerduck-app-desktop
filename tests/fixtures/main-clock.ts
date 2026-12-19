@@ -1,7 +1,7 @@
 import type { ElectronApplication } from "@playwright/test";
 
 // A hand-moved clock for the main process, which `page.clock` cannot reach. `Date.now` stands
-// still until a test advances it, and timers of five seconds or more fire only when it reaches
+// still until a test advances it, and timers of one second or more fire only when it reaches
 // them. Shorter timers stay real.
 
 interface MainClock {
@@ -20,7 +20,7 @@ export function mainClockScript(startsAt: number) {
     const clearRealTimeout = globalThis.clearTimeout;
     Date.now = () => now;
     globalThis.setTimeout = (callback, delay = 0, ...args) => {
-      if (delay < 5000) return setRealTimeout(callback, delay, ...args);
+      if (delay < 1000) return setRealTimeout(callback, delay, ...args);
       const timer = { due: now + delay, run: () => callback(...args) };
       timer.ref = timer.unref = () => timer;
       timers.add(timer);

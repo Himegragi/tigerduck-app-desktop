@@ -190,3 +190,38 @@
 .bulletin-list-footer > p {
   margin: 0 0 8px;
 }
+
+.bulletin-list:has(.bulletin-load-failure) {
+  display: flex;
+  flex-direction: column;
+}
+
+.bulletin-list .bulletin-load-failure {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+
+.bulletin-load-failure [role="alert"] {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.bulletin-load-failure svg {
+  color: var(--warning-sign);
+}
+
+.bulletin-load-failure p {
+  color: var(--text);
+}
+
+.bulletin-load-failure small {
+  max-block-size: 7lh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.bulletin-load-failure .bulletin-action {
+  font-size: 0.85rem;
+  padding: 3px 10px;
+}

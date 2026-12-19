@@ -37,7 +37,7 @@ test("Home is the first sidebar item and a signed-in student opens on it, also a
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect(homeButton(page)).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
   }, testInfo, options);
@@ -78,7 +78,7 @@ test("a signed-out student sees on Home that sign-in is required and can sign in
   await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
   await signIn(page);
 
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   await expect(homeButton(page)).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Not signed in", exact: true })).toHaveCount(0);
 });

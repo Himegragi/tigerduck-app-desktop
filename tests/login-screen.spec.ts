@@ -58,7 +58,7 @@ test("Enter in the student ID moves to the password, and Enter there signs in", 
 
   await password.press("Enter");
   await expect(login).toHaveCount(0);
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
 });
 
 test("the eye button reveals and hides the password", async ({ page }) => {

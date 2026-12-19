@@ -30,7 +30,7 @@ test("Windows encrypts the school password, uses it after restart, and deletes i
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect(await loginScreen(page)).toHaveCount(0);
 
     await signOutInSettings(desktop, page);
@@ -80,6 +80,6 @@ test("a test launch can enable and disable the credential store", async ({
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   }, testInfo, { ...options, testKeystore: "available" });
 });

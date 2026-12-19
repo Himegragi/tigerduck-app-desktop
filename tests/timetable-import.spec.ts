@@ -1,3 +1,4 @@
+import { text } from "node:stream/consumers";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -11,6 +12,7 @@ import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { decodeTimetableShare } from "../src/shared/timetable-share";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({
@@ -76,6 +78,8 @@ test("TAT image previews its courses and accepts a nickname", async ({ page }) =
 });
 
 for (const [image, message] of [
+  ["penpal", "Pair pen pals on your phone instead"],
+  ["penpal-damaged", "The share code is damaged or has been changed."],
   ["damaged", "The share code is damaged or has been changed."],
   ["newer", "This share code needs a newer version of the app."],
   ["unrelated", "No class table share code was found in the image."],
@@ -93,12 +97,113 @@ for (const [image, message] of [
   });
 }
 
+test("current teaching term changes reach an imported table while selection is open for next term", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  await page.clock.setFixedTime("2026-12-07T07:00:00+08:00");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("Software Eng");
+  schoolHandler.respond = fakeTimetable("Next semester", {
+    term: "1152", courseNo: "CS5140701", studentIds: [ownId],
+    importedCourse: (_term, number) => ({
+      CourseName: number === "CS5140701" ? "Engineering" : "Databases",
+      Node: number === "CS5140701" ? "M1" : "W3", ClassRoomNo: "IB-405",
+    }),
+  });
+  const requests: { method?: string; body: { term: string; courses: string[] } }[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      return response.end(JSON.stringify({ semesters: [{ code: "1151", start: "2026-09-01" }] }));
+    }
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = JSON.parse(await text(request));
+    requests.push({ method: request.method, body });
+    const imported = body.term === "1151" && body.courses.includes("CS5140701");
+    return response.end(JSON.stringify({
+      term: body.term, version: imported ? "imported" : "empty", unchanged: false,
+      changes: imported ? [
+        { id: 1, course_no: "CS5140701", kind: "room", room: "IB-709", class_days: ["2026-12-07"] },
+      ] : [],
+    }));
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table).toContainText("Next semester");
+  await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill("Alex");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await expect(table).toContainText("Engineering");
+  await expect.poll(() => requests).toContainEqual({
+    method: "POST", body: { term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"] },
+  });
+  await expect(table).toContainText("IB-709");
+  await choosePerson(page, ownId);
+  await expect(page.getByRole("button", { name: "Semester 1152" })).toBeVisible();
+  await expect(table).toContainText("IB-301");
+  await expect(table).not.toContainText("IB-709");
+  await choosePerson(page, "Alex");
+  await expect(table).toContainText("IB-709");
+  expect(requests.map(({ body }) => body.term)).not.toContain("1152");
+});
+
+test("an imported timetable shares current changes without sharing identity or past courses", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("Software Eng");
+  schoolHandler.respond = fakeTimetable("Compiler Design", {
+    term: "1151", courseNo: "CS5140701", studentIds: [ownId],
+    importedCourse: () => ({ CourseName: "Engineering", Node: "W3", ClassRoomNo: "IB-405" }),
+  });
+  const bodies: unknown[] = [];
+  backendHandler.respond = withTeachingTerm("1151", async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const query = JSON.parse(await text(request));
+    bodies.push(query);
+    const imported = query.courses.includes("CS5164701");
+    return response.end(JSON.stringify({
+      term: query.term, version: imported ? "both" : "own", unchanged: false,
+      changes: imported ? [
+        { id: 1, course_no: "CS5164701", kind: "room", room: "IB-709", class_days: ["2026-07-22"] },
+        { id: 2, course_no: "CS5140701", kind: "cancelled", class_days: ["2026-07-20"] },
+      ] : [],
+    }));
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(table).toContainText("Compiler Design");
+  await selectImage(page, "SEVERAL_TERMS_WITH_SUMMER");
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill("Alex");
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await expect.poll(() => bodies).toContainEqual({
+    term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-709");
+  await expect(table).toContainText("Cancelled");
+  await choosePerson(page, ownId);
+  await expect(table).toContainText("Cancelled");
+  await choosePerson(page, "Alex");
+  bodies.length = 0;
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete user" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(() => bodies).toContainEqual({
+    term: "1151", courses: ["CS5140701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-301");
+  await expect(table).not.toContainText("Cancelled");
+});
+
 test("confirmed classmate timetable uses school details and survives restart", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   await expect(page.getByRole("button", { name: "Software Eng 王明 / Ada Lin IB-301", exact: true })).toBeVisible();
   const backendTraffic: string[] = [];
-  const backend = backendHandler.respond;
+  // This imported table contains only past terms, so even its course numbers stay local.
+  const backend = withTeachingTerm(timetableSemester, backendHandler.respond);
   backendHandler.respond = (request, response) => {
     backendTraffic.push(request.url ?? "");
     request.on("data", chunk => backendTraffic.push(chunk.toString()));
@@ -161,7 +266,7 @@ test("confirmed classmate timetable uses school details and survives restart", a
   expect(backendTraffic.join("")).not.toMatch(/CS5140701|Compiler Design|Alex|M00015998/);
 });
 
-test("person menu switches between own, direct and Other class tables", async ({ page, schoolHandler }) => {
+test("person menu switches between own and the listed class tables", async ({ page, schoolHandler }) => {
   const ownTile = page.getByRole("button", { name: /Software Eng.*IB-301/ }).first();
   await expect(ownTile).toBeVisible();
   schoolHandler.respond = fakeTimetable("Software Engineering", {
@@ -186,18 +291,19 @@ test("person menu switches between own, direct and Other class tables", async ({
     }
   }
   await picker.click();
-  for (const name of [ownId, "Alex", "Beth", "Chen"]) {
+  // Mac lists every rotation entry directly with the user (#219 sections); nobody is in Other.
+  for (const name of [ownId, "Alex", "Beth", "Chen", "Drew"]) {
     await expect(page.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("menuitemradio", { name: "Drew" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Other" })).toHaveCount(0);
   await page.getByRole("menuitemradio", { name: "Alex" }).click();
   await expect(picker).toHaveText("Alex");
   await expect(page.getByRole("button", { name: /CS2001301.*IB-405/ })).toBeVisible();
   await picker.click();
-  await page.getByRole("menuitem", { name: "Other" }).click();
   await page.getByRole("menuitemradio", { name: "Drew" }).click();
   await expect(picker).toHaveText("Drew");
-  await expect(page.getByRole("button", { name: /CS1001301.*IB-405/ })).toBeVisible();
+  // Drew's newest is 1153, but they also have 1151, the semester viewed on Alex's table.
+  await expect(page.getByRole("button", { name: /CS1002301.*IB-405/ })).toBeVisible();
   await expect(page.getByText("CS2001301", { exact: true })).toHaveCount(0);
   await picker.click();
   await page.getByRole("menuitemradio", { name: ownId }).click();
@@ -405,4 +511,60 @@ test("a second process opens the share preview in the existing main window", asy
   const preview = page.getByRole("dialog", { name: "Add class table" });
   await expect(preview.getByRole("textbox", { name: "Nickname" })).toHaveValue("B00015996");
   expect(desktop.windows()).toHaveLength(1);
+});
+
+test("system pen-pal links explain phone pairing on cold launch and second instance without importing", async ({
+  desktop, desktopOptions, backendHandler,
+}, testInfo) => {
+  const code = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const traffic: string[] = [];
+  const backend = backendHandler.respond;
+  backendHandler.respond = (request, response) => {
+    traffic.push(request.url ?? "");
+    request.on("data", chunk => traffic.push(chunk.toString()));
+    return backend(request, response);
+  };
+  await desktop.close();
+  const link = `tigerduck://share/penpal/${code}`;
+  await withDesktop(async app => {
+    const page = await app.firstWindow();
+    const pairing = page.getByRole("dialog", { name: "Pair pen pals on your phone instead" });
+    await expect(pairing).toBeVisible();
+    await expect(pairing.getByRole("textbox")).toHaveCount(0);
+    await expect(pairing.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
+    await pairing.getByRole("button", { name: "Confirm" }).click();
+    await expect(pairing).toBeHidden();
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+
+    const executable = await app.evaluate(() => process.execPath);
+    async function secondInstance(suffix: string) {
+      await promisify(execFile)(executable, [
+        testInfo.outputPath("launcher"), `--user-data-dir=${desktopProfilePath(testInfo)}`,
+        `tigerduck://share/${suffix}`,
+      ], { timeout: 10000, env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined } });
+    }
+    await secondInstance(`penpal/${code.toLowerCase()}/`);
+    await expect(pairing).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(pairing).toBeHidden();
+
+    await secondInstance("penpal/SHORT");
+    const damaged = page.getByRole("dialog", { name: "Couldn't import the class table" });
+    await expect(damaged).toContainText("The share code is damaged or has been changed.");
+    await page.keyboard.press("Escape");
+    await expect(damaged).toBeHidden();
+
+    await secondInstance("newer/SHORT");
+    await expect(damaged).toContainText("This share code needs a newer version of the app.");
+    await page.keyboard.press("Escape");
+    await expect(damaged).toBeHidden();
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+
+    await selectImage(page, "ONE_TERM");
+    await expect(page.getByRole("dialog", { name: "Add class table" }).getByRole("textbox"))
+      .toHaveValue("B00015999");
+    expect(app.windows()).toHaveLength(1);
+  }, testInfo, { ...desktopOptions, launchArgs: [link] });
+  expect(traffic.join("")).not.toContain(code);
+  expect(traffic.join("")).not.toContain("PENPAL");
 });

@@ -70,7 +70,7 @@ test("several device settings changed in one launch all come back after a relaun
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect(mainSidebar(page).getByRole("button")).toHaveText(reordered);
     await expect.poll(() => desktop.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("dark");
 

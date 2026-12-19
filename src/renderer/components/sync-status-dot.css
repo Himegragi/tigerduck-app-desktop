@@ -1,9 +1,17 @@
-/* The Mac app's SyncStatusDot: a 28×28 hit area, a 10 pt dot or a 12 pt ring. */
-.sync-status-dot {
+.sync-status-slot {
   display: grid;
   place-items: center;
   width: 28px;
   height: 28px;
+  flex: none;
+}
+
+.sync-status-idle::before {
+  content: "";
+  height: 10px;
+}
+
+.sync-status-dot {
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -21,26 +29,20 @@
   outline: 2px solid var(--accent);
 }
 
-.sync-status-mark,
 .sync-status-ring {
   --sync-status-color: var(--muted);
 }
 
-.sync-status-mark[data-state="ok"],
 .sync-status-ring[data-state="ok"] {
   --sync-status-color: light-dark(#21854c, #64d68c);
 }
 
-.sync-status-mark[data-state="failed"],
 .sync-status-ring[data-state="failed"] {
   --sync-status-color: light-dark(#b52c37, #ff8890);
 }
 
 .sync-status-mark {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--sync-status-color);
+  color: light-dark(#b52c37, #ff8890);
 }
 
 .sync-status-ring {

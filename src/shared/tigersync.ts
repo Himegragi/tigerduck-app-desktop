@@ -10,6 +10,13 @@ export interface TigerSyncConflict {
   serverOnlyCourses: number;
 }
 
+/**
+ * The switches whose turning off pauses pen pals, by the entry point that turns them (#218):
+ * the TigerSync switch, Synced content as a whole, and All courses on its own. Like Mac's
+ * `PenPalPausingSwitch`, plus the entry that names the whole content section.
+ */
+export type SyncOffSwitch = "tigerSync" | "syncedContent" | "courses";
+
 export const defaultTigerSyncPreferences: TigerSyncPreferences = {
   cloud_sync_enabled: true,
   sync_courses: true,

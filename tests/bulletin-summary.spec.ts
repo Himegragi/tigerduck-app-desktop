@@ -1,5 +1,4 @@
-import { skipStartupLogin } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -28,8 +27,8 @@ const bulletins = [
   bulletin(1, "長摘要公告", longSummary),
 ];
 
-test.beforeEach(({ backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test.beforeEach(({ bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     const detail = bulletins.find(({ id }) => path === `/v4/bulletins/${id}`);
     const data = path === "/v4/bulletins"
@@ -42,7 +41,7 @@ test.beforeEach(({ backendHandler }) => {
 });
 
 test("公告列表每則顯示摘要，過長時只顯示兩行", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const shortRow = page.getByRole("button", { name: /短摘要公告/ });
   const longRow = page.getByRole("button", { name: /長摘要公告/ });
   const oneLine = shortRow.getByText(shortSummary, { exact: true });
@@ -58,7 +57,7 @@ test("公告列表每則顯示摘要，過長時只顯示兩行", async ({ page 
 });
 
 test("公告內容以台北時間顯示發布日期與時分", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("button", { name: /短摘要公告/ }).click();
   const article = page.getByRole("region", { name: "短摘要公告" }).getByRole("article");
   await expect(article).toContainText("公告內文", { timeout: 3000 });
@@ -69,7 +68,7 @@ test.describe("English bulletin publish time", () => {
   test.use({ systemLanguages: ["en-US"] });
 
   test("the bulletin shows its publish date and time in Taipei", async ({ page }) => {
-    await skipStartupLogin(page, "Skip for now");
+    await signInAndShowBulletins(page);
     await page.getByRole("button", { name: /短摘要公告/ }).click();
     const article = page.getByRole("region", { name: "短摘要公告" }).getByRole("article");
     await expect(article).toContainText("公告內文", { timeout: 3000 });

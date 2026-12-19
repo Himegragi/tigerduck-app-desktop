@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ElectronApplication, Page } from "@playwright/test";
-import { skipStartupLogin } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -21,11 +20,11 @@ const bulletin = {
 };
 
 function serveBulletin(
-  backendHandler: { respond: (request: IncomingMessage, response: ServerResponse) => void },
+  bulletinHandler: { respond: (request: IncomingMessage, response: ServerResponse) => void },
   detail: Record<string, unknown> | undefined,
   listItem: typeof bulletin = bulletin,
 ) {
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const path = request.url?.split("?")[0];
     const data = path === "/v4/bulletins" ? { items: [listItem], next_cursor: null }
       : path === "/v4/bulletins/taxonomy" ? { orgs: [{ id: "student_affairs", label: "學務處" }], tags: [] }
@@ -56,13 +55,13 @@ function browserHandoffs(desktop: ElectronApplication) {
 }
 
 async function openBulletin(page: Page) {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   return page.getByRole("region", { name: "生活助學金申請" });
 }
 
-test("點公告內文的連結會用瀏覽器開啟該網址", async ({ desktop, page, backendHandler }) => {
-  serveBulletin(backendHandler, detailWithBody(
+test("點公告內文的連結會用瀏覽器開啟該網址", async ({ desktop, page, bulletinHandler }) => {
+  serveBulletin(bulletinHandler, detailWithBody(
     "請詳閱[申請說明](https://www.ntust.edu.tw/apply?year=115&type=a)後再送件。",
   ));
   await recordBrowserHandoffs(desktop);
@@ -75,8 +74,8 @@ test("點公告內文的連結會用瀏覽器開啟該網址", async ({ desktop,
   await expect(page.getByRole("region", { name: "生活助學金申請" })).toBeVisible();
 });
 
-test("公告內文的程式碼與危險標記不會被執行", async ({ desktop, page, backendHandler }) => {
-  serveBulletin(backendHandler, detailWithBody([
+test("公告內文的程式碼與危險標記不會被執行", async ({ desktop, page, bulletinHandler }) => {
+  serveBulletin(bulletinHandler, detailWithBody([
     "請在截止前繳交申請表。",
     "",
     "<script>window.bulletinScriptRan = true</script>",
@@ -111,8 +110,8 @@ test("公告內文的程式碼與危險標記不會被執行", async ({ desktop,
   await expect(detail).toBeVisible();
 });
 
-test("公告內文以 Markdown 呈現標題、清單、粗體與表格", async ({ page, backendHandler }) => {
-  serveBulletin(backendHandler, detailWithBody([
+test("公告內文以 Markdown 呈現標題、清單、粗體與表格", async ({ page, bulletinHandler }) => {
+  serveBulletin(bulletinHandler, detailWithBody([
     "## 申請資格",
     "",
     "*   低收入戶學生",
@@ -138,8 +137,8 @@ test("公告內文以 Markdown 呈現標題、清單、粗體與表格", async (
   await expect(article.getByRole("img")).toHaveCount(0);
 });
 
-test("可以用滑鼠選取公告內文的文字，連結文字也可以", { tag: "@mouse-drag" }, async ({ desktop, page, backendHandler }) => {
-  serveBulletin(backendHandler, detailWithBody(
+test("可以用滑鼠選取公告內文的文字，連結文字也可以", { tag: "@mouse-drag" }, async ({ desktop, page, bulletinHandler }) => {
+  serveBulletin(bulletinHandler, detailWithBody(
     "請在截止前繳交申請表，詳見[申請說明](https://www.ntust.edu.tw/apply)。",
   ));
   await recordBrowserHandoffs(desktop);
@@ -158,8 +157,8 @@ test("可以用滑鼠選取公告內文的文字，連結文字也可以", { tag
   expect(await browserHandoffs(desktop)).toEqual([]);
 });
 
-test("公告內文載入失敗時以 Markdown 顯示列表摘要", async ({ page, backendHandler }) => {
-  serveBulletin(backendHandler, undefined, { ...bulletin, summary: "**請注意：**逾期不受理" });
+test("公告內文載入失敗時以 Markdown 顯示列表摘要", async ({ page, bulletinHandler }) => {
+  serveBulletin(bulletinHandler, undefined, { ...bulletin, summary: "**請注意：**逾期不受理" });
 
   const detail = await openBulletin(page);
   await expect(detail.getByRole("alert")).toHaveText("無法載入內文", { timeout: 3000 });

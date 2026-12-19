@@ -1,6 +1,11 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
-import { skipStartupLogin } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { desktopProfilePath } from "./fixtures/electron";
+import { expect, serveProductionSchool, showBulletins, signInAndShowBulletins, test } from "./fixtures/bulletins";
+import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signOutInSettings } from "./fixtures/settings";
+import { signInToSchool } from "./fixtures/sign-in";
+import { signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -35,21 +40,201 @@ function bulletinResponses(requestUrl: string | undefined) {
   }
 }
 
-test("匿名裝置可瀏覽公告標題、發布單位與日期", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test.describe("session-required backend", () => {
+  test.use({ systemLanguages: ["en-US"] });
+
+  for (const [problem, body] of [
+    ["malformed JSON", '{"private student data":'],
+    ["invalid summary", JSON.stringify({
+      items: [{ ...sampleBulletin, id: "private student data" }], next_cursor: null,
+    })],
+  ]) {
+    test(`an uncached 200 with ${problem} shows a safe decoding diagnostic until Retry succeeds`, async ({
+      page, bulletinHandler,
+    }) => {
+      let requests = 0;
+      bulletinHandler.respond = (request, response) => {
+        if (request.url === "/v4/bulletins?limit=30" && ++requests === 1) return response.writeHead(200).end(body);
+        response.end(JSON.stringify(bulletinResponses(request.url)));
+      };
+
+      await signInAndShowBulletins(page);
+      const list = page.getByRole("region", { name: "Announcements", exact: true });
+      const retry = list.getByRole("button", { name: "Retry", exact: true });
+      await expect(retry).toBeVisible();
+      expect(requests).toBe(1);
+      const alert = list.getByRole("alert");
+      await expect(alert).toContainText("Unable to load content");
+      await expect(list).not.toContainText("private student data");
+      await expect(alert).toContainText("Failed to parse bulletin response: Invalid server response");
+      await retry.click();
+      await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
+      await expect(alert).toHaveCount(0);
+      expect(requests).toBe(2);
+    });
+  }
+
+  test("an uncached bulletin failure shows the HTTP response as plain text until Retry succeeds", async ({
+    page, bulletinHandler,
+  }) => {
+    const diagnostic = '維護 <img alt="server logo"> & %1$d';
+    const snippet = diagnostic + "x".repeat(512 - Buffer.byteLength(diagnostic));
+    const requests: (string | undefined)[] = [];
+    bulletinHandler.respond = (request, response) => {
+      if (request.url === "/v4/bulletins?limit=30") {
+        requests.push(request.headers.authorization);
+        if (requests.length === 1) return response.writeHead(503).end(snippet + "outside the preview");
+      }
+      response.end(JSON.stringify(bulletinResponses(request.url)));
+    };
+
+    await signInAndShowBulletins(page);
+    const list = page.getByRole("region", { name: "Announcements", exact: true });
+    const retry = list.getByRole("button", { name: "Retry", exact: true });
+    const authorization = `Bearer ${fakeTigerDuckSession.access_token}`;
+    await expect(retry).toBeVisible();
+    expect(requests).toEqual([authorization]);
+    const alert = list.getByRole("alert");
+    await expect(alert.getByText(`Bulletin server returned HTTP 503: ${snippet}`, { exact: true })).toBeVisible();
+    await expect(alert.getByText("Unable to load content", { exact: true })).toBeVisible();
+    await expect(list.getByRole("img", { name: "server logo" })).toHaveCount(0);
+    await expect(retry).toBeInViewport();
+    await retry.click();
+    await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    expect(requests).toEqual([authorization, authorization]);
+  });
+
+  test("school login alone never falls back to public requests or unowned snapshots", async ({
+    page, backendHandler, schoolHandler,
+  }, testInfo) => {
+    const folder = desktopProfilePath(testInfo, "feature-cache", "bulletins");
+    await mkdir(folder, { recursive: true });
+    await writeFile(desktopProfilePath(testInfo, "feature-cache", "bulletins", "list.json"), JSON.stringify({
+      lastUpdatedAt: "2026-11-25T16:30:00Z",
+      data: {
+        items: [{ id: 105, title: "Unowned bulletin", canonicalOrg: null, summary: null, postedAt: null }],
+        nextCursor: null,
+      },
+    }));
+    schoolHandler.respond = fakeSchoolLogin();
+    const requests: string[] = [];
+    backendHandler.respond = (request, response) => {
+      if (request.url?.startsWith("/v4/bulletins")) requests.push(request.url);
+      response.writeHead(503).end();
+    };
+    await signInAndShowBulletins(page);
+    await expect(page.getByText("Unable to load content", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").getByText("Auto sign-in failed", { exact: true })).toBeVisible();
+    await expect(page.getByText("Unowned bulletin")).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("changing students hides cached and late bulletins even when IDs are reused", async ({
+    desktop, page, backendHandler, schoolHandler,
+  }) => {
+    schoolHandler.respond = fakeSchoolLogin({ studentIds: [fakeStudentId, "SECOND"] });
+    const release = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<void>();
+    let second = false;
+    let available = false;
+    const other = { ...sampleBulletin, title_clean: "Second student's bulletin", summary: null };
+    backendHandler.respond = (request, response) => {
+      if (request.url === "/v4/auth/login") {
+        request.resume();
+        return response.end(JSON.stringify({ ...fakeTigerDuckSession, access_token: second ? "second" : "first" }));
+      }
+      if (!request.url?.startsWith("/v4/bulletins")) return response.writeHead(404).end();
+      if (second) {
+        if (available && request.headers.authorization === "Bearer second" && request.url.startsWith("/v4/bulletins?")) {
+          return response.end(JSON.stringify({ items: [other], next_cursor: null }));
+        }
+        return response.writeHead(503).end();
+      }
+      if (request.url === "/v4/bulletins/105") {
+        pending.resolve();
+        void release.promise.then(() => response.end(JSON.stringify(sampleDetail)));
+        return;
+      }
+      response.end(JSON.stringify(bulletinResponses(request.url)));
+    };
+    const open = () => page.getByRole("navigation").getByRole("button", { name: "Announcements" }).click();
+    const previous = page.getByRole("button", { name: /生活助學金申請/ });
+    try {
+      await signInWithTigerSyncOff(page);
+      await open();
+      await expect(previous).toContainText("學務處");
+      await previous.click();
+      await pending.promise;
+      const settings = await signOutInSettings(desktop, page);
+      await settings.close();
+      second = true;
+      await expect(await signInToSchool(page, { studentId: "SECOND" })).toHaveCount(0);
+      await open();
+      await expect(page.getByText("Unable to load content", { exact: true })).toBeVisible();
+      await expect(previous).toHaveCount(0);
+    } finally {
+      release.resolve();
+    }
+    available = true;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    const current = page.getByRole("button", { name: /Second student's bulletin/ });
+    await expect(current).not.toContainText("學務處");
+    await expect(current).toHaveAccessibleDescription("Unread");
+    await current.click();
+    await expect(page.getByRole("region", { name: other.title_clean }).getByRole("alert")).toBeVisible();
+    await expect(page.getByText(/請在截止前繳交申請表/)).toHaveCount(0);
+  });
+
+  test("with TigerSync off the account can read pages, labels and details", async ({
+    page, backendHandler, schoolHandler,
+  }) => {
+    schoolHandler.respond = fakeSchoolLogin();
+    const requests: string[] = [];
+    backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+      const path = request.url ?? "";
+      if (!path.startsWith("/v4/bulletins")) return response.writeHead(404).end();
+      if (request.headers.authorization !== `Bearer ${fakeTigerDuckSession.access_token}`) {
+        requests.push("unauthorized " + path);
+        return response.writeHead(401).end();
+      }
+      requests.push(path);
+      const data = path === "/v4/bulletins?limit=30" ? { ...firstPage, next_cursor: 105 }
+        : path === "/v4/bulletins?limit=30&cursor=105"
+          ? { items: [{ ...sampleBulletin, id: 104, title_clean: "Older bulletin" }], next_cursor: null }
+          : bulletinResponses(path);
+      response.writeHead(data ? 200 : 404).end(JSON.stringify(data));
+    });
+    await signInWithTigerSyncOff(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Announcements" }).click();
+    await expect.poll(() => requests.slice().sort()).toEqual([
+      "/v4/bulletins/taxonomy", "/v4/bulletins?limit=30", "/v4/bulletins?limit=30&cursor=105",
+    ]);
+    await expect(page.getByRole("button", { name: "Older bulletin" })).toBeVisible();
+    const row = page.getByRole("button", { name: /生活助學金申請/ });
+    await expect(row).toContainText("學務處");
+    await row.click();
+    await expect(page.getByRole("article")).toContainText("請在截止前繳交申請表。");
+    expect(requests).toContain("/v4/bulletins/105");
+  });
+});
+
+test("登入後可瀏覽公告標題、發布單位與日期", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const data = bulletinResponses(request.url);
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toBeVisible({ timeout: 3000 });
   await expect(row).toContainText("學務處");
   await expect(row).toContainText("11月26日");
 });
 
-test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("在列表旁以純文字閱讀選取的公告", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     let data = bulletinResponses(request.url);
     if (!data) {
       response.writeHead(404).end();
@@ -60,7 +245,7 @@ test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHand
     response.end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await row.click();
   const article = page.getByRole("article");
@@ -74,8 +259,8 @@ test("在列表旁以純文字閱讀選取的公告", async ({ page, backendHand
   expect(articleBounds!.x).toBeGreaterThanOrEqual(listBounds!.x + listBounds!.width);
 });
 
-test("自動載入下一頁並保留先前公告", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("自動載入下一頁並保留先前公告", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const cursor = url.searchParams.get("cursor");
     const next = { ...sampleBulletin, id: 104, title: "查看選課日程", title_clean: null };
@@ -89,15 +274,15 @@ test("自動載入下一頁並保留先前公告", async ({ page, backendHandler
       : { items: [next], next_cursor: null }));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const more = page.getByRole("button", { name: "載入更多" });
   await expect(page.getByRole("button", { name: /查看選課日程/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
   await expect(more).toHaveCount(0);
 });
 
-test("自動載入遇到重複的分頁游標時停止", async ({ page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("自動載入遇到重複的分頁游標時停止", async ({ page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const cursor = url.searchParams.get("cursor");
     const data = url.pathname === "/v4/bulletins/taxonomy"
@@ -109,19 +294,19 @@ test("自動載入遇到重複的分頁游標時停止", async ({ page, backendH
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByText("處室", { exact: true }).click();
   await page.getByRole("checkbox", { name: "圖書館" }).check();
   await expect(page.getByText("沒有符合條件的公告", { exact: true })).toBeVisible();
 });
 
 test("公告列表載入失敗時可手動重試，下一頁失敗時會在背景重試", async ({
-  page, backendHandler,
+  page, bulletinHandler,
 }) => {
   let available = false;
   let nextPageAvailable = false;
   const firstPageFailure = Promise.withResolvers<void>();
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     if (!available) {
       response.writeHead(503).end();
       return;
@@ -137,9 +322,11 @@ test("公告列表載入失敗時可手動重試，下一頁失敗時會在背�
       : { items: [sampleBulletin], next_cursor: 105 }));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
-  await expect(list.getByRole("alert")).toHaveText("公告載入失敗", { timeout: 3000 });
+  const failure = list.getByRole("alert");
+  await expect(failure.getByText("無法載入內文", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(failure.getByText("公告伺服器回傳 HTTP 503：", { exact: true })).toBeVisible();
   available = true;
   const retry = list.getByRole("button", { name: "重試" });
   await retry.click();
@@ -155,7 +342,7 @@ test("公告列表載入失敗時可手動重試，下一頁失敗時會在背�
   await expect(list.getByRole("alert")).toHaveCount(0);
 });
 
-test("背景分頁連續失敗三次後停止，重新整理仍然可用", async ({ page, backendHandler }) => {
+test("背景分頁連續失敗三次後停止，重新整理仍然可用", async ({ page, bulletinHandler }) => {
   await page.clock.install();
   const failures: string[] = [];
   page.on("console", (message) => {
@@ -164,7 +351,7 @@ test("背景分頁連續失敗三次後停止，重新整理仍然可用", async
   const attempts: number[] = [];
   const firstAttempt = Promise.withResolvers<void>();
   const releaseFirstAttempt = Promise.withResolvers<void>();
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
     if (url.searchParams.has("cursor")) {
@@ -180,7 +367,7 @@ test("背景分頁連續失敗三次後停止，重新整理仍然可用", async
       .end(JSON.stringify({ items: [sampleBulletin], next_cursor: 105 }));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const refresh = page.getByRole("button", { name: "重新整理", exact: true });
   const list = page.getByRole("region", { name: "公告", exact: true });
   try {
@@ -203,13 +390,13 @@ test("背景分頁連續失敗三次後停止，重新整理仍然可用", async
   expect(attempts).toHaveLength(3);
 });
 
-test("scrolling near the end resumes bulletin paging after three failures", async ({ page, backendHandler }) => {
+test("scrolling near the end resumes bulletin paging after three failures", async ({ page, bulletinHandler }) => {
   await page.clock.install();
   const items = Array.from({ length: 30 }, (_, index) => ({
     ...sampleBulletin, id: 105 - index, title_clean: `Fixture bulletin ${index + 1}`,
   }));
   let attempts = 0;
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
     const cursor = url.searchParams.get("cursor");
@@ -220,11 +407,12 @@ test("scrolling near the end resumes bulletin paging after three failures", asyn
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   };
 
+  await expect(await signInToSchool(page)).toHaveCount(0);
   await page.evaluate((ids) => window.tigerDuck.setBulletinsRead(ids, true), items.slice(15).map(({ id }) => id));
   const thirdFailure = page.waitForEvent("console", {
     predicate: (message) => attempts === 3 && message.text().startsWith("Unable to prefetch bulletin page"),
   });
-  await skipStartupLogin(page);
+  await showBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   await expect(list.getByRole("button", { name: /^Fixture bulletin 1\b/ })).toBeVisible();
   const unreadOnly = list.getByRole("checkbox", { name: "只看未讀" });
@@ -243,11 +431,11 @@ test("scrolling near the end resumes bulletin paging after three failures", asyn
   await expect(list.getByRole("button", { name: "Following background page" })).toBeVisible();
 });
 
-test("a visible feed tail resumes paging after recovery even without a scrollbar", async ({ page, backendHandler }) => {
+test("a visible feed tail resumes paging after recovery even without a scrollbar", async ({ page, bulletinHandler }) => {
   await page.clock.install();
   let attempts = 0;
   let available = false;
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname !== "/v4/bulletins") return response.writeHead(404).end();
     const hasCursor = url.searchParams.has("cursor");
@@ -263,7 +451,7 @@ test("a visible feed tail resumes paging after recovery even without a scrollbar
   const thirdFailure = page.waitForEvent("console", {
     predicate: (message) => attempts === 3 && message.text().startsWith("Unable to prefetch bulletin page"),
   });
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const list = page.getByRole("region", { name: "公告", exact: true });
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("listitem")).toBeInViewport();
@@ -277,9 +465,9 @@ test("a visible feed tail resumes paging after recovery even without a scrollbar
   expect(attempts).toBe(4);
 });
 
-test("公告內容載入失敗時可以重試選取的公告", async ({ page, backendHandler }) => {
+test("公告內容載入失敗時可以重試選取的公告", async ({ page, bulletinHandler }) => {
   let detailAvailable = false;
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const data = bulletinResponses(request.url);
     if (data === sampleDetail && !detailAvailable) {
       response.writeHead(503).end();
@@ -289,7 +477,7 @@ test("公告內容載入失敗時可以重試選取的公告", async ({ page, ba
       .end(JSON.stringify(data));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   const detail = page.getByRole("region", { name: "生活助學金申請" });
   await expect(detail.getByRole("alert")).toHaveText("無法載入內文");
@@ -299,14 +487,16 @@ test("公告內容載入失敗時可以重試選取的公告", async ({ page, ba
 });
 
 test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
-  desktop, page, backendHandler, schoolHandler, schoolOrigin,
+  desktop, page, bulletinHandler, schoolHandler, schoolOrigin,
 }) => {
-  backendHandler.respond = (request, response) => {
+  bulletinHandler.respond = (request, response) => {
     const data = bulletinResponses(request.url);
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
       .end(JSON.stringify(data));
   };
-  schoolHandler.respond = (_request, response) => response.end("學校公告原文");
+  const login = fakeSchoolLogin();
+  schoolHandler.respond = (request, response) => request.url === "/p/bulletin-105"
+    ? response.end("學校公告原文") : login(request, response);
   await desktop.evaluate(({ shell }) => {
     // Replace the OS browser handoff with a request to the fake school server.
     shell.openExternal = async (url) => {
@@ -317,15 +507,15 @@ test("開啟原始公告會把學校網址交給系統瀏覽器", async ({
     };
   });
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   await page.getByRole("button", { name: "原文公告" }).click({ timeout: 3000 });
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testBrowserNavigation")))
     .toEqual({ url: `${schoolOrigin}/p/bulletin-105`, body: "學校公告原文" });
 });
 
-test("無法開啟原文連結時，公告內容仍可閱讀且不顯示錯誤", async ({ desktop, page, backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+test("無法開啟原文連結時，公告內容仍可閱讀且不顯示錯誤", async ({ desktop, page, bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     const data = bulletinResponses(request.url);
     response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
       .end(JSON.stringify(data));
@@ -334,7 +524,7 @@ test("無法開啟原文連結時，公告內容仍可閱讀且不顯示錯誤",
     shell.openExternal = async () => { throw new Error("Fixture browser failure"); };
   });
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("button", { name: /生活助學金申請/ }).click();
   const detail = page.getByRole("region", { name: "生活助學金申請" });
   await detail.getByRole("button", { name: "原文公告" }).click();
@@ -347,14 +537,14 @@ test("無法開啟原文連結時，公告內容仍可閱讀且不顯示錯誤",
 test.describe("English bulletins", () => {
   test.use({ systemLanguages: ["en-US"] });
 
-  test("publisher uses the server taxonomy and the date uses the UI locale in Taipei", async ({ page, backendHandler }) => {
-    backendHandler.respond = (request, response) => {
+  test("publisher uses the server taxonomy and the date uses the UI locale in Taipei", async ({ page, bulletinHandler }) => {
+    bulletinHandler.respond = (request, response) => {
       const data = bulletinResponses(request.url);
       response.writeHead(data ? 200 : 404, { "Content-Type": "application/json" })
         .end(JSON.stringify(data));
     };
 
-    await skipStartupLogin(page, "Skip for now");
+    await signInAndShowBulletins(page);
     await expect(page.getByRole("region", { name: "Select a bulletin" })).toBeVisible();
     const row = page.getByRole("button", { name: /生活助學金申請/ });
     await expect(row).toContainText("學務處");
@@ -368,7 +558,8 @@ test.describe("English bulletins", () => {
 test.describe("production bulletin endpoints", () => {
   test.use({ desktopBuild: "production" });
 
-  test("ignores both test origins when browsing bulletins", async ({ desktop, page, backendHandler }) => {
+  test("ignores both test origins when browsing bulletins", async ({ desktop, page, backendHandler, schoolHandler, schoolOrigin }) => {
+    schoolHandler.respond = fakeSchoolLogin();
     const backendRequests: string[] = [];
     backendHandler.respond = (request, response) => {
       backendRequests.push(request.url ?? "");
@@ -377,26 +568,29 @@ test.describe("production bulletin endpoints", () => {
         .end(JSON.stringify(data));
     };
 
-    await desktop.evaluate(({ shell }, { firstPage, sampleDetail }) => {
+    await serveProductionSchool(desktop, schoolOrigin);
+    await desktop.evaluate(({ shell }, { firstPage, sampleDetail, session }) => {
       const fetchNetwork = globalThis.fetch;
-      // Serve the public API offline. Requests to the fake backend still hit its listener.
+      // Serve the production API offline. Requests to the fake backend still hit its listener.
       globalThis.fetch = (input, init) => {
         const url = new URL(input instanceof Request ? input.url : input);
         switch (url.href) {
+          case "https://api.tigerduck.app/v4/auth/login":
+            return Promise.resolve(Response.json(session));
           case "https://api.tigerduck.app/v4/bulletins?limit=30":
             return Promise.resolve(Response.json(firstPage));
           case "https://api.tigerduck.app/v4/bulletins/105":
             return Promise.resolve(Response.json(sampleDetail));
         }
-        if (url.hostname === "127.0.0.1") return fetchNetwork(input, init);
-        throw new Error(`Unexpected bulletin request: ${url.href}`);
+        if (url.hostname !== "api.tigerduck.app") return fetchNetwork(input, init);
+        return Promise.resolve(new Response(null, { status: 404 }));
       };
       shell.openExternal = async (url) => {
         Reflect.set(shell, "testBrowserNavigation", url);
       };
-    }, { firstPage, sampleDetail });
+    }, { firstPage, sampleDetail, session: fakeTigerDuckSession });
 
-    await skipStartupLogin(page);
+    await signInAndShowBulletins(page);
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
     await page.getByRole("button", { name: "原文公告" }).click();
 

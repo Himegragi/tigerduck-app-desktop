@@ -17,6 +17,25 @@ export function fakeEmptyTigerSync(state: { failure?: number } = {}, other?: Req
         .end(JSON.stringify({ error: "fixture_unavailable" }));
     }
     const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (pathname === "/v4/settings/pen_pals") {
+      // The pen_pals document endpoint (#219): never written reads as empty. A suite holding
+      // the document itself intercepts this path before delegating here.
+      if (request.method === "GET") {
+        request.resume();
+        return response.writeHead(404, { "content-type": "application/json" })
+          .end(JSON.stringify({ error: "settings_document_not_found" }));
+      }
+      return json({ revision: 1 });
+    }
+    if (pathname === "/v4/settings/schedule_display") {
+      // The real document endpoint (#206): never written reads as empty on the Mac too.
+      if (request.method === "GET") {
+        request.resume();
+        return response.writeHead(404, { "content-type": "application/json" })
+          .end(JSON.stringify({ error: "settings_document_not_found" }));
+      }
+      return json({ revision: 1 });
+    }
     if (pathname.endsWith("/preferences")) return json({});
     if (pathname === "/v4/sync/revision") return json({ revision: 1 });
     if (pathname === "/v4/sync/full") return json({

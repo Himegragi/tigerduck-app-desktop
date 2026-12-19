@@ -38,7 +38,8 @@ test("匿名裝置在課表與行事曆看到登入說明", async ({ page }) => 
   }
 
   await sidebar.getByRole("button", { name: "公告" }).click();
-  await expect(explanation).toHaveCount(0);
+  await expect(explanation).toBeVisible();
+  await expect(page.getByText("尚未登入，無法查看公告", { exact: true })).toBeVisible();
 });
 
 test("外觀隨系統淺色與深色變更", async ({ desktop, page }) => {

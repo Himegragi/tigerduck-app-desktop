@@ -29,10 +29,11 @@ test("a student who skipped signing in sees no sync status dot on any page", asy
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
     await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
     await expect(syncStatus(page)).toHaveCount(0);
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveCount(0);
   }
 });
 
-test("the dot shows on the signed-in pages and leaves More's list", async ({ page }) => {
+test("a global failure shows on dependent pages and leaves More's list", async ({ page }) => {
   await signIn(page);
   for (const name of ["Home", "Class table", "Calendar"]) {
     await page.getByRole("navigation").getByRole("button", { name, exact: true }).click();
@@ -45,7 +46,7 @@ test("the dot shows on the signed-in pages and leaves More's list", async ({ pag
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
 });
 
-test("the dot spins while syncing, settles on the outcome and fades a second later", async ({
+test("a healthy global sync shows progress without a details button and disappears on success", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const school = fakeAssignmentSchool();
@@ -64,24 +65,24 @@ test("the dot spins while syncing, settles on the outcome and fades a second lat
   // Home's first Moodle load starts after TigerSync can already read OK; holding Moodle before it ends
   // would hold that load instead of this test's refresh.
   await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
-  await expect(status).toHaveAccessibleDescription("OK");
   await expect(refresh).toBeEnabled();
+  await expect(status).toHaveCount(0);
 
   holding = true;
   try {
     await refresh.click();
-    await expect(status).toHaveAccessibleDescription("Syncing…");
+    const progress = page.getByRole("status", { name: "Sync status" });
+    await expect(progress).toHaveAccessibleDescription("Syncing…");
+    await expect(status).toHaveCount(0);
     await expect(refresh).toBeDisabled();
     await page.clock.runFor(2000);
-    await expect(status).toHaveCSS("opacity", "1");
+    await expect(progress).toBeVisible();
   } finally {
     release.resolve();
   }
-  await expect(status).toHaveAccessibleDescription("OK");
   await expect(refresh).toBeEnabled();
-  await expect(status).toHaveCSS("opacity", "1");
-  await page.clock.runFor(1000);
-  await expect(status).toHaveCSS("opacity", "0.5");
+  await expect(status).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Sync status" })).toHaveCount(0);
 });
 
 test("Announcements shows its own dot, which counts from the last announcements update", async ({
@@ -117,11 +118,11 @@ test("signing out forgets the last update, so the next sign-in starts from never
   desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
-  // TigerSync has to sync too for the dot to read OK, as on Mac where a failed sync turns the backend red.
-  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  // A backend failure makes the timestamp visible while Moodle still updates successfully.
+  backendHandler.respond = fakeEmptyTigerSync({ failure: 403 }, fakeTeachingTerm);
   await signIn(page);
   const status = syncStatus(page);
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(status).toHaveAccessibleDescription("Failed");
   await status.click();
   await expect(page.getByText("Just now", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

@@ -1,8 +1,7 @@
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import { mergeBulletinPages, type BulletinPage, type BulletinSummary, type BulletinTaxonomy } from "../shared/bulletins";
 import { isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
-import { LocalCache } from "./local-cache";
+import type { LocalCache } from "./local-cache";
+import type { PersonalCaches } from "./personal-caches";
 
 function isNullableString(value: unknown): boolean {
   return value === null || typeof value === "string";
@@ -55,16 +54,9 @@ export class BulletinCache {
   private readonly taxonomy: LocalCache<BulletinTaxonomy>;
   private readonly details = new Map<number, LocalCache<CachedDetail>>();
 
-  constructor(private readonly directory: string) {
-    this.list = new LocalCache(join(directory, "list.json"), isCachedPage);
-    this.taxonomy = new LocalCache(join(directory, "taxonomy.json"), isCachedTaxonomy);
-  }
-
-  /** Mac's BulletinFeed.forgetPreviousEndpointBulletins: forgets the list, the bulletins and the taxonomy. */
-  async clear() {
-    this.details.clear();
-    await Promise.all([this.list.clear(), this.taxonomy.clear(), rm(join(this.directory, "details"), { recursive: true, force: true })])
-      .catch(() => console.warn("Unable to clear the bulletin cache"));
+  constructor(private readonly caches: PersonalCaches, private readonly directory: string) {
+    this.list = caches.register(`${directory}/list.json`, isCachedPage, { releaseOnClear: true });
+    this.taxonomy = caches.register(`${directory}/taxonomy.json`, isCachedTaxonomy, { releaseOnClear: true });
   }
 
   async readList() {
@@ -80,18 +72,18 @@ export class BulletinCache {
     return snapshot?.data;
   }
 
-  async recordTaxonomy(taxonomy: BulletinTaxonomy) {
-    await this.taxonomy.write(taxonomy).catch(() => console.warn("Unable to save the bulletin taxonomy cache"));
+  async recordTaxonomy(taxonomy: BulletinTaxonomy, isCurrent: () => boolean) {
+    await this.taxonomy.write(taxonomy, isCurrent).catch(() => console.warn("Unable to save the bulletin taxonomy cache"));
   }
 
-  async recordPage(cursor: number | null, result: BulletinPage, lastUpdatedAt: string) {
+  async recordPage(cursor: number | null, result: BulletinPage, lastUpdatedAt: string, isCurrent: () => boolean) {
     await this.list.update((previous) => {
       if (cursor === null) return mergeBulletinPages(undefined, result);
       // A refreshed list may have moved to a different cursor while this request was in flight.
       if (previous?.nextCursor === cursor) {
         return mergeBulletinPages({ ...previous, items: previous.items.map(withContentTags) }, result);
       }
-    }, lastUpdatedAt).catch(() => console.warn("Unable to save the bulletin list cache"));
+    }, lastUpdatedAt, isCurrent).catch(() => console.warn("Unable to save the bulletin list cache"));
   }
 
   async readDetail(id: number) {
@@ -99,16 +91,16 @@ export class BulletinCache {
     return snapshot && withContentTags(snapshot.data);
   }
 
-  async recordDetail(detail: FetchedBulletinDetail) {
-    await this.detailCache(detail.id).write(detail)
+  async recordDetail(detail: FetchedBulletinDetail, isCurrent: () => boolean) {
+    await this.detailCache(detail.id).write(detail, isCurrent)
       .catch(() => console.warn("Unable to save the bulletin detail cache"));
   }
 
   private detailCache(id: number): LocalCache<CachedDetail> {
     let cache = this.details.get(id);
     if (!cache) {
-      cache = new LocalCache(join(this.directory, "details", `${id}.json`),
-        (value): value is CachedDetail => isCachedDetail(value, id));
+      cache = this.caches.register(`${this.directory}/details/${id}.json`,
+        (value): value is CachedDetail => isCachedDetail(value, id), { releaseOnClear: true });
       this.details.set(id, cache);
     }
     return cache;

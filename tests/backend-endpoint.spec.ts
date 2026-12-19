@@ -1,7 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test";
-import { changeEndpoint, otherBackend, saveEndpoint } from "./fixtures/backend-endpoint";
+import { changeEndpoint, otherBackend, saveEndpoint, tigerDuckMeta } from "./fixtures/backend-endpoint";
 import { skipStartupLogin, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
+import { serveProductionSchool, showBulletins, signInAndShowBulletins } from "./fixtures/bulletins";
+import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { signInFromSettings } from "./fixtures/settings";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -21,8 +24,9 @@ test("「其他設定」顯示目前使用的後端位址", async ({ desktop, pa
   await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`${backendOrigin}/v4`);
 });
 
-test("改成另一個 TigerDuck 後端後，之後的請求都送到新位址", async ({ desktop, page, backendHandler }) => {
-  await using other = await otherBackend();
+test("改成另一個 TigerDuck 後端後，之後的請求都送到新位址", async ({ desktop, page, backendHandler, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
   const oldPaths: string[] = [];
   backendHandler.respond = (request, response) => {
     oldPaths.push(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
@@ -34,10 +38,13 @@ test("改成另一個 TigerDuck 後端後，之後的請求都送到新位址", 
   const change = await changeEndpoint(settings, `${other.origin}/v4`);
   await expect(change.getByRole("status")).toHaveText("已儲存。");
   await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`${other.origin}/v4`);
-  expect(other.paths).toEqual(["/health", "/version"]);
+  expect(other.paths.slice(0, 2)).toEqual(["/health", "/version"]);
+  await expect.poll(() => other.paths).toContain("/v4/app-home");
 
   const oldRequests = oldPaths.length;
-  await page.getByRole("button", { name: "重新整理", exact: true }).click();
+  await signInFromSettings(desktop, page);
+  await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).not.toBeNull();
+  await showBulletins(page);
   await expect.poll(() => other.paths).toContain("/v4/bulletins");
   expect(oldPaths.slice(oldRequests)).not.toContain("/v4/bulletins");
 });
@@ -114,9 +121,10 @@ test.describe("正式建置", () => {
   test.use({ desktopBuild: "production" });
 
   test("不理會測試用的環境變數，但可以在設定中改後端位址，重新開啟後仍沿用", async ({
-    backendOrigin, schoolOrigin,
+    backendOrigin, schoolOrigin, schoolHandler,
   }, testInfo) => {
-    await using other = await otherBackend();
+    schoolHandler.respond = fakeSchoolLogin();
+    await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
     const launch = (run: (desktop: ElectronApplication) => Promise<void>) => withDesktop(run, testInfo, {
       systemLanguages: ["zh-TW"],
       build: "production",
@@ -138,7 +146,8 @@ test.describe("正式建置", () => {
     other.paths.length = 0;
     await launch(async (desktop) => {
       const page = await desktop.firstWindow();
-      await skipStartupLogin(page);
+      await serveProductionSchool(desktop, schoolOrigin);
+      await signInAndShowBulletins(page);
       await expect.poll(() => other.paths).toContain("/v4/bulletins");
       const settings = await openOtherSettings(desktop, page);
       await expect(settings.getByRole("region", { name: "目前端點" })).toContainText(`${other.origin}/v4`);

@@ -1,14 +1,17 @@
 import { decodeTimetableShare } from "../src/shared/timetable-share";
 import type { Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { text } from "node:stream/consumers";
 import { dirname, join } from "node:path";
 import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
-import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { openCourseEditor, fakeTimetable, timetableCourseNo as courseNo, timetableSemester as semester } from "./fixtures/timetable";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
@@ -38,11 +41,20 @@ async function openClassTable(page: Page) {
 /** Like the Mac app, "no network" shows in the status dot's details. */
 async function expectOffline(page: Page) {
   await page.getByRole("button", { name: "Sync status" }).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible({ timeout: 12_000 });
   await page.keyboard.press("Escape");
 }
 
-test("an empty timetable shows loading until the school answers each roster query", async ({ page, schoolHandler }) => {
+test("an empty timetable shows loading until the school answers each roster query", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const queries: unknown[] = [];
+  backendHandler.respond = withTeachingTerm(semester, async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = await text(request);
+    queries.push(body && JSON.parse(body));
+    return response.end(JSON.stringify({ term: semester, version: "empty", unchanged: false, changes: [] }));
+  });
   const school = fakeTimetable("Distributed Systems");
   let emptyRoster = true;
   let gate = Promise.withResolvers<void>();
@@ -63,6 +75,7 @@ test("an empty timetable shows loading until the school answers each roster quer
     await expect(empty).toBeVisible();
     await expect(loading).toBeHidden();
 
+    await expect.poll(() => queries[0]).toEqual({ term: semester, courses: [], kinds: ["assessment", "online"] });
     emptyRoster = false;
     gate = Promise.withResolvers<void>();
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -70,10 +83,174 @@ test("an empty timetable shows loading until the school answers each roster quer
     await expect(empty).toBeHidden();
     gate.resolve();
     await expect(page.getByRole("table").getByText("Distributed Systems").first()).toBeVisible();
+    await expect.poll(() => queries).toContainEqual({
+      term: semester, courses: [courseNo], kinds: ["assessment", "online"],
+    });
     await expect(loading).toBeHidden();
   } finally {
     gate.resolve();
   }
+});
+
+test("current timetable retries a disconnected roster and can hurry another wait", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const original = fakeTimetable("Software Engineering");
+  const updated = fakeTimetable("Distributed Systems", { courseNo: "CS2345678" });
+  let disconnect = false;
+  let changed = false;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/ChooseList/D01/D01") {
+      reads += 1;
+      if (disconnect) return void response.destroy();
+    }
+    return (changed ? updated : original)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
+    await expect(cached).toBeVisible();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
+    const initial = reads;
+    const initialPosts = posts;
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(cached).toBeVisible();
+    await advanceMainClock(desktop, 999);
+    expect(reads).toBe(initial + 1);
+    disconnect = false;
+    changed = true;
+    await advanceMainClock(desktop, 1);
+    await expect(page.getByText("Distributed Systems").first()).toBeVisible();
+    expect(reads).toBe(initial + 2);
+
+    disconnect = true;
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    disconnect = false;
+    changed = false;
+    await refresh.click();
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(initial + 4);
+    expect(posts).toBe(initialPosts);
+
+    const status = page.getByRole("button", { name: "Sync status", exact: true });
+    const progress = page.getByRole("status", { name: "Sync status", exact: true });
+    disconnect = true;
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(initial + 5 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(cached).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
+      await expect(status).toHaveCount(0);
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(status).toHaveAccessibleDescription("Failed");
+    await expect(cached).toBeVisible();
+    expect(reads).toBe(initial + 8);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
+test("a dropped roster after a saved-password renewal ends the refresh without replay", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const original = fakeTimetable("Software Engineering");
+  const renewed = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+  let expired = false;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/account/login?service=courses") posts += 1;
+    if (request.url === "/ChooseList/D01/D01") {
+      reads += 1;
+      if (expired && request.headers.cookie === "selection=renewed") return void response.destroy();
+    }
+    return (expired ? renewed : original)(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const cached = page.getByRole("table").getByRole("button", { name: /^Software Eng/ }).first();
+    await expect(cached).toBeVisible();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeEnabled();
+    const initialReads = reads;
+    const initialPosts = posts;
+    expired = true;
+    await refresh.click();
+    await expect.poll(() => reads).toBe(initialReads + 2);
+    await expect.poll(() => posts).toBe(initialPosts + 1);
+    await expect(page.getByRole("button", { name: "Sync status", exact: true })).toHaveAccessibleDescription("Failed");
+    await expect(cached).toBeVisible();
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(initialReads + 2);
+    expect(posts).toBe(initialPosts + 1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
+test("historical timetable retries a disconnected transcript and keeps its roster through exhaustion", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const school = fakeTimetable("Current", { historical: true });
+  let disconnect = true;
+  let reads = 0;
+  let posts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url?.startsWith("/account/login")) posts += 1;
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      reads += 1;
+      if (disconnect) return void response.destroy();
+    }
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openHistoricalSemester(page);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const alert = page.getByRole("alert").filter({ hasText: "Couldn't refresh" });
+    const course = page.getByRole("table").getByRole("button", { name: /Algorithms/ }).first();
+    const progress = page.getByRole("status", { name: "Sync status", exact: true });
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await expect(progress).toHaveAccessibleDescription("Syncing…");
+    await expect(page.getByRole("status").filter({ hasText: "Loading 122-2" })).toBeVisible();
+    await expect(alert).toBeHidden();
+    const initialPosts = posts;
+    disconnect = false;
+    await refresh.click();
+    await expect(course).toBeVisible();
+    expect(reads).toBe(2);
+
+    disconnect = true;
+    await refresh.click();
+    for (const [attempt, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => reads).toBe(3 + attempt);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(delay);
+      await expect(course).toBeVisible();
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
+      await expect(alert).toBeHidden();
+      await advanceMainClock(desktop, delay);
+    }
+    await expect(alert).toBeVisible();
+    await expect(course).toBeVisible();
+    expect(reads).toBe(6);
+    expect(posts).toBe(initialPosts);
+
+    await refresh.click();
+    await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+    await signOutInSettings(desktop, page);
+    await expect(course).toHaveCount(0);
+    await advanceMainClock(desktop, 9000);
+    expect(reads).toBe(7);
+    expect(posts).toBe(initialPosts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
 });
 
 test("a failed historical query replaces its loading state with the refresh error", async ({ page, schoolHandler }) => {
@@ -200,6 +377,95 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
     return school(request, response);
   };
   return { respond, requests, rosterCookies };
+}
+
+for (const roster of ["empty", "populated"] as const) {
+  test(`a past timetable with an ${roster === "empty" ? "empty" : "existing"} roster stays visible during a saved password wait`, async ({
+    desktopOptions, schoolHandler,
+  }, testInfo) => {
+    const school = fakeTimetable("Current", { historical: true });
+    const recovered = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
+    let phase: "initial" | "refused" | "recovered" = "initial";
+    let scoreReads = 0;
+    let scorePosts = 0;
+    let coursePosts = 0;
+    const scoreRoot = "/StuScoreQueryServ/";
+    const scoreLogin = "/account/login?service=score";
+    const signInForm = '<form id="loginForm"><input name="Username"><input name="Password"></form>';
+    schoolHandler.respond = (request, response) => {
+      if (request.url === scoreRoot + "StuScoreQuery/DisplayAll") {
+        scoreReads += 1;
+        if (phase === "refused") return response.end(signInForm);
+        if (phase === "initial" && roster === "empty") {
+          return response.end(`<div class="box"><div class="box-header"><h2>歷年學業成績列表</h2></div>
+            <table><tr><td>1</td><td>1212</td><td>CS7654321</td><td>Algorithms</td><td>3</td>
+            <td>A</td><td></td><td></td><td>N</td></tr></table></div>`);
+        }
+      }
+      if (request.url === scoreRoot && phase === "refused") {
+        return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw" + scoreLogin }).end();
+      }
+      if (request.method === "POST" && request.url === scoreLogin) {
+        scorePosts += 1;
+        request.resume();
+        return response.end(signInForm);
+      }
+      if (request.method === "POST" && request.url === "/account/login?service=courses") coursePosts += 1;
+      if (request.url === "/ChooseList/D01/D01" && phase === "refused") return response.writeHead(400).end();
+      return (phase === "recovered" ? recovered : school)(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await openHistoricalSemester(page);
+      const algorithms = page.getByRole("button", { name: /Algorithms/ });
+      const empty = page.getByText("No courses in this semester", { exact: true });
+      const cached = roster === "empty" ? empty : algorithms;
+      if (roster === "empty") await expect(empty).toBeVisible();
+      else await expect(algorithms).toContainText("IB-201");
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      const status = page.getByRole("button", { name: "Sync status" });
+      const details = page.getByRole("group", { name: "Sync status" });
+      const sourceStatus = (name: string) => details.getByRole("term").filter({ hasText: name })
+        .locator("..").getByRole("definition");
+      const expectHeldTimetable = async () => {
+        await expect(refresh).toBeEnabled();
+        await status.click();
+        await expect(details.getByText("Syncing…", { exact: true })).toBeHidden();
+        await expect(sourceStatus("Course selection")).toHaveText("Failed");
+        await expect(sourceStatus("Grade system")).toHaveText("OK");
+        await page.keyboard.press("Escape");
+        await expect(cached).toBeVisible();
+        await expect(page.getByRole("alert").filter({ hasText: "Couldn't refresh" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
+      };
+
+      const initialCoursePosts = coursePosts;
+      phase = "refused";
+      await refresh.click();
+      await expect.poll(() => scorePosts).toBe(1);
+      await expectHeldTimetable();
+
+      await advanceMainClock(desktop, 9_999);
+      const readsBeforeRefresh = scoreReads;
+      await refresh.click();
+      await expect.poll(() => scoreReads).toBeGreaterThan(readsBeforeRefresh);
+      await expectHeldTimetable();
+      expect(scorePosts).toBe(1);
+      expect(coursePosts).toBe(initialCoursePosts);
+
+      phase = "recovered";
+      await advanceMainClock(desktop, 1);
+      await expect.poll(() => coursePosts).toBe(initialCoursePosts + 1);
+      await refresh.click();
+      await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
+      await expect(algorithms).toBeVisible();
+      await expect(empty).toBeHidden();
+      await status.click();
+      await expect(sourceStatus("Grade system")).toHaveText("OK");
+      expect(scorePosts).toBe(1);
+    }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
+  });
 }
 
 async function openHistoricalSemester(page: Page) {
@@ -958,23 +1224,95 @@ test("consecutive periods share a course tile and a free period separates tiles"
 test("refreshing the timetable after course selection expires signs in again and updates the roster", async ({
   backendOrigin, schoolHandler, schoolOrigin, systemLanguages,
 }, testInfo) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
+  let school = fakeTimetable("Software Engineering");
+  let moodlePosts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.method === "POST" && request.url === "/account/login?service=moodle") moodlePosts += 1;
+    return school(request, response);
+  };
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signIn(page);
     const table = page.getByRole("table", { name: "Class table" });
     await expect(table.getByText("Software Eng").first()).toBeVisible();
 
-    schoolHandler.respond = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+    expect(moodlePosts).toBe(1);
+    school = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(await loginScreen(page)).toHaveCount(0);
+    expect(moodlePosts).toBe(1);
   }, testInfo, {
     systemLanguages,
     testEndpoints: { school: schoolOrigin, backend: backendOrigin },
     testKeystore: "available",
   });
+});
+
+test("the current timetable keeps its roster and source status while a saved password is refused", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const saved = fakeTimetable("Software Engineering");
+  const recovered = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
+  const refusing = fakeSchoolLogin({ studentIds: [] });
+  let roster = saved;
+  let refuses = false;
+  let passwordPosts = 0;
+  let rosterReads = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/ChooseList/D01/D01") rosterReads += 1;
+    if (request.method === "POST" && request.url?.startsWith("/account/login?service=courses")) {
+      passwordPosts += 1;
+      if (refuses) return refusing(request, response);
+    }
+    return roster(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signIn(page);
+    const table = page.getByRole("table", { name: "Class table" });
+    const cachedCourse = table.getByText("Software Eng").first();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const details = page.getByRole("group", { name: "Sync status" });
+    const selection = details.getByRole("term").filter({ hasText: "Course selection" })
+      .locator("..").getByRole("definition");
+    const checkStatus = async () => {
+      await page.getByRole("button", { name: "Sync status" }).click();
+      await expect(selection).toHaveText("OK");
+      await page.keyboard.press("Escape");
+    };
+
+    await expect(cachedCourse).toBeVisible();
+    await checkStatus();
+    const initialPosts = passwordPosts;
+    roster = recovered;
+    refuses = true;
+    await refresh.click();
+    await expect.poll(() => passwordPosts).toBe(initialPosts + 1);
+    await expect(refresh).toBeEnabled();
+    await expect(cachedCourse).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toHaveCount(0);
+    await checkStatus();
+
+    await advanceMainClock(desktop, 9_999);
+    const beforeRefresh = rosterReads;
+    await refresh.click();
+    await expect.poll(() => rosterReads).toBeGreaterThan(beforeRefresh);
+    await expect(refresh).toBeEnabled();
+    await expect(cachedCourse).toBeVisible();
+    await checkStatus();
+    expect(passwordPosts).toBe(initialPosts + 1);
+
+    refuses = false;
+    await advanceMainClock(desktop, 1);
+    await expect.poll(() => passwordPosts).toBe(initialPosts + 2);
+    await refresh.click();
+    await expect(table.getByText("Distributed Systems").first()).toBeVisible();
+    await checkStatus();
+    expect(passwordPosts).toBe(initialPosts + 2);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: Date.UTC(2026, 11, 13) });
 });
 
 test("an expired timetable prompts for the school password again when the keystore is unavailable", async ({
@@ -1031,6 +1369,7 @@ test("the saved timetable stays visible during an offline refresh and can be ref
   const live = schoolHandler.respond;
   schoolHandler.respond = (request, response) => {
     if (request.url === "/ChooseList/D01/D01") {
+      if (failRosterRequest) return void request.destroy();
       failRosterRequest = () => request.destroy();
       return;
     }
@@ -1042,11 +1381,11 @@ test("the saved timetable stays visible during an offline refresh and can be ref
     await expect.poll(() => Boolean(failRosterRequest)).toBe(true);
     await expect(table.getByText("Software Eng").first()).toBeVisible();
     await expect(refresh).toBeDisabled();
-    await expect(status).toHaveAccessibleDescription("Syncing…");
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
   } finally {
     failRosterRequest?.();
   }
-  await expect(status).toHaveAccessibleDescription("Failed");
+  await expect(status).toHaveAccessibleDescription("Failed", { timeout: 12_000 });
   await status.click();
   await expect(offline).toBeVisible();
   await expect(table.getByText("Software Eng").first()).toBeVisible();
@@ -1111,6 +1450,72 @@ test("a fresh app process restores the saved roster for the signed-in student wh
   }, testInfo, options);
 });
 
+for (const failure of ["invalid response", "disconnect", "timeout"] as const) {
+  test(`a startup sign-in ${failure} keeps the saved timetable and allows immediate recovery`, async ({
+    desktopOptions, schoolHandler,
+  }, testInfo) => {
+    if (failure === "timeout") test.setTimeout(60_000);
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    const table = (page: Page) => page.getByRole("table", { name: "Class table" });
+    schoolHandler.respond = fakeTimetable("Software Engineering");
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await signIn(page);
+      await expect(table(page).getByText("Software Eng").first()).toBeVisible();
+    }, testInfo, options);
+
+    const recovered = fakeTimetable("Distributed Systems");
+    let available = false;
+    let recoveredPosts = 0;
+    let failedPosts = 0;
+    const timeoutRequestClosed = Promise.withResolvers<void>();
+    schoolHandler.respond = (request, response) => {
+      if (request.method === "POST" && request.url === "/account/login?service=courses") {
+        if (!available) {
+          failedPosts += 1;
+          request.resume();
+          if (failure === "invalid response") return response.end("<h1>Unexpected school response</h1>");
+          if (failure === "timeout" && failedPosts === 1) {
+            // Hold the startup response until the app's actual request deadline aborts it.
+            response.once("close", timeoutRequestClosed.resolve);
+            return;
+          }
+          return response.destroy();
+        }
+        recoveredPosts += 1;
+      }
+      return recovered(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect.poll(() => failedPosts).toBeGreaterThan(0);
+      if (failure === "timeout") await timeoutRequestClosed.promise;
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await openClassTable(page);
+      await expect(table(page).getByText("Software Eng").first()).toBeVisible();
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      await expect(refresh).toBeEnabled();
+      if (failure !== "invalid response") await expectOffline(page);
+
+      // The clock has not advanced through the first refusal wait. A recovery post must get through.
+      available = true;
+      await refresh.click();
+      await expect(table(page).getByText("Distributed Systems").first()).toBeVisible();
+      expect(recoveredPosts).toBe(1);
+
+      await signOutInSettings(desktop, page);
+      await expect(await loginScreen(page)).toBeVisible();
+      await expect(table(page).getByText("Distributed Systems")).toHaveCount(0);
+    }, testInfo, { ...options, mainClockStartsAt: Date.parse("2027-03-01T09:00:00+08:00") });
+
+    await withDesktop(async (desktop) => {
+      await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+      expect(recoveredPosts).toBe(1);
+    }, testInfo, options);
+  });
+}
+
 test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
   const live = fakeTimetable("Software Engineering", { historical: true });
   schoolHandler.respond = live;
@@ -1131,23 +1536,153 @@ test("signing out clears the timetable", async ({ desktop, page, schoolHandler }
   await expect(page.getByRole("table", { name: "Class table" })).toHaveCount(0);
 });
 
-test("the upcoming cancelled class stays on the timetable without its room", async ({
+test("the teaching term roster and manual additions get changes while another semester is open", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const studentId = "B12201001";
+  schoolHandler.respond = fakeTimetable("Next semester", { historical: true, studentIds: [studentId] });
+  const queries: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      return response.end(JSON.stringify({ semesters: [{ code: "1222", start: "2026-02-01" }] }));
+    }
+    if (request.url?.startsWith("/v4/course-catalog/1222?")) return response.end(JSON.stringify({
+      courses: [{ Semester: "1222", CourseNo: "CS5550001", CourseName: "Robotics", Node: "R1" }],
+    }));
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = JSON.parse(await text(request));
+    queries.push(body);
+    return response.end(JSON.stringify({
+      term: body.term, version: "roster", unchanged: false,
+      changes: [
+        { id: 1, course_no: "CS7654321", kind: "room", room: "IB-711", class_days: ["2026-07-22"] },
+        { id: 2, course_no: "CS5550001", kind: "room", room: "IB-712", class_days: ["2026-07-23"] },
+      ].filter(change => body.courses.includes(change.course_no)),
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await expect(await signInToSchool(page, { studentId })).toHaveCount(0);
+  await openClassTable(page);
+  await page.getByRole("button", { name: "Semester 1232" }).click();
+  await page.getByRole("menuitem", { name: "1222", exact: true }).click();
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("Algorithms");
+  await expect(table).toContainText("IB-711");
+  await page.getByRole("button", { name: "Add course", exact: true }).click();
+  await page.getByRole("searchbox").fill("Robotics");
+  await page.getByRole("button", { name: /Robotics/ }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(table).toContainText("IB-712");
+  expect(queries).toContainEqual({
+    term: "1222", courses: ["CS5550001", "CS7654321"], kinds: ["assessment", "online"],
+  });
+});
+
+test("a current imported course gets changes even if the school roster is unavailable", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = fakeTimetable("Own", {
+    importedCourse: (_term, number) => ({
+      CourseName: number, Node: number === "CS5140701" ? "W3" : "F4", ClassRoomNo: "IB-405",
+    }),
+  });
+  schoolHandler.respond = (request, response) => request.url === "/ChooseList/D01/D01"
+    ? response.writeHead(503).end() : school(request, response);
+  const queries: unknown[] = [];
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    if (request.url === "/v4/calendar/semesters") {
+      return response.end(JSON.stringify({ semesters: [{ code: "1151", start: "2026-02-01" }] }));
+    }
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    queries.push(JSON.parse(await text(request)));
+    return response.end(JSON.stringify({
+      term: "1151", version: "import", unchanged: false,
+      changes: [{ id: 1, course_no: "CS5140701", kind: "room", room: "IB-709", class_days: ["2026-07-22"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add class table" }).click();
+  const png = await readFile(join(__dirname, "fixtures/share-codes/SEVERAL_TERMS_WITH_SUMMER.png.base64"), "ascii");
+  await (await chooser).setFiles({ name: "import.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }).click();
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("CS5140701");
+  await expect.poll(() => queries).toContainEqual({
+    term: "1151", courses: ["CS5140701", "CS5164701"], kinds: ["assessment", "online"],
+  });
+  await expect(table).toContainText("IB-709");
+});
+
+test("signing out stops course queries and the next student sees no changes from the previous account", async ({
+  page, desktop, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [fakeStudentId, "NEW-STUDENT"] });
+  const requests: { at: number; body: unknown }[] = [];
+  let offline = false;
+  backendHandler.respond = withTeachingTerm(semester, async (request, response) => {
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const body = await text(request);
+    requests.push({ at: Date.now(), body: body && JSON.parse(body) });
+    if (offline) return response.destroy();
+    return response.end(JSON.stringify({
+      term: semester, version: "previous", unchanged: false,
+      changes: [{ id: 1, course_no: courseNo, kind: "room", room: "IB-707", class_days: ["2026-07-20"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("IB-707");
+  await signOutInSettings(desktop, page);
+  await expect(await loginScreen(page)).toBeVisible();
+  offline = true;
+  requests.length = 0;
+  await skipStartupLogin(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  await page.keyboard.press("Control+R");
+  await quiet(requests);
+  expect(requests).toEqual([]);
+  await expect(page.getByText("IB-707")).toHaveCount(0);
+  await page.getByRole("main").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(await signInToSchool(page, { studentId: "NEW-STUDENT" })).toHaveCount(0);
+  await openClassTable(page);
+  await expect(table).toContainText("IB-301");
+  await expect.poll(() => requests[0]?.body).toEqual({
+    term: semester, courses: [courseNo], kinds: ["assessment", "online"],
+  });
+  await expect(table).not.toContainText("IB-707");
+});
+
+test("with TigerSync off the signed-in timetable asks only for its courses and shows the cancellation without a room", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+  const requests: unknown[] = [];
+  backendHandler.respond = withTeachingTerm(semester, async (request, response) => {
+    if (!request.url?.startsWith("/v4/calendar/course-changes")) return response.writeHead(404).end();
+    const body = await text(request);
+    requests.push({ method: request.method, url: request.url, authorization: request.headers.authorization,
+      body: body && JSON.parse(body) });
+    if (!request.headers.authorization || request.method !== "POST") return response.writeHead(401).end();
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "cancelled", unchanged: false,
       changes: [
         { id: 1, course_no: courseNo, kind: "cancelled", periods: null, class_days: ["2026-07-20"] },
       ],
     }));
   });
   await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
+  await (await loginScreen(page)).getByRole("switch", { name: "Enable TigerSync" }).uncheck();
   await signIn(page);
 
   const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toBeVisible();
+  await expect.poll(() => requests[0]).toEqual({
+    method: "POST", url: "/v4/calendar/course-changes", authorization: "Bearer fixture-access-token",
+    body: { term: semester, courses: [courseNo], kinds: ["assessment", "online"] },
+  });
   const monday = table.getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   await expect(monday).toContainText("Cancelled");
   await expect(monday).toContainText("Software Eng");
@@ -1156,16 +1691,73 @@ test("the upcoming cancelled class stays on the timetable without its room", asy
     .toContainText("TR-202");
 });
 
+test("a late response for the school roster cannot replace changes after a manual addition", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const manual = "AC1013711";
+  const queries: { at: number; courses: string[]; version?: string }[] = [];
+  let hold = false;
+  backendHandler.respond = withTeachingTerm(semester, async (request, response) => {
+    if (request.url?.startsWith("/v4/course-catalog/")) return response.end(JSON.stringify({
+      courses: [{ Semester: semester, CourseNo: manual, CourseName: "Calculus", Node: "M3", ClassRoomNo: "IB-202" }],
+    }));
+    if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
+    const query = JSON.parse(await text(request));
+    queries.push({ at: Date.now(), ...query });
+    const added = query.courses.includes(manual);
+    if (hold && !added) {
+      started.resolve();
+      await gate.promise;
+    }
+    return response.end(JSON.stringify({
+      term: semester, version: added ? "two" : "one", unchanged: false,
+      changes: [{ id: 1, course_no: added ? manual : courseNo, kind: "room",
+        room: added ? "IB-888" : "IB-555", class_days: ["2026-07-20"] }],
+    }));
+  });
+  await page.clock.setFixedTime("2026-07-20T07:00:00+08:00");
+  await signIn(page);
+  const table = page.getByRole("table", { name: "Class table" });
+  await expect(table).toContainText("IB-555");
+  try {
+    hold = true;
+    await switchAwayAndBack(page);
+    await started.promise;
+    await page.getByRole("button", { name: "Add course", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add course" });
+    await dialog.getByRole("searchbox").fill("Calculus");
+    const course = dialog.getByRole("button", { name: /Calculus/ });
+    await course.click();
+    await expect(course).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(table).toContainText("IB-888");
+    await expect(table).not.toContainText("IB-555");
+    const first = queries.find(query => query.courses.includes(manual));
+    expect(first?.courses).toEqual([manual, courseNo]);
+    expect(first?.version).toBeUndefined();
+  } finally {
+    gate.resolve();
+  }
+  await quiet(queries);
+  queries.length = 0;
+  await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Today", exact: true })).toContainText("IB-888");
+  await expect.poll(() => queries[0]?.version).toBe("two");
+});
+
 test("returning to the window shows a class cancelled in the meantime", async ({
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   let changes: unknown[] = [];
   const requests: { at: number }[] = [];
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = withTeachingTerm(semester, (request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     requests.push({ at: Date.now() });
-    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, changes }));
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ term: semester, version: "fixture", unchanged: false, changes }));
   });
   await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
   await signIn(page);
@@ -1185,12 +1777,12 @@ test("the timetable resolves overlapping room, time, assessment, online and note
   page, desktop, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = withTeachingTerm(semester, (request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     const monday = { course_no: courseNo, class_days: ["2026-07-20"] };
     const saturday = { course_no: courseNo, class_days: ["2026-07-25"] };
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "fixture", unchanged: false,
       changes: [
         { ...monday, id: 1, kind: "room", room: "IB-401", periods: null },
         { ...monday, id: 8, kind: "room", room: "IB-502", periods: ["2"] },
@@ -1279,15 +1871,15 @@ test("saved course changes remain available offline and disappear when the curre
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
     testKeystore: "unavailable" as const,
   };
-  const etag = 'W/"first-feed"';
+  const version = "first-feed";
   const path = "/v4/calendar/course-changes";
   const monday = (page: Page) => page.getByRole("table", { name: "Class table" })
     .getByRole("row").filter({ hasText: "08:10" }).getByRole("cell").first();
   schoolHandler.respond = fakeTimetable("Software Engineering");
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-    if (request.url !== path || request.headers.authorization) return response.writeHead(404).end();
-    return response.writeHead(200, { "content-type": "application/json", etag }).end(JSON.stringify({
-      term: semester,
+  backendHandler.respond = withTeachingTerm(semester, (request, response) => {
+    if (request.url !== path || !request.headers.authorization) return response.writeHead(404).end();
+    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+      term: semester, version, unchanged: false,
       changes: [{ id: 1, course_no: courseNo, kind: "room", room: "IB-502", class_days: ["2026-07-20"] }],
     }));
   });
@@ -1299,34 +1891,40 @@ test("saved course changes remain available offline and disappear when the curre
     await expect(monday(page)).toContainText("IB-502");
   }, testInfo, options);
 
-  let observedTag: string | undefined;
-  let feedStatus = 304;
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  let observedVersion: string | undefined;
+  let mode = "unchanged";
+  const requests: { at: number }[] = [];
+  backendHandler.respond = withTeachingTerm(semester, async (request, response) => {
     if (request.url !== path) return response.writeHead(404).end();
-    observedTag = request.headers["if-none-match"];
-    if (feedStatus === 503) return request.destroy();
-    if (feedStatus === 304 && observedTag === etag) return response.writeHead(304).end();
-    return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: "1241",
+    observedVersion = JSON.parse(await text(request)).version;
+    requests.push({ at: Date.now() });
+    if (mode === "wrong-term") return response.end(JSON.stringify({
+      term: "1241", version: "different-term", unchanged: false,
       changes: [{ id: 2, course_no: courseNo, kind: "room", room: "IB-777", class_days: ["2026-07-20"] }],
     }));
+    if (mode === "offline") return response.destroy();
+    if (mode === "unchanged") return response.end(JSON.stringify({ version, unchanged: true }));
+    return response.end(JSON.stringify({ term: semester, version: "next", unchanged: false, changes: [] }));
   });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await page.clock.setFixedTime(new Date("2026-07-19T17:00:00Z"));
     await signIn(page);
-    await expect.poll(() => observedTag).toBe(etag);
+    await expect.poll(() => observedVersion).toBe(version);
     await expect(monday(page)).toContainText("IB-502");
 
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-    feedStatus = 503;
-    observedTag = undefined;
-    await refresh.click();
-    await expect.poll(() => observedTag).toBe(etag);
-    await expect(monday(page)).toContainText("IB-502");
+    for (mode of ["offline", "wrong-term"]) {
+      await quiet(requests);
+      observedVersion = undefined;
+      await refresh.click();
+      await expect.poll(() => observedVersion).toBe(version);
+      await expect(monday(page)).toContainText("IB-502");
+    }
 
-    feedStatus = 200;
+    await quiet(requests);
+    mode = "cleared";
     await refresh.click();
     await expect(monday(page)).toContainText("IB-301");
     await expect(monday(page)).not.toContainText(/IB-502|IB-777/);
@@ -1337,11 +1935,11 @@ test("a conflicting course block keeps its weekly rooms and still marks an asses
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { overlap: true });
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = withTeachingTerm(semester, (request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     const meeting = { course_no: courseNo, class_days: ["2026-07-20"], periods: ["1"] };
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: semester,
+      term: semester, version: "fixture", unchanged: false,
       changes: [
         { ...meeting, id: 1, kind: "room", room: "IB-502" },
         { ...meeting, id: 2, kind: "assessment", note_zh: "小考" },

@@ -75,11 +75,7 @@ test("choosing an app language updates the interface and survives a relaunch", a
   }, testInfo, { systemLanguages: ["ja-JP"], testEndpoints });
 });
 
-test("navigation and page content use the same system language", async ({ desktop, page, backendHandler }) => {
-  backendHandler.respond = (_request, response) => {
-    response.writeHead(200, { "Content-Type": "application/json" })
-      .end(JSON.stringify({ items: [], next_cursor: null }));
-  };
+test("navigation and page content use the same system language", async ({ desktop, page }) => {
   await skipStartupLogin(page, "Voorlopig overslaan");
   const sidebar = page.getByRole("navigation", { name: "TigerDuck" });
   await sidebar.getByRole("button", { name: "Agenda" }).click();
@@ -87,7 +83,7 @@ test("navigation and page content use the same system language", async ({ deskto
   await expect(page.getByText("Log in om deze functie te gebruiken")).toBeVisible();
 
   await sidebar.getByRole("button", { name: "Mededelingen" }).click();
-  await expect(page.getByText("Nog geen mededelingen")).toBeVisible();
+  await expect(page.getByText("Log in om mededelingen te bekijken")).toBeVisible();
 
   const opened = desktop.waitForEvent("window");
   await sidebar.getByRole("button", { name: "Instellingen" }).click();

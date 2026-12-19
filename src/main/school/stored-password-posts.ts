@@ -1,6 +1,7 @@
 import { powerMonitor } from "electron";
 import { accountCacheKey } from "../account-cache-key";
 import { LocalCache } from "../local-cache";
+import type { PasswordPostSnapshot } from "../transient-reads";
 import { SchoolRequestError, SchoolResponseError } from "./school-http";
 
 // Mac's StoredPasswordLockoutBackoff: the school locks an account after repeated wrong passwords, so
@@ -29,6 +30,7 @@ function dueAt({ count, refusedAt }: Refusals) {
 
 /** What one sign-in tells `StoredPasswordPosts` about its posts of the password. */
 export interface PasswordPosting {
+  readonly interactive: boolean;
   /** Throws the refused sign-in while the app is waiting. */
   checkWait(): void;
   /** Call right before each post: checks the wait, and notes that the password is going out. */
@@ -38,7 +40,9 @@ export interface PasswordPosting {
 }
 
 /** For a password the student has just typed, which goes out whatever the saved one was refused for. */
-export const typedPassword: PasswordPosting = { checkWait() {}, beforePost() {}, async schoolAccepted() {} };
+export const typedPassword: PasswordPosting = {
+  interactive: true, checkWait() {}, beforePost() {}, async schoolAccepted() {},
+};
 
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
@@ -54,6 +58,8 @@ export class StoredPasswordPosts {
   private misses = 0;
   // A sign-out or a typed sign-in starts over: what posts already running report no longer counts.
   private generation = 0;
+  private sentCount = 0;
+  private postPending = false;
 
   constructor(path: string, private readonly retry: () => Promise<unknown>) {
     this.file = new LocalCache(path, isRefusals);
@@ -61,6 +67,11 @@ export class StoredPasswordPosts {
     powerMonitor.on("resume", () => {
       if (this.timer) this.startTimer(Math.max(0, this.timerDue - Date.now()));
     });
+  }
+
+  /** Includes posts that finished during a read and posts whose sign-in is still outstanding. */
+  snapshot(): PasswordPostSnapshot {
+    return { count: this.sentCount, pending: this.postPending };
   }
 
   /**
@@ -79,7 +90,9 @@ export class StoredPasswordPosts {
     return this.enqueue(studentId, signIn, true);
   }
 
-  private enqueue<T>(studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
+  private enqueue<T>(
+    studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean,
+  ) {
     const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
     this.queue = result.catch(() => {});
     return result;
@@ -99,7 +112,9 @@ export class StoredPasswordPosts {
     await this.file.clear().catch(() => this.file.write({ owner: "", count: 0, refusedAt: 0 }));
   }
 
-  private async run<T>(owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean) {
+  private async run<T>(
+    owner: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean,
+  ) {
     const generation = this.generation;
     let refusals = await this.read(owner);
     let posted = false;
@@ -117,10 +132,13 @@ export class StoredPasswordPosts {
     };
     try {
       const result = await signIn({
+        interactive: false,
         checkWait,
         beforePost: () => {
           checkWait();
           posted = true;
+          this.sentCount++;
+          this.postPending = true;
         },
         schoolAccepted: async () => {
           if (!isRetry) await startOver();
@@ -131,9 +149,12 @@ export class StoredPasswordPosts {
     } catch (error) {
       if (posted && generation === this.generation &&
           error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
-        await this.record({ owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() });
+        const refusal = { owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() };
+        await this.record(refusal);
       }
       throw error;
+    } finally {
+      if (posted) this.postPending = false;
     }
   }
 

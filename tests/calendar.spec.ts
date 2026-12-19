@@ -1,10 +1,12 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { ElectronApplication, Page } from "@playwright/test";
+import { changeEndpoint, otherBackend } from "./fixtures/backend-endpoint";
 import { withDesktop } from "./fixtures/electron";
+import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
-import { signOutInSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
@@ -104,10 +106,140 @@ async function openCalendar(page: Page) {
 
 const offlineMessage = "Unable to connect. Please check your network connection.";
 
+test("school calendar keeps its events through 1, 3 and 5 second retry waits and refresh can end a wait", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = withFakeTigerDuckLogin(academicCalendar);
+  let failure = false;
+  let attempts = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === calendarFile) {
+      attempts++;
+      if (failure) return response.writeHead(503).end();
+    }
+    return schoolCalendar(request, response);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await openCalendar(page);
+    await page.getByRole("button", { name: "Next month" }).click();
+    await page.getByRole("button", { name: /February 3, 2027/ }).click();
+    const event = page.getByText(schoolEvent, { exact: true });
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const progress = page.getByRole("status", { name: "Sync status", exact: true });
+    const alert = page.getByRole("alert").filter({ hasText: /server response/i });
+    await expect(event).toBeVisible();
+    await expect(refresh).toBeEnabled();
+
+    failure = true;
+    await refresh.click();
+    for (const [index, delay] of [1000, 3000, 5000].entries()) {
+      await expect.poll(() => attempts).toBe(2 + index);
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
+      await expect(page.getByRole("button", { name: "Sync status", exact: true })).toHaveCount(0);
+      await expect(refresh).toBeEnabled();
+      await expect(alert).toBeHidden();
+      await expect(event).toBeVisible();
+      await advanceMainClock(desktop, delay - 1);
+      expect(attempts).toBe(2 + index);
+      await advanceMainClock(desktop, 1);
+    }
+    await expect.poll(() => attempts).toBe(5);
+    await expect(alert).toBeVisible();
+    await expect(event).toBeVisible();
+
+    await refresh.click();
+    await expect.poll(() => attempts).toBe(6);
+    await expect(refresh).toBeEnabled();
+    failure = false;
+    await refresh.click();
+    await expect.poll(() => attempts).toBe(7);
+    await expect(alert).toBeHidden();
+    await expect(event).toHaveCount(1);
+    await advanceMainClock(desktop, 9_000);
+    expect(attempts).toBe(7);
+
+    await desktop.evaluate(({ net }) => { net.isOnline = () => false; });
+    await refresh.click();
+    await expect(progress).toHaveAccessibleDescription("Syncing…");
+    await expect(refresh).toBeEnabled();
+    await expect(event).toBeVisible();
+    expect(attempts).toBe(7);
+    await desktop.evaluate(({ net }) => { net.isOnline = () => true; });
+    await advanceMainClock(desktop, 1000);
+    await expect.poll(() => attempts).toBe(8);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2027, 0, 15) });
+});
+
+for (const transition of ["sign out", "switch backend"] as const) {
+  test(`leaving the account via ${transition} cancels calendar and TigerSync retry waits`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    await using nextBackend = await otherBackend();
+    let failure = false;
+    let calendarAttempts = 0;
+    let fullAttempts = 0;
+    const backend = fakeEmptyTigerSync({}, academicCalendar);
+    backendHandler.respond = (request, response) => {
+      if (request.url === "/v4/sync/full") {
+        fullAttempts++;
+        if (failure) return response.writeHead(503).end();
+      }
+      if (failure && request.url === "/v4/sync/revision") {
+        return response.writeHead(200, { "content-type": "application/json" }).end('{"revision":2}');
+      }
+      if (request.url?.startsWith("/v4/sync?")) {
+        return response.writeHead(409, { "content-type": "application/json" }).end('{"error":"sync_revision_expired"}');
+      }
+      return backend(request, response);
+    };
+    schoolHandler.respond = (request, response) => {
+      if (request.url === calendarFile) {
+        calendarAttempts++;
+        if (failure) return response.writeHead(503).end();
+      }
+      return schoolCalendar(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await openCalendar(page);
+      await page.getByRole("button", { name: "Next month" }).click();
+      await page.getByRole("button", { name: /February 3, 2027/ }).click();
+      await expect(page.getByText(schoolEvent, { exact: true })).toBeVisible();
+      const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+      await expect(refresh).toBeEnabled();
+      const initialCalendar = calendarAttempts;
+      const initialFull = fullAttempts;
+      failure = true;
+      await refresh.click();
+      await expect.poll(() => calendarAttempts).toBe(initialCalendar + 1);
+      await expect.poll(() => fullAttempts).toBe(initialFull + 1);
+      const progress = page.getByRole("status", { name: "Sync status", exact: true });
+      await expect(progress).toHaveAccessibleDescription("Syncing…");
+      await expect(refresh).toBeEnabled();
+
+      if (transition === "sign out") {
+        await signOutInSettings(desktop, page);
+      } else {
+        const settings = await openSettings(desktop, page, "other");
+        await changeEndpoint(settings, nextBackend.origin);
+      }
+      await expect(await loginScreen(page)).toBeVisible();
+      await advanceMainClock(desktop, 9000);
+      expect(calendarAttempts).toBe(initialCalendar + 1);
+      expect(fullAttempts).toBe(initialFull + 1);
+      expect(nextBackend.paths.filter((path) => path.startsWith("/v4/sync"))).toEqual([]);
+    }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2027, 0, 15) });
+  });
+}
+
 /** Like the Mac app, "no network" shows in the status dot's details. */
 async function expectOffline(page: Page) {
   await page.getByRole("button", { name: "Sync status" }).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
+  // The Moodle refresh can still be working through its nine seconds of retry waits.
+  await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("Escape");
 }
 
@@ -152,7 +284,7 @@ test("a Moodle deadline marks its Taipei date and opens its Moodle assignment pa
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(holiday)).toBeVisible();
   await expect(page.getByRole("button", { name: /Graph traversal/ })).toHaveCount(0);
@@ -184,7 +316,7 @@ test("a day with four kinds of events shows only the first three dots in the Mac
   await openCalendar(page);
 
   await page.getByRole("button", { name: "Next month" }).click();
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   const busyDay = page.getByRole("button", { name: /February 5, 2027/ });
   await busyDay.click();
   const events = page.getByRole("region", { name: /February 5, 2027/ }).getByRole("listitem");
@@ -209,7 +341,7 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
   await openCalendar(page);
-  await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
 
   await page.getByRole("button", { name: "Announcements", exact: true }).click();
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
@@ -240,7 +372,7 @@ test("the calendar restores saved public events and keeps them offline", async (
     await page.getByRole("button", { name: "Next month" }).click();
     await page.getByRole("button", { name: /February 4, 2027/ }).click();
     await expect(page.getByText(schoolEvent)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("OK");
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   }, testInfo, options);
 
   const pending = new Set<ServerResponse>();
@@ -268,12 +400,12 @@ test("the calendar restores saved public events and keeps them offline", async (
       await expect(page.getByText(schoolEvent)).toBeVisible();
       await expect(page.getByText(holiday)).toBeVisible();
       await expect(refresh).toBeDisabled();
-      await expect(status).toHaveAccessibleDescription("Syncing…");
+      await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
 
       offline = true;
       for (const response of pending) response.destroy();
+      await expect(status).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
       await expect(refresh).toBeEnabled();
-      await expect(status).toHaveAccessibleDescription("Failed");
       await status.click();
       await expect(notice).toBeVisible();
       await expect(page.getByText(schoolEvent)).toBeVisible();
@@ -285,8 +417,7 @@ test("the calendar restores saved public events and keeps them offline", async (
       await refresh.click();
       await expect(page.getByText("Rescheduled campus holiday", { exact: true })).toBeVisible();
       await expect(refresh).toBeEnabled();
-      await expect(status).toHaveAccessibleDescription("OK");
-      await status.click();
+      await expect(status).toHaveCount(0);
       await expect(notice).toHaveCount(0);
     }, testInfo, options);
   } finally {
@@ -300,8 +431,7 @@ test("signing out preserves the public calendar and clears Moodle deadlines", as
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await openCalendar(page);
-  const status = page.getByRole("button", { name: "Sync status" });
-  await expect(status).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 4, 2027/ }).click();
   await expect(page.getByText(schoolEvent)).toBeVisible();

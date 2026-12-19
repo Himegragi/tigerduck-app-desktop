@@ -9,6 +9,10 @@ import { type SchoolLogin, SchoolPasswordRequired, type SchoolSession } from "./
 
 export class SchoolInformationSystem {
   private readonly caches = new Map<string, LocalCache<InformationSystemGroup[]>>();
+  private readonly pending = new WeakMap<LocalCache<InformationSystemGroup[]>, {
+    session: SchoolSession;
+    result: Promise<InformationSystemResult>;
+  }>();
 
   private readonly needsReload = new Set<LocalCache<InformationSystemGroup[]>>();
 
@@ -23,6 +27,7 @@ export class SchoolInformationSystem {
   }
 
   async readCached(session: SchoolSession, language: InformationSystemLanguage): Promise<CachedInformationSystem | undefined> {
+    this.checkSession(session);
     const cache = this.cacheFor(session.studentId, language);
     const saved = await cache.read().catch(() => undefined);
     this.checkSession(session);
@@ -37,13 +42,34 @@ export class SchoolInformationSystem {
   }
 
   async read(session: SchoolSession, language: InformationSystemLanguage, forceRefresh = false): Promise<InformationSystemResult> {
-    const cache = this.cacheFor(session.studentId, language);
+    this.checkSession(session);
     const cached = forceRefresh ? undefined : await this.readCached(session, language);
     this.checkSession(session);
     if (cached?.fresh && cached.snapshot) return cached.snapshot;
     if (cached?.error) return { error: cached.error };
+    const cache = this.cacheFor(session.studentId, language);
+    let pending = this.pending.get(cache);
+    if (pending?.session !== session) {
+      pending = { session, result: this.load(session, language, cache, cached) };
+      this.pending.set(cache, pending);
+    }
+    try {
+      const result = await pending.result;
+      this.checkSession(session);
+      return result;
+    } catch (error) {
+      this.checkSession(session);
+      throw error;
+    } finally {
+      if (this.pending.get(cache) === pending) this.pending.delete(cache);
+    }
+  }
+
+  private async load(session: SchoolSession, language: InformationSystemLanguage,
+    cache: LocalCache<InformationSystemGroup[]>, cached: CachedInformationSystem | undefined): Promise<InformationSystemResult> {
     try {
       const { data, lastUpdatedAt } = await this.fetchAndSave(session, language, cache);
+      this.checkSession(session);
       this.needsReload.delete(cache);
       this.unreadablePages.delete(language);
       return { groups: this.openingLinks(data), fetchedAt: lastUpdatedAt };
@@ -58,7 +84,7 @@ export class SchoolInformationSystem {
       if (!(error instanceof SchoolPasswordRequired)) throw error;
       // The next successful sign-in must reload even if a forced refresh found the session expired.
       this.needsReload.add(cache);
-      const fallback = cached ?? (forceRefresh ? await this.readCached(session, language) : undefined);
+      const fallback = cached ?? await this.readCached(session, language);
       this.checkSession(session);
       return { error: "sign-in-required", cachedGroups: fallback?.snapshot?.groups };
     }
@@ -80,10 +106,10 @@ export class SchoolInformationSystem {
   }
 
   private async fetchAndSave(session: SchoolSession, language: InformationSystemLanguage, cache: LocalCache<InformationSystemGroup[]>) {
-    const groups = await this.school.informationSystem(session, language);
+    const groups = await this.school.readWithRetry(session, () => this.school.informationSystem(session, language));
     this.checkSession(session);
     const lastUpdatedAt = new Date(Date.now()).toISOString();
-    await cache.update(() => session === this.school.getSession() ? groups : undefined, lastUpdatedAt).catch(() => {
+    await cache.update(() => groups, lastUpdatedAt, () => session === this.school.getSession()).catch(() => {
       // The live directory is still usable if the snapshot could not be saved.
     });
     this.checkSession(session);

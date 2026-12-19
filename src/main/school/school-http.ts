@@ -1,6 +1,7 @@
 import { CookieJar, type Cookie } from "tough-cookie";
 import type { SchoolLoginError } from "../../shared/desktop-api";
 import type { SchoolResponseFailure } from "../../shared/sync-status";
+import { isNetworkUnavailable } from "../network-unavailable";
 import { isSchoolHost, schoolFetch } from "./school-fetch";
 import { hasCredentialFields, readSchoolPage } from "./school-forms";
 
@@ -18,9 +19,21 @@ const schoolUserAgent = `${iphoneUserAgent} Version/18.0 Mobile/15E148 Safari/60
 const moodleUserAgent = `${iphoneUserAgent} Mobile/15E148 MoodleMobile 5.1.1 (51100)`;
 
 export class SchoolRequestError extends Error {
-  constructor(readonly kind: SchoolLoginError = "school-unavailable") {
-    super(kind);
+  constructor(readonly kind: SchoolLoginError = "school-unavailable", options?: ErrorOptions) {
+    super(kind, options);
   }
+}
+
+export class SchoolOfflineError extends SchoolRequestError {
+  constructor() {
+    super("unreachable");
+  }
+}
+
+/** School HTML reads retry connectivity errors. HTTP pages follow each service's read rules. */
+export function isTransientSchoolRead(error: unknown) {
+  return error instanceof SchoolOfflineError ||
+    (error instanceof SchoolRequestError && error.kind === "unreachable" && isNetworkUnavailable(error.cause));
 }
 
 /** A school page that answered with an HTTP status other than 200, with the body it sent. */
@@ -269,8 +282,8 @@ export class SchoolHttp {
         redirect: "manual",
         signal,
       }, this.testOrigin);
-    } catch {
-      throw new SchoolRequestError("unreachable");
+    } catch (cause) {
+      throw new SchoolRequestError("unreachable", { cause });
     }
     for (const header of response.headers.getSetCookie()) {
       const cookie = this.cookies.setCookieSync(header, url.href, { ignoreError: true });
@@ -283,8 +296,8 @@ export class SchoolHttp {
     let bytes: ArrayBuffer;
     try {
       bytes = await response.arrayBuffer();
-    } catch {
-      throw new SchoolRequestError("unreachable");
+    } catch (cause) {
+      throw new SchoolRequestError("unreachable", { cause });
     }
     const contentType = response.headers.get("content-type");
     const html = decodeHtml(bytes, contentType);
