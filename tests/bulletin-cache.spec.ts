@@ -1,6 +1,11 @@
 import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
-import { expect, skipStartupLogin, test, withDesktop } from "./fixtures/electron";
+import { bulletinBackend, showBulletins, signInAndShowBulletins } from "./fixtures/bulletins";
+import { fakeSchoolLogin } from "./fixtures/school-login";
+import { expect, test, withDesktop } from "./fixtures/electron";
+
+// Each case signs in and launches Electron twice with the same profile.
+test.slow();
 
 const bulletin = {
   id: 105,
@@ -18,7 +23,10 @@ async function withBulletinBackend(respond: RequestListener, run: (endpoints: {
   backend: string;
   school: string;
 }) => Promise<void>) {
-  await using backend = createServer(respond);
+  const school = fakeSchoolLogin();
+  const serve = bulletinBackend(respond);
+  await using backend = createServer((request, response) =>
+    request.headers["x-tigerduck-test-school-origin"] ? school(request, response) : serve(request, response));
   await once(backend.listen(0, "127.0.0.1"), "listening");
   const address = backend.address();
   if (!address || typeof address === "string") throw new Error("Missing test server address");
@@ -41,17 +49,17 @@ test("離線重開後仍可篩選快取公告並全部已讀", async ({}, testIn
   }, async (endpoints) => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await skipStartupLogin(page);
+      await signInAndShowBulletins(page);
       await expect(page.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
       await expect(page.getByRole("button", { name: /選課日程/ })).toBeVisible();
       await page.getByText("類別", { exact: true }).click();
       await expect(page.getByRole("checkbox", { name: "獎助學金" })).toBeVisible();
-    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
   });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await skipStartupLogin(page);
+    await showBulletins(page);
     const list = page.getByRole("region", { name: "公告", exact: true });
     await expect(page.getByRole("alert")).toHaveText("無法連線，請檢查網路連線");
     await expect(list.getByRole("button", { name: /生活助學金申請/ })).toBeVisible();
@@ -67,7 +75,7 @@ test("離線重開後仍可篩選快取公告並全部已讀", async ({}, testIn
     await expect(grantRow).toHaveCount(0);
     await page.getByRole("button", { name: "清除選取 (1)" }).click();
     await expect(courseRow).toHaveAccessibleDescription("未讀");
-  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
 });
 
 // eslint-disable-next-line no-empty-pattern
@@ -87,20 +95,20 @@ test("關閉伺服器後重開仍可閱讀已開啟的公告全文", async ({}, 
   }, async (endpoints) => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await skipStartupLogin(page);
+      await signInAndShowBulletins(page);
       await page.getByRole("button", { name: /生活助學金申請/ }).click();
       await expect(page.getByRole("article")).toContainText(body);
-    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
   });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await skipStartupLogin(page);
+    await showBulletins(page);
     await page.getByRole("button", { name: /生活助學金申請/ }).click();
     const article = page.getByRole("article");
     await expect(article).toContainText(body);
     await expect(article.getByRole("button", { name: "原文公告" })).toBeVisible();
-  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
 });
 
 // eslint-disable-next-line no-empty-pattern
@@ -124,14 +132,14 @@ test("更新回應尚未抵達時先顯示上次存下的公告", async ({}, tes
     const originalTitle = "生活助學金申請";
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await skipStartupLogin(page);
+      await signInAndShowBulletins(page);
       await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
-    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
 
     restarting = true;
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await skipStartupLogin(page);
+      await showBulletins(page);
       try {
         await expect(page.getByText(originalTitle, { exact: true })).toBeVisible();
       } finally {
@@ -139,6 +147,6 @@ test("更新回應尚未抵達時先顯示上次存下的公告", async ({}, tes
       }
       await expect(page.getByText("生活助學金申請延長", { exact: true })).toBeVisible();
       await expect(page.getByText(originalTitle, { exact: true })).toHaveCount(0);
-    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints });
+    }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
   });
 });

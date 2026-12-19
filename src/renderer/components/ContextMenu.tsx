@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import "./context-menu.css";
 
-type MenuAction = { label: string; onSelect: () => void; checked?: boolean };
+type MenuAction = { label: string; onSelect: () => void; checked?: boolean; mark?: ReactNode };
 export type ContextMenuEntry = MenuAction | { label: string; children: MenuAction[] } | "separator";
 
 export interface ContextMenuPosition {
@@ -107,6 +108,7 @@ export function ContextMenu({ label, container, position, entries, onClose }: Pr
             entry.onSelect();
           }}>
             {entry.label}
+            {"mark" in entry && entry.mark}
             {"children" in entry && <span aria-hidden="true"> ›</span>}
             {"checked" in entry && entry.checked && <span aria-hidden="true"> ✓</span>}
           </button>

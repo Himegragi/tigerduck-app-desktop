@@ -6,7 +6,9 @@ import {
   deviceSettingsAtLaunch,
   deviceSettingsFrom,
   isDeviceSettingKey,
+  isScheduleDisplaySettingKey,
   type DeviceSettingsSnapshot,
+  type ScheduleDisplaySettingKey,
 } from "../shared/device-settings";
 import type { DesktopWindows } from "./desktop-windows";
 import { LocalCache } from "./local-cache";
@@ -23,6 +25,13 @@ function isStoredSettings(data: unknown): data is StoredSettings {
  */
 export class DeviceSettingsStore {
   private readonly listeners = new Set<(settings: DeviceSettingsSnapshot) => void>();
+
+  /**
+   * Records a synced display choice (Mac: `ScheduleDisplay.set`) instead of writing it as a plain
+   * device setting. The handler stamps and saves the student's `schedule_display` document, then
+   * applies the choice back through `applyScheduleDisplay`. Unset until the TigerSync wiring runs.
+   */
+  scheduleChangeHandler?: (key: ScheduleDisplaySettingKey, value: boolean) => Promise<void>;
 
   private constructor(
     private readonly file: LocalCache<StoredSettings>,
@@ -48,6 +57,10 @@ export class DeviceSettingsStore {
     if (!isDeviceSettingKey(key) || !deviceSettingValidators[key](value)) {
       throw new Error("Invalid device setting");
     }
+    if (isScheduleDisplaySettingKey(key) && this.scheduleChangeHandler) {
+      await this.scheduleChangeHandler(key, value as boolean);
+      return this.current;
+    }
     let saved: StoredSettings = {};
     await this.file.update((stored) => (saved = { ...stored, [key]: value }));
     // Only the changed setting takes its saved value: the others keep what this launch started with.
@@ -58,6 +71,24 @@ export class DeviceSettingsStore {
       this.listeners.forEach((listener) => listener(this.current));
     }
     return this.current;
+  }
+
+  /**
+   * Takes synced display choices as the current settings (Mac: `StampedDocumentBox.adopt` showing
+   * through `AppPreferences`). Each changed setting is saved and broadcast like a local change;
+   * unchanged ones stay silent, so adopting the same document twice changes nothing.
+   */
+  async applyScheduleDisplay(patch: Partial<Record<ScheduleDisplaySettingKey, boolean>>): Promise<void> {
+    const changed = (Object.keys(patch) as ScheduleDisplaySettingKey[]).filter((key) => patch[key] !== this.current[key]);
+    if (!changed.length) return;
+    let saved: StoredSettings = {};
+    await this.file.update((stored) => (saved = { ...stored, ...patch }));
+    const from = deviceSettingsFrom(saved);
+    const previous = this.current;
+    const next = { ...previous, revision: previous.revision + 1 };
+    for (const key of changed) next[key] = from[key];
+    this.current = next;
+    this.listeners.forEach((listener) => listener(this.current));
   }
 
   onChanged(listener: (settings: DeviceSettingsSnapshot) => void) {

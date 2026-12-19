@@ -6,17 +6,48 @@ import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
 import type { SyncOutcome, SyncStatusSource } from "../sync-status";
 import type { AssignmentMarkSync } from "./assignment-marks";
+import type { SyncOffSwitch, TigerSyncPreferences } from "../../shared/tigersync";
 import {
-  checkSyncAccount, describeSyncError, TigerSyncNotSignedIn, type SyncAccount, type TigerSyncClient,
+  checkSyncAccount, describeSyncError, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn,
+  TigerSyncTransportError, type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
+import type { PenPalDocumentSync } from "./pen-pals-document";
+import type { ScheduleDisplaySync } from "./schedule-display";
 import type { TigerSyncSettings } from "./settings";
+import {
+  decideSyncApplyReport, noteSyncSettingsFailed, noteSyncSettingsPending, syncApplyFailureCode,
+  syncApplyRepeatAfterMs, trackSyncApply, type SyncApplyFailureCode,
+} from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
+/**
+ * Settles a failed settings step of a pass (the device preferences write or a settings
+ * document): an explicit server reply (HTTP refusal), an undecodable reply, or a local
+ * settings application failure marks settings failed; a transport failure (no complete
+ * reply), timeout, abort, or missing sign-in stays pending until a later pass settles it.
+ */
+function noteSettingsError(account: SyncAccount, error: unknown) {
+  if (error instanceof TigerSyncTransportError || error instanceof TigerSyncNotSignedIn) {
+    noteSyncSettingsPending(account);
+  } else if (error instanceof TigerSyncDecodeError || error instanceof TigerSyncError ||
+      syncApplyFailureCode(error, true) !== undefined) {
+    noteSyncSettingsFailed(account);
+  } else {
+    noteSyncSettingsPending(account);
+  }
+}
+
 export class TigerSyncCoordinator {
-  private pending?: AbortController;
+  private pending?: { controller: AbortController; result: Promise<void> };
   private requested = false;
   private reported?: { session: SchoolSession; preferences: string };
+  private lastApplyReport?: { session: SchoolSession; code: SyncApplyFailureCode | null; at: number };
+  /**
+   * An applied answer awaiting settings or a roster upload. The pass that
+   * completes the work reports the verdict even when the revision is unchanged.
+   */
+  private owedApplyReport?: { session: SchoolSession; readAnswer: boolean; rosterUploadPending: boolean };
   private stopped = false;
 
   constructor(
@@ -29,8 +60,13 @@ export class TigerSyncCoordinator {
     private readonly marks: AssignmentMarkSync,
     private readonly status: SyncStatusSource,
     private readonly isPaused: () => boolean,
+    private readonly scheduleDisplay?: ScheduleDisplaySync,
+    /** The synced `pen_pals` document (#219); its outcome settles settings like `schedule_display`. */
+    private readonly penPalsDocument?: PenPalDocumentSync,
+    /** Read-only pen pal passes (#216); runs inside this pass's coalescing, never beside it. */
+    private readonly penPals?: (pass: SyncPass, preferences: TigerSyncPreferences) => Promise<void>,
   ) {
-    const timer = setInterval(() => void this.request(), 60_000);
+    const timer = setInterval(() => void this.request(false), 60_000);
     timer.unref();
     windows.onAllClosed(() => {
       this.stopped = true;
@@ -40,7 +76,7 @@ export class TigerSyncCoordinator {
   }
 
   cancel() {
-    this.pending?.abort();
+    this.pending?.controller.abort();
     this.requested = false;
   }
 
@@ -54,48 +90,101 @@ export class TigerSyncCoordinator {
     this.courses.clear();
     this.marks.resetConflict();
     this.reported = undefined;
+    this.lastApplyReport = undefined;
+    this.owedApplyReport = undefined;
+  }
+
+  /**
+   * Turns a pausing switch off only after the backend took the change (#218; Mac
+   * `PushRegistrationService.confirmOff`): one preferences PATCH carrying the new values, and
+   * the local setting follows in the same turn, before any queued write can send it as still
+   * on. A refused or lost answer leaves the local switches untouched, so the student stays on
+   * the setting the backend still holds. Like Mac, the answer must carry the affected field
+   * explicitly false: an absent, wrongly typed, or still-on field is not a taken change. The
+   * sent preferences are marked reported, as a pass
+   * that sent them would, so confirming never sends the same change twice.
+   */
+  async confirmOff(which: SyncOffSwitch): Promise<TigerSyncPreferences> {
+    const session = this.school.getSession();
+    if (!session) throw new Error("School session changed");
+    const controller = new AbortController();
+    const account: SyncAccount = {
+      studentId: session.studentId,
+      signal: controller.signal,
+      isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
+    };
+    const { value: preferences } = await this.settings.read(session.studentId, account.isCurrent);
+    checkSyncAccount(account);
+    const connection = session.connection;
+    if (!connection) throw new Error("School session changed");
+    await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
+    checkSyncAccount(account);
+    const patch: Partial<TigerSyncPreferences> = which === "tigerSync"
+      ? { cloud_sync_enabled: false }
+      : which === "courses"
+        ? { sync_courses: false, sync_course_colors: false }
+        : { sync_courses: false, sync_course_colors: false, sync_course_names: false };
+    const merged: TigerSyncPreferences = { ...preferences, ...patch };
+    const field = which === "tigerSync" ? "cloud_sync_enabled" : "sync_courses";
+    const answer = await this.client.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {
+      method: "PATCH", body: () => merged,
+    });
+    checkSyncAccount(account);
+    if (answer[field] !== false) {
+      throw new Error("TigerSync preferences not taken by the server");
+    }
+    await this.settings.change(session.studentId, patch, account.isCurrent);
+    checkSyncAccount(account);
+    const { value } = await this.settings.read(session.studentId, account.isCurrent);
+    this.reported = { session, preferences: JSON.stringify(value) };
+    this.status.registered();
+    return value;
   }
 
   notifyAssignmentMarks() {
     this.windows.broadcast(IPC_CHANNELS.assignmentMarksSynced);
   }
 
-  async request() {
+  async request(followUpIfBusy = true) {
     if (this.isPaused() || this.stopped) return;
     if (this.pending) {
-      this.requested = true;
-      return;
+      if (followUpIfBusy || this.pending.controller.signal.aborted) {
+        this.requested = true;
+        return;
+      }
+      return this.pending.result;
     }
     const session = this.school.getSession();
     if (!session || !net.isOnline()) return;
 
     const controller = new AbortController();
-    this.pending = controller;
     const account: SyncAccount = {
       studentId: session.studentId,
       signal: controller.signal,
       isCurrent: () => !controller.signal.aborted && this.school.getSession() === session,
     };
-    try {
-      // Like Mac's noteSyncResult, every pass reports whether all of it went through; a pass cut short
-      // by a sign-out, a sign-in or a settings change says nothing about the server.
-      await this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
-        if (!failures || !account.isCurrent()) return null;
-        if (!failures.length) return { ok: true };
-        return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
-      });
-    } finally {
+    // Like Mac's noteSyncResult, a pass cut short by sign-out, sign-in or a settings change
+    // says nothing about the server.
+    const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
+      if (!failures || !account.isCurrent()) return null;
+      if (!failures.length) return { ok: true };
+      return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
+    }).finally(() => {
       this.pending = undefined;
       if (this.requested) {
         this.requested = false;
         void this.request();
       }
-    }
+    }).then(() => {});
+    this.pending = { controller, result };
+    return result;
   }
 
   /** Runs one pass and returns what failed in it, or `undefined` when the pass did not reach TigerSync. */
   private async pass(session: SchoolSession, account: SyncAccount): Promise<unknown[] | undefined> {
     const failures: unknown[] = [];
+    let preferencesError: unknown;
+    const applyReport = trackSyncApply(account);
     try {
       const { value: preferences, reenabled } = await this.settings.read(session.studentId, account.isCurrent);
       checkSyncAccount(account);
@@ -113,8 +202,11 @@ export class TigerSyncCoordinator {
           this.reported = { session, preferences: value };
           this.status.registered();
         } catch (error) {
-          // Retry device preferences on a later pass.
+          // Retry device preferences on a later pass; the apply report classifies this
+          // failure like a settings document's.
           checkSyncAccount(account);
+          preferencesError = error;
+          noteSettingsError(account, error);
           failures.push(error);
           const foundNoSession = error instanceof TigerSyncNotSignedIn;
           this.status.registrationFailed(foundNoSession ? undefined : `register: ${describeSyncError(error)}`, foundNoSession);
@@ -122,18 +214,84 @@ export class TigerSyncCoordinator {
       }
       checkSyncAccount(account);
       const pass: SyncPass = {
-        session, account, reenabled,
+        session, account, reenabled, applyReport,
         finishChecks: (checked) => this.settings.finishChecks(session.studentId, checked, account.isCurrent),
       };
       const outcomes = await Promise.allSettled([
         this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
         syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
+        this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
+        this.penPalsDocument?.sync(session, account, preferences.cloud_sync_enabled),
+        // Pen pals read while TigerSync and course sync are both on (#216); its failures stay
+        // out of the TigerSync status and the apply report, as Mac keeps them out of its
+        // sync result too, so its settled outcome is never read below.
+        syncEnabled(preferences, "sync_courses") ? this.penPals?.(pass, preferences) : undefined,
       ]);
-      for (const outcome of outcomes) if (outcome.status === "rejected") failures.push(outcome.reason);
+      for (const outcome of outcomes.slice(0, 4)) {
+        if (outcome.status === "rejected") failures.push(outcome.reason);
+      }
+      if (account.isCurrent()) {
+        // Settle settings from THIS pass's settings-document results (schedule_display at
+        // outcomes[2], pen_pals at outcomes[3]), never a stored last outcome a later pass
+        // could have overwritten (Mac `afterSettings` waits for this pass's settings):
+        // `synced` marks nothing; `deferred` owes a verdict, not a failure; an error is
+        // classified by `noteSettingsError`. A settings error still joins the pass's
+        // failures for the sync status, but is excluded from the apply classification so
+        // it cannot read as `apply`.
+        const settingsErrors: unknown[] = [];
+        for (const outcome of [outcomes[2], outcomes[3]]) {
+          if (outcome.status === "fulfilled" && outcome.value === "deferred") {
+            noteSyncSettingsPending(account);
+          } else if (outcome.status === "rejected") {
+            settingsErrors.push(outcome.reason);
+            noteSettingsError(account, outcome.reason);
+          }
+        }
+        const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
+        // Recovery at the same revision can finish a pass without reading a new answer.
+        if (this.owedApplyReport?.session !== session) this.owedApplyReport = undefined;
+        if (this.owedApplyReport) {
+          applyReport.appliedAnswer = true;
+          applyReport.readAnswer ||= this.owedApplyReport.readAnswer;
+          if (this.owedApplyReport.rosterUploadPending) applyReport.rosterUpload ??= "pending";
+          this.owedApplyReport.rosterUploadPending = applyReport.rosterUpload === "pending";
+        }
+        const code = decideSyncApplyReport(
+          failures.filter((error) => error !== preferencesError && !settingsErrors.includes(error)),
+          applyReport, deferred,
+        );
+        if (code !== undefined) {
+          this.owedApplyReport = undefined;
+          this.reportApplied(session, account, code);
+        } else if (!deferred && applyReport.appliedAnswer &&
+            (applyReport.settingsPending || applyReport.rosterUpload === "pending")) {
+          this.owedApplyReport = {
+            session,
+            readAnswer: applyReport.readAnswer,
+            rosterUploadPending: applyReport.rosterUpload === "pending",
+          };
+        }
+      }
     } catch (error) {
       // Local school data and pending edits stay usable while TigerSync is unavailable.
       failures.push(error);
     }
     return failures;
+  }
+
+  /**
+   * Sends one apply report per pass outcome, deduplicated per sign-in and result for
+   * ten minutes, like Mac. The result is marked before posting, and a refused report
+   * (an old backend without the endpoint, a lost connection, a switched account) is
+   * dropped without surfacing or blocking the sync.
+   */
+  private reportApplied(
+    session: SchoolSession, account: SyncAccount, code: SyncApplyFailureCode | null,
+  ) {
+    const now = Date.now();
+    const last = this.lastApplyReport;
+    if (last?.session === session && last.code === code && now - last.at < syncApplyRepeatAfterMs) return;
+    this.lastApplyReport = { session, code, at: now };
+    void this.client.reportApplied(account, code).catch(() => {});
   }
 }

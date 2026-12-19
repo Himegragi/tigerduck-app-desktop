@@ -1,12 +1,19 @@
 import type { AssignmentError } from "../../shared/assignments";
 import { isNetworkUnavailable } from "../network-unavailable";
+import { isTransientHttpStatus } from "../transient-reads";
 import { schoolFetch } from "../school/school-fetch";
 import { isRefusedSignIn, moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 
 export class AssignmentRequestError extends Error {
-  constructor(readonly kind: AssignmentError = "unavailable") {
+  constructor(readonly kind: AssignmentError = "unavailable", readonly transient = false) {
     super(kind);
   }
+}
+
+function requestFailure(error: unknown) {
+  const unreachable = isNetworkUnavailable(error);
+  return new AssignmentRequestError(unreachable ? "unreachable" : "unavailable",
+    unreachable && !(error instanceof Error && error.name === "AbortError"));
 }
 
 export function assignmentError(error: unknown): AssignmentError {
@@ -26,7 +33,9 @@ export function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string | undefined, signal?: AbortSignal): Promise<unknown> {
+async function jsonRequest(
+  url: URL, body: URLSearchParams, testOrigin: string | undefined, signal: AbortSignal | undefined, classifyTransient: boolean,
+): Promise<unknown> {
   let response: Response;
   try {
     response = await schoolFetch(url, {
@@ -36,17 +45,26 @@ async function jsonRequest(url: URL, body: URLSearchParams, testOrigin: string |
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
     }, testOrigin);
   } catch (error) {
-    throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
+    throw requestFailure(error);
+  }
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch (error) {
+    if (response.ok) throw requestFailure(error);
+  }
+  // Like Mac, use a Moodle error code before classifying the HTTP status.
+  if (typeof value === "object" && value !== null) {
+    if ("errorcode" in value && typeof value.errorcode === "string") {
+      throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
+    }
+    if (response.ok && ("exception" in value || "errorcode" in value)) throw new AssignmentRequestError();
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw new AssignmentRequestError();
+    throw new AssignmentRequestError("unavailable", classifyTransient && isTransientHttpStatus(response.status) &&
+      !(response.status === 503 && response.headers.has("retry-after")));
   }
-  try {
-    return await response.json();
-  } catch (error) {
-    throw new AssignmentRequestError(isNetworkUnavailable(error) ? "unreachable" : "unavailable");
-  }
+  return value;
 }
 
 type MoodleFunction = "core_course_get_contents" |
@@ -63,7 +81,11 @@ type MoodleFunction = "core_course_get_contents" |
   "core_enrol_get_enrolled_users";
 
 export class AssignmentMoodleClient {
-  constructor(private readonly token: string, private readonly testOrigin: string | undefined) {}
+  constructor(
+    private readonly token: string,
+    private readonly testOrigin: string | undefined,
+    private readonly options: { classifyTransient?: boolean } = {},
+  ) {}
 
   async memberPicture(source: unknown) {
     if (typeof source !== "string" || !URL.canParse(source)) return;
@@ -96,12 +118,7 @@ export class AssignmentMoodleClient {
   async call(operation: MoodleFunction, fields: Record<string, string> = {}, signal?: AbortSignal) {
     const url = new URL("/webservice/rest/server.php", moodleOrigin);
     url.search = new URLSearchParams({ moodlewsrestformat: "json", wsfunction: operation }).toString();
-    const value = await jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }), this.testOrigin, signal);
-    if (typeof value === "object" && value !== null && ("exception" in value || "errorcode" in value)) {
-      throw new AssignmentRequestError(
-        "errorcode" in value && value.errorcode === "invalidtoken" ? "session-expired" : "unavailable",
-      );
-    }
-    return value;
+    return jsonRequest(url, new URLSearchParams({ ...fields, wstoken: this.token }),
+      this.testOrigin, signal, this.options.classifyTransient ?? false);
   }
 }

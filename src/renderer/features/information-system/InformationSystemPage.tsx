@@ -8,6 +8,7 @@ import { LoginRequired, type SchoolPageProps, SchoolSessionExpiredPrompt } from 
 import { RefreshButton } from "../../components/RefreshButton";
 import { SyncStatusDot } from "../../components/SyncStatusDot";
 import { formatMessage, useLocalization, useMessages } from "../../localization";
+import { useSyncStatus } from "../../sync-status";
 import { scoreErrorText } from "../scores/score-error-text";
 import "./information-system.css";
 
@@ -39,6 +40,7 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
   language: InformationSystemLanguage;
 }) {
   const messages = useMessages();
+  const syncStatus = useSyncStatus();
   const [groups, setGroups] = useState<InformationSystemGroup[]>();
   const [fetchedAt, setFetchedAt] = useState<string>();
   const [failure, setFailure] = useState<DirectoryFailure>();
@@ -47,7 +49,10 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
   const [attempt, setAttempt] = useState(0);
 
   function refresh() {
-    if (pending) return;
+    if (pending) {
+      void window.tigerDuck.hurryTransientReads().catch(() => {});
+      return;
+    }
     setPending(true);
     setAttempt(previous => previous + 1);
   }
@@ -95,7 +100,7 @@ function InformationSystemDirectory({ language, onLogin, toolbarHost }: Pick<Inf
             state: failure && !loading ? "failed" : fetchedAt ? "ok" : "unknown",
             syncing: loading,
           }} lastSyncedAt={fetchedAt} />
-          <RefreshButton disabled={pending} onRefresh={refresh} />
+          <RefreshButton disabled={pending && !(loading && syncStatus?.retryWaiting)} onRefresh={refresh} />
         </div>,
         toolbarHost,
       )}

@@ -2,6 +2,7 @@ import type { CourseDownloadProgress } from "../shared/course-materials";
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC_CHANNELS, type DesktopApi, type SchoolLoginSuccess } from "../shared/desktop-api";
 import type { DeviceSettingsSnapshot } from "../shared/device-settings";
+import type { HomeGreetingCopy } from "../shared/home-greeting";
 import type { Localization } from "../shared/localization.mjs";
 import type { SyncStatus } from "../shared/sync-status";
 import type { TlsPinPrompt } from "../shared/tls-pins";
@@ -41,6 +42,13 @@ const api: DesktopApi = {
   getMoodleCacheSize: () => ipcRenderer.invoke(IPC_CHANNELS.getMoodleCacheSize),
   clearMoodleCache: () => ipcRenderer.invoke(IPC_CHANNELS.clearMoodleCache),
   getBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.getBackendEndpoint),
+  getHomeGreeting: () => ipcRenderer.invoke(IPC_CHANNELS.getHomeGreeting),
+  refreshHomeGreeting: () => ipcRenderer.invoke(IPC_CHANNELS.refreshHomeGreeting),
+  onHomeGreetingChanged: (listener) => {
+    const notify = (_event: unknown, copy: HomeGreetingCopy | undefined) => listener(copy);
+    ipcRenderer.on(IPC_CHANNELS.homeGreetingChanged, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.homeGreetingChanged, notify);
+  },
   saveBackendEndpoint: (value) => ipcRenderer.invoke(IPC_CHANNELS.saveBackendEndpoint, value),
   resetBackendEndpoint: () => ipcRenderer.invoke(IPC_CHANNELS.resetBackendEndpoint),
   confirmBackendEndpointChange: () => ipcRenderer.invoke(IPC_CHANNELS.confirmBackendEndpointChange),
@@ -83,19 +91,23 @@ const api: DesktopApi = {
   getCachedAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedAssignments),
   getAssignmentSemester: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentSemester),
   getCachedCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCalendar),
-  refreshAssignments: () => ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments),
+  refreshAssignments: (partOfGlobalRefresh = false) =>
+    ipcRenderer.invoke(IPC_CHANNELS.refreshAssignments, partOfGlobalRefresh),
+  hurryTransientReads: () => ipcRenderer.invoke(IPC_CHANNELS.hurryTransientReads),
   openAssignmentInMoodle: (id) => ipcRenderer.invoke(IPC_CHANNELS.openAssignmentInMoodle, id),
   refreshCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCalendar),
   signOut: () => ipcRenderer.invoke(IPC_CHANNELS.signOut),
   deletesUnsyncedData: () => ipcRenderer.invoke(IPC_CHANNELS.deletesUnsyncedData),
   getTigerSyncPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncPreferences),
   setTigerSyncPreferences: (patch) => ipcRenderer.invoke(IPC_CHANNELS.setTigerSyncPreferences, patch),
+  penPalLastSharingDevice: () => ipcRenderer.invoke(IPC_CHANNELS.penPalLastSharingDevice),
+  confirmTigerSyncOff: (which) => ipcRenderer.invoke(IPC_CHANNELS.confirmTigerSyncOff, which),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
   getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
   resolveAssignmentMarkConflict: (keepLocal) =>
     ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
-  requestTigerSync: () => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync),
+  requestTigerSync: (joinRunning = false) => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync, joinRunning),
   getSyncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getSyncStatus),
   onSyncStatusChanged: (listener) => {
     const notify = (_event: unknown, status: SyncStatus) => listener(status);
@@ -113,7 +125,8 @@ const api: DesktopApi = {
   timetableShareTerms: () => ipcRenderer.invoke(IPC_CHANNELS.timetableShareTerms),
   timetableSemesters: () => ipcRenderer.invoke(IPC_CHANNELS.timetableSemesters),
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
-  refreshTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable),
+  refreshTimetable: (partOfGlobalRefresh = false) =>
+    ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable, partOfGlobalRefresh),
   downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
   onCourseDownloadsChanged: listener => {
     const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
@@ -147,6 +160,12 @@ const api: DesktopApi = {
   getCourseSyllabus: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseSyllabus, semester, courseNo),
   openCourseWebsite: url => ipcRenderer.invoke(IPC_CHANNELS.openCourseWebsite, url),
   getImportedTimetables: () => ipcRenderer.invoke(IPC_CHANNELS.getImportedTimetables),
+  getOwnNickname: () => ipcRenderer.invoke(IPC_CHANNELS.getOwnNickname),
+  onPenPalsSynced: (listener) => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.penPalsSynced, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.penPalsSynced, notify);
+  },
   importTimetable: (code, nickname, replaceId) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname, replaceId),
   renameImportedTimetable: (id, nickname) => ipcRenderer.invoke(IPC_CHANNELS.renameImportedTimetable, id, nickname),
   deleteImportedTimetable: id => ipcRenderer.invoke(IPC_CHANNELS.deleteImportedTimetable, id),

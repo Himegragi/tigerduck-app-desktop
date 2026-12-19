@@ -252,7 +252,8 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
 
   failing = true;
   await page.clock.fastForward(60_000);
-  await expect(list.getByRole("alert")).toBeVisible();
+  // The scheduled refresh first waits through the shared Moodle assignment retry intervals.
+  await expect(list.getByRole("alert")).toBeVisible({ timeout: 15_000 });
   await expect(row).toBeVisible();
   failing = false;
   await page.clock.fastForward(60_000);

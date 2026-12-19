@@ -1,8 +1,11 @@
 import { mkdir, readFile, rmdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import type { TestInfo } from "@playwright/test";
+import { fakeStudentId } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
 import { BulletinReadState } from "../src/main/bulletin-read-state";
-import { desktopProfilePath, skipStartupLogin, withDesktop } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { expect, showBulletins, signInAndShowBulletins, test } from "./fixtures/bulletins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -11,8 +14,15 @@ const grant = { ...metadata, id: 105, title: "生活助學金申請" };
 const courses = { ...metadata, id: 104, title: "選課日程" };
 const next = { ...metadata, id: 103, title: "校園講座" };
 
-test.beforeEach(({ backendHandler }) => {
-  backendHandler.respond = (request, response) => {
+async function historyFile(testInfo: TestInfo, origin: string) {
+  const owner = createHash("sha256").update(JSON.stringify([origin + "/", fakeStudentId])).digest("hex");
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "bulletin-history");
+  await mkdir(directory, { recursive: true });
+  return desktopProfilePath(testInfo, "feature-cache", "personal", "bulletin-history", owner + ".json");
+}
+
+test.beforeEach(({ bulletinHandler }) => {
+  bulletinHandler.respond = (request, response) => {
     switch (request.url?.split("?")[0]) {
       case "/v4/bulletins":
         response.writeHead(200, { "Content-Type": "application/json" })
@@ -30,8 +40,9 @@ test.beforeEach(({ backendHandler }) => {
   };
 });
 
-test("a busy read-state file keeps saved IDs and merges session changes when readable", async ({ desktop, page }, testInfo) => {
-  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+test("a busy read-state file keeps saved IDs and merges session changes when readable", async ({ desktop, page, backendOrigin }, testInfo) => {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const file = await historyFile(testInfo, backendOrigin);
   await writeFile(file, JSON.stringify([300, 200, 100]));
   await desktop.evaluate((_electron, file) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
@@ -49,8 +60,9 @@ test("a busy read-state file keeps saved IDs and merges session changes when rea
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual([400, 300, 100]);
 });
 
-test("evicted session read IDs stay evicted when a busy file recovers", async ({ desktop, page }, testInfo) => {
-  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+test("evicted session read IDs stay evicted when a busy file recovers", async ({ desktop, page, backendOrigin }, testInfo) => {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const file = await historyFile(testInfo, backendOrigin);
   await writeFile(file, "[1]");
   await desktop.evaluate((_electron, file) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
@@ -114,9 +126,9 @@ for (const [name, sequence] of [
 }
 
 test("refresh rereads previously saved bulletin IDs after the file becomes readable", async ({
-  desktop, page,
+  desktop, page, backendOrigin,
 }, testInfo) => {
-  const file = join(desktopProfilePath(testInfo), "bulletin-read-ids.json");
+  const file = await historyFile(testInfo, backendOrigin);
   await writeFile(file, JSON.stringify([grant.id]));
   await desktop.evaluate((_electron, file) => {
     const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
@@ -128,7 +140,7 @@ test("refresh rereads previously saved bulletin IDs after the file becomes reada
     }) as typeof read;
   }, file);
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const unreadOnly = page.getByRole("checkbox", { name: "只看未讀" });
   await unreadOnly.check();
   const grantRow = page.getByRole("button", { name: grant.title });
@@ -141,7 +153,7 @@ test("refresh rereads previously saved bulletin IDs after the file becomes reada
 });
 
 test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toHaveAccessibleDescription("未讀");
 
@@ -152,7 +164,7 @@ test("開啟公告內容會將該則公告標為已讀", async ({ page }) => {
 });
 
 test("可逐則切換公告的已讀狀態", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const item = page.getByRole("listitem").filter({ hasText: "生活助學金申請" });
   const row = item.getByRole("button", { name: /生活助學金申請/ });
   await item.getByRole("button", { name: "標示為已讀" }).click({ timeout: 3000 });
@@ -164,9 +176,9 @@ test("可逐則切換公告的已讀狀態", async ({ page }) => {
   await expect(row).toHaveAccessibleDescription("未讀");
 });
 
-test("已讀狀態無法儲存時仍可在本次使用期間標示已讀", async ({ page }, testInfo) => {
-  await mkdir(join(desktopProfilePath(testInfo), "bulletin-read-ids.json"));
-  await skipStartupLogin(page);
+test("已讀狀態無法儲存時仍可在本次使用期間標示已讀", async ({ page, backendOrigin }, testInfo) => {
+  await mkdir(await historyFile(testInfo, backendOrigin));
+  await signInAndShowBulletins(page);
   const row = page.getByRole("button", { name: /生活助學金申請/ });
   await expect(row).toHaveAccessibleDescription("未讀");
   await row.click();
@@ -175,7 +187,7 @@ test("已讀狀態無法儲存時仍可在本次使用期間標示已讀", async
 });
 
 test("只看未讀會隱藏已讀公告並保留開啟的內容", async ({ page }) => {
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   const unreadOnly = page.getByRole("checkbox", { name: "只看未讀" });
   await expect(unreadOnly).toBeEnabled({ timeout: 3000 });
   await unreadOnly.check();
@@ -190,8 +202,8 @@ test("只看未讀會隱藏已讀公告並保留開啟的內容", async ({ page 
   await expect(row).toHaveAccessibleDescription("");
 });
 
-test("一併標為已讀只影響列表目前顯示的公告", async ({ backendHandler, page }) => {
-  backendHandler.respond = (request, response) => {
+test("一併標為已讀只影響列表目前顯示的公告", async ({ bulletinHandler, page }) => {
+  bulletinHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     if (url.pathname === "/v4/bulletins/taxonomy") {
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
@@ -210,7 +222,7 @@ test("一併標為已讀只影響列表目前顯示的公告", async ({ backendH
         : { items: [grant, courses], next_cursor: 104 }));
   };
 
-  await skipStartupLogin(page);
+  await signInAndShowBulletins(page);
   await page.getByRole("checkbox", { name: "只看未讀" }).check();
   await page.getByRole("button", { name: /校園講座/ }).waitFor();
   await page.getByText("處室", { exact: true }).click();
@@ -228,20 +240,20 @@ test("一併標為已讀只影響列表目前顯示的公告", async ({ backendH
 test("重開桌面版後仍保留公告的已讀狀態", async ({ servers }, testInfo) => {
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await skipStartupLogin(page);
+    await signInAndShowBulletins(page);
     await page.getByRole("button", { name: "全部已讀" }).click();
     const courseItem = page.getByRole("listitem").filter({ hasText: "選課日程" });
     await courseItem.getByRole("button", { name: "標示為未讀" }).click();
     await expect(courseItem.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
-  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: servers });
+  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: servers, testKeystore: "available" });
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await skipStartupLogin(page);
+    await showBulletins(page);
     const grantRow = page.getByRole("button", { name: /生活助學金申請/ });
     await expect(grantRow).toHaveAccessibleDescription("");
     await expect(page.getByRole("button", { name: /選課日程/ })).toHaveAccessibleDescription("未讀");
     await page.getByRole("checkbox", { name: "只看未讀" }).check();
     await expect(grantRow).toHaveCount(0);
-  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: servers });
+  }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: servers, testKeystore: "available" });
 });

@@ -23,7 +23,7 @@ test("school sign-in exchanges Moodle tokens for a TigerDuck session", async ({ 
   };
 
   await signInToSchool(page);
-  await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+  await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
   expect(requests).toEqual([{
     student_id: fakeStudentId,
     moodle_token: "fixture-webservice-token",
@@ -47,7 +47,7 @@ for (const [status, error, message] of [
     };
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: message })).toHaveText(message);
   });
 }
@@ -126,7 +126,7 @@ test("a lost refresh response is retried once and TigerSync recovers through a f
   }, testInfo, options);
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect.poll(() => authorization).toContain("Bearer fresh-access");
     expect(refreshes).toEqual([
       { refresh_token: "fixture-refresh-token" },
@@ -165,7 +165,7 @@ test("TigerDuck can refresh in memory when OS credential storage is unavailable"
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+    await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
     await expect.poll(() => refreshes).toBe(1);
   }, testInfo, options);
     const profileFiles = await readdir(desktopProfilePath(testInfo));

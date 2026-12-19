@@ -29,7 +29,7 @@ export function isCalendarEvents(data: unknown): data is CalendarEvent[] {
 }
 
 export class CalendarCache {
-  private pending?: { session: SchoolSession; result: Promise<CalendarRefreshResult> };
+  private pending?: { session: SchoolSession; controller: AbortController; result: Promise<CalendarRefreshResult> };
   /** Bumped when the backend changes, so events from the old backend are not kept. */
   private generation = 0;
 
@@ -42,16 +42,19 @@ export class CalendarCache {
   async read() {
     const session = this.school.getSession();
     if (!session) return undefined;
+    const generation = this.generation;
     const snapshot = await this.cache.read().catch(() => undefined);
-    return session === this.school.getSession() ? snapshot : undefined;
+    return session === this.school.getSession() && generation === this.generation ? snapshot : undefined;
   }
 
   async refresh(): Promise<CalendarRefreshResult> {
     const session = this.school.getSession();
     if (!session) return { ok: false, error: "unavailable" };
     if (this.pending?.session === session) return this.pending.result;
-    const result = this.fetchAndSave(session);
-    this.pending = { session, result };
+    this.cancel();
+    const controller = new AbortController();
+    const result = this.fetchAndSave(session, controller.signal);
+    this.pending = { session, controller, result };
     try {
       return await result;
     } finally {
@@ -59,27 +62,32 @@ export class CalendarCache {
     }
   }
 
+  cancel() {
+    this.pending?.controller.abort();
+    this.pending = undefined;
+  }
+
   /** Mac's AcademicCalendarStore.endpointDidChange: the calendar is fetched again from the new backend. */
   async forget() {
     this.generation += 1;
-    this.pending = undefined;
+    this.cancel();
     await this.cache.clear().catch(() => {});
   }
 
-  private async fetchAndSave(session: SchoolSession): Promise<CalendarRefreshResult> {
-    const generation = this.generation;
-    const result = await this.client.fetchEvents();
-    if (session !== this.school.getSession() || generation !== this.generation) return { ok: false, error: "unavailable" };
+  private async fetchAndSave(session: SchoolSession, signal: AbortSignal): Promise<CalendarRefreshResult> {
+    const isCurrent = () => !signal.aborted && session === this.school.getSession();
+    const result = await this.client.fetchEvents(signal);
+    if (!isCurrent()) return { ok: false, error: "cancelled" };
     if (!result.ok) return result;
     const data = result.events;
     let snapshot;
     try {
-      await this.cache.write(data);
-      if (session === this.school.getSession()) snapshot = await this.cache.read();
+      await this.cache.write(data, isCurrent);
+      if (isCurrent()) snapshot = await this.cache.read();
     } catch {
       console.warn("Unable to save the calendar cache");
     }
-    if (session !== this.school.getSession()) return { ok: false, error: "unavailable" };
+    if (!isCurrent()) return { ok: false, error: "cancelled" };
     return { ok: true, snapshot: snapshot ?? { data, lastUpdatedAt: new Date().toISOString() } };
   }
 }

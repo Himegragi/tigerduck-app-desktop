@@ -89,12 +89,13 @@ test("a dropped status preserves cached completion and saves the grades Moodle r
   const zeroGrade = { feedback: { gradefordisplay: "0 / 100" } };
   const statuses = new Map<number, unknown>([[32, zeroGrade]]);
   const droppedAssignmentStatuses = new Set<number>();
+  const extraNetworkAssignments = ["Attendance", "Participation"].map((name, index) => ({
+    id: 32 + index, cmid: 4032 + index, name, duedate: 0, nosubmissions: 1,
+  }));
   const moodle = fakeAssignmentSchool({
     assignmentStatus: statuses,
     droppedAssignmentStatuses,
-    extraNetworkAssignments: ["Attendance", "Participation"].map((name, index) => ({
-      id: 32 + index, cmid: 4032 + index, name, duedate: 0, nosubmissions: 1,
-    })),
+    extraNetworkAssignments,
   });
   schoolHandler.respond = (request, response) =>
     request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
@@ -110,11 +111,13 @@ test("a dropped status preserves cached completion and saves the grades Moodle r
     await expect(assignmentRow(page, "Participation")).not.toContainText(complete);
 
     droppedAssignmentStatuses.add(32);
+    droppedAssignmentStatuses.add(34);
+    extraNetworkAssignments.push({ id: 34, cmid: 4034, name: "Lab observation", duedate: 0, nosubmissions: 1 });
     statuses.set(33, zeroGrade);
     await page.keyboard.press("Control+r");
     await expect(assignmentRow(page, "Participation")).toContainText(complete);
     await expect(assignmentRow(page, "Attendance")).toContainText(complete);
-    const list = await openCourseAssignments(page, 3);
+    const list = await openCourseAssignments(page, 4);
     await expect(list.getByRole("button", { name: /^Participation/ })).toContainText(complete);
   }, testInfo, options);
 
@@ -125,7 +128,10 @@ test("a dropped status preserves cached completion and saves the grades Moodle r
     for (const name of ["Attendance", "Participation"]) {
       await expect(assignmentRow(page, name)).toContainText(complete);
     }
-    const list = await openCourseAssignments(page, 3);
+    const observation = assignmentRow(page, "Lab observation");
+    await expect(observation).toBeVisible();
+    await expect(observation).not.toContainText(complete);
+    const list = await openCourseAssignments(page, 4);
     for (const name of ["Attendance", "Participation"]) {
       await expect(list.getByRole("button", { name: new RegExp(`^${name}`) })).toContainText(complete);
     }

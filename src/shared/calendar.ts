@@ -29,4 +29,4 @@ export type CalendarRefreshError = "offline" | "unavailable";
 
 export type CalendarRefreshResult =
   | { ok: true; snapshot: CalendarSnapshot }
-  | { ok: false; error: CalendarRefreshError };
+  | { ok: false; error: CalendarRefreshError | "cancelled" };

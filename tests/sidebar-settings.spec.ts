@@ -184,7 +184,7 @@ test.describe("at launch", () => {
 
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
       await expect(shownPage(page)).toHaveText("More");
       await expect(mainSidebar(page).getByRole("button", { name: "More", exact: true }))
         .toHaveAttribute("aria-current", "page");
@@ -197,7 +197,7 @@ test.describe("at launch", () => {
 
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
       await expect(shownPage(page)).toHaveText("Home");
     }, testInfo, options);
   });
@@ -219,7 +219,7 @@ test.describe("at launch", () => {
 
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await expect(page.getByRole("status")).toHaveText("Signed in to NTUST SSO");
+      await expect(page.getByRole("status").filter({ hasText: /^Signed in to NTUST SSO$/ })).toBeVisible();
       await expect(mainSidebar(page).getByRole("button")).toHaveText([
         "Home", "Class table", "Calendar", "Scores", "Announcements", "More", "Settings",
       ]);

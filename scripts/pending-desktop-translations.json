@@ -1,28 +1,40 @@
 {
   "bg": {
+    "bulletin_sign_in_required_message": "Влезте, за да видите бюлетините",
     "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
   },
   "bn": {
+    "bulletin_sign_in_required_message": "বুলেটিন দেখতে সাইন ইন করুন",
     "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
   },
   "ca": {
+    "bulletin_sign_in_required_message": "Inicia la sessió per veure els butlletins",
     "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
   },
   "cs": {
+    "bulletin_sign_in_required_message": "Pro zobrazení bulletinů se přihlaste",
     "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
   },
   "da": {
+    "bulletin_sign_in_required_message": "Log ind for at se bulletiner",
     "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
   },
   "de": {
+    "bulletin_sign_in_required_message": "Zum Anzeigen der Bulletins anmelden",
     "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
   },
   "el": {
+    "bulletin_sign_in_required_message": "Συνδεθείτε για να δείτε τις ανακοινώσεις",
     "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
+    "action_turn_off": "Turn off",
+    "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired.",
+    "sync_off_pen_pals_title": "Turn off %1$@?",
+    "bulletin_sign_in_required_message": "Sign in to view bulletins",
     "desktop_forum_reply_hint": "Read discussions here. To reply, right-click a discussion and choose %1$s.",
     "desktop_show_in_folder": "Show in folder",
+    "desktop_pen_pal_pair_on_phone": "Pair pen pals on your phone instead",
     "desktop_school_password_not_saved": "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again.",
     "information_system_no_results": "No Results",
@@ -30,136 +42,186 @@
     "information_system_no_results_query": "No Results for “%1$s”"
   },
   "en-GB": {
+    "bulletin_sign_in_required_message": "Sign in to view bulletins",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "es": {
+    "bulletin_sign_in_required_message": "Inicia sesión para ver los boletines",
     "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
   },
   "et": {
+    "bulletin_sign_in_required_message": "Bülletäänide vaatamiseks logige sisse",
     "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
   },
   "fi": {
+    "bulletin_sign_in_required_message": "Kirjaudu sisään nähdäksesi tiedotteet",
     "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
   },
   "fil": {
+    "bulletin_sign_in_required_message": "Mag-sign in para makita ang mga bulletin",
     "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
   },
   "fr": {
+    "bulletin_sign_in_required_message": "Connectez-vous pour voir les bulletins",
     "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
   },
   "gu": {
+    "bulletin_sign_in_required_message": "બુલેટિન જોવા માટે સાઇન ઇન કરો",
     "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
   },
   "hi": {
+    "bulletin_sign_in_required_message": "बुलेटिन देखने के लिए साइन इन करें",
     "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
   },
   "hr": {
+    "bulletin_sign_in_required_message": "Prijavite se za prikaz obavijesti",
     "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
   },
   "hu": {
+    "bulletin_sign_in_required_message": "Jelentkezz be a hirdetmények megtekintéséhez",
     "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
   },
   "id": {
+    "bulletin_sign_in_required_message": "Masuk untuk melihat buletin",
     "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
   },
   "is": {
+    "bulletin_sign_in_required_message": "Skráðu þig inn til að sjá tilkynningar",
     "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
   },
   "it": {
+    "bulletin_sign_in_required_message": "Accedi per vedere gli avvisi",
     "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
   },
   "ja": {
+    "bulletin_sign_in_required_message": "お知らせを見るにはサインインしてください",
     "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
   },
   "kk": {
+    "bulletin_sign_in_required_message": "Хабарландыруларды көру үшін кіріңіз",
     "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
   },
   "kn": {
+    "bulletin_sign_in_required_message": "ಬುಲೆಟಿನ್‌ಗಳನ್ನು ನೋಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ",
     "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
   },
   "ko": {
+    "bulletin_sign_in_required_message": "공지를 보려면 로그인하세요",
     "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
   },
   "lt": {
+    "bulletin_sign_in_required_message": "Prisijunkite, kad matytumėte biuletenius",
     "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
   },
   "lv": {
+    "bulletin_sign_in_required_message": "Piesakieties, lai skatītu biļetenus",
     "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
   },
   "ml": {
+    "bulletin_sign_in_required_message": "ബുള്ളറ്റിനുകൾ കാണാൻ സൈൻ ഇൻ ചെയ്യുക",
     "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
   },
   "mr": {
+    "bulletin_sign_in_required_message": "बुलेटिन पाहण्यासाठी साइन इन करा",
     "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
   },
   "ms": {
+    "bulletin_sign_in_required_message": "Log masuk untuk melihat buletin",
     "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
   },
   "nl": {
+    "bulletin_sign_in_required_message": "Log in om mededelingen te bekijken",
     "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
   },
   "no": {
+    "bulletin_sign_in_required_message": "Logg inn for å se kunngjøringer",
     "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
   },
   "pa": {
+    "bulletin_sign_in_required_message": "ਬੁਲੇਟਿਨ ਦੇਖਣ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ",
     "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
   },
   "pl": {
+    "bulletin_sign_in_required_message": "Zaloguj się, aby zobaczyć ogłoszenia",
     "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
   },
   "pt-BR": {
+    "bulletin_sign_in_required_message": "Entre para ver os avisos",
     "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
   },
   "pt-PT": {
+    "bulletin_sign_in_required_message": "Inicia sessão para ver os avisos",
     "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
   },
   "ro": {
+    "bulletin_sign_in_required_message": "Autentifică-te pentru a vedea buletinele",
     "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
   },
   "ru": {
+    "bulletin_sign_in_required_message": "Войдите, чтобы просматривать объявления",
     "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
   },
   "sk": {
+    "bulletin_sign_in_required_message": "Na zobrazenie oznamov sa prihláste",
     "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
   },
   "sl": {
+    "bulletin_sign_in_required_message": "Za ogled obvestil se prijavite",
     "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
   },
   "sr": {
+    "bulletin_sign_in_required_message": "Пријавите се да бисте видели огласе",
     "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
   },
   "sv": {
+    "bulletin_sign_in_required_message": "Logga in för att se meddelanden",
     "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
   },
   "ta": {
+    "bulletin_sign_in_required_message": "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்",
     "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
   },
   "te": {
+    "bulletin_sign_in_required_message": "బులెటిన్లను చూడటానికి సైన్ ఇన్ చేయండి",
     "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
   },
   "th": {
+    "bulletin_sign_in_required_message": "เข้าสู่ระบบเพื่อดูประกาศ",
     "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
   },
   "tr": {
+    "bulletin_sign_in_required_message": "Bültenleri görmek için giriş yapın",
     "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
   },
   "uk": {
+    "bulletin_sign_in_required_message": "Увійдіть, щоб переглядати оголошення",
     "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
   },
   "vi": {
+    "bulletin_sign_in_required_message": "Đăng nhập để xem thông báo",
     "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
   },
   "yue-HK": {
+    "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
     "desktop_sign_out_failed": "未能完成登出。請再試一次。"
   },
   "zh-Hans": {
+    "action_turn_off": "关闭",
+    "desktop_sync_off_pen_pals_message": "将暂停与所有笔友分享课表，配对关系仍会保留。",
+    "sync_off_pen_pals_title": "关闭「%1$@」？",
+    "bulletin_sign_in_required_message": "尚未登录，无法查看公告",
     "desktop_show_in_folder": "在文件夹中显示",
     "desktop_school_password_not_saved": "这台电脑无法安全保存你的学校密码。学校登录过期时，你需要重新输入密码。",
     "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
+    "action_turn_off": "關閉",
+    "desktop_sync_off_pen_pals_message": "將暫停與所有筆友分享課表，配對關係仍會保留。",
+    "sync_off_pen_pals_title": "關閉「%1$@」？",
+    "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
     "desktop_forum_reply_hint": "桌面版可閱讀討論串。若要回覆，請在討論串上按右鍵，選擇「%1$s」。",
     "desktop_show_in_folder": "在資料夾中顯示",
+    "desktop_pen_pal_pair_on_phone": "請改用手機配對筆友",
     "desktop_school_password_not_saved": "這台電腦無法安全保存你的學校密碼。學校登入過期時，你需要重新輸入密碼。",
     "desktop_sign_out_failed": "未能完成登出，請再試一次。",
     "information_system_no_results": "沒有結果",

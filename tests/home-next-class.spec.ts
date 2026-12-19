@@ -4,6 +4,7 @@ import { expect, test } from "./fixtures/network";
 import { withSchoolCalendar } from "./fixtures/school-calendar";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
+import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -134,11 +135,11 @@ test("the Next class card marks a changed room and shows the same room as the To
   page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering", { extraCourses: [linearAlgebra] });
-  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+  backendHandler.respond = withTeachingTerm(timetableSemester, (request, response) => {
     if (request.url !== "/v4/calendar/course-changes") return response.writeHead(404).end();
     const today = { class_days: [monday] };
     return response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
-      term: timetableSemester,
+      term: timetableSemester, version: "fixture", unchanged: false,
       changes: [
         { ...today, id: 1, course_no: timetableCourseNo, kind: "room", room: "IB-502", periods: null },
         { ...today, id: 2, course_no: linearAlgebra.courseNo, kind: "online", periods: null },

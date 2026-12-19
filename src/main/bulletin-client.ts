@@ -1,13 +1,14 @@
 import type { BulletinDetail, BulletinPage, BulletinSummary, BulletinTaxonomy, BulletinTaxonomyOption } from "../shared/bulletins";
-import type { BackendHttp } from "./backend-http";
 
 export interface FetchedBulletinDetail extends Omit<BulletinDetail, "hasSource"> {
   sourceUrl: string;
 }
 
+export class BulletinDecodingError extends Error {}
+
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("Invalid bulletin response");
+    throw new BulletinDecodingError("Invalid bulletin response");
   }
   return value as Record<string, unknown>;
 }
@@ -24,7 +25,7 @@ function parseSummary(value: unknown): BulletinSummary {
       !Array.isArray(content_tags) || !content_tags.every((tag) => typeof tag === "string") ||
       (summary !== null && typeof summary !== "string") ||
       (posted_at !== null && (typeof posted_at !== "string" || !Number.isFinite(Date.parse(posted_at))))) {
-    throw new Error("Invalid bulletin summary");
+    throw new BulletinDecodingError("Invalid bulletin summary");
   }
   return {
     id,
@@ -48,20 +49,20 @@ function parseTaxonomyOptions(value: unknown): BulletinTaxonomyOption[] {
 }
 
 export class BulletinClient {
-  constructor(private readonly backend: BackendHttp) {}
+  constructor(private readonly get: (path: string) => Promise<unknown>) {}
 
   async list(cursor: number | null): Promise<BulletinPage> {
     const query = new URLSearchParams({ limit: "30" });
     if (cursor !== null) query.set("cursor", String(cursor));
-    const { items, next_cursor } = record(await this.get(`/v4/bulletins?${query}`));
+    const { items, next_cursor } = record(await this.get(`/bulletins?${query}`));
     if (!Array.isArray(items) || (next_cursor !== null && !isBulletinId(next_cursor))) {
-      throw new Error("Invalid bulletin page");
+      throw new BulletinDecodingError("Invalid bulletin page");
     }
     return { items: items.map(parseSummary), nextCursor: next_cursor === cursor ? null : next_cursor };
   }
 
   async detail(id: number): Promise<FetchedBulletinDetail> {
-    const value = record(await this.get(`/v4/bulletins/${id}`));
+    const value = record(await this.get(`/bulletins/${id}`));
     const summary = parseSummary(value);
     const { body_clean, body_md, raw_publisher, source_url } = value;
     if (summary.id !== id ||
@@ -79,16 +80,7 @@ export class BulletinClient {
   }
 
   async taxonomy(): Promise<BulletinTaxonomy> {
-    const { orgs, tags } = record(await this.get("/v4/bulletins/taxonomy"));
+    const { orgs, tags } = record(await this.get("/bulletins/taxonomy"));
     return { orgs: parseTaxonomyOptions(orgs), tags: parseTaxonomyOptions(tags) };
-  }
-
-  private async get(path: string): Promise<unknown> {
-    const response = await this.backend.fetch(path, {
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Bulletin API returned HTTP ${response.status}`);
-    return response.json();
   }
 }

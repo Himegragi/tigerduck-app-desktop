@@ -4,15 +4,19 @@ import type { Page } from "@playwright/test";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { version } from "../package.json";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { assignmentTitles } from "./fixtures/home-assignments";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { withSchoolCalendar } from "./fixtures/school-calendar";
 import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { issueTestCertificate } from "./fixtures/test-certificates";
 import { ntustPins, pinDocumentPath, signPinDocument, spkiPin } from "./fixtures/tls-pins";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 test.use({ systemLanguages: ["en-US"], networkTls: true });
 
-const signedIn = "Signed in to NTUST SSO";
+const signedIn = /^Signed in to NTUST SSO$/;
 const unreachable = "Unable to connect. Please check your network connection.";
 
 /** Answers the school sign-in and records every request that reached the school server. */
@@ -42,13 +46,78 @@ const firstHost = "courseselection.ntust.edu.tw";
 
 const certificateChanged = (page: Page) => page.getByRole("alertdialog", { name: "Certificate changed" });
 
+test("a rejected Moodle certificate ends the assignment read immediately", async ({
+  desktopOptions, backendHandler, schoolHandler, testTls,
+}, testInfo) => {
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  const live = fakeAssignmentSchool();
+  let reads = 0;
+  schoolHandler.respond = (request, response) => {
+    // Every refresh gets a new connection and must check the certificate again.
+    response.setHeader("connection", "close");
+    if (request.url?.includes("wsfunction=core_webservice_get_site_info")) reads++;
+    return live(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    const status = page.getByRole("button", { name: "Sync status" });
+    await expect(refresh).toBeEnabled();
+    await expect(status).toHaveCount(0);
+    expect(reads).toBe(1);
+
+    const other = issueTestCertificate({ subject: "Other test root", authority: true });
+    const changed = issueTestCertificate({ subject: "127.0.0.1", issuer: other, hosts: ["127.0.0.1"] });
+    testTls.serve("school", changed, [other]);
+    await refresh.click();
+    await expect(status).toHaveAccessibleDescription("Failed");
+    expect(reads).toBe(1);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.parse("2026-07-01T10:00:00Z") });
+});
+
+test("a rejected school calendar certificate ends the read immediately", async ({
+  desktopOptions, backendHandler, schoolHandler, testTls,
+}, testInfo) => {
+  backendHandler.respond = fakeEmptyTigerSync({}, (request, response) => {
+    if (request.url === "/links/ntust-calendar") {
+      return response.writeHead(307, { location: "https://www.academic.ntust.edu.tw/p/404-1048-78935.php" }).end();
+    }
+    return fakeTeachingTerm(request, response);
+  });
+  const school = withSchoolCalendar(fakeAssignmentSchool());
+  schoolHandler.respond = (request, response) => {
+    response.setHeader("connection", "close");
+    return school(request, response);
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.clock.setFixedTime(new Date("2026-02-16T03:00:00Z"));
+    await signInToSchool(page);
+    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const event = page.getByText("Registration", { exact: true });
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(event).toBeVisible();
+    await expect(refresh).toBeEnabled();
+
+    const other = issueTestCertificate({ subject: "Untrusted calendar root", authority: true });
+    const certificate = issueTestCertificate({ subject: "Calendar fixture", issuer: other, hosts: ["127.0.0.1"] });
+    testTls.serve("school", certificate, [other]);
+    await refresh.click();
+    await expect(page.getByRole("alert").filter({ hasText: /server response/i })).toBeVisible();
+    await expect(event).toBeVisible();
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 1, 16) });
+});
+
 test.describe("a school certificate the pins list", () => {
   test("connects normally", async ({ page, schoolHandler, backendHandler }) => {
     const requests = recordSchool(schoolHandler);
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     expect(requests.length).toBeGreaterThan(0);
     await expect(certificateChanged(page)).toHaveCount(0);
   });
@@ -62,7 +131,7 @@ test.describe("a school certificate the pins list", () => {
     backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
   });
 });
 
@@ -95,7 +164,7 @@ test.describe("without a pin document", () => {
     recordSchool(schoolHandler);
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
   });
 
   test("keeps the pin document it saved before", async ({ schoolHandler, backendHandler, testTls, desktopOptions }, testInfo) => {
@@ -108,7 +177,7 @@ test.describe("without a pin document", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     }, testInfo, desktopOptions);
   });
 
@@ -151,7 +220,7 @@ test.describe("without a pin document", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     }, testInfo, desktopOptions);
   });
 });
@@ -231,7 +300,7 @@ test.describe("a changed school certificate", () => {
     expect(requests).toEqual([]);
 
     await signInToSchool(page);
-    await expect(page.getByRole("status")).toHaveText(signedIn);
+    await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
     expect(requests.length).toBeGreaterThan(0);
   });
 
@@ -251,7 +320,7 @@ test.describe("a changed school certificate", () => {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await signInToSchool(page);
-      await expect(page.getByRole("status")).toHaveText(signedIn);
+      await expect(page.getByRole("status").filter({ hasText: signedIn })).toBeVisible();
       await expect(certificateChanged(page)).toHaveCount(0);
     }, testInfo, desktopOptions);
   });

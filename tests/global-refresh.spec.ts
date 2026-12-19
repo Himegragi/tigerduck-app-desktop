@@ -14,8 +14,10 @@ const calendarPage = "/p/404-1048-78935.php";
 const calendarFile = "/var/file/48/1048/img/calendar.ics";
 
 interface Servers {
-  /** Every refresh request either fake server received, as `<path>` with the time it arrived. */
-  requests: { at: number; path: string }[];
+  /** Every refresh request either fake server received, with the time it arrived. */
+  requests: { at: number; method: string | undefined; path: string }[];
+  /** Activity for quiet waits. Native focus can revalidate the public greeting at any time. */
+  settlingRequests: { at: number }[];
   /** While set, both servers drop every connection, as when the network is gone. */
   offline: boolean;
   /** While set, TigerSync answers 503, so marks made meanwhile wait on this device. */
@@ -28,7 +30,11 @@ function recorded(servers: Servers, respond: RequestListener): RequestListener {
   return (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     // The certificate pin document follows school connections on its own schedule, not a refresh.
-    if (!path.startsWith("/.well-known/")) servers.requests.push({ at: Date.now(), path });
+    if (!path.startsWith("/.well-known/")) {
+      const entry = { at: Date.now(), method: request.method, path };
+      servers.requests.push(entry);
+      if (entry.method !== "GET" || path !== "/v4/app-home") servers.settlingRequests.push(entry);
+    }
     if (servers.offline) return request.socket.destroy();
     return respond(request, response);
   };
@@ -38,6 +44,9 @@ function recorded(servers: Servers, respond: RequestListener): RequestListener {
 function fakeSchool(servers: Servers): RequestListener {
   const moodle = fakeAssignmentSchool();
   return recorded(servers, async (request, response) => {
+    if (request.url === "/QueryCourse/api//courses") {
+      return response.end(JSON.stringify([{ Semester: "1142", CourseNo: "CS200001", CourseName: "Networks", Node: "M3" }]));
+    }
     if (request.url === calendarPage) {
       const [year, month] = new Intl.DateTimeFormat("sv-SE", {
         year: "numeric", month: "2-digit", timeZone: "Asia/Taipei",
@@ -82,8 +91,15 @@ function fakeBackend(servers: Servers): RequestListener {
         next_cursor: null,
       });
     }
-    if (!path.startsWith("/v4/sync") && !path.endsWith("/preferences")) return reply(404, {});
+    if (!path.startsWith("/v4/sync") && !path.endsWith("/preferences") &&
+      path !== "/v4/settings/schedule_display" && path !== "/v4/settings/pen_pals") return reply(404, {});
     if (servers.tigerSyncDown) return reply(503, { error: "fixture_unavailable" });
+    if (path === "/v4/settings/schedule_display" || path === "/v4/settings/pen_pals") {
+      // A never-written settings document (schedule_display #206, pen_pals #219) reads as
+      // empty on the Mac backend: 404 with this error code, not a bare 404.
+      return request.method === "PUT"
+        ? reply(200, { revision: 1 }) : reply(404, { error: "settings_document_not_found" });
+    }
     if (path.endsWith("/preferences")) return reply(200, {});
     if (path === "/v4/sync/revision") return reply(200, { revision: 1 });
     if (path === "/v4/sync") return reply(409, { error: "sync_revision_expired" });
@@ -101,7 +117,7 @@ function fakeBackend(servers: Servers): RequestListener {
 function useFakeServers(
   { backendHandler, schoolHandler }: { backendHandler: { respond: RequestListener }; schoolHandler: { respond: RequestListener } },
 ) {
-  const servers: Servers = { requests: [], offline: false, tigerSyncDown: false };
+  const servers: Servers = { requests: [], settlingRequests: [], offline: false, tigerSyncDown: false };
   backendHandler.respond = fakeBackend(servers);
   schoolHandler.respond = fakeSchool(servers);
   return servers;
@@ -114,8 +130,9 @@ function syncStatus(page: Page) {
 /** Signs in with TigerSync on and waits until everything the sign-in started has settled. */
 async function signIn(page: Page, servers: Servers) {
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
-  await quiet(servers.requests);
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(syncStatus(page)).toHaveCount(0);
+  await quiet(servers.settlingRequests);
 }
 
 function pathsSince(servers: Servers, start: number) {
@@ -132,7 +149,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
   servers.tigerSyncDown = true;
   await (await openAssignmentMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Mark complete" }).click();
   await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
   servers.tigerSyncDown = false;
 
   await page.evaluate(() => Reflect.set(window, "testBeforeRefresh", true));
@@ -150,41 +167,55 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
       "/ChooseList/D01/D01",
       "/links/ntust-calendar",
       calendarFile,
-      // The public course-change feed, as the Mac app's refresh does.
+      // Changes for the refreshed timetable, as the Mac app's refresh does.
       "/v4/calendar/course-changes",
     ]));
-    await expect(syncStatus(page)).toHaveAccessibleDescription("Syncing…");
+    await expect(page.getByRole("status", { name: "Sync status" })).toHaveAccessibleDescription("Syncing…");
   } finally {
     calendar.resolve();
   }
-  await expect(syncStatus(page)).toHaveAccessibleDescription("OK");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await expect(syncStatus(page)).toHaveCount(0);
+  expect(pathsSince(servers, start).filter((path) => path === "/v4/sync/assignments/11/override")).toHaveLength(1);
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
 });
 
-test("Ctrl+R on Announcements refreshes only the announcements", async ({ page, backendHandler, schoolHandler }) => {
+test("Ctrl+R on Announcements refreshes only the announcements", async ({ desktop, page, backendHandler, schoolHandler }) => {
   const servers = useFakeServers({ backendHandler, schoolHandler });
   await signIn(page, servers);
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await expect(page.getByRole("button", { name: /Scholarship applications/ })).toBeVisible();
-  await quiet(servers.requests);
+  await quiet(servers.settlingRequests);
+  // Another test window can return native focus without a DOM focus event.
+  const focusTimes = await desktop.evaluateHandle(({ app }) => {
+    const times: number[] = [];
+    app.on("browser-window-focus", () => times.push(Date.now()));
+    return times;
+  });
 
   const start = servers.requests.length;
   await page.keyboard.press("Control+R");
   await expect.poll(() => pathsSince(servers, start)).toContain("/v4/bulletins");
-  await quiet(servers.requests);
-  expect(pathsSince(servers, start).every((path) => path === "/v4/bulletins")).toBe(true);
+  await quiet(servers.settlingRequests);
+  const requests = servers.requests.slice(start);
+  const focuses = await focusTimes.jsonValue();
+  // A burst of focus events can share one greeting fetch. Don't reuse them for a later request.
+  let lastGreeting = 0;
+  const paths = requests.filter(({ at, method, path }) => {
+    if (method !== "GET" || path !== "/v4/app-home") return true;
+    const afterFocus = focuses.some(time => lastGreeting < time && time <= at);
+    lastGreeting = at;
+    return !afterFocus;
+  }).map(({ path }) => path);
+  expect([...new Set(paths)]).toEqual(["/v4/bulletins"]);
 });
 
 test("Ctrl+R without a network shows that there is no network", async ({ page, backendHandler, schoolHandler }) => {
   const servers = useFakeServers({ backendHandler, schoolHandler });
   await signIn(page, servers);
-  await syncStatus(page).click();
-  await expect(page.getByText(offlineMessage, { exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-
   servers.offline = true;
   await page.keyboard.press("Control+R");
-  await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");
+  await expect(syncStatus(page)).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
   await syncStatus(page).click();
   await expect(page.getByText(offlineMessage, { exact: true })).toBeVisible();
 });

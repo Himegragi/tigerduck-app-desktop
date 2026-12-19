@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, ClipboardList, Clock, Cloud, GraduationCap, RefreshCw, type LucideIcon } from "lucide-react";
+import { ChartNoAxesColumn, ClipboardList, Clock, Cloud, GraduationCap, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Messages } from "../../shared/localization.mjs";
 import type { SyncService, SyncServiceState, SyncStatus } from "../../shared/sync-status";
@@ -6,8 +6,7 @@ import { scoreErrorText } from "../features/scores/score-error-text";
 import { useLocalization } from "../localization";
 import "./sync-status-details.css";
 
-// The Mac app's SyncStatusDetails: while syncing a "Syncing…" row, then a row per server the page
-// depends on, one "Last updated" row and, when the network is unavailable, one red line.
+// Failure details show the page's servers, the last successful update and any available error.
 
 const servers: Record<SyncService, { Icon: LucideIcon; name: (messages: Messages) => string }> = {
   moodle: { Icon: GraduationCap, name: (messages) => messages.calendar_source_moodle },
@@ -48,7 +47,6 @@ interface SyncStatusDetailsProps {
   source?: SyncStatusSource;
   /** The time the "Last updated" row counts from. */
   lastSyncedAt: string | null | undefined;
-  syncing: boolean;
   offline: boolean;
   /** Whether the student has TigerSync on; undefined until read. */
   tigerSyncEnabled: boolean | undefined;
@@ -56,7 +54,7 @@ interface SyncStatusDetailsProps {
 }
 
 export function SyncStatusDetails({
-  id, status, services, source, lastSyncedAt, syncing, offline, tigerSyncEnabled, onOpenChange,
+  id, status, services, source, lastSyncedAt, offline, tigerSyncEnabled, onOpenChange,
 }: SyncStatusDetailsProps) {
   const { messages, locale } = useLocalization();
   const [open, setOpen] = useState(false);
@@ -98,13 +96,6 @@ export function SyncStatusDetails({
         onOpenChange(next);
       }}
     >
-      {syncing && (
-        <p className="sync-status-row">
-          <span className="sync-status-row-mark" aria-hidden="true" />
-          <RefreshCw className="sync-status-row-icon" aria-hidden="true" />
-          {messages.sync_status_syncing}
-        </p>
-      )}
       <dl>
         {source && row("source", source.state, source.Icon, source.name, syncStatusText(messages, source.state))}
         {services.map((service) => {

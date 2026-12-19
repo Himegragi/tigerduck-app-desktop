@@ -9,6 +9,7 @@ import type { AboutLink } from "./about-links";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "./assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh, AssignmentSnapshot, CourseMoodleAssignment } from "./assignments";
 import type { BackendEndpointSaveResult, BackendEndpointState } from "./backend-endpoint";
+import type { HomeGreetingCopy } from "./home-greeting";
 import type { BulletinDetail, BulletinListResult, BulletinTaxonomy, CachedBulletinPage } from "./bulletins";
 import type { CalendarRefreshResult, CalendarSnapshot } from "./calendar";
 import type { CourseChanges } from "./course-changes";
@@ -21,7 +22,7 @@ import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { AssignmentMarkConflictItem, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { AssignmentMarkConflictItem, SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -40,6 +41,9 @@ export const IPC_CHANNELS = {
   getMoodleCacheSize: "moodle:cache-size",
   clearMoodleCache: "moodle:clear-cache",
   getBackendEndpoint: "app:get-backend-endpoint",
+  getHomeGreeting: "home:get-greeting",
+  refreshHomeGreeting: "home:refresh-greeting",
+  homeGreetingChanged: "home:greeting-changed",
   saveBackendEndpoint: "app:save-backend-endpoint",
   resetBackendEndpoint: "app:reset-backend-endpoint",
   confirmBackendEndpointChange: "app:confirm-backend-endpoint-change",
@@ -74,12 +78,15 @@ export const IPC_CHANNELS = {
   getAssignmentSemester: "assignments:get-semester",
   getCachedCalendar: "calendar:cached",
   refreshAssignments: "assignments:refresh",
+  hurryTransientReads: "refresh:hurry-transient-reads",
   openAssignmentInMoodle: "assignments:open-in-moodle",
   refreshCalendar: "calendar:refresh",
   signOut: "account:sign-out",
   deletesUnsyncedData: "account:deletes-unsynced-data",
   getTigerSyncPreferences: "tigersync:get-preferences",
   setTigerSyncPreferences: "tigersync:set-preferences",
+  penPalLastSharingDevice: "tigersync:pen-pal-last-sharing-device",
+  confirmTigerSyncOff: "tigersync:confirm-off",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
   getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
@@ -123,6 +130,8 @@ export const IPC_CHANNELS = {
   getCourseSyllabus: "timetable:syllabus",
   openCourseWebsite: "timetable:open-website",
   getImportedTimetables: "timetable:imported",
+  getOwnNickname: "timetable:own-nickname",
+  penPalsSynced: "timetable:pen-pals-synced",
   takeTimetableLink: "timetable:take-link",
   timetableLinkAvailable: "timetable:link-available",
   importTimetable: "timetable:import",
@@ -149,13 +158,23 @@ export type SchoolLoginResult =
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
   setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  /**
+   * Whether turning sync off on this device pauses the student's pen pals, from the backend's
+   * `last_sharing_device`; `null` when the backend did not say (#218). Asking is then required.
+   */
+  penPalLastSharingDevice(): Promise<boolean | null>;
+  /**
+   * Turns a pausing switch off only once the backend took the change (Mac `confirmOff`):
+   * rejects without touching the local setting when the backend did not take it.
+   */
+  confirmTigerSyncOff(which: SyncOffSwitch): Promise<TigerSyncPreferences>;
   /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
   /** Assignment marks another device changed over a different mark here (Home asks). */
   getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
   resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
-  requestTigerSync(): Promise<void>;
+  requestTigerSync(joinRunning?: boolean): Promise<void>;
   /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
   getSyncStatus(): Promise<SyncStatus>;
   onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void;
@@ -177,6 +196,9 @@ export interface DesktopApi {
   getMoodleCacheSize(): Promise<number>;
   clearMoodleCache(): Promise<number>;
   getBackendEndpoint(): Promise<BackendEndpointState>;
+  getHomeGreeting(): Promise<HomeGreetingCopy | undefined>;
+  refreshHomeGreeting(): Promise<void>;
+  onHomeGreetingChanged(listener: (copy: HomeGreetingCopy | undefined) => void): () => void;
   /** Checks the endpoint; another backend is not stored until the student confirms the change. */
   saveBackendEndpoint(value: string): Promise<BackendEndpointSaveResult>;
   /** Goes back to the default endpoint; from another backend, only once the student confirms. */
@@ -216,7 +238,9 @@ export interface DesktopApi {
   getCachedAssignments(): Promise<AssignmentSnapshot | undefined>;
   getAssignmentSemester(): Promise<string | undefined>;
   getCachedCalendar(): Promise<CalendarSnapshot | undefined>;
-  refreshAssignments(): Promise<AssignmentRefresh>;
+  /** Part of a global refresh: the refresh's own TigerSync pass is the only one it starts. */
+  refreshAssignments(partOfGlobalRefresh?: boolean): Promise<AssignmentRefresh>;
+  hurryTransientReads(): Promise<void>;
   openAssignmentInMoodle(id: number): Promise<void>;
   refreshCalendar(): Promise<CalendarRefreshResult>;
   signOut(): Promise<void>;
@@ -231,7 +255,7 @@ export interface DesktopApi {
   timetableShareTerms(): Promise<SharedTimetable["terms"]>;
   timetableSemesters(): Promise<string[]>;
   historicalTimetable(semester: string): Promise<TimetableRefresh>;
-  refreshTimetable(): Promise<TimetableRefresh>;
+  refreshTimetable(partOfGlobalRefresh?: boolean): Promise<TimetableRefresh>;
   getCachedCourseMoodleAssignments(semester: string, courseNo: string): Promise<CourseMoodleAssignment[]>;
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
@@ -260,6 +284,10 @@ export interface DesktopApi {
   getCourseSyllabus(semester: string, courseNo: string): Promise<CourseSyllabus | undefined>;
   openCourseWebsite(url: string): Promise<void>;
   getImportedTimetables(): Promise<ImportedTimetable[]>;
+  /** The student's own synced nickname (#219), or empty when none was set or it was cleared. */
+  getOwnNickname(): Promise<string>;
+  /** Hears that the drawn imported/pen-pal people changed after a pen pal read (#216). */
+  onPenPalsSynced(listener: () => void): () => void;
   takeTimetableLink(): Promise<string | undefined>;
   onTimetableLinkAvailable(listener: () => void): () => void;
   importTimetable(code: string, nickname: string, replaceId?: string): Promise<ImportedTimetable>;

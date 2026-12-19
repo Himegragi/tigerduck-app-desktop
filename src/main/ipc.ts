@@ -13,6 +13,7 @@ import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
 import type { CalendarRefreshResult } from "../shared/calendar";
+import { courseChangeList } from "../shared/course-changes";
 import { courseLanguage, courseOverrideKey } from "../shared/course-overrides";
 import { IPC_CHANNELS, type SchoolLoginResult } from "../shared/desktop-api";
 import { informationSystemLinkOpens, type InformationSystemResult } from "../shared/information-system";
@@ -28,8 +29,9 @@ import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssi
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
 import { BackendSession } from "./backend-session";
+import { registerHomeGreeting } from "./home-greeting";
 import { BulletinCache } from "./bulletin-cache";
-import { BulletinClient, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
+import { BulletinClient, BulletinDecodingError, isBulletinId, type FetchedBulletinDetail } from "./bulletin-client";
 import { BulletinReadState } from "./bulletin-read-state";
 import { CalendarCache, isCalendarEvents } from "./calendar/calendar-cache";
 import { CalendarClient } from "./calendar/calendar-client";
@@ -52,21 +54,28 @@ import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./scho
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
 import { registerSignOutCheckIpc, SignOutCheck } from "./sign-out-check";
 import { SyncStatusSource, type SyncOutcome } from "./sync-status";
-import { CourseChangesFeed } from "./timetable/course-changes";
+import { TransientReads } from "./transient-reads";
+import { CourseChangesFeed, isSavedCourseChanges } from "./timetable/course-changes";
 import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/course-colors";
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { syllabusWebsite } from "../shared/course-syllabus";
-import { ImportedTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ImportedTimetables, PenPalTimetables, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
-import { TigerSyncClient } from "./tigersync/client";
+import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
+import {
+  isOwnedPenPalsDocument, migrateLegacyPenPalsDocument, penPalsDocumentCacheName,
+  PenPalDocumentSync, PenPalPreferencesStore,
+} from "./tigersync/pen-pals-document";
+import { penPalDefaultNickname } from "../shared/timetable";
+import { isOwnedScheduleDisplay, ScheduleDisplayStore, ScheduleDisplaySync } from "./tigersync/schedule-display";
 import { isTigerSyncPreferences, TigerSyncSettings } from "./tigersync/settings";
 
 const tigerDuckWebsite = "https://tigerduck.app";
@@ -95,13 +104,12 @@ export function registerDesktopIpc(
   app.on("browser-window-focus", () => void schoolPins.fetchIfDue());
   const backendHttp = new BackendHttp(() => backendEndpoint.root());
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
-  const bulletins = new BulletinClient(backendHttp);
-  const bulletinCache = new BulletinCache(join(userData, "feature-cache", "bulletins"));
   const personalCaches = new PersonalCaches(userData);
   const syncStatus = new SyncStatusSource();
+  const transientReads = new TransientReads((waiting) => syncStatus.setRetryWaiting(waiting));
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
-  const school = new SchoolLogin(userData, endpoints.school);
+  const school = new SchoolLogin(userData, endpoints.school, transientReads);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const scoreHistory = new SchoolScoreHistory(school,
     personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
@@ -112,13 +120,21 @@ export function registerDesktopIpc(
   const calendar = new CalendarCache(
     new LocalCache(join(cacheDirectory, "calendar.json"), isCalendarEvents),
     // Like the Mac app, the school calendar link always comes from TigerDuck's own server.
-    new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), endpoints.school),
+    new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), transientReads, endpoints.school),
     school,
   );
   const backend = new BackendSession(userData, app.getVersion(), backendHttp);
-  const courseChanges = new CourseChangesFeed(cacheDirectory, backendHttp);
+  registerHomeGreeting(windows, backendHttp, backend, backendEndpoint);
+  const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const imports = new ImportedTimetables(school, endpoints.school,
-    personalCaches.register("timetable/imported.json", isSavedImports));
+    personalCaches.register("timetable/imported.json", isSavedImports),
+    // Pen pals are drawn only while this device's TigerSync and course sync are both on (#216).
+    async () => {
+      const session = school.getSession();
+      if (!session) return false;
+      const preferences = await syncSettings.read(session.studentId, () => school.getSession() === session);
+      return syncEnabled(preferences.value, "sync_courses");
+    });
   const timetableCache = personalCaches.register("timetable/current.json", isOwnedTimetable);
   const colorCache = personalCaches.register("timetable/course-colors.json", isSavedColors);
   const timetable = new SchoolTimetable(school, timetableCache,
@@ -126,21 +142,60 @@ export function registerDesktopIpc(
     teachingTerms, syncStatus);
   const courseOverrides = new LocalCourseOverrides(school, timetable,
     personalCaches.register("timetable/course-overrides.json", isOwnedCourseOverrides));
-  const syncClient = new TigerSyncClient(backend, backendHttp);
+  const syncClient = new TigerSyncClient(backend, backendHttp, transientReads);
   const manualCourses = new ManualCourses(personalCaches.register("timetable/manually-added.json", isSavedCourses),
     syncClient, () => school.getSession());
-  const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
+  // The synced `pen_pals` document store (#219): an account-owned snapshot registered with
+  // the shared personal caches, so the sign-out clear forgets it like every other snapshot.
+  // Older builds kept it in a standalone file; migrate that copy in before anything reads it.
+  migrateLegacyPenPalsDocument(join(userData, "pen-pals-document.json"),
+    join(userData, "feature-cache", "personal", penPalsDocumentCacheName));
+  const penPalPreferences = new PenPalPreferencesStore(
+    personalCaches.register(penPalsDocumentCacheName, isOwnedPenPalsDocument),
+    undefined,
+    // Mac `PenPalPreferences` holds the list store: a rename records the list as drawn when
+    // it takes the store lock, never a snapshot read before a sync adopted newer names.
+    async () => (await imports.readAll())?.people ?? []);
+  const penPals = new PenPalTimetables(school, endpoints.school, imports, syncClient,
+    () => courseLanguage(localization.getCurrent().locale),
+    () => windows.broadcast(IPC_CHANNELS.penPalsSynced), penPalPreferences);
   const courseSync = new CourseSync(syncClient, timetable, courseOverrides, manualCourses,
     personalCaches.register("tigersync/courses.json", isCourseProgress));
+  const courseChanges = new CourseChangesFeed(school, syncClient,
+    personalCaches.register("timetable/course-changes.json", isSavedCourseChanges),
+    () => backendHttp.currentRoot(), async (session, isCurrent) => {
+      const [semester, own, allPeople] = await Promise.all([
+        teachingTerms.current(), readOwnTimetable(session, isCurrent), imports.read(),
+      ]);
+      if (!isCurrent()) return;
+      // Drawn pen pal numbers, paused and frozen tables included, join the teaching-term list in
+      // `courseChangeList` (#226). `imports.read()` already hides pen pals while this device's own
+      // sync is off. No pairing identity is sent with the query.
+      const people = allPeople;
+      if (own?.data.semester === semester) {
+        return courseChangeList(semester, own.data.courses.map(course => course.courseNo), people);
+      }
+      // Selection may already be open for next term. Use the same stored rosters, additions
+      // and exclusions as Share class table, even when the school roster is unavailable.
+      const terms = await courseSync.shareTerms(session, isCurrent);
+      if (!isCurrent()) return;
+      const teaching = terms.find(term => term.semester === semester);
+      if (own || teaching || people.length) return courseChangeList(semester, teaching?.courseNos ?? [], people);
+    });
   const assignmentCaches = new Map<string, LocalCache<SavedAssignments>>();
   const assignments = new Assignments((studentId) => {
     const key = accountCacheKey(studentId);
     const cache = assignmentCaches.get(key) ?? personalCaches.register(`assignments/${key}.json`, isSavedAssignments);
     assignmentCaches.set(key, cache);
     return cache;
-  }, school, endpoints.school, teachingTerms, timetable);
+  }, school, endpoints.school, teachingTerms, timetable, transientReads);
   const bulletinSources = new Map<number, string>();
-  const bulletinReadState = new BulletinReadState(join(userData, "bulletin-read-ids.json"));
+  const bulletinStores = new Map<string, { cache: BulletinCache; history: BulletinReadState }>();
+  const historyDirectory = personalCaches.registerDirectory("bulletin-history", async () => {
+    const stores = [...bulletinStores.values()];
+    bulletinStores.clear();
+    await Promise.all(stores.map(({ history }) => history.drain()));
+  });
   const assignmentPersonalMarks = new AssignmentPersonalMarkStore(
     personalCaches.register(assignmentPersonalMarksPath, isSavedAssignmentPersonalMarks),
   );
@@ -149,17 +204,43 @@ export function registerDesktopIpc(
   let signingIn = false;
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
-  /** Bumped when the backend changes, so a bulletin answer from the old backend is not cached. */
-  let endpointGeneration = 0;
   let writingSyncPreferences = false;
+  // The synced display document is not a personal cache: like the Mac app's account keys it stays
+  // through a sign-out for the same student's return (unsent changes included) and is forgotten
+  // when another student signs in, inside `ScheduleDisplayStore.adoptOwner` — run at the
+  // successful school sign-in and at restore, before the account is published or used, so it
+  // never waits for the backend or the device registration.
+  const scheduleDisplay = new ScheduleDisplayStore(
+    new LocalCache(join(userData, "schedule-display.json"), isOwnedScheduleDisplay), deviceSettings);
+  const scheduleDisplaySync = new ScheduleDisplaySync(syncClient, scheduleDisplay);
+  const penPalDocumentSync = new PenPalDocumentSync(syncClient, penPalPreferences, imports,
+    () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint);
+    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint,
+    scheduleDisplaySync, penPalDocumentSync,
+    async (pass) => { await penPals.refresh(pass.account); });
+  // A display choice made here syncs at once, like the Mac app's `box.onChange`; queued while
+  // offline or TigerSync is off, the next pass sends it.
+  deviceSettings.scheduleChangeHandler = async (key, value) => {
+    if (await scheduleDisplay.change(key, value)) void tigerSync.request();
+  };
   // Like Mac, a retry that gets back into the school signs in to TigerDuck too.
   school.onSignedInAgain(() => void tigerSync.request());
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
-    assignmentPersonalMarks, manualCourses, assignmentMarkSync);
+    assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay, penPalPreferences);
   registerSignOutCheckIpc(windows, signOutCheck);
-  const restoringSchool = school.restore(net.isOnline()).then(() => { void tigerSync.request(); });
+  const restoringSchool = school.restore(net.isOnline()).then(async (session) => {
+    if (session) {
+      // A restored sign-in adopts its display choices before anything publishes or uses the
+      // account, independent of the network; the sync pass retries on failure.
+      try {
+        await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
+      } catch (error) {
+        console.error("Unable to adopt the restored student's display choices", error);
+      }
+    }
+    void tigerSync.request();
+  });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
     async isSignedIn() {
       await restoringSchool;
@@ -170,13 +251,19 @@ export function registerDesktopIpc(
   // Mac's endpointDidChange: what the old backend served is not shown as the new one's.
   backendEndpoint.onChange(() => {
     bulletinRefresh = {};
-    endpointGeneration += 1;
-    void Promise.all([bulletinCache.clear(), courseChanges.forget(), teachingTerms.forget(), calendar.forget()]);
+    bulletinSources.clear();
+    courseChanges.forget();
+    tigerSync.cancel();
+    void Promise.all([teachingTerms.forget(), calendar.forget()]);
   });
 
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    bulletinRefresh = {};
+    bulletinSources.clear();
+    courseChanges.forget();
+    calendar.cancel();
     informationSystem.clear();
     scoreHistory.clear();
     tigerSync.clear();
@@ -185,10 +272,20 @@ export function registerDesktopIpc(
     const outcomes = await Promise.allSettled([
       school.signOut(),
       personalCaches.clear(),
-      bulletinReadState.clear(),
+      // Older builds stored read IDs without an account or backend. Only ever delete that file.
+      new BulletinReadState(join(userData, "bulletin-read-ids.json")).clear(),
       backend.signOut(),
       deviceSettings.set("cloudSyncEnabled", false),
     ]);
+    // The pen_pals document is a registered personal cache, so the shared clear above
+    // already forgot it; it is also forgotten here explicitly (Mac
+    // `SignOutPlan.forgetAccount`): the confirmed sign-out deletes the local copy and
+    // its queued changes whatever TigerSync or the backend then do, and the next sign-in
+    // re-fetches what the server holds. This also runs on an account change, which signs
+    // the previous student out first. It runs after the school sign-out above has settled,
+    // so a sync pass from the ended session sees itself as no longer current and cannot
+    // write the document back behind the clear.
+    outcomes.push(...await Promise.allSettled([penPalPreferences.forgetAccount()]));
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
@@ -202,6 +299,17 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
+    // sign-in: before the new student is published or any backend sync uses the account, the
+    // previous student's choices are forgotten (this student's own choices are kept).
+    try {
+      await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
+    } catch {
+      if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+      await school.signOut().catch(() => {});
+      return { ok: false, error: "school-unavailable" } as const;
+    }
+    if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
     assignments.clear(previous);
     tigerSync.clear();
     syncStatus.reset();
@@ -292,6 +400,7 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid backend endpoint confirmation");
     // No sign-in starts between the sign-out and the new endpoint being stored.
     changingEndpoint = true;
+    calendar.cancel();
     tigerSync.cancel();
     try {
       return await endpointChange.confirm();
@@ -340,38 +449,79 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid server status request");
     return shell.openExternal(serverStatusPage);
   });
-  windows.handle(IPC_CHANNELS.getCachedBulletinList, (args) => {
+
+  function currentBulletins() {
+    const session = school.getSession();
+    if (!session) return;
+    const root = backendHttp.currentRoot();
+    const owner = accountCacheKey(JSON.stringify([root, session.studentId]));
+    let stores = bulletinStores.get(owner);
+    if (!stores) {
+      stores = {
+        cache: new BulletinCache(personalCaches, `bulletins/${owner}`),
+        history: new BulletinReadState(join(historyDirectory, `${owner}.json`)),
+      };
+      bulletinStores.set(owner, stores);
+    }
+    // Reopening the same account can reuse its files, but never an in-flight request.
+    const isCurrent = () => school.getSession() === session && backendHttp.currentRoot() === root;
+    const client = new BulletinClient(path => syncClient.request({
+      studentId: session.studentId, signal: AbortSignal.timeout(15_000), isCurrent,
+    }, path));
+    return { ...stores, client, isCurrent };
+  }
+
+  windows.handle(IPC_CHANNELS.getCachedBulletinList, async (args) => {
     if (args.length !== 0) throw new Error("Invalid cached bulletin list request");
-    return bulletinCache.readList();
+    const feed = currentBulletins();
+    const snapshot = await feed?.cache.readList();
+    return feed?.isCurrent() ? snapshot : undefined;
   });
   windows.handle(IPC_CHANNELS.listBulletins, async (args): Promise<BulletinListResult> => {
     const [cursor] = args;
     if (args.length !== 1 || (cursor !== null && !isBulletinId(cursor))) {
       throw new Error("Invalid bulletin list request");
     }
+    const feed = currentBulletins();
+    if (!feed) return { ok: false, reason: "failed" };
     if (cursor === null) bulletinRefresh = {};
     const refresh = bulletinRefresh;
     if (!net.isOnline()) return { ok: false, reason: "offline" };
     let page: BulletinPage;
     try {
-      page = await bulletins.list(cursor);
+      page = await feed.client.list(cursor);
     } catch (error) {
+      if (!feed.isCurrent() || refresh !== bulletinRefresh) return { ok: false, reason: "failed" };
+      if (error instanceof TigerSyncNotSignedIn) return { ok: false, reason: "not-signed-in" };
+      if (cursor === null && error instanceof TigerSyncError && error.status >= 300) {
+        return { ok: false, reason: "http", status: error.status, snippet: error.snippet };
+      }
+      // A successful response can fail JSON decoding in TigerSync or schema validation in BulletinClient.
+      if (cursor === null && (error instanceof BulletinDecodingError || error instanceof TigerSyncDecodeError)) {
+        return { ok: false, reason: "decoding" };
+      }
       return { ok: false, reason: isNetworkUnavailable(error) ? "offline" : "failed" };
     }
+    if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     const lastUpdatedAt = refresh.lastUpdatedAt ??= new Date().toISOString();
-    if (refresh === bulletinRefresh) await bulletinCache.recordPage(cursor, page, lastUpdatedAt);
+    if (refresh === bulletinRefresh) await feed.cache.recordPage(cursor, page, lastUpdatedAt, feed.isCurrent);
+    if (!feed.isCurrent()) return { ok: false, reason: "failed" };
     return { ok: true, data: page, lastUpdatedAt };
   });
   windows.handle(IPC_CHANNELS.getBulletinTaxonomy, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin taxonomy request");
+    const feed = currentBulletins();
+    if (!feed) throw new Error("Not signed in");
     try {
-      const generation = endpointGeneration;
-      const taxonomy = await bulletins.taxonomy();
-      if (generation === endpointGeneration) await bulletinCache.recordTaxonomy(taxonomy);
+      const taxonomy = await feed.client.taxonomy();
+      if (!feed.isCurrent()) throw new Error("School session changed");
+      await feed.cache.recordTaxonomy(taxonomy, feed.isCurrent);
+      if (!feed.isCurrent()) throw new Error("School session changed");
       return taxonomy;
     } catch (error) {
-      const cached = await bulletinCache.readTaxonomy();
-      if (cached) return cached;
+      if (!feed.isCurrent()) throw error;
+      const cached = await feed.cache.readTaxonomy();
+      if (cached && feed.isCurrent()) return cached;
       throw error;
     }
   });
@@ -384,20 +534,24 @@ export function registerDesktopIpc(
 
   windows.handle(IPC_CHANNELS.getCachedBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid cached bulletin detail request");
-    const detail = await bulletinCache.readDetail(args[0]);
-    return detail && toDesktopDetail(detail);
+    const feed = currentBulletins();
+    const detail = await feed?.cache.readDetail(args[0]);
+    return detail && feed?.isCurrent() ? toDesktopDetail(detail) : undefined;
   });
   windows.handle(IPC_CHANNELS.getBulletin, async (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin detail request");
-    const generation = endpointGeneration;
-    const detail = await bulletins.detail(args[0]);
-    if (generation === endpointGeneration) await bulletinCache.recordDetail(detail);
+    const feed = currentBulletins();
+    if (!feed) throw new Error("Not signed in");
+    const detail = await feed.client.detail(args[0]);
+    if (!feed.isCurrent()) throw new Error("School session changed");
+    await feed.cache.recordDetail(detail, feed.isCurrent);
+    if (!feed.isCurrent()) throw new Error("School session changed");
     return toDesktopDetail(detail);
   });
   windows.handle(IPC_CHANNELS.openBulletinSource, (args) => {
     if (args.length !== 1 || !isBulletinId(args[0])) throw new Error("Invalid bulletin source request");
     const source = bulletinSources.get(args[0]);
-    if (!source) throw new Error("No school source URL for bulletin");
+    if (!source || !school.getSession()) throw new Error("No school source URL for bulletin");
     return shell.openExternal(source);
   });
   windows.handle(IPC_CHANNELS.openBulletinLink, (args) => {
@@ -405,18 +559,20 @@ export function registerDesktopIpc(
     if (!url) throw new Error("Invalid bulletin link request");
     return shell.openExternal(url);
   });
-  windows.handle(IPC_CHANNELS.getReadBulletinIds, (args) => {
+  windows.handle(IPC_CHANNELS.getReadBulletinIds, async (args) => {
     if (args.length !== 0) throw new Error("Invalid bulletin read state request");
-    if (signingOut) return [];
-    return bulletinReadState.getReadIds();
+    const feed = currentBulletins();
+    const result = await feed?.history.getReadIds(feed.isCurrent);
+    return feed?.isCurrent() ? result ?? [] : [];
   });
-  windows.handle(IPC_CHANNELS.setBulletinsRead, (args) => {
+  windows.handle(IPC_CHANNELS.setBulletinsRead, async (args) => {
     const [ids, isRead] = args;
     if (args.length !== 2 || !Array.isArray(ids) || !ids.every(isBulletinId) || typeof isRead !== "boolean") {
       throw new Error("Invalid bulletin read state update");
     }
-    if (signingOut) return [];
-    return bulletinReadState.setRead(ids, isRead);
+    const feed = currentBulletins();
+    const result = await feed?.history.setRead(ids, isRead, feed.isCurrent);
+    return feed?.isCurrent() ? result ?? [] : [];
   });
   windows.handle(IPC_CHANNELS.signInToSchool, async (args) => {
     const [studentId, password, tigerSyncEnabled] = args;
@@ -428,6 +584,7 @@ export function registerDesktopIpc(
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     let signedIn = false;
+    calendar.cancel();
     tigerSync.cancel();
     const previous = school.getSession();
     // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
@@ -469,12 +626,13 @@ export function registerDesktopIpc(
     if (args.length !== 0) throw new Error("Invalid score history refresh request");
     return scoreHistory.refresh();
   });
-  windows.handle(IPC_CHANNELS.getCachedInformationSystem, ([language, ...rest]) => {
+  windows.handle(IPC_CHANNELS.getCachedInformationSystem, async ([language, ...rest]) => {
     const session = school.getSession();
     if (rest.length || !session || (language !== "zh" && language !== "en")) {
       throw new Error("Invalid cached school system request");
     }
-    return informationSystem.readCached(session, language);
+    const cached = await informationSystem.readCached(session, language);
+    return session === school.getSession() ? cached : undefined;
   });
   windows.handle(IPC_CHANNELS.getInformationSystem, async (args): Promise<InformationSystemResult> => {
     const [language, forceRefresh = false] = args;
@@ -483,9 +641,11 @@ export function registerDesktopIpc(
       throw new Error("Invalid school system request");
     }
     try {
-      return await informationSystem.read(session, language, forceRefresh);
+      const result = await informationSystem.read(session, language, forceRefresh);
+      return session === school.getSession() ? result : { error: "invalid-response" };
     } catch (error) {
-      return { error: error instanceof SchoolRequestError && error.kind === "unreachable" ? "unreachable" : "invalid-response" };
+      return { error: session === school.getSession() && error instanceof SchoolRequestError && error.kind === "unreachable"
+        ? "unreachable" : "invalid-response" };
     }
   });
   windows.handle(IPC_CHANNELS.openInformationSystemLink, (args) => {
@@ -502,9 +662,10 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.refreshCalendar, (args): Promise<CalendarRefreshResult> | CalendarRefreshResult => {
     if (args.length !== 0 || !school.getSession()) throw new Error("Invalid calendar refresh request");
     return syncStatus.track(undefined, async (): Promise<CalendarRefreshResult> => {
-      if (!net.isOnline()) return { ok: false, error: "offline" };
+      if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "cancelled" };
       return calendar.refresh();
-    }, (result) => result.ok ? { ok: true } : { error: result.error === "offline" ? "offline" : "failed" });
+    }, (result) => result.ok ? { ok: true }
+      : result.error === "cancelled" ? null : { error: result.error === "offline" ? "offline" : "failed" });
   });
   windows.handle(IPC_CHANNELS.getCachedAssignments, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached assignments request");
@@ -517,22 +678,32 @@ export function registerDesktopIpc(
     return school.getSession() === session ? semester : undefined;
   });
   windows.handle(IPC_CHANNELS.refreshAssignments, async (args): Promise<AssignmentRefresh> => {
-    if (args.length !== 0) throw new Error("Invalid assignment refresh request");
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean"))
+      throw new Error("Invalid assignment refresh request");
+    const partOfGlobalRefresh = args[0] === true;
     const session = school.getSession();
     if (clearingMoodle) return { error: "unavailable" };
     if (!session) return assignments.refresh();
+    const generation = moodleGeneration;
     return syncStatus.track("moodle", async (): Promise<AssignmentRefresh> => {
-      if (!net.isOnline()) return { error: "unreachable" };
       const result = await assignments.refresh();
       if (session !== school.getSession()) return { error: "session-expired" };
-      void tigerSync.request();
+      if (generation !== moodleGeneration) return { error: "unavailable" };
+      // A global refresh already started its own TigerSync pass in parallel; a part
+      // finishing late must not start another one, whatever that pass found.
+      if (!partOfGlobalRefresh) void tigerSync.request(false);
       return result;
     }, (result): SyncOutcome => {
+      if (session !== school.getSession() || generation !== moodleGeneration) return null;
       // Like the Mac app's schoolDataSyncedAt: the time of the last complete Moodle assignment fetch.
       const lastSyncedAt = result.snapshot?.lastUpdatedAt;
       if (!("error" in result)) return { ok: true, lastSyncedAt };
       return { error: assignmentSyncErrors[result.error], lastSyncedAt };
     });
+  });
+  windows.handle(IPC_CHANNELS.hurryTransientReads, (args) => {
+    if (args.length !== 0) throw new Error("Invalid retry request");
+    transientReads.hurry();
   });
   windows.handle(IPC_CHANNELS.openAssignmentInMoodle, async (args) => {
     const session = school.getSession();
@@ -573,6 +744,38 @@ export function registerDesktopIpc(
       if (school.getSession() !== session) throw new Error("School session changed");
       const { value } = await syncSettings.read(session.studentId, () => school.getSession() === session);
       if (school.getSession() !== session) throw new Error("School session changed");
+      // Turning sync off hides pen pals at once; turning it on redraws them (see sync pass below).
+      windows.broadcast(IPC_CHANNELS.penPalsSynced);
+      return value;
+    } finally {
+      writingSyncPreferences = false;
+      void tigerSync.request();
+    }
+  });
+  windows.handle(IPC_CHANNELS.penPalLastSharingDevice, (args) => {
+    const session = school.getSession();
+    if (args.length !== 0) throw new Error("Invalid pen pal sharing-device request");
+    if (!session) return null;
+    return penPals.isLastSharingDevice({
+      studentId: session.studentId, signal: AbortSignal.timeout(15_000),
+      isCurrent: () => school.getSession() === session,
+    });
+  });
+  windows.handle(IPC_CHANNELS.confirmTigerSyncOff, async (args) => {
+    const [which] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || !session || signingOut || writingSyncPreferences ||
+        (which !== "tigerSync" && which !== "syncedContent" && which !== "courses")) {
+      throw new Error("Invalid confirmed TigerSync turn-off");
+    }
+    writingSyncPreferences = true;
+    tigerSync.cancel();
+    tigerSync.resetConflict();
+    try {
+      const value = await tigerSync.confirmOff(which);
+      if (school.getSession() !== session) throw new Error("School session changed");
+      // Turning sync off hides pen pals at once, as in setTigerSyncPreferences above.
+      windows.broadcast(IPC_CHANNELS.penPalsSynced);
       return value;
     } finally {
       writingSyncPreferences = false;
@@ -620,8 +823,10 @@ export function registerDesktopIpc(
     void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.requestTigerSync, (args) => {
-    if (args.length !== 0) throw new Error("Invalid TigerSync request");
-    return tigerSync.request();
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean")) {
+      throw new Error("Invalid TigerSync request");
+    }
+    return tigerSync.request(args[0] !== true);
   });
   // Mac's AuthService.asksToSignInAgain: TigerSync is on, the student is signed in to the school and
   // not signing in, yet the last registration found no TigerDuck session and there still is none.
@@ -700,20 +905,28 @@ export function registerDesktopIpc(
     if (args.length !== 1 || !isSemester(args[0])) throw new Error("Invalid historical semester");
     const session = school.getSession();
     const result = await timetable.historical(args[0], courseLanguage(localization.getCurrent().locale));
+    const current = school.getSession();
+    if (session !== current && (current || result.status !== "session-expired")) return { status: "unavailable" };
     if (!session || result.status !== "updated") return result;
     const included = await manualCourses.include(session, result.snapshot);
+    if (session !== school.getSession()) return { status: "unavailable" };
     const snapshot = included && await withCourseColors(session, included);
-    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
+    return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };
   });
-  windows.handle(IPC_CHANNELS.refreshTimetable, (args) => {
-    if (args.length !== 0) throw new Error("Invalid timetable refresh request");
-    if (!school.getSession()) return refreshTimetable();
-    return syncStatus.track("courseSelection", refreshTimetable, (result): SyncOutcome => {
+  windows.handle(IPC_CHANNELS.refreshTimetable, async (args): Promise<TimetableRefresh> => {
+    if (args.length > 1 || (args.length === 1 && typeof args[0] !== "boolean"))
+      throw new Error("Invalid timetable refresh request");
+    const partOfGlobalRefresh = args[0] === true;
+    const session = school.getSession();
+    if (!session) return refreshTimetable(partOfGlobalRefresh);
+    const result = await syncStatus.track("courseSelection", () => refreshTimetable(partOfGlobalRefresh), (result): SyncOutcome => {
+      if (session !== school.getSession() || result.status === "sign-in-failed") return null;
       if (result.status === "updated") return { ok: true };
       return { error: result.status === "unavailable" ? "failed" : result.status };
     });
+    return session === school.getSession() ? result : { status: "unavailable" };
   });
-  async function refreshTimetable(): Promise<TimetableRefresh> {
+  async function refreshTimetable(partOfGlobalRefresh = false): Promise<TimetableRefresh> {
     const session = school.getSession();
     if (session && !net.isOnline()) return { status: "offline" } as const;
     const result = await timetable.refresh(courseLanguage(localization.getCurrent().locale));
@@ -721,10 +934,10 @@ export function registerDesktopIpc(
     if (session && result.status === "updated") courseSync.noteSchoolRefresh(session, result.snapshot);
     const cached = session && result.status === "updated" ? await readOwnTimetable(session) : undefined;
     if (school.getSession() !== session) return { status: "unavailable" } as const;
-    void tigerSync.request();
+    if (!partOfGlobalRefresh) void tigerSync.request(false);
     if (!session || result.status !== "updated") return result;
     const snapshot = await withCourseColors(session, cached ?? result.snapshot);
-    return snapshot ? { status: "updated", snapshot } : { status: "unavailable" };
+    return snapshot && session === school.getSession() ? { status: "updated", snapshot } : { status: "unavailable" };
   }
   windows.handle(IPC_CHANNELS.getCachedCourseChanges, (args) => {
     if (args.length !== 0) throw new Error("Invalid cached course changes request");
@@ -790,7 +1003,8 @@ export function registerDesktopIpc(
     if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
     let connection = session.connection;
     await downloads.open(session.studentId, id, courseKey, file, async renew => {
-      if (renew || !connection) connection = await school.renewSession(session, connection);
+      if (!connection) connection = await school.renewSession(session);
+      else if (renew) connection = await school.renewMoodleSession(session, connection);
       if (!connection || school.getSession() !== session) throw new Error("Session expired");
       return connection.moodleToken.wstoken;
     }, current);
@@ -878,7 +1092,7 @@ export function registerDesktopIpc(
             return school.getSession() === session ? { data } : { error: "session-expired" };
           } catch (error) {
             if (attempt || assignmentError(error) !== "session-expired") throw error;
-            connection = await school.renewSession(session, connection);
+            connection = await school.renewMoodleSession(session, connection);
           }
         }
         throw new AssignmentRequestError("session-expired");
@@ -976,7 +1190,7 @@ export function registerDesktopIpc(
         await markDiscussionViewed(client, id);
       } catch (error) {
         if (attempt || assignmentError(error) !== "session-expired") throw error;
-        connection = await school.renewSession(session, connection);
+        connection = await school.renewMoodleSession(session, connection);
         continue;
       }
       const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
@@ -1098,6 +1312,16 @@ export function registerDesktopIpc(
     if (args.length) throw new Error("Invalid imported class tables request");
     return imports.read();
   });
+  windows.handle(IPC_CHANNELS.getOwnNickname, async (args) => {
+    if (args.length) throw new Error("Invalid own nickname request");
+    const session = school.getSession();
+    if (!session) return "";
+    // Recheck the live session before returning (docs/agents/personal-caches.md): a read
+    // started under a session that has since ended reports nothing.
+    const nickname = await penPalPreferences.ownNickname(session.studentId,
+      () => school.getSession() === session);
+    return school.getSession() === session ? nickname : "";
+  });
   windows.handle(IPC_CHANNELS.importTimetable, (args) => {
     const [code, nickname, replaceId] = args;
     if (args.length > 3 || (replaceId !== undefined && typeof replaceId !== "string") || typeof code !== "string" || code.length > 32768 ||
@@ -1109,15 +1333,39 @@ export function registerDesktopIpc(
     if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
     return imports.delete(id);
   });
-  windows.handle(IPC_CHANNELS.renameImportedTimetable, (args) => {
+  windows.handle(IPC_CHANNELS.renameImportedTimetable, async (args) => {
     const [id, nickname] = args;
-    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string" || !nickname.trim())
+    if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string")
       throw new Error("Invalid imported classmate nickname");
+    const session = school.getSession();
+    const person = session ? (await imports.read()).find(entry => entry.id === id) : undefined;
+    if (!session || !person) throw new Error("Invalid imported classmate nickname");
+    if (person.penPal) {
+      // Mac `saveNickname`: an empty field restores the default (backend name or student ID);
+      // the rename is then recorded in the synced document (Mac `recordList` on edit).
+      const display = nickname.trim() ? nickname.trim() : penPalDefaultNickname(person);
+      // Editing the drawn list and recording it are one step against a sync adopting and
+      // projecting a newer document: neither half may land between the other's halves.
+      const renamed = await penPalPreferences.exclusive(async () => {
+        const saved = await imports.rename(id, display);
+        if (school.getSession() !== session) throw new Error("School session changed");
+        // `recordList` re-reads the drawn list inside the store lock (see the store wiring).
+        const recorded = await penPalPreferences.recordList(session.studentId,
+          () => school.getSession() === session);
+        return { saved, recorded };
+      });
+      if (renamed.recorded) void tigerSync.request();
+      return renamed.saved;
+    }
+    // A share-code copy's rename stays on this device only (Mac: never in the document).
+    if (!nickname.trim()) throw new Error("Invalid imported classmate nickname");
     return imports.rename(id, nickname.trim());
   });
-  async function readOwnTimetable(session: SchoolSession) {
-    const snapshot = await courseSync.readTimetable(session, () => school.getSession() === session);
-    return manualCourses.include(session, snapshot);
+  async function readOwnTimetable(session: SchoolSession, isCurrent = () => school.getSession() === session) {
+    const snapshot = await courseSync.readTimetable(session, isCurrent);
+    if (!isCurrent()) return;
+    const own = await manualCourses.include(session, snapshot);
+    if (isCurrent()) return own;
   }
   async function catalogBase(session: SchoolSession, semester: string) {
     const current = await courseSync.readTimetable(session, () => school.getSession() === session);

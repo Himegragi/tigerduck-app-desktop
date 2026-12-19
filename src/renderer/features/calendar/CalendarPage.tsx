@@ -99,7 +99,7 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
     await Promise.all([
       (started?.calendar ?? window.tigerDuck.refreshCalendar()).then((result) => {
         if (result.ok) setSnapshot(result.snapshot);
-        else setError(result.error);
+        else if (result.error !== "cancelled") setError(result.error);
       }, () => setError("unavailable")),
       refreshMoodle(started?.assignments),
     ]);
