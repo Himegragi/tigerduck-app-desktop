@@ -1,7 +1,7 @@
 import { ExternalLink, FileText } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
-import type { AssignmentRefresh, AssignmentSnapshot } from "../../../shared/assignments";
+import { isAssignmentComplete, type AssignmentRefresh, type AssignmentSnapshot } from "../../../shared/assignments";
 import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
@@ -44,7 +44,7 @@ export function CourseAssignments({ semester, courseNo }: { semester: string; co
 
   if (!snapshot || !marks || (snapshot.semester && snapshot.semester !== semester)) return null;
   const items = snapshot.items.filter((item) =>
-    item.courseNo === courseNo && item.submission?.status !== "submitted" && !marks[item.id])
+    item.courseNo === courseNo && !isAssignmentComplete(item) && !marks[item.id])
     .sort((a, b) => {
       if (a.dueAt === null && b.dueAt === null) return a.title.localeCompare(b.title, locale, { numeric: true });
       return (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity);

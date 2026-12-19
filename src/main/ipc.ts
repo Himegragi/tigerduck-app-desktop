@@ -24,7 +24,7 @@ import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
 import { announcements, newsForum } from "./course-announcements";
-import { fetchCourseMembers, fetchMemberProfile } from "./course-members";
+import { fetchCourseMembers, fetchMemberProfile, normalizeCourseMembers } from "./course-members";
 import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
 import { BackendHttp } from "./backend-http";
@@ -1158,7 +1158,16 @@ export function registerDesktopIpc(
     await write;
     if (current() && await shell.openPath(path)) throw new Error("Unable to open member picture");
   });
-  moodlePage(IPC_CHANNELS.getCourseMembers, "members", isMembers, fetchCourseMembers);
+  const members = cachedMoodlePage("members", isMembers, fetchCourseMembers);
+  windows.handle(IPC_CHANNELS.getCourseMembers, async args => {
+    const session = school.getSession();
+    const result = await members.read(args);
+    if (school.getSession() !== session) return { error: "session-expired" };
+    // Older offline snapshots can still contain mixed-case IDs in the original sort order.
+    if (!result.error || !result.data) return result;
+    const data = normalizeCourseMembers(result.data);
+    return school.getSession() === session ? { ...result, data } : { error: "session-expired" };
+  });
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
   moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");

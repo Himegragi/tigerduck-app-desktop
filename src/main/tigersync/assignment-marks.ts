@@ -1,7 +1,7 @@
 import {
   isAssignmentPersonalMark, type AssignmentPersonalMark, type AssignmentPersonalMarks,
 } from "../../shared/assignment-personal-marks";
-import type { Assignment } from "../../shared/assignments";
+import { isAssignmentComplete, type Assignment } from "../../shared/assignments";
 import type { TigerSyncCategory } from "../../shared/tigersync";
 import { AssignmentPersonalMarkStore, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
 import type { Assignments } from "../assignments/assignments";
@@ -58,7 +58,7 @@ function assignmentUpload(assignment: Assignment) {
     title: assignment.title.slice(0, 512),
     due_at: assignment.dueAt === null ? null : new Date(assignment.dueAt).toISOString(),
     moodle_url: new URL(`/mod/assign/view.php?id=${assignment.cmid}`, moodleOrigin).href,
-    is_submitted: assignment.submission?.status === "submitted",
+    is_submitted: isAssignmentComplete(assignment),
   };
 }
 

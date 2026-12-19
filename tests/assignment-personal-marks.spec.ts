@@ -365,6 +365,66 @@ test("a legacy assignment cache applies course ignores only after the overrides 
   await expectAssignmentMenu(page, "Cached assignment", openOnly);
 });
 
+test("TigerSync registers a graded assignment as complete when sending a queued mark", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  const assignmentStatus = new Map<number, unknown>();
+  schoolHandler.respond = fakeAssignmentSchool({
+    assignmentStatus,
+    extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 2_000_000_000, nosubmissions: 1 }],
+  });
+  let allowOverride = false;
+  let blocked = 0;
+  let accepted = 0;
+  let uploads = 0;
+  let uploaded: unknown;
+  backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
+    const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const reply = (status: number, body: unknown) =>
+      response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (path === "/v4/sync/revision") return reply(200, { revision: 1 });
+    if (path === "/v4/sync/full") return reply(200, {
+      current_revision: 1, courses: [], course_overrides: [], assignments: [], assignment_overrides: [],
+    });
+    if (path === "/v4/sync/assignments/32/override") {
+      if (!allowOverride) {
+        blocked++;
+        return reply(503, {});
+      }
+      if (!uploaded) return reply(404, { error: "assignment_not_found" });
+      accepted++;
+      return reply(200, { local_status: "locally_completed", applied: true });
+    }
+    if (path === "/v4/sync/assignments/upload") {
+      uploads++;
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      uploaded = JSON.parse(Buffer.concat(chunks).toString()).assignments;
+      return reply(200, { upserted: 1 });
+    }
+    return fakeTeachingTerm(request, response);
+  });
+  await signInAndShowAll(page);
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await chooseAssignmentMenuEntry(page, "Participation", "Mark complete");
+  await expect.poll(() => blocked).toBeGreaterThan(0);
+
+  assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
+  await page.keyboard.press("Control+r");
+  await expect(assignmentRow(page, "Participation")).toContainText("Submitted");
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  allowOverride = true;
+  await page.keyboard.press("Control+r");
+  await expect.poll(() => uploaded).toEqual([expect.objectContaining({
+    moodle_assignment_id: 32, is_submitted: true,
+  })]);
+  await expect.poll(() => accepted).toBe(1);
+  // Join the recovery pass, then run another pass at the same revision.
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  expect({ uploads, accepted }).toEqual({ uploads: 1, accepted: 1 });
+});
+
 test("unsent marks survive relaunch and sync for their own assignments", async ({
   backendHandler, backendOrigin, schoolHandler, schoolOrigin,
 }, testInfo) => {

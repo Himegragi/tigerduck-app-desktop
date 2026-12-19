@@ -1,7 +1,7 @@
 import { CheckCircle2, Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../../shared/assignment-personal-marks";
-import type { Assignment, AssignmentRefresh, AssignmentSnapshot } from "../../../shared/assignments";
+import { isAssignmentComplete, type Assignment, type AssignmentRefresh, type AssignmentSnapshot } from "../../../shared/assignments";
 import { customCourseName, courseLanguage, courseOverrideKey, type CourseOverrides } from "../../../shared/course-overrides";
 import type { TranslationKey } from "../../../shared/localization.mjs";
 import { ContextMenu, contextMenuPosition, type ContextMenuEntry, type ContextMenuPosition } from "../../components/ContextMenu";
@@ -43,18 +43,19 @@ interface Row {
   ignoredByCourse: boolean;
   archived: boolean;
   locallyCompleted: boolean;
-  submitted: boolean;
+  complete: boolean;
 }
 
-function rowStatus({ item, archived, locallyCompleted, submitted }: Row, now: number): RowStatus | undefined {
-  if (!submitted) {
+function rowStatus({ item, archived, locallyCompleted, complete }: Row, now: number): RowStatus | undefined {
+  if (!complete) {
     if (archived) return "archived";
     if (locallyCompleted) return "locallyCompleted";
   }
   const { submission, dueAt, cutoffAt } = item;
   // Without a formal Moodle status the row makes no claim about it.
   if (!submission) return undefined;
-  if (submitted) {
+  if (submission.status === "graded") return "submitted";
+  if (submission.status === "submitted") {
     return dueAt !== null && submission.submittedAt !== null && submission.submittedAt > dueAt
       ? "submittedLate" : "submitted";
   }
@@ -98,7 +99,7 @@ function byDueDate(direction: 1 | -1, locale: string) {
 
 function visibleRows(rows: Row[], filter: AssignmentFilter, now: number, locale: string) {
   if (filter === "incomplete") {
-    return rows.filter((row) => !row.submitted && !row.archived && !row.locallyCompleted)
+    return rows.filter((row) => !row.complete && !row.archived && !row.locallyCompleted)
       .sort(byDueDate(1, locale));
   }
   if (filter === "ignored") return rows.filter((row) => row.archived).sort(byDueDate(-1, locale));
@@ -146,8 +147,9 @@ export function HomeAssignments() {
       const result = await (refresh.assignments ?? refreshAssignments()).catch(() => undefined);
       if (!active || !result?.snapshot) return;
       const refreshed = result.snapshot;
-      // Offline, the list already shown stays in place of whatever the failed refresh returned.
-      setSnapshot((previous) => "error" in result && result.error === "unreachable" ? previous ?? refreshed : refreshed);
+      // Keep the displayed list when Moodle was unreachable for the entire round.
+      setSnapshot((previous) => "error" in result && result.error === "unreachable" && !result.partial
+        ? previous ?? refreshed : refreshed);
     })();
     return () => { active = false; };
   }, [refresh]);
@@ -201,7 +203,7 @@ export function HomeAssignments() {
       ignoredByCourse,
       archived: ignoredByCourse || marks[item.id] === "archived",
       locallyCompleted: marks[item.id] === "locally_completed",
-      submitted: item.submission?.status === "submitted",
+      complete: isAssignmentComplete(item),
     };
   }) : [];
   const visible = visibleRows(rows, filter, now, locale);
@@ -220,9 +222,9 @@ export function HomeAssignments() {
   }
 
   // The Mac app's context menu: Open in Moodle, then the personal marks that fit the row's status.
-  // Submitted work and courses whose assignments are all ignored offer no marks.
-  function menuEntries({ item, mark, ignoredByCourse, submitted }: Row): ContextMenuEntry[] {
-    const marking: ContextMenuEntry[] = ignoredByCourse || submitted ? [] : mark === "archived"
+  // Completed work and courses whose assignments are all ignored offer no marks.
+  function menuEntries({ item, mark, ignoredByCourse, complete }: Row): ContextMenuEntry[] {
+    const marking: ContextMenuEntry[] = ignoredByCourse || complete ? [] : mark === "archived"
       ? [{ label: messages.assignment_ignore_undo, onSelect: () => saveMark(item.id, null) }]
       : mark === "locally_completed"
         ? [{ label: messages.assignment_mark_complete_undo, onSelect: () => saveMark(item.id, null) }]

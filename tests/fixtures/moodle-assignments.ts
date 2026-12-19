@@ -23,6 +23,9 @@ export function fakeAssignmentSchool({
   reportDueAt = 0,
   memberCourses = new Map<number, { id: number; fullname: string }[]>(),
   extraNetworkAssignments = [] as ReturnType<typeof assignment>[],
+  extraAlgorithmAssignments = [] as ReturnType<typeof assignment>[],
+  assignmentStatus = new Map<number, unknown>(),
+  droppedAssignmentStatuses = new Set<number>(),
 } = {}): RequestListener {
   const networksEnrollmentTerm = networkCourseTerm || enrollmentTerm;
   let validToken = webserviceToken;
@@ -74,7 +77,7 @@ export function fakeAssignmentSchool({
         const courses = new Map([
           [1, [
             assignment(11, "Graph traversal", graphDueAt),
-            assignment(12, "Read-only instructions", 0, 1),
+            ...extraAlgorithmAssignments,
           ]],
           [2, [assignment(21, "Old algorithms homework")]],
           [3, [assignment(31, reportTitle, reportDueAt), ...extraNetworkAssignments]],
@@ -88,6 +91,13 @@ export function fakeAssignmentSchool({
       }
       case "mod_assign_get_submission_status":
         if (fields.get("userid") !== "42") break;
+        if (droppedAssignmentStatuses.has(Number(fields.get("assignid")))) {
+          request.socket.destroy();
+          return;
+        }
+        if (assignmentStatus.has(Number(fields.get("assignid")))) {
+          return json(assignmentStatus.get(Number(fields.get("assignid"))));
+        }
         if (fields.get("assignid") === "31" && failReportStatus) {
           return json({ exception: "moodle_exception", errorcode: "sitemaintenance" });
         }

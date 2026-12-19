@@ -86,7 +86,7 @@ function Calendar({ onLogin }: Pick<SchoolPageProps, "onLogin">) {
     return refreshing.then((result) => {
       const next = result.snapshot;
       if (next) {
-        setAssignments((previous) => "error" in result && result.error === "unreachable"
+        setAssignments((previous) => "error" in result && result.error === "unreachable" && !result.partial
           ? previous ?? next : next);
       }
       if ("error" in result) setAssignmentError(result.error);
