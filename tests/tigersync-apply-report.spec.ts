@@ -1,8 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { gzipSync } from "node:zlib";
 import { withDesktop } from "./fixtures/electron";
-import { advanceMainClock } from "./fixtures/main-clock";
+import { advanceMainClock, passTimeBeforeTimers } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
@@ -35,6 +35,7 @@ interface FakeSyncState {
   order: string[];
   fullRequests: number;
   preferencesRequests: number;
+  courseUploads: number;
   scheduleRequests: number;
   penPalDocumentRequests: number;
   penPalRequests: number;
@@ -43,7 +44,7 @@ interface FakeSyncState {
 function fakeSyncState(): FakeSyncState {
   return {
     revision: 1, changes: [], fullMode: "ok", scheduleMode: "ok", penPalDocumentMode: "ok", reports: [],
-    order: [], fullRequests: 0, preferencesRequests: 0, scheduleRequests: 0, penPalDocumentRequests: 0, penPalRequests: 0,
+    order: [], fullRequests: 0, preferencesRequests: 0, courseUploads: 0, scheduleRequests: 0, penPalDocumentRequests: 0, penPalRequests: 0,
   };
 }
 
@@ -127,6 +128,7 @@ function fakeSyncBackend(state: FakeSyncState): RequestListener {
       });
     }
     if (path === "/v4/sync/courses/upload") {
+      state.courseUploads++;
       request.resume();
       return reply(200, { accepted_keys: [] });
     }
@@ -300,16 +302,7 @@ test("sync apply report: a transport failure with an unknown error code keeps se
   expect(state.fullRequests).toBe(reads);
 });
 
-test("sync apply report: an unknown-code transport failure on a course upload keeps the report pending instead of apply", async ({
-  desktop, page, schoolHandler, backendHandler,
-}) => {
-  schoolHandler.respond = fakeTimetable("Software Engineering");
-  const state = fakeSyncState();
-  state.preferencesFailure = "lost";
-  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
-
-  // Reject the course roster upload after the answer was read with an error code outside
-  // connectionErrorCodes, while the lost preferences response leaves settings pending.
+async function interruptCourseUploads(desktop: ElectronApplication) {
   await desktop.evaluate(() => {
     const original = globalThis.fetch;
     let uploads = 0;
@@ -327,14 +320,88 @@ test("sync apply report: an unknown-code transport failure on a course upload ke
       return original(input, init);
     };
   });
+  return {
+    attempts: () => desktop.evaluate(() =>
+      (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { uploads: () => number }).uploads()),
+    restore: () => desktop.evaluate(() => {
+      (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { restore: () => void }).restore();
+    }),
+  };
+}
+
+test("sync apply report: an unknown-code transport failure on a course upload defers the report until upload recovers", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await expect(page.getByRole("table", { name: "Class table" }).getByRole("button").first()).toBeVisible();
+    await requestTigerSync(page);
+    const applied = { result: "applied" };
+    const reports = () => state.reports.map((report) => report.body);
+    await expect.poll(reports).toEqual([applied]);
+    await expect.poll(() => state.courseUploads).toBeGreaterThan(0);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+
+    await passTimeBeforeTimers(desktop, 600_000);
+    const uploads = await interruptCourseUploads(desktop);
+
+    // Refresh the local roster without triggering TigerSync, then read a new answer
+    // in the same pass that tries to upload the changed roster.
+    schoolHandler.respond = fakeTimetable("Networks", { courseNo: "CS2345678" });
+    expect(await page.evaluate(async () => (await window.tigerDuck.refreshTimetable(true)).status)).toBe("updated");
+    const { fullRequests, courseUploads, scheduleRequests } = state;
+    state.revision = 2;
+    state.changes = [{ entity_type: "course", operation: "upsert" }];
+    await expect.poll(async () => {
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      return state.fullRequests;
+    }).toBeGreaterThan(fullRequests);
+    expect(state.scheduleRequests).toBeGreaterThan(scheduleRequests);
+    const attempts = await uploads.attempts();
+    expect(attempts).toBeGreaterThan(0);
+    expect(await tigerSyncState(page)).toBe("failed");
+    await page.waitForTimeout(500);
+    expect(reports()).toEqual([applied]);
+
+    const reads = state.fullRequests;
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(await uploads.attempts()).toBe(attempts + 1);
+    expect(state.fullRequests).toBe(reads);
+    await page.waitForTimeout(500);
+    expect(reports()).toEqual([applied]);
+
+    await uploads.restore();
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await expect.poll(reports).toEqual([applied, applied]);
+    expect(state.courseUploads).toBe(courseUploads + 1);
+    expect(state.fullRequests).toBe(reads);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(reports()).toEqual([applied, applied]);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 2, 2) });
+});
+
+test("sync apply report: an unknown-code transport failure on a course upload keeps the report pending instead of apply", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = fakeTimetable("Software Engineering");
+  const state = fakeSyncState();
+  state.preferencesFailure = "lost";
+  backendHandler.respond = withFakeTigerDuckLogin(fakeSyncBackend(state));
+
+  // Reject the course roster upload after the answer was read with an error code outside
+  // connectionErrorCodes, while the lost preferences response leaves settings pending.
+  const uploads = await interruptCourseUploads(desktop);
 
   await expect(await signInToSchool(page)).toHaveCount(0);
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await expect(page.getByRole("table", { name: "Class table" }).getByRole("button").first()).toBeVisible();
   await requestTigerSync(page);
-  await expect.poll(() => desktop.evaluate(() =>
-    (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { uploads: () => number }).uploads(),
-  )).toBeGreaterThan(0);
+  await expect.poll(uploads.attempts).toBeGreaterThan(0);
   await expect.poll(() => state.preferencesRequests).toBeGreaterThan(0);
   await expect.poll(() => state.penPalRequests).toBeGreaterThan(0);
   await expect.poll(() => tigerSyncState(page)).toBe("failed");
@@ -342,9 +409,7 @@ test("sync apply report: an unknown-code transport failure on a course upload ke
   expect(state.reports).toEqual([]);
 
   const reads = state.fullRequests;
-  await desktop.evaluate(() => {
-    (Reflect.get(globalThis, "__tigerSyncUploadTransportTest") as { restore: () => void }).restore();
-  });
+  await uploads.restore();
   state.preferencesFailure = undefined;
   await requestTigerSync(page);
   await expect.poll(() => state.reports.map((report) => report.body), { timeout: 10_000 })

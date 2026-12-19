@@ -44,12 +44,10 @@ export class TigerSyncCoordinator {
   private reported?: { session: SchoolSession; preferences: string };
   private lastApplyReport?: { session: SchoolSession; code: SyncApplyFailureCode | null; at: number };
   /**
-   * An applied answer whose verdict was withheld because this pass's settings were
-   * still owed (Mac `ChangeFeedPull` keeps its watermark until settings settle):
-   * the pass that settles those settings reports the verdict then, even when the
-   * server revision has not moved and the answer is not read again.
+   * An applied answer awaiting settings or a roster upload. The pass that
+   * completes the work reports the verdict even when the revision is unchanged.
    */
-  private owedApplyReport?: { session: SchoolSession; appliedAnswer: boolean; readAnswer: boolean };
+  private owedApplyReport?: { session: SchoolSession; readAnswer: boolean; rosterUploadPending: boolean };
   private stopped = false;
 
   constructor(
@@ -250,13 +248,13 @@ export class TigerSyncCoordinator {
           }
         }
         const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
-        // Carry an earlier pass's owed verdict into this pass's tracker: settings
-        // recovering with the same server revision reads no new answer, so without
-        // this the applied answer would never be reported.
+        // Recovery at the same revision can finish a pass without reading a new answer.
         if (this.owedApplyReport?.session !== session) this.owedApplyReport = undefined;
         if (this.owedApplyReport) {
-          applyReport.appliedAnswer ||= this.owedApplyReport.appliedAnswer;
+          applyReport.appliedAnswer = true;
           applyReport.readAnswer ||= this.owedApplyReport.readAnswer;
+          if (this.owedApplyReport.rosterUploadPending) applyReport.rosterUpload ??= "pending";
+          this.owedApplyReport.rosterUploadPending = applyReport.rosterUpload === "pending";
         }
         const code = decideSyncApplyReport(
           failures.filter((error) => error !== preferencesError && !settingsErrors.includes(error)),
@@ -265,11 +263,12 @@ export class TigerSyncCoordinator {
         if (code !== undefined) {
           this.owedApplyReport = undefined;
           this.reportApplied(session, account, code);
-        } else if (!deferred && applyReport.settingsPending && applyReport.appliedAnswer) {
+        } else if (!deferred && applyReport.appliedAnswer &&
+            (applyReport.settingsPending || applyReport.rosterUpload === "pending")) {
           this.owedApplyReport = {
             session,
-            appliedAnswer: applyReport.appliedAnswer,
             readAnswer: applyReport.readAnswer,
+            rosterUploadPending: applyReport.rosterUpload === "pending",
           };
         }
       }

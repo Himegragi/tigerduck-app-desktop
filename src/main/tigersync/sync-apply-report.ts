@@ -36,6 +36,8 @@ export class SyncApplyTracker {
    * with no report yet rather than a premature applied/settings verdict.
    */
   settingsPending = false;
+  /** Whether the roster upload completed, became unnecessary, or still owes a response. */
+  rosterUpload?: "settled" | "pending";
 }
 
 const trackers = new WeakMap<SyncAccount, SyncApplyTracker>();
@@ -103,7 +105,6 @@ export function decideSyncApplyReport(
   if (codes.includes("decode")) return "decode";
   if (codes.includes("apply")) return "apply";
   if (!tracker.appliedAnswer) return undefined;
-  // Settings still owed by this pass: the next pass that settles them reports then.
-  if (tracker.settingsPending) return undefined;
+  if (tracker.settingsPending || tracker.rosterUpload === "pending") return undefined;
   return tracker.settingsFailed ? "settings" : null;
 }

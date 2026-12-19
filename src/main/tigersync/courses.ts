@@ -12,7 +12,10 @@ import { isCourseColor, isCourseDisplayName, type LocalCourseOverrides } from ".
 import type { ManualCourses } from "../timetable/manual-courses";
 import type { SchoolTimetable } from "../timetable/timetable";
 import { isOwnedTimetable } from "../timetable/timetable-cache";
-import { checkSyncAccount, editAge, isRevision, TigerSyncError, type SyncAccount, type TigerSyncClient } from "./client";
+import {
+  checkSyncAccount, editAge, isRevision, TigerSyncError, TigerSyncTransportError, type SyncAccount,
+  type TigerSyncClient,
+} from "./client";
 
 import { noteSyncApplied } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
@@ -295,14 +298,16 @@ export class CourseSync {
   }
 
   async sync(
-    { session, account, reenabled, finishChecks }: SyncPass, preferences: TigerSyncPreferences, changed: () => void,
+    { session, account, reenabled, finishChecks, applyReport }: SyncPass,
+    preferences: TigerSyncPreferences, changed: () => void,
   ) {
     checkSyncAccount(account);
     const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
       .filter((category) => syncEnabled(preferences, category));
-    if (!categories.length) return;
     // With All courses off, only course names sync: the roster stays on this device, as on Mac.
     const roster = categories.includes("sync_courses");
+    if (!roster) applyReport.rosterUpload = "settled";
+    if (!categories.length) return;
     const pending = this.conflict(session);
     if (pending) {
       const available = { ...preferences };
@@ -444,11 +449,21 @@ export class CourseSync {
       const digest = JSON.stringify(upload);
       const requested = Array.isArray(snapshot?.roster_requests) && snapshot.roster_requests.includes(school.data.semester);
       if (requested || this.upload?.session !== session || this.upload.digest !== digest) {
-        await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => upload });
+        try {
+          await this.client.request(account, "/sync/courses/upload", { method: "POST", body: () => upload });
+        } catch (error) {
+          if (isCurrent() && error instanceof TigerSyncTransportError) {
+            applyReport.rosterUpload = "pending";
+            // A server-requested upload must be retried even if the roster still has the same digest.
+            this.upload = undefined;
+          }
+          throw error;
+        }
         checkSyncAccount(account);
         this.upload = { session, digest };
       }
     }
+    if (roster && school) applyReport.rosterUpload = "settled";
     if (roster) {
       for (const { semester, number, at, kind } of await this.manual.pendingDeletes(session)) {
         const key = encodeURIComponent(courseOverrideKey(semester, number));
