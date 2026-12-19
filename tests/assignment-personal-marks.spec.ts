@@ -375,6 +375,8 @@ test("TigerSync registers a graded assignment as complete when sending a queued 
   });
   let allowOverride = false;
   let blocked = 0;
+  let accepted = 0;
+  let uploads = 0;
   let uploaded: unknown;
   backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -390,9 +392,11 @@ test("TigerSync registers a graded assignment as complete when sending a queued 
         return reply(503, {});
       }
       if (!uploaded) return reply(404, { error: "assignment_not_found" });
+      accepted++;
       return reply(200, { local_status: "locally_completed", applied: true });
     }
     if (path === "/v4/sync/assignments/upload") {
+      uploads++;
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       uploaded = JSON.parse(Buffer.concat(chunks).toString()).assignments;
@@ -414,6 +418,11 @@ test("TigerSync registers a graded assignment as complete when sending a queued 
   await expect.poll(() => uploaded).toEqual([expect.objectContaining({
     moodle_assignment_id: 32, is_submitted: true,
   })]);
+  await expect.poll(() => accepted).toBe(1);
+  // Join the recovery pass, then run another pass at the same revision.
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  expect({ uploads, accepted }).toEqual({ uploads: 1, accepted: 1 });
 });
 
 test("unsent marks survive relaunch and sync for their own assignments", async ({
