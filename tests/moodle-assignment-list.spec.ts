@@ -153,66 +153,84 @@ test("a scheduled course refresh shows the fresh grade and warns when another st
   await expect(participation).toContainText("Submitted");
 });
 
-test("a scheduled course refresh keeps displayed rows when the partial round's follow-up read drops", async ({
-  page, schoolHandler, backendHandler,
-}) => {
-  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
-  const droppedAssignmentStatuses = new Set<number>();
-  const assignmentStatus = new Map<number, unknown>();
-  const moodle = fakeAssignmentSchool({
-    extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
-    droppedAssignmentStatuses,
-    assignmentStatus,
-  });
-  let dropFollowUp = false;
-  let sawStatusRequest = false;
-  let droppedFollowUp = false;
-  schoolHandler.respond = (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
-    if (!url.pathname.startsWith("/webservice/")) return roster(request, response);
-    const method = url.searchParams.get("wsfunction");
-    if (dropFollowUp && method === "mod_assign_get_submission_status") sawStatusRequest = true;
-    // The scheduled refresh reads the bulk list before statuses. The next list read is the follow-up.
-    if (dropFollowUp && sawStatusRequest && method === "mod_assign_get_assignments") {
-      droppedFollowUp = true;
-      request.socket.destroy();
-      return;
+for (const dropStatus of [false, true]) {
+  const scenario = dropStatus ? "after a partial status round" : "after a successful status round";
+  test(`a scheduled course refresh keeps displayed rows when the follow-up list drops ${scenario}`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+    const droppedAssignmentStatuses = new Set<number>();
+    const assignmentStatus = new Map<number, unknown>();
+    const moodle = fakeAssignmentSchool({
+      extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
+      droppedAssignmentStatuses,
+      assignmentStatus,
+    });
+    let observeFollowUp = false;
+    let dropFollowUp = false;
+    let sawStatusRequest = false;
+    let followUpReads = 0;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      if (!url.pathname.startsWith("/webservice/")) return roster(request, response);
+      const method = url.searchParams.get("wsfunction");
+      if (observeFollowUp && method === "mod_assign_get_submission_status") sawStatusRequest = true;
+      // The scheduled refresh reads the bulk list before statuses. The next list read is the follow-up.
+      if (sawStatusRequest && method === "mod_assign_get_assignments") {
+        sawStatusRequest = false;
+        followUpReads++;
+        if (dropFollowUp) {
+          request.socket.destroy();
+          return;
+        }
+      }
+      return moodle(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await signInToSchool(page);
+    await page.clock.install();
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 2" }).click();
+    const list = page.getByRole("dialog", { name: "Assignments" });
+    const report = list.getByRole("button", { name: /^Group network report/ });
+    const participation = list.getByRole("button", { name: /^Participation/ });
+    const alert = list.getByRole("alert");
+    await expect(report).toContainText("Submitted");
+    await expect(participation).toBeVisible();
+    await expect(participation).not.toContainText("Submitted");
+    await expect(alert).toHaveCount(0);
+
+    await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+    if (dropStatus) droppedAssignmentStatuses.add(31);
+    assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
+    observeFollowUp = true;
+    dropFollowUp = true;
+    for (const attempt of [1, 2]) {
+      await page.clock.fastForward(60_000);
+      await expect.poll(() => followUpReads).toBe(attempt);
+      await expect(alert).toHaveText("Unable to connect. Please check your network connection.");
+      await expect(report).toContainText("Submitted");
+      await expect(participation).toBeVisible();
+      await expect(participation).not.toContainText("Submitted");
     }
-    return moodle(request, response);
-  };
-  backendHandler.respond = fakeTeachingTerm;
-  await signInToSchool(page);
-  await page.clock.install();
-  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("button", { name: /^Networks/ }).first().click();
-  await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 2" }).click();
-  const list = page.getByRole("dialog", { name: "Assignments" });
-  const report = list.getByRole("button", { name: /^Group network report/ });
-  const participation = list.getByRole("button", { name: /^Participation/ });
-  const alert = list.getByRole("alert");
-  await expect(report).toContainText("Submitted");
-  await expect(participation).toBeVisible();
-  await expect(participation).not.toContainText("Submitted");
-  await expect(alert).toHaveCount(0);
 
-  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
-  droppedAssignmentStatuses.add(31);
-  assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
-  dropFollowUp = true;
-  await page.clock.fastForward(60_000);
-  await expect(alert).toHaveText("Unable to connect. Please check your network connection.");
-  expect(droppedFollowUp).toBe(true);
-  await expect(report).toContainText("Submitted");
-  await expect(participation).toBeVisible();
-  await expect(participation).not.toContainText("Submitted");
+    dropFollowUp = false;
+    droppedAssignmentStatuses.clear();
+    await page.clock.fastForward(60_000);
+    await expect(participation).toContainText("Submitted");
+    await expect(report).toContainText("Submitted");
+    await expect(alert).toHaveCount(0);
+    expect(followUpReads).toBe(3);
 
-  dropFollowUp = false;
-  droppedAssignmentStatuses.clear();
-  await page.clock.fastForward(60_000);
-  await expect(participation).toContainText("Submitted");
-  await expect(report).toContainText("Submitted");
-  await expect(alert).toHaveCount(0);
-});
+    assignmentStatus.set(32, { feedback: { gradefordisplay: "" } });
+    await page.clock.fastForward(60_000);
+    await expect.poll(() => followUpReads).toBe(4);
+    await expect(participation).toBeVisible();
+    await expect(participation).not.toContainText("Submitted");
+    await expect(alert).toHaveCount(0);
+  });
+}
 
 test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
   page, schoolHandler, backendHandler,

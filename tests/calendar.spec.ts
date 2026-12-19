@@ -306,6 +306,7 @@ test("a partial Moodle connection loss applies the fresh grade and reports failu
   page, schoolHandler, backendHandler,
 }) => {
   const due = Date.parse("2027-02-04T18:00:00Z") / 1000;
+  const participationAssignment = { id: 12, cmid: 1012, name: "Participation", duedate: due, nosubmissions: 1 };
   const droppedAssignmentStatuses = new Set<number>();
   const assignmentStatus = new Map<number, unknown>();
   const moodle = fakeAssignmentSchool({
@@ -313,9 +314,7 @@ test("a partial Moodle connection loss applies the fresh grade and reports failu
     enrollmentTerm: "1152",
     rosterCourse: "CS100001",
     graphDueAt: due,
-    extraAlgorithmAssignments: [
-      { id: 12, cmid: 1012, name: "Participation", duedate: due, nosubmissions: 1 },
-    ],
+    extraAlgorithmAssignments: [participationAssignment],
     droppedAssignmentStatuses,
     assignmentStatus,
   });
@@ -331,11 +330,13 @@ test("a partial Moodle connection loss applies the fresh grade and reports failu
   await assignmentFilter(page, "All").click();
   await expect(participation).toBeVisible();
   await expect(participation).not.toContainText("Submitted");
-  await expect(status).toHaveAccessibleDescription("OK");
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole("status", { name: "Sync status" })).toHaveCount(0);
+  await expect(status).toHaveCount(0);
 
   droppedAssignmentStatuses.add(11);
   assignmentStatus.set(12, { feedback: { gradefordisplay: "0 / 100" } });
-  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await refresh.click();
   await expect(participation).toContainText("Submitted");
   await expect(refreshAlert).toHaveCount(0);
@@ -343,9 +344,14 @@ test("a partial Moodle connection loss applies the fresh grade and reports failu
   await nav.getByRole("button", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Next month" }).click();
   await page.getByRole("button", { name: /February 5, 2027/ }).click();
-  await expect(page.getByRole("button", { name: /Participation/ })).toBeVisible();
+  const deadline = page.getByRole("button", { name: /Participation/ });
+  await expect(deadline).toBeVisible();
+  participationAssignment.duedate += 24 * 60 * 60;
   await refresh.click();
   await expect(refresh).toBeEnabled();
+  await expect(deadline).toHaveCount(0);
+  await page.getByRole("button", { name: /February 6, 2027/ }).click();
+  await expect(deadline).toBeVisible();
   await expect(status).toHaveAccessibleDescription("Failed");
   await status.click();
   const details = page.getByRole("group", { name: "Sync status" });

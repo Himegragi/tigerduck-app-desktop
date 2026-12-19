@@ -15,6 +15,35 @@ async function openCourseAssignments(page: Page, count: number) {
   return page.getByRole("dialog", { name: "Assignments" });
 }
 
+test("the first partial Moodle refresh saves grades without recording a complete sync", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeAssignmentSchool({
+    assignmentStatus: new Map([[32, { feedback: { gradefordisplay: "0 / 100" } }]]),
+    droppedAssignmentStatuses: new Set([31]),
+    extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
+  });
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await assignmentFilter(page, "All").click();
+    await expect(assignmentRow(page, "Participation")).toContainText("Submitted");
+    const moodleStatus = await page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.moodle);
+    expect(moodleStatus.state).toBe("failed");
+    expect(moodleStatus.lastSyncedAt).toBeUndefined();
+  }, testInfo, options);
+
+  schoolHandler.respond = backendHandler.respond = request => request.socket.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await assignmentFilter(page, "All").click();
+    await expect(assignmentRow(page, "Participation")).toContainText("Submitted");
+    expect(await page.evaluate(async () => (await window.tigerDuck.getCachedAssignments())?.lastUpdatedAt)).toBeNull();
+  }, testInfo, options);
+});
+
 test("a partial grade refresh survives offline and a later blank clears completion", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {

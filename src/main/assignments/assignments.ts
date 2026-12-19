@@ -13,6 +13,8 @@ import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record
 
 export interface SavedAssignments {
   items: Assignment[];
+  // Complete and legacy snapshots use the cache timestamp. Partial snapshots can predate the first complete round.
+  lastCompleteAt?: string | null;
   weeklyStarts?: Record<number, number>;
   moodleCourseIds?: Record<string, number>;
   semester?: string;
@@ -61,6 +63,8 @@ function takesNoSubmissions(value: unknown) {
 
 export function isSavedAssignments(value: unknown): value is SavedAssignments {
   return object(value) &&
+    (value.lastCompleteAt === undefined || value.lastCompleteAt === null ||
+      (typeof value.lastCompleteAt === "string" && Number.isFinite(Date.parse(value.lastCompleteAt)))) &&
     (value.semester === undefined || isSemester(value.semester)) &&
     (value.moodleCourseIds === undefined || (object(value.moodleCourseIds) && Object.values(value.moodleCourseIds).every(id))) &&
     (value.weeklyStarts === undefined || (object(value.weeklyStarts) && Object.values(value.weeklyStarts).every(start => date(start) !== null))) &&
@@ -127,14 +131,14 @@ function withSubmission(row: Assignment, submission: Assignment["submission"]): 
   };
 }
 
-function snapshot({ items, semester }: SavedAssignments, lastUpdatedAt: string | null): AssignmentSnapshot {
+function snapshot({ items, semester, lastCompleteAt }: SavedAssignments, lastUpdatedAt: string | null): AssignmentSnapshot {
   return {
     semester,
     // Caches saved by earlier versions also hold assignment instructions and attachments, which stay out of the app.
     items: items.map(({ id, cmid, title, courseNo, courseName, dueAt, cutoffAt, noSubmissions, submission }) => ({
       id, cmid, title, courseNo, courseName, dueAt, cutoffAt, noSubmissions, submission,
     })),
-    lastUpdatedAt,
+    lastUpdatedAt: lastCompleteAt === undefined ? lastUpdatedAt : lastCompleteAt,
   };
 }
 
@@ -277,6 +281,8 @@ export class Assignments {
     try {
       const cache = this.cache(session.studentId);
       const previous = await cache.read();
+      const lastCompleteAt = previous?.data.lastCompleteAt === undefined
+        ? previous?.lastUpdatedAt ?? null : previous.data.lastCompleteAt;
       signal.throwIfAborted();
       if (this.school.getSession() !== session) return { error: "session-expired" };
       const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, this.schoolOrigin, { classifyTransient: true });
@@ -353,12 +359,12 @@ export class Assignments {
         if (error !== "unreachable" || (!previous && !this.latest.has(session))) {
           this.latest.set(session, data);
         }
-        return { error, snapshot: snapshot(data, previous?.lastUpdatedAt ?? null) };
+        return { error, snapshot: snapshot(data, lastCompleteAt) };
       }
       const isCurrent = () => !signal.aborted && this.school.getSession() === session;
       // Save fresh answers along with the cached status of rows Moodle could not answer.
       if (error) {
-        await cache.update(() => data, previous?.lastUpdatedAt, isCurrent);
+        await cache.update(() => ({ ...data, lastCompleteAt }), previous?.lastUpdatedAt, isCurrent);
       } else {
         await cache.write(data, isCurrent);
       }
@@ -368,7 +374,7 @@ export class Assignments {
       if (this.school.getSession() !== session) return { error: "session-expired" };
       signal.throwIfAborted();
       this.latest.set(session, data);
-      const refreshed = snapshot(data, saved?.lastUpdatedAt ?? null);
+      const refreshed = snapshot(data, error ? lastCompleteAt : saved?.lastUpdatedAt ?? null);
       return error ? { error, snapshot: refreshed, partial: true } : { snapshot: refreshed };
     } catch (error) {
       return { error: assignmentError(error) };
