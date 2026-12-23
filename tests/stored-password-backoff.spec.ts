@@ -162,8 +162,10 @@ for (const record of ["deleted", "left behind because it cannot be deleted"]) {
     schoolHandler.respond = school.respond;
     const options = { ...desktopOptions, testKeystore: "available" as const };
     await savePassword(testInfo, options);
-    // With no TigerDuck session left, one can only come from signing in with a school connection.
+    // With no TigerDuck session and no saved Moodle token left (#200 signs in with one, taking no
+    // password), a session can only come from signing in with a school connection.
     await rm(desktopProfilePath(testInfo, "tigerduck-session.json"));
+    await rm(desktopProfilePath(testInfo, "moodle-token.json"));
     school.refuses = true;
     backendSignIns = 0;
 
@@ -568,6 +570,7 @@ test("a refusal that arrives after signing out is not recorded", async ({
     const answer = page.evaluate(() => window.tigerDuck.refreshTimetable().catch(() => undefined));
     await expect.poll(() => school.passwordPosts).toBe(1);
     await signOutInSettings(desktop, page);
+    await expect(await loginScreen(page)).toBeVisible();
     school.release();
     // A refusal is saved before the answer comes back, so the answer is late enough to look.
     await answer;
@@ -601,6 +604,8 @@ test("signing out while a sign-in is still on its way posts no password", async 
     const answer = page.evaluate(() => window.tigerDuck.refreshTimetable().catch(() => undefined));
     await expect.poll(() => release).toBeDefined();
     await signOutInSettings(desktop, page);
+    // The click only starts the sign-out; a renewal answered before it ends is still signed in.
+    await expect(await loginScreen(page)).toBeVisible();
     release!();
     // Any post would go out before the answer comes back.
     await answer;
