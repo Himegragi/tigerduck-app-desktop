@@ -236,7 +236,8 @@ export class SchoolLogin {
   private session: SchoolSession | undefined;
   private readLifetime = new AbortController();
   private portalSignIn?: { session: SchoolSession; page: URL };
-  private pending = false;
+  // The sign-in through `connect` under way, typed or the launch's own.
+  private connecting?: Promise<SchoolLoginResult>;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private moodleRenewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
@@ -268,6 +269,11 @@ export class SchoolLogin {
 
   getSession(): SchoolSession | undefined {
     return this.session;
+  }
+
+  /** The sign-in under way, if there is one: no renewal starts before it has its result. */
+  signInUnderWay(): Promise<unknown> | undefined {
+    return this.connecting;
   }
 
   storedPasswordPostSnapshot() {
@@ -423,7 +429,7 @@ export class SchoolLogin {
     if (this.session !== session) return Promise.resolve(undefined);
     if (this.moodleRenewal?.session === session) return this.moodleRenewal.result;
     // A sign-in is on its way, so no new renewal starts.
-    if (this.pending) return Promise.resolve(undefined);
+    if (this.connecting) return Promise.resolve(undefined);
     const current = session.connection;
     const token = rejected.moodleToken;
     if (!current || current.moodleToken !== token) return Promise.resolve(current);
@@ -465,7 +471,7 @@ export class SchoolLogin {
     // A Moodle-only replacement can leave the very same school cookies expired.
     if (session.connection?.courseSelection !== expired?.courseSelection) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
-    if (this.pending) return Promise.resolve(undefined);
+    if (this.connecting) return Promise.resolve(undefined);
 
     const result = this.reconnect(session, send).finally(() => {
       if (this.renewal?.result === result) this.renewal = undefined;
@@ -558,16 +564,16 @@ export class SchoolLogin {
   /** `remember` marks a typed password; otherwise the app is posting the saved one by itself. */
   private async connect(credentials: Credentials, remember: boolean): Promise<SchoolLoginResult> {
     // Like Mac, a typed sign-in waits for an automatic one under way; an automatic one gives way.
-    if (this.pending || (!remember && (this.renewal || this.moodleRenewal))) return { ok: false, error: "busy" };
-    this.pending = true;
+    if (this.connecting || (!remember && (this.renewal || this.moodleRenewal))) return { ok: false, error: "busy" };
     const generation = this.sessionGeneration;
     const establish = () => this.establish(credentials, remember, generation);
+    // A typed sign-in holds its turn until the new session is in place, so that a queued
+    // automatic one finds it there and does not post the password saved before.
+    this.connecting = remember ? this.posts.takeTurn(establish) : establish();
     try {
-      // A typed sign-in holds its turn until the new session is in place, so that a queued
-      // automatic one finds it there and does not post the password saved before.
-      return await (remember ? this.posts.takeTurn(establish) : establish());
+      return await this.connecting;
     } finally {
-      this.pending = false;
+      this.connecting = undefined;
     }
   }
 

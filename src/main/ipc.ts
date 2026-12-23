@@ -1013,15 +1013,29 @@ export function registerDesktopIpc(
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
     const args = [semester, courseNo, urlArg, source];
     return courseFileAnswer(async () => {
-      const { session, courseKey, id, file, current } = await courseFileContext(args);
-      if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
-      let connection = session.connection;
-      await downloads.open(session.studentId, id, courseKey, file, async renew => {
-        if (!connection) connection = await school.renewSession(session);
-        else if (renew) connection = await school.renewMoodleSession(session, connection);
-        if (!connection || school.getSession() !== session) throw new MoodleFailureError({ kind: "missing-credentials" });
-        return connection.moodleToken.wstoken;
-      }, current);
+      for (;;) {
+        const { session, courseKey, id, file, current } = await courseFileContext(args);
+        if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+        let connection = session.connection;
+        let signIn: Promise<unknown> | undefined;
+        try {
+          return await downloads.open(session.studentId, id, courseKey, file, async renew => {
+            if (!connection) connection = await school.renewSession(session);
+            else if (renew) connection = await school.renewMoodleSession(session, connection);
+            if (!connection || school.getSession() !== session) {
+              signIn = school.signInUnderWay();
+              throw new MoodleFailureError({ kind: "missing-credentials" });
+            }
+            return connection.moodleToken.wstoken;
+          }, current);
+        } catch (error) {
+          if (!signIn) throw error;
+        }
+        // No renewal starts during a sign-in, which says nothing about the saved password. Like
+        // Mac's, the download goes on: it is asked for again once the sign-in has its result.
+        await signIn;
+        if (school.getSession()?.studentId !== session.studentId) return;
+      }
     });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();

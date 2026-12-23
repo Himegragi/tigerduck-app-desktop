@@ -1,11 +1,16 @@
+import type { Page } from "@playwright/test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { dirname } from "node:path";
+import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { mainClockWaits } from "./fixtures/main-clock";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
-import { signInToSchool } from "./fixtures/sign-in";
+import { openSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -112,3 +117,107 @@ test("a download whose sign-in the school refuses says so", async ({
     await expect(panel.getByRole("alert")).toHaveText("NTUST SSO rejected the Moodle authorization: Account locked");
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
+
+/** A backend that will not sign the student in, so that TigerSync offers "sign in again". */
+const backendWithoutSignIn: RequestListener = (request, response) => {
+  if (request.url !== "/v4/auth/login") return fakeTeachingTerm(request, response);
+  request.resume();
+  response.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: "fixture_unavailable" }));
+};
+
+async function openMaterials(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 1" }).click();
+  return page.getByRole("dialog", { name: "Materials" });
+}
+
+// The sign-in screen covers only its own window, so a file in the other one can be asked for while
+// a sign-in from there is running (#201 with #202).
+for (const connected of [true, false]) {
+  const state = connected ? "whose Moodle token ran out" : "with no school connection";
+  test(`a file asked for ${state} during a typed sign-in downloads after it`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const course = fakeMoodleCourse();
+    const school = { refuses: false, holding: false, held: [] as (() => void)[] };
+    let fileRequests = 0;
+    schoolHandler.respond = async (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const signIn = request.method === "POST" && url.pathname === "/account/login";
+      const file = url.pathname.startsWith("/webservice/pluginfile.php/");
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+        return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+          { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
+        ] }]));
+      }
+      if (!signIn && !file) return course.respond(request, response);
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      if (file) {
+        fileRequests += 1;
+        if (new URLSearchParams(body.toString()).get("token") === course.state.token) {
+          return response.writeHead(200, { "content-type": "application/pdf" }).end("course bytes");
+        }
+        return response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
+      }
+      const answer = () => {
+        if (school.refuses) {
+          return void response.writeHead(200, { "content-type": "text/html" }).end(
+            '<div class="validation-summary-errors">Refused</div>' +
+            '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>');
+        }
+        course.respond(Object.assign(Readable.from([body]), {
+          method: request.method, url: request.url, headers: request.headers,
+        }) as unknown as IncomingMessage, response);
+      };
+      if (school.holding) school.held.push(answer);
+      else answer();
+    };
+    backendHandler.respond = backendWithoutSignIn;
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    if (!connected) {
+      await withDesktop(async (desktop) => {
+        const page = await desktop.firstWindow();
+        await expect(await signInToSchool(page)).toHaveCount(0);
+        await expect((await openMaterials(page)).getByRole("button", { name: "Handout", exact: true })).toBeVisible();
+      }, testInfo, options);
+      // The next launch's own sign-in is refused, which leaves no school connection.
+      school.refuses = true;
+    }
+
+    await withDesktop(async (desktop) => {
+      await desktop.evaluate(({ shell }) => {
+        const opened = globalThis as unknown as { openedFiles: number };
+        opened.openedFiles = 0;
+        shell.openPath = async () => { opened.openedFiles += 1; return ""; };
+      });
+      const openedFiles = () => desktop.evaluate(() => (globalThis as unknown as { openedFiles: number }).openedFiles);
+      const page = await desktop.firstWindow();
+      if (connected) await expect(await signInToSchool(page)).toHaveCount(0);
+      else await expect.poll(() => mainClockWaits(desktop)).toContain(10_000);
+      const panel = await openMaterials(page);
+      const handout = panel.getByRole("button", { name: "Handout", exact: true });
+      await expect(handout).toBeVisible();
+      const settings = await openSettings(desktop, page, "tigersync");
+      await settings.getByRole("button", { name: "Sign in again", exact: true }).click();
+      school.refuses = false;
+      school.holding = true;
+      await signInToSchool(settings);
+      await expect.poll(() => school.held.length).toBe(1);
+
+      course.state.token = "fixture-replacement-token";
+      await handout.click();
+      if (connected) await expect.poll(() => fileRequests).toBe(1);
+      await delay(500);
+      await expect(panel.getByRole("alert")).toHaveCount(0);
+
+      school.holding = false;
+      school.held.shift()!();
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      await expect.poll(openedFiles).toBe(1);
+    }, testInfo, { ...options, mainClockStartsAt: Date.parse("2027-03-01T09:00:00+08:00") });
+  });
+}
