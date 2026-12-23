@@ -1,29 +1,34 @@
-import { useEffect, useState, type RefObject } from "react";
-import { TriangleAlert } from "lucide-react";
-import { useMessages } from "../../localization";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FocusReturn } from "./FocusReturn";
 
 /**
  * What Mac shows over a Moodle page's saved content when updating it fails: a short note for three
  * seconds, closed by clicking it. Only a failure that comes while the page is open raises it.
  */
-export function MoodleRefreshFailureNote({ failures, returnFocus }: {
+export function MoodleRefreshFailureNote({ failures, note, returnFocus }: {
   /** How many updates of this page have failed. */
   failures: number;
+  /** What to say of the latest one; none when Mac would say nothing. */
+  note?: { text: string; icon: ReactNode };
   returnFocus: RefObject<HTMLElement | null>;
 }) {
-  const messages = useMessages();
-  const [dismissed, setDismissed] = useState(failures);
-  const shown = failures > dismissed;
+  const [shown, setShown] = useState<{ failure: number; text: string; icon: ReactNode }>();
+  const seen = useRef(failures);
   useEffect(() => {
-    if (!shown) return;
-    const timer = window.setTimeout(() => setDismissed(failures), 3000);
+    if (failures > seen.current && note) setShown({ failure: failures, ...note });
+    seen.current = failures;
+    // The note says what was wrong when the update failed, whatever the page knows later.
+  }, [failures]);
+  const failure = shown?.failure;
+  useEffect(() => {
+    if (failure === undefined) return;
+    const timer = window.setTimeout(() => setShown(undefined), 3000);
     return () => window.clearTimeout(timer);
-  }, [shown, failures]);
+  }, [failure]);
   return <div className="moodle-refresh-note" aria-live="polite">
     {shown && <FocusReturn returnTo={returnFocus} className="moodle-refresh-note-card">
-      <button type="button" onClick={() => setDismissed(failures)}>
-        <TriangleAlert size={16} aria-hidden="true" />{messages.course_moodle_refresh_failed}
+      <button type="button" onClick={() => setShown(undefined)}>
+        {shown.icon}{shown.text}
       </button>
     </FocusReturn>}
   </div>;

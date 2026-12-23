@@ -2,7 +2,8 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
-import { glob, readdir, readFile, writeFile } from "node:fs/promises";
+import { glob, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import type { RequestListener } from "node:http";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
@@ -81,7 +82,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   backendHandler.respond = fakeTeachingTerm;
   const options = { ...desktopOptions, testKeystore: "available" } as const;
   const roster = (name: string) => [
-    "Alex B11215001A", `${name} Me B11215002`, "Casey M11215003", "No ID",
+    `${name} Me B11215002`, "Alex B11215001A", "Casey M11215003", "No ID",
   ];
   async function openRoster(page: Page) {
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
@@ -154,6 +155,34 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   expect(photoRequests).toBe(1);
 });
 
+test("the student's own row comes first in its own section, also among search results, as Mac pins it", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const member = (id: number, fullname: string, role: string) =>
+    ({ id, fullname, roles: [{ shortname: role, name: role, sortorder: 0 }] });
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return timetable(request, response);
+    if (!request.url.includes("wsfunction=core_enrol_get_enrolled_users")) return moodle(request, response);
+    response.end(JSON.stringify([
+      member(10, "Pat", "editingteacher"), member(12, "B10000001@Adam", "student"),
+      member(42, "B10000002@Sam", "student"), member(13, "B10000003@Zoe", "student"),
+    ]));
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Members 4" }).click();
+  const list = page.getByRole("dialog", { name: "Members" });
+  // The pinned row stays in its section: the instructor is still listed above it.
+  await expect(list.getByRole("heading", { level: 3 })).toHaveText(["Instructor 1", "Students 3"]);
+  await expect(list.getByRole("listitem")).toHaveText(["Pat", "Sam Me B10000002", "Adam B10000001", "Zoe B10000003"]);
+  await list.getByRole("searchbox", { name: "Search" }).fill("a");
+  await expect(list.getByRole("listitem")).toHaveText(["Pat", "Sam Me B10000002", "Adam B10000001"]);
+});
+
 for (const remaining of ["self", "empty"]) test(remaining + " roster hides Members after course members appear once by role and identify the signed-in Moodle user", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -213,7 +242,7 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
   const online = schoolHandler.respond;
   schoolHandler.respond = request => request.socket.destroy();
   await page.keyboard.press("Control+r");
-  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(list.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   schoolHandler.respond = online;
   await page.keyboard.press("Control+r");
@@ -384,3 +413,81 @@ for (const scenario of ["photo refresh", "sign-out during picture export"]) {
     expect(await desktop.evaluate(() => Reflect.has(process, "wrotePicture"))).toBe(false);
   });
 }
+
+/** A school whose member list answers, with only the fields asked for, while each profile read fails. */
+function schoolWithoutProfiles() {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const person: Record<string, unknown> = {
+    id: 53, fullname: "Jo", idnumber: "B11215001", email: " jo@example.edu ",
+    groups: [{ name: "Tuesday lab" }, { name: " " }, { name: "Reading &amp; writing" }],
+  };
+  const respond: RequestListener = async (request, response) => {
+    if (!request.url?.includes("core_enrol_get_enrolled_users"))
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const asked = new URLSearchParams(Buffer.concat(chunks).toString()).get("options[0][value]")!.split(",");
+    if (asked.includes("profileimageurl")) return response.writeHead(500).end();
+    response.end(JSON.stringify([Object.fromEntries(Object.entries(person).filter(([field]) => asked.includes(field)))]));
+  };
+  return respond;
+}
+
+async function openJo(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Members 1" }).click();
+  await page.getByRole("button", { name: /^Jo/ }).click();
+  return page.getByRole("dialog", { name: "Jo" });
+}
+
+test("a profile whose own read fails still shows the email and groups of the member list", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithoutProfiles();
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  const profile = await openJo(page);
+  await expect(profile.getByRole("definition")).toHaveText([
+    "B11215001", "Department of Computer Science and Information Engineering", "jo@example.edu",
+    "Tuesday lab、Reading & writing",
+  ]);
+});
+
+test("member lists saved without email and groups still open, with what the saved profile holds", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const online = schoolWithoutProfiles();
+  schoolHandler.respond = online;
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openJo(page);
+  }, testInfo, options);
+
+  // As the release before this one saved them: the list without email or groups, and a profile.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let account = "";
+  for await (const saved of glob("*/members/1142cs200001.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
+  const lastUpdatedAt = new Date().toISOString();
+  await writeFile(join(account, "members", "1142cs200001.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 53, role: { shortName: "student", name: "", sortOrder: 0 }, isMe: false, name: "Jo", studentId: "B11215001" },
+  ] }));
+  await mkdir(join(account, "profiles"), { recursive: true });
+  await writeFile(join(account, "profiles", "1142cs200001-53.json"), JSON.stringify({ lastUpdatedAt, data: {
+    groups: ["Saved lab", "Saved seminar"], courses: ["Algorithms"], email: "saved@example.edu",
+  } }));
+
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const profile = await openJo(await desktop.firstWindow());
+    await expect(profile.getByRole("definition")).toHaveText([
+      "B11215001", "Department of Computer Science and Information Engineering", "saved@example.edu",
+      "Saved lab、Saved seminar",
+    ]);
+    await expect(profile.getByRole("listitem")).toHaveText(["Algorithms"]);
+  }, testInfo, options);
+});

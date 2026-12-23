@@ -86,7 +86,7 @@ test("course files count visible materials and preserve the school's section and
   expect(requests).toEqual(["core_course_get_contents"]);
   failure = "offline";
   await page.keyboard.press("Control+r");
-  await expect(folder.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(folder.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
   failure = "expired";
   await page.keyboard.press("Control+r");
@@ -117,7 +117,7 @@ test("course files count visible materials and preserve the school's section and
   expect(requests).toEqual(["core_course_get_contents"]);
   failure = "offline";
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(files.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(updated).toBeVisible();
   failure = "expired";
   await page.keyboard.press("Control+r");

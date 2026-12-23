@@ -11,6 +11,8 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   initial: boolean, visible: boolean, interval = 300_000) {
   // `failures` counts the refreshes of `source` that ended in an error.
   const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number }>();
+  // The source an update is running for, whoever asked for it.
+  const [loading, setLoading] = useState<typeof read>();
   const pending = useRef<Promise<void> | undefined>(undefined);
   const last = useRef(0);
   const generation = useRef(0);
@@ -20,22 +22,25 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
       try {
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
-        setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason,
+        setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
           failures: failuresOf(previous, read) + (result.error ? 1 : 0),
           snapshotAt: result.data !== undefined ? result.snapshotAt : previous?.source === read ? previous.snapshotAt : undefined,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
-          setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", data: previous?.source === read ? previous.data : undefined,
+          setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", reason: undefined, failure: undefined,
+            data: previous?.source === read ? previous.data : undefined,
             failures: failuresOf(previous, read) + 1 }));
         }
       } finally {
         if (current === generation.current) {
           if (!signal?.aborted) last.current = Date.now();
           pending.current = undefined;
+          setLoading(undefined);
         }
       }
     }
+    if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
   }, [read]);
   useEffect(() => {
@@ -47,9 +52,10 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   function updateData(update: (data: T) => T) {
     generation.current++;
     pending.current = undefined;
+    setLoading(undefined);
     setSnapshot(previous => previous?.source === read && previous.data !== undefined
       ? { ...previous, data: update(previous.data) } : previous);
   }
-  return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason,
-    failures: result?.failures ?? 0, refresh, updateData };
+  return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
+    failures: result?.failures ?? 0, refreshing: loading === read, refresh, updateData };
 }

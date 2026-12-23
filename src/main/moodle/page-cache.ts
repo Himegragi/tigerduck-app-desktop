@@ -24,7 +24,9 @@ export function isMaterials(v: unknown): v is CourseMaterialSection[] {
 export function isMembers(v: unknown): v is CourseMember[] {
   return Array.isArray(v) && v.every(item => named(item) && typeof item.studentId === "string" &&
     typeof item.isMe === "boolean" && row(item.role) && typeof item.role.shortName === "string" &&
-    typeof item.role.name === "string" && typeof item.role.sortOrder === "number");
+    typeof item.role.name === "string" && typeof item.role.sortOrder === "number" &&
+    (item.email === undefined || typeof item.email === "string") &&
+    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")));
 }
 export function isMemberProfile(v: unknown): v is MemberProfile {
   return row(v) && Array.isArray(v.courses) && v.courses.every(name => typeof name === "string") &&

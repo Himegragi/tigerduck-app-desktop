@@ -1,0 +1,236 @@
+import type { RequestListener, ServerResponse } from "node:http";
+import type { Page } from "@playwright/test";
+import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
+import { expect, test } from "./fixtures/network";
+import { signInToSchool } from "./fixtures/sign-in";
+
+test.use({ systemLanguages: ["en-US"] });
+
+/** What the school answers in place of the course. */
+const faults = {
+  lost: (response: ServerResponse) => response.destroy(),
+  /** Moodle's page for an upgrade from the command line. */
+  upgrading: (response: ServerResponse) => response.writeHead(503, { "retry-after": "300" }).end("<h1>Maintenance</h1>"),
+  maintenance: (response: ServerResponse) => response.end(JSON.stringify({ errorcode: "sitemaintenance" })),
+  broken: (response: ServerResponse) => response.writeHead(500).end("<h1>Error</h1>"),
+  refusing: (response: ServerResponse) => response.end(JSON.stringify({ errorcode: "dmlreadexception" })),
+};
+type Fault = keyof typeof faults;
+
+/** A course whose reads of `function` answer as told: the course's answer, a fault, or held back. */
+function answeringSchool(wsfunction: string) {
+  const course = fakeMoodleCourse();
+  const school = {
+    answer: "course" as Fault | "held" | "course",
+    /** Lets the held read through, as whatever `answer` is by then. */
+    release: undefined as (() => void) | undefined,
+    /** How many reads of `function` have been answered with a fault. */
+    failed: 0,
+    respond: (async (request, response) => {
+      const asked = new URL(request.url ?? "/", "http://localhost").searchParams.get("wsfunction");
+      // The thread has a reply on its way, which is when Mac shows progress under its opening post.
+      if (asked === "mod_forum_get_forum_discussions" && wsfunction === "mod_forum_get_discussion_posts")
+        return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Discussion 1", message: "Article 1", numreplies: 1 }] }));
+      if (asked === wsfunction) {
+        if (school.answer === "held") await new Promise<void>(resolve => { school.release = resolve; });
+        if (school.answer !== "course" && school.answer !== "held") {
+          school.failed++;
+          return faults[school.answer](response);
+        }
+      }
+      return course.respond(request, response);
+    }) as RequestListener,
+  };
+  return school;
+}
+
+async function openCourse(page: Page) {
+  await signInToSchool(page);
+  await page.clock.install();
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  return page.getByRole("dialog");
+}
+
+// The other pages have no entry on the course until they have something to show, so only these three
+// can be open with nothing.
+const pages = [
+  { name: "a forum's discussions", read: "mod_forum_get_forum_discussions", path: [/Forums 2/, /Lab forum/], text: "Discussion 1" },
+  { name: "a thread's replies", read: "mod_forum_get_discussion_posts", path: [/Forums 2/, /Lab forum/, /Discussion 1/], text: "Reply body 1" },
+  { name: "the announcements", read: "mod_forum_get_forum_discussions", path: [/Announcements 1/], text: "Bulletin 1" },
+];
+
+for (const { name, read, path, text } of pages) {
+  test(`${name} with nothing to show turns to progress for Retry, Ctrl+R and the scheduled update`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const school = answeringSchool(read);
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const panel = await openCourse(page);
+    for (const button of path.slice(0, -1)) await panel.getByRole("button", { name: button }).click();
+    // The entry has to be there before the page's own read starts failing.
+    await expect(panel.getByRole("button", { name: path.at(-1) })).toBeVisible();
+    school.answer = "lost";
+    await panel.getByRole("button", { name: path.at(-1) }).click();
+    const failure = panel.getByRole("alert");
+    const progress = panel.getByRole("progressbar");
+    await expect(failure).toHaveText("Unable to connect. Please check your network connection.");
+    await expect(progress).toHaveCount(0);
+    for (const update of [
+      () => panel.getByRole("button", { name: "Retry" }).click(),
+      () => page.keyboard.press("Control+r"),
+      async () => {
+        await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+        await page.clock.fastForward(300_000);
+      },
+    ]) {
+      school.answer = "held";
+      school.release = undefined;
+      await update();
+      await expect.poll(() => !!school.release).toBe(true);
+      await expect(progress).toBeVisible();
+      await expect(failure).toHaveCount(0);
+      school.answer = "lost";
+      school.release!();
+      await expect(failure).toBeVisible();
+      await expect(progress).toHaveCount(0);
+    }
+    school.answer = "course";
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(panel).toContainText(text);
+    await expect(failure).toHaveCount(0);
+  });
+}
+
+test("a page with nothing to show words each failure as Mac does", async ({ page, schoolHandler, backendHandler }) => {
+  const school = answeringSchool("mod_forum_get_forum_discussions");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  await panel.getByRole("button", { name: /Forums 2/ }).click();
+  await expect(panel.getByRole("button", { name: /Lab forum/ })).toBeVisible();
+  school.answer = "lost";
+  await panel.getByRole("button", { name: /Lab forum/ }).click();
+  const failure = panel.getByRole("alert");
+  await expect(failure).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(panel.locator("svg.lucide-wifi-off")).toBeVisible();
+  for (const [fault, message] of [
+    ["upgrading", "Moodle is under maintenance. Try again later."],
+    ["maintenance", "Moodle is under maintenance. Try again later."],
+    ["broken", "Moodle returned an unexpected HTTP status: 500"],
+    ["refusing", "Moodle returned a malformed response: dmlreadexception"],
+  ] as const) {
+    school.answer = fault;
+    await panel.getByRole("button", { name: "Retry" }).click();
+    await expect(failure, fault).toHaveText(message);
+    await expect(panel.locator("svg.lucide-triangle-alert")).toBeVisible();
+    await expect(panel.locator("svg.lucide-wifi-off")).toHaveCount(0);
+  }
+});
+
+const savedPages = [
+  { read: "core_course_get_contents", path: [/Materials 1/], content: "Section 1" },
+  { read: "gradereport_user_get_grade_items", path: [/Grades 1/], content: "Quiz 1" },
+  { read: "core_enrol_get_enrolled_users", path: [/Members 1/], content: "Student 1" },
+  { read: "mod_forum_get_forums_by_courses", path: [/Forums 2/], content: "General 1" },
+  { read: "mod_forum_get_forum_discussions", path: [/Forums 2/, /Lab forum/], content: "Discussion 1" },
+  { read: "mod_forum_get_discussion_posts", path: [/Forums 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1" },
+  { read: "mod_forum_get_forum_discussions", path: [/Announcements 1/], content: "Bulletin 1" },
+];
+
+for (const { read, path, content } of savedPages) {
+  test(`${content} stays through a failed update, which Mac notes for 3 seconds`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const school = answeringSchool(read);
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const panel = await openCourse(page);
+    for (const button of path) await panel.getByRole("button", { name: button }).click();
+    await expect(panel).toContainText(content);
+    const note = panel.locator(".moodle-refresh-note button");
+    for (const [fault, message] of [
+      ["lost", "Unable to connect. Please check your network connection."],
+      ["upgrading", "Moodle is under maintenance. Try again later."],
+      ["broken", "Couldn't refresh"],
+    ] as const) {
+      school.answer = fault;
+      await page.keyboard.press("Control+r");
+      await expect(note, fault).toHaveText(message);
+      await expect(panel).toContainText(content);
+      await expect(panel.getByRole("alert")).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Retry" })).toHaveCount(0);
+      await page.clock.fastForward(3000);
+      await expect(note).toHaveCount(0);
+    }
+  });
+}
+
+// The course reads these for its counts, so the update has often failed before the page is opened.
+for (const { read, path, content } of savedPages.slice(0, 4)) {
+  test(`opening ${content} after its update already failed notes it, as Mac does`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const school = answeringSchool(read);
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: path[0] }).click();
+    await expect(panel).toContainText(content);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    school.answer = "lost";
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await expect.poll(() => school.failed).toBeGreaterThan(0);
+    // Long enough for the failed answer to reach the course.
+    await page.waitForTimeout(500);
+    await panel.getByRole("button", { name: path[0] }).click();
+    await expect(panel.locator(".moodle-refresh-note button"))
+      .toHaveText("Unable to connect. Please check your network connection.");
+    await expect(panel).toContainText(content);
+  });
+}
+
+test("a member's profile and an announcement say nothing about a failed update, as on Mac", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  let lost = false;
+  let reads = 0;
+  schoolHandler.respond = (request, response) => {
+    if (lost && request.url?.startsWith("/webservice/")) {
+      reads++;
+      return response.destroy();
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  async function silent() {
+    const before = reads;
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    // Long enough for the failed answer to reach the page.
+    await page.waitForTimeout(500);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.locator(".moodle-refresh-note button")).toHaveCount(0);
+  }
+  await panel.getByRole("button", { name: /Members 1/ }).click();
+  await panel.getByRole("button", { name: /Student 1/ }).click();
+  await expect(panel).toContainText("Lab group 1");
+  lost = true;
+  await silent();
+  await expect(panel).toContainText("Lab group 1");
+  lost = false;
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: /Announcements 1/ }).click();
+  await panel.getByRole("button", { name: /Bulletin 1/ }).click();
+  await expect(panel).toContainText("Article 1");
+  lost = true;
+  await silent();
+  await expect(panel).toContainText("Article 1");
+});

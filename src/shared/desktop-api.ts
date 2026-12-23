@@ -272,8 +272,8 @@ export interface DesktopApi {
   downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
   onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
-  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<void>;
-  dragCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<import("./moodle-failure").MoodleFailure | undefined>;
+  dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
   openMoodleActivity(activity: MoodleActivity): Promise<void>;
@@ -310,4 +310,6 @@ export interface MoodlePageResult<T> {
   error?: AssignmentError;
   /** The school's own words for refusing the password, when `error` is `sign-in-failed`. */
   reason?: string;
+  /** What `error` was, where Mac has words for it. */
+  failure?: import("./moodle-failure").MoodleFailure;
 }

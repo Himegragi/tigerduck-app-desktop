@@ -1055,7 +1055,7 @@ test("a discussion list and a thread with nothing saved show the SSO message, as
     await expect(message).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
     await expect(retry).toHaveCount(1);
     // Mac's warning sign is on a list with nothing saved, and not under a discussion's posts.
-    const warningSign = panel.locator(".moodle-sign-in-failure > svg");
+    const warningSign = panel.locator(".moodle-first-load-failure > svg");
     await expect(warningSign).toHaveCount(1);
     await page.keyboard.press("Escape");
 

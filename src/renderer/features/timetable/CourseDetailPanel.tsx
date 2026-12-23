@@ -1,7 +1,7 @@
 import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
-import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
+import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert, WifiOff } from "lucide-react";
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
@@ -14,10 +14,11 @@ import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
+import { moodleFailureMessage } from "./moodle-failure-message";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
-import { MoodleSignInFailure } from "./MoodleSignInFailure";
+import { MoodleFirstLoadFailure } from "./MoodleFirstLoadFailure";
 
 export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;
@@ -99,13 +100,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const overview = ready && !page;
   const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials");
   const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades");
-  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members", 1_800_000);
+  // The profile's rows come from the member list, so the list keeps updating while a profile is open.
+  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members" || page === "profile", 1_800_000);
   const readProfile = useCallback(() => api.getMemberProfile(semester, courseNo, member!.id), [api, semester, courseNo, member]);
   const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000);
-  // Like Mac, a refused password still shows the profile what the member list holds: here the name,
-  // student ID and department.
-  const profile = profilePage.data ??
-    (profilePage.error === "sign-in-failed" ? { groups: [], courses: [], email: "" } : undefined);
   const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
   const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums");
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
@@ -136,6 +134,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const grades = gradesPage.data;
   const members = membersPage.data;
   const showsMembers = members?.some(person => !person.isMe);
+  // Like Mac, the profile shows the list's own copy of the member.
+  const shownMember = member && (members?.find(person => person.id === member.id) ?? member);
   const forums = forumsPage.data ?? [];
   const announcements = newsPage.data;
   const announcement = announcements?.find(item => item.id === articleId);
@@ -145,11 +145,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     forums: forumsPage, grades: gradesPage, discussions, posts, announcements: newsPage, article: newsPage };
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
-  // A refused saved password is shown as Mac shows it, page by page. The panel itself, the assignment
-  // list, an announcement and a member's profile say nothing about it.
+  // A failed update is shown as Mac shows it, page by page. The assignment list, an announcement and a
+  // member's profile say nothing about it.
   const refused = refreshError === "sign-in-failed";
-  const reportsRefusal = page !== "assignments" && page !== "article" && page !== "profile";
-  const showsSignInFailure = refused && reportsRefusal && current?.data === undefined;
+  const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
+  // The discussion list already holds the post that opened a thread, so it shows without the replies.
+  const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
+    author: discussion.author ?? "", body: discussion.preview }];
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -210,6 +212,38 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
     grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
     profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page];
+  // A page with nothing to show, which is where Mac puts the progress or the failure. The assignment
+  // list, an announcement and a member's profile always have something of their own.
+  const missing = !!current && reportsFailure && current.data === undefined;
+  // An expired session has a notice of its own, with the way to sign in again.
+  const failed = refused || refreshError === "unreachable" || refreshError === "unavailable";
+  const failedToLoad = missing && failed;
+  const offline = refreshError === "unreachable";
+  // Mac reads a page again on opening it when what it holds is out of date, as a failed update leaves
+  // it. The course reads some pages for its counts, so theirs can have failed before they are opened.
+  useEffect(() => {
+    if (reportsFailure && (offline || refreshError === "unavailable")) void current?.refresh();
+  }, [page]);
+  function firstLoad() {
+    if (!missing || !current) return null;
+    // Under a thread's opening post Mac shows progress only while there are replies to wait for.
+    const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
+    if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
+    const message = refused ? moodleFailureMessage(messages, { kind: "sign-in-rejected", reason: current.reason })
+      : offline ? messages.error_network_unavailable
+        : current.failure ? moodleFailureMessage(messages, current.failure) : messages.error_invalid_server_response;
+    const Sign = offline ? WifiOff : TriangleAlert;
+    return <MoodleFirstLoadFailure key={`failure-${page}`} message={message} refreshing={current.refreshing}
+      progress={progress} icon={page !== "posts" && <Sign aria-hidden="true" />}
+      retry={() => current.refresh()} returnFocus={back} />;
+  }
+  /** What Mac notes over saved content when updating it fails. */
+  function updateNote() {
+    if (offline) return { text: messages.error_network_unavailable, icon: <WifiOff size={16} aria-hidden="true" /> };
+    const text = current?.failure?.kind === "site-maintenance"
+      ? messages.error_moodle_site_maintenance : messages.course_moodle_refresh_failed;
+    return { text, icon: <TriangleAlert size={16} aria-hidden="true" /> };
+  }
   /** The notice for a request that failed for a reason other than the sign-in. */
   function requestFailure(error: AssignmentError | undefined) {
     if (error !== "unreachable" && error !== "unavailable") return null;
@@ -230,7 +264,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       const target = current ?? (overview && summaryDetails.current?.open ? summaryPage : undefined);
       if (!target || event.key.toLowerCase() !== "r" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (!event.repeat) void target.refresh();
+      if (event.repeat) return;
+      void target.refresh();
+      if (page === "profile") void membersPage.refresh();
     }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
@@ -239,22 +275,20 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {refreshError === "session-expired" && expiredNotice}
-        {requestFailure(refreshError)}
-        {showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason} progressLabel={title} icon={page !== "posts"}
-          retry={() => current!.refresh()} returnFocus={back} />}
-        {current && reportsRefusal && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
-          failures={refused && current.data !== undefined ? current.failures : 0} />}
+        {page === "assignments" && requestFailure(refreshError)}
+        {page !== "posts" && firstLoad()}
+        {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
+          failures={current.failures} note={current.data !== undefined && failed ? updateNote() : undefined} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
         {(page === "members" || page === "profile") && members && <div hidden={page !== "members"}><MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
           onSelect={person => { setMember(person); setPage("profile"); }} /></div>}
-        {page === "profile" && profile && member && <MemberProfileView key={member.id} member={member} profile={profile}
-          openPicture={() => api.openMemberPicture(semester, courseNo, member.id)} />}
+        {page === "profile" && shownMember && <MemberProfileView key={shownMember.id} member={shownMember} profile={profilePage.data}
+          openPicture={() => api.openMemberPicture(semester, courseNo, shownMember.id)} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "announcements" && <div className="course-assignments">
-          {!refreshError && !announcements && <progress aria-label={messages.feature_announcements} />}
           {announcements?.map(item => <button key={item.id} type="button"
             ref={item.id === announcement?.id ? articleOrigin : undefined}
             onClick={() => { setArticleId(item.id); setPage("article");
@@ -290,9 +324,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.name}{item.intro && <small>{item.intro}</small>}</span>
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
-        {page === "discussions" && !showsSignInFailure && <ForumDiscussions rows={discussions.data} failed={!!refreshError && !refused} retry={discussions.refresh}
+        {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
+          failed={refreshError === "session-expired"} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
-        {page === "posts" && (posts.data ? <DiscussionPosts posts={posts.data} /> : !refreshError && <progress aria-label={discussion?.title} />)}
+        {page === "posts" && discussion && openingPost && <>
+          <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />
+          {firstLoad()}
+        </>}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>
