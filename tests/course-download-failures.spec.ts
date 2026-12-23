@@ -9,7 +9,7 @@ import { mainClockWaits } from "./fixtures/main-clock";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
-import { fakeStudentId } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
@@ -496,3 +496,98 @@ for (const connected of [true, false]) {
     });
   }
 }
+
+// A refused typed password says nothing about the saved one. Mac renews the token with the saved
+// password then, and the download goes on.
+test("a file that waited for a typed sign-in the school refuses downloads with the saved password", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await duringTypedSignIn({ typed: { password: "wrong password" } },
+    { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+      const { settings, panel, posts, openedPaths } = held;
+      await askAndWait(held, true);
+      const postsBefore = posts.length;
+      held.release();
+      await expect(settings.getByRole("alert")).toBeVisible();
+      await expect.poll(async () => (await openedPaths()).length).toBe(1);
+      expect(posts.slice(postsBefore)).toEqual([{ studentId: fakeStudentId, password: fakePassword, service: "moodle" }]);
+      await expect(ring(panel)).toHaveCount(0);
+      await expect(panel.getByRole("alert")).toHaveCount(0);
+    });
+});
+
+test("a file that waited says when the saved password is refused too, and downloads after a sign-in", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await duringTypedSignIn({}, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+    const { page, settings, panel, handout, school, openedPaths } = held;
+    await askAndWait(held, true);
+    school.refuses = true;
+    held.release();
+    await expect(settings.getByRole("alert")).toBeVisible();
+    const refused = /^NTUST SSO rejected the Moodle authorization/;
+    await expect(panel.getByRole("alert")).toHaveText(refused);
+    await expect(ring(panel)).toHaveCount(0);
+    await handout.click();
+    await expect(panel.getByRole("alert")).toHaveText(refused);
+    expect(await openedPaths()).toEqual([]);
+
+    school.refuses = false;
+    await signInToSchool(settings);
+    await expect(await loginScreen(settings)).toHaveCount(0);
+    await reopenMaterials(page);
+    await handout.click();
+    await expect.poll(async () => (await openedPaths()).length).toBe(1);
+  });
+});
+
+// The sign-in ends the earlier student's session before it posts, while their page still shows.
+test("a file asked for while another student signs in is not downloaded", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await duringTypedSignIn({ typed: { studentId: otherStudentId } },
+    { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+      const { page, settings, panel, handout, posts, fileRequests, openedPaths } = held;
+      expect(posts.at(-1)?.studentId).toBe(otherStudentId);
+      await handout.click();
+      await delay(500);
+      await expect(ring(panel)).toHaveCount(0);
+      expect(await downloadsUnderWay(page)).toEqual([]);
+
+      held.release();
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      await delay(1000);
+      expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(otherStudentId);
+      expect(fileRequests()).toBe(0);
+      expect(await openedPaths()).toEqual([]);
+      expect(await savedDownloads(testInfo)).toEqual([]);
+    });
+});
+
+// A sign-in that cannot save its TigerSync choice is undone without clearing the account's data, so
+// only the student check stands between a download under way and the next student.
+test("a file that waited is not opened for the student who signs in after its own is signed out", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  await duringTypedSignIn({}, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+    const { page, settings, school, openedPaths } = held;
+    const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
+    await askAndWait(held, true);
+    const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
+    await rm(preferences, { force: true });
+    await mkdir(preferences, { recursive: true });
+    school.holdingFiles = true;
+    held.release();
+    await expect.poll(() => school.heldFiles.length).toBe(1);
+    await expect.poll(studentId).toBeNull();
+
+    await rm(preferences, { recursive: true });
+    await signInToSchool(settings, { studentId: otherStudentId });
+    await expect(await loginScreen(settings)).toHaveCount(0);
+    expect(await studentId()).toBe(otherStudentId);
+    school.holdingFiles = false;
+    school.heldFiles.shift()!();
+    await delay(1500);
+    expect(await openedPaths()).toEqual([]);
+  });
+});
