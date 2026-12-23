@@ -1,16 +1,16 @@
-import type { CourseFileFailure } from "../shared/course-materials";
-import { AssignmentRequestError } from "./assignments/assignment-http";
-import { isNetworkUnavailable } from "./network-unavailable";
-import { isRefusedSignIn, SchoolRequestError, SchoolSessionExpired } from "./school/school-http";
+import type { MoodleFailure } from "../../shared/moodle-failure";
+import { AssignmentRequestError } from "../assignments/assignment-http";
+import { isNetworkUnavailable } from "../network-unavailable";
+import { isRefusedSignIn, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 
-export class CourseFileError extends Error {
-  constructor(readonly failure: CourseFileFailure) {
+export class MoodleFailureError extends Error {
+  constructor(readonly failure: MoodleFailure) {
     super(failure.kind);
   }
 }
 
 /** Mac's `MoodleWebserviceError.from`: the failure a Moodle error code stands for. */
-export function moodleCodeFailure(errorcode: string): CourseFileFailure {
+export function moodleCodeFailure(errorcode: string): MoodleFailure {
   switch (errorcode) {
     case "invalidtoken": return { kind: "invalid-token" };
     case "accessexception":
@@ -23,11 +23,12 @@ export function moodleCodeFailure(errorcode: string): CourseFileFailure {
 }
 
 /** The failure to tell the student, or `undefined` for an error Mac has no counterpart for. */
-export function courseFileFailure(error: unknown): CourseFileFailure | undefined {
-  if (error instanceof CourseFileError) return error.failure;
+export function moodleFailureDetail(error: unknown): MoodleFailure | undefined {
+  if (error instanceof MoodleFailureError) return error.failure;
   if (error instanceof AssignmentRequestError) {
     if (error.kind === "unreachable") return { kind: "unreachable" };
     if (error.answer?.errorcode) return moodleCodeFailure(error.answer.errorcode);
+    if (error.answer?.underMaintenance) return { kind: "site-maintenance" };
     if (error.kind === "session-expired") return { kind: "invalid-token" };
     return error.answer?.status === undefined ? undefined : { kind: "http-status", status: error.answer.status };
   }

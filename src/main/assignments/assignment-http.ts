@@ -8,6 +8,8 @@ import { isRefusedSignIn, moodleOrigin, SchoolRequestError, SchoolSessionExpired
 export interface MoodleAnswer {
   errorcode?: string;
   status?: number;
+  /** A 503 with `Retry-After`: the page Moodle shows for every request during an upgrade. */
+  underMaintenance?: boolean;
 }
 
 export class AssignmentRequestError extends Error {
@@ -68,8 +70,10 @@ async function jsonRequest(
     if (response.ok && ("exception" in value || "errorcode" in value)) throw new AssignmentRequestError();
   }
   if (!response.ok) {
-    throw new AssignmentRequestError("unavailable", classifyTransient && isTransientHttpStatus(response.status) &&
-      !(response.status === 503 && response.headers.has("retry-after")), { status: response.status });
+    const underMaintenance = response.status === 503 && response.headers.has("retry-after");
+    throw new AssignmentRequestError("unavailable",
+      classifyTransient && isTransientHttpStatus(response.status) && !underMaintenance,
+      { status: response.status, underMaintenance });
   }
   return value;
 }

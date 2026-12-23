@@ -166,7 +166,7 @@ test("a malformed Moodle renewal pauses password posts for five minutes", async 
     course.state.token = "fixture-replacement-token";
     course.state.revision = 2;
     await page.keyboard.press("Control+r");
-    await expect(grades.getByRole("alert")).toHaveText("Invalid server response");
+    await expect(grades.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
     await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
     expect(course.posts).toEqual({ school: 1, moodle: 2 });
 
@@ -177,7 +177,7 @@ test("a malformed Moodle renewal pauses password posts for five minutes", async 
     const firstStudent = members.getByRole("button", { name: /^Student 1\b/ });
     await expect(firstStudent).toBeVisible();
     await page.keyboard.press("Control+r");
-    await expect(members.getByRole("alert")).toHaveText("Invalid server response");
+    await expect(members.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
     await expect(firstStudent).toBeVisible();
     expect(course.posts).toEqual({ school: 1, moodle: 2 });
 
@@ -216,7 +216,7 @@ test("a disconnected Moodle renewal can recover without waiting", async ({
     course.state.revision = 2;
     disconnected = true;
     await page.keyboard.press("Control+r");
-    await expect(grades.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+    await expect(grades.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
     await expect(grades.getByText("Quiz 1", { exact: true })).toBeVisible();
     expect(course.posts).toEqual({ school: 1, moodle: 2 });
 

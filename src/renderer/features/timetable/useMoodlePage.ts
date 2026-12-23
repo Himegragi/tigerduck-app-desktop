@@ -22,13 +22,14 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
       try {
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
-        setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason,
+        setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
           failures: failuresOf(previous, read) + (result.error ? 1 : 0),
           snapshotAt: result.data !== undefined ? result.snapshotAt : previous?.source === read ? previous.snapshotAt : undefined,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
-          setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", data: previous?.source === read ? previous.data : undefined,
+          setSnapshot(previous => ({ ...previous, source: read, error: "unavailable", reason: undefined, failure: undefined,
+            data: previous?.source === read ? previous.data : undefined,
             failures: failuresOf(previous, read) + 1 }));
         }
       } finally {
@@ -55,6 +56,6 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     setSnapshot(previous => previous?.source === read && previous.data !== undefined
       ? { ...previous, data: update(previous.data) } : previous);
   }
-  return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason,
+  return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
     failures: result?.failures ?? 0, refreshing: loading === read, refresh, updateData };
 }

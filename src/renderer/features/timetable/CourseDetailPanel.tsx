@@ -1,7 +1,7 @@
 import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
-import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert } from "lucide-react";
+import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert, WifiOff } from "lucide-react";
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
@@ -13,7 +13,8 @@ import { CourseMaterials } from "./CourseMaterials";
 import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
-import { formatMessage, useLocalization } from "../../localization";
+import { useLocalization } from "../../localization";
+import { moodleFailureMessage } from "./moodle-failure-message";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
@@ -144,10 +145,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     forums: forumsPage, grades: gradesPage, discussions, posts, announcements: newsPage, article: newsPage };
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
-  // A refused saved password is shown as Mac shows it, page by page. The panel itself, the assignment
-  // list, an announcement and a member's profile say nothing about it.
+  // A failed update is shown as Mac shows it, page by page. The assignment list, an announcement and a
+  // member's profile say nothing about it.
   const refused = refreshError === "sign-in-failed";
-  const reportsRefusal = page !== "assignments" && page !== "article" && page !== "profile";
+  const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
   const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
     author: discussion.author ?? "", body: discussion.preview }];
@@ -213,20 +214,35 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page];
   // A page with nothing to show, which is where Mac puts the progress or the failure. The assignment
   // list, an announcement and a member's profile always have something of their own.
-  const missing = !!current && reportsRefusal && current.data === undefined;
-  const failedToLoad = missing && (refused || refreshError === "unreachable" || refreshError === "unavailable");
+  const missing = !!current && reportsFailure && current.data === undefined;
+  // An expired session has a notice of its own, with the way to sign in again.
+  const failed = refused || refreshError === "unreachable" || refreshError === "unavailable";
+  const failedToLoad = missing && failed;
+  const offline = refreshError === "unreachable";
+  // Mac reads a page again on opening it when what it holds is out of date, as a failed update leaves
+  // it. The course reads some pages for its counts, so theirs can have failed before they are opened.
+  useEffect(() => {
+    if (reportsFailure && (offline || refreshError === "unavailable")) void current?.refresh();
+  }, [page]);
   function firstLoad() {
     if (!missing || !current) return null;
     // Under a thread's opening post Mac shows progress only while there are replies to wait for.
     const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
     if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
-    const message = !refused
-      ? refreshError === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response
-      : current.reason ? formatMessage(messages.error_moodle_sso_rejected_with_reason, current.reason)
-        : messages.error_moodle_sso_rejected;
+    const message = refused ? moodleFailureMessage(messages, { kind: "sign-in-rejected", reason: current.reason })
+      : offline ? messages.error_network_unavailable
+        : current.failure ? moodleFailureMessage(messages, current.failure) : messages.error_invalid_server_response;
+    const Sign = offline ? WifiOff : TriangleAlert;
     return <MoodleFirstLoadFailure key={`failure-${page}`} message={message} refreshing={current.refreshing}
-      progress={progress} icon={page !== "posts" && <TriangleAlert aria-hidden="true" />}
+      progress={progress} icon={page !== "posts" && <Sign aria-hidden="true" />}
       retry={() => current.refresh()} returnFocus={back} />;
+  }
+  /** What Mac notes over saved content when updating it fails. */
+  function updateNote() {
+    if (offline) return { text: messages.error_network_unavailable, icon: <WifiOff size={16} aria-hidden="true" /> };
+    const text = current?.failure?.kind === "site-maintenance"
+      ? messages.error_moodle_site_maintenance : messages.course_moodle_refresh_failed;
+    return { text, icon: <TriangleAlert size={16} aria-hidden="true" /> };
   }
   /** The notice for a request that failed for a reason other than the sign-in. */
   function requestFailure(error: AssignmentError | undefined) {
@@ -259,10 +275,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {refreshError === "session-expired" && expiredNotice}
-        {!failedToLoad && requestFailure(refreshError)}
+        {page === "assignments" && requestFailure(refreshError)}
         {page !== "posts" && firstLoad()}
-        {current && reportsRefusal && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
-          failures={refused && current.data !== undefined ? current.failures : 0} />}
+        {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
+          failures={current.failures} note={current.data !== undefined && failed ? updateNote() : undefined} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
@@ -309,7 +325,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
         {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
-          failed={!!refreshError && !refused && (!!discussions.data || refreshError === "session-expired")} retry={discussions.refresh}
+          failed={refreshError === "session-expired"} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
         {page === "posts" && discussion && openingPost && <>
           <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />

@@ -68,7 +68,7 @@ test("the course shows the student's published Moodle grades and course total", 
   const online = schoolHandler.respond;
   schoolHandler.respond = request => request.socket.destroy();
   await page.keyboard.press("Control+r");
-  await expect(report.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(report.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(report).toContainText("87.00");
   schoolHandler.respond = online;
   await page.keyboard.press("Control+r");

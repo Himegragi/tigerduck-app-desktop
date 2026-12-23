@@ -7,7 +7,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
-import { CourseFileError, moodleCodeFailure } from "./course-file-failure";
+import { MoodleFailureError, moodleCodeFailure } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
@@ -33,7 +33,7 @@ const errorReplyLimit = 64 * 1024;
 
 /** Why an answer other than the file was given: like Mac, Moodle's own error says more than the status. */
 async function refusedDownload(response: Response) {
-  const status = new CourseFileError({ kind: "http-status", status: response.status });
+  const status = new MoodleFailureError({ kind: "http-status", status: response.status });
   if (!response.body || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     await response.body?.cancel();
     return status;
@@ -52,7 +52,7 @@ async function refusedDownload(response: Response) {
   if (typeof errorcode !== "string") return status;
   // An expired token is renewed and the download tried once more.
   if (errorcode === "invalidtoken") return new AssignmentRequestError("session-expired", false, { errorcode });
-  return new CourseFileError(moodleCodeFailure(errorcode));
+  return new MoodleFailureError(moodleCodeFailure(errorcode));
 }
 
 export class CourseDownloads {
@@ -139,7 +139,7 @@ export class CourseDownloads {
       shell.showItemInFolder(path);
     } else {
       const problem = await shell.openPath(path);
-      if (problem) throw new CourseFileError({ kind: "local", message: problem });
+      if (problem) throw new MoodleFailureError({ kind: "local", message: problem });
     }
   }
 
@@ -158,7 +158,7 @@ export class CourseDownloads {
         redirect: "manual",
       }, this.schoolOrigin);
     } catch {
-      throw new CourseFileError({ kind: "unreachable" });
+      throw new MoodleFailureError({ kind: "unreachable" });
     }
     if (!response.ok || !response.body) throw await refusedDownload(response);
     await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -178,7 +178,7 @@ export class CourseDownloads {
       catch (error) {
         // Only the disk fails with a system call here; anything else broke the connection.
         if (error instanceof Error && "syscall" in error) throw error;
-        throw new CourseFileError({ kind: "unreachable" });
+        throw new MoodleFailureError({ kind: "unreachable" });
       }
       finally { await handle.close(); }
       if (received <= 65536 && !response.headers.has("content-disposition") &&

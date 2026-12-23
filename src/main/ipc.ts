@@ -66,7 +66,7 @@ import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
-import { CourseFileError, courseFileFailure } from "./course-file-failure";
+import { MoodleFailureError, moodleFailureDetail } from "./moodle/failure";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -985,7 +985,7 @@ export function registerDesktopIpc(
   /** Answers with why a course file failed, for the failures Mac words; others stay errors. */
   async function courseFileAnswer(action: () => Promise<void>) {
     try { await action(); } catch (error) {
-      const failure = courseFileFailure(error);
+      const failure = moodleFailureDetail(error);
       if (!failure) throw error;
       return failure;
     }
@@ -1015,7 +1015,7 @@ export function registerDesktopIpc(
       await downloads.open(session.studentId, id, courseKey, file, async renew => {
         if (!connection) connection = await school.renewSession(session);
         else if (renew) connection = await school.renewMoodleSession(session, connection);
-        if (!connection || school.getSession() !== session) throw new CourseFileError({ kind: "missing-credentials" });
+        if (!connection || school.getSession() !== session) throw new MoodleFailureError({ kind: "missing-credentials" });
         return connection.moodleToken.wstoken;
       }, current);
     });
@@ -1111,7 +1111,9 @@ export function registerDesktopIpc(
         const saved = await cache.read();
         if (school.getSession() !== session) return { error: "session-expired" };
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
-        return { data: saved?.data, ...moodleFailure(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
+        const failure = moodleFailureDetail(error);
+        return { data: saved?.data, ...moodleFailure(error), ...(failure && { failure }),
+          ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
       }
     }
     function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,

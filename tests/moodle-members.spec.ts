@@ -214,7 +214,7 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
   const online = schoolHandler.respond;
   schoolHandler.respond = request => request.socket.destroy();
   await page.keyboard.press("Control+r");
-  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(list.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   schoolHandler.respond = online;
   await page.keyboard.press("Control+r");
