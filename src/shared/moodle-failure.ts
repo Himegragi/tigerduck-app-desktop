@@ -4,5 +4,5 @@ export type MoodleFailure =
   | { kind: "sign-in-rejected"; reason?: string }
   | { kind: "http-status"; status: number }
   | { kind: "malformed"; detail: string }
-  /** The error's own description, as the system words it. */
-  | { kind: "local"; message: string };
+  /** This computer's own trouble with a course file: saving it, or having the system open it. */
+  | { kind: "download-not-saved" | "file-not-opened" };

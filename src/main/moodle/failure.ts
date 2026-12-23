@@ -37,5 +37,4 @@ export function moodleFailureDetail(error: unknown): MoodleFailure | undefined {
   if (error instanceof SchoolSessionExpired) return { kind: "missing-credentials" };
   if (error instanceof SchoolRequestError && error.kind === "unreachable" || isNetworkUnavailable(error))
     return { kind: "unreachable" };
-  if (error instanceof Error && "syscall" in error) return { kind: "local", message: error.message };
 }

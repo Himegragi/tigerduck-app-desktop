@@ -128,7 +128,9 @@ export class CourseDownloads {
     try {
       await operation;
     } catch (error) {
-      if (!controller.signal.aborted) throw error;
+      // Only the disk fails with a system call here. The error's own words name a path on this computer.
+      if (!controller.signal.aborted) throw error instanceof Error && "syscall" in error
+        ? new MoodleFailureError({ kind: "download-not-saved" }) : error;
     } finally {
       this.pending.delete(key);
       this.changed();
@@ -145,8 +147,8 @@ export class CourseDownloads {
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {
       shell.showItemInFolder(path);
     } else {
-      const problem = await shell.openPath(path);
-      if (problem) throw new MoodleFailureError({ kind: "local", message: problem });
+      // The system says why in words of its own, not in the student's language.
+      if (await shell.openPath(path)) throw new MoodleFailureError({ kind: "file-not-opened" });
     }
   }
 

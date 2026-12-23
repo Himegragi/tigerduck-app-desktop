@@ -70,18 +70,47 @@ test("a failed download says what went wrong, as Mac does", async ({
     await expect(panel.getByRole("alert"), name).toHaveText(message);
   }
 
-  // The disk refuses the file: the error describes itself, as on Mac.
+  // The disk refuses the file. Mac shows the system's description, which desktop has none of in the
+  // student's language: Node's names an error code and a path.
   file = response => { response.end("course bytes"); };
   const downloads = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle-downloads");
   await mkdir(dirname(downloads), { recursive: true });
   await rm(downloads, { recursive: true, force: true });
   await writeFile(downloads, "not a folder");
   await handout.click();
-  await expect(panel.getByRole("alert")).toContainText(/ENOTDIR|EEXIST|ENOENT/);
+  await expect(panel.getByRole("alert")).toHaveText("Download failed");
 
+  // The system cannot open the file it downloaded, and says why in words of its own.
   await rm(downloads);
+  await desktop.evaluate(({ shell }) => { shell.openPath = async path => "Failed to open " + path; });
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("This file can't be shown here.");
+
+  await desktop.evaluate(({ shell }) => { shell.openPath = async () => ""; });
   await handout.click();
   await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("a Moodle page that cannot be saved says nothing of the computer's files", async ({
+  page, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeMoodleCourse().respond;
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  const thread = page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Discussion 1/ });
+  await expect(thread).toBeVisible();
+
+  // A file where the folder of the saved pages belongs, so that the thread's replies cannot be saved.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  await rm(moodle, { recursive: true, force: true });
+  await writeFile(moodle, "not a folder");
+  await thread.click();
+  await expect(page.getByRole("dialog", { name: "Discussion 1" }).getByRole("alert"))
+    .toHaveText("Invalid server response");
 });
 
 test("a download whose sign-in the school refuses says so", async ({
