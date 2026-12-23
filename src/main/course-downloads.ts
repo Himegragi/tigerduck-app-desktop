@@ -28,13 +28,16 @@ function localName(filename: string) {
   return name;
 }
 
+/** A content type without its parameters, as Mac compares types. */
+const baseType = (type?: string | null) => type?.split(";")[0].trim().toLowerCase();
+
 /** A Moodle error reply is small; anything longer is a file or an error page. */
 const errorReplyLimit = 64 * 1024;
 
 /** Why an answer other than the file was given: like Mac, Moodle's own error says more than the status. */
 async function refusedDownload(response: Response) {
   const status = new MoodleFailureError({ kind: "http-status", status: response.status });
-  if (!response.body || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+  if (!response.body || baseType(response.headers.get("content-type")) !== "application/json") {
     await response.body?.cancel();
     return status;
   }
@@ -107,7 +110,7 @@ export class CourseDownloads {
     if (this.pending.has(key)) return;
     const controller = new AbortController();
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, () => token(renew), controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => token(renew), controller.signal, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
@@ -143,7 +146,8 @@ export class CourseDownloads {
     }
   }
 
-  private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
+  private async ensureFile(folder: string, path: string, source: URL, listedType: string | undefined,
+    token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
     if (await this.completed(path)) return;
     source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
     source.searchParams.delete("token");
@@ -181,8 +185,8 @@ export class CourseDownloads {
         throw new MoodleFailureError({ kind: "unreachable" });
       }
       finally { await handle.close(); }
-      if (received <= 65536 && !response.headers.has("content-disposition") &&
-          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+      const served = baseType(response.headers.get("content-type"));
+      if (received <= 65536 && !response.headers.has("content-disposition") && served === "application/json") {
         let value;
         try { value = JSON.parse(await readFile(partial, "utf8")); }
         catch (error) { if (!(error instanceof SyntaxError)) throw error; }
@@ -198,6 +202,11 @@ export class CourseDownloads {
           throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable", false,
             { errorcode: value.errorcode });
       }
+      // Like Mac, another type than the listed one is a page standing in for the file. A file
+      // listed without a type may be anything but a page.
+      const listed = baseType(listedType);
+      if (listed && listed !== "document/unknown" ? served !== listed : served === "text/html")
+        throw new MoodleFailureError({ kind: "malformed", detail: served ?? "" });
       signal.throwIfAborted();
       await rename(partial, path);
     } finally { await rm(partial, { force: true }); }

@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -118,6 +118,148 @@ test("a download whose sign-in the school refuses says so", async ({
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
 
+/** Records what the app asks the system to open. */
+async function recordOpenedFiles(desktop: ElectronApplication) {
+  await desktop.evaluate(({ shell }) => {
+    const opened = globalThis as unknown as { openedPaths: string[] };
+    opened.openedPaths = [];
+    shell.openPath = async path => { opened.openedPaths.push(path); return ""; };
+  });
+  return () => desktop.evaluate(() => (globalThis as unknown as { openedPaths: string[] }).openedPaths);
+}
+
+async function savedDownloads(testInfo: TestInfo) {
+  const saved: string[] = [];
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle-downloads");
+  for await (const entry of glob("**/*", { cwd: directory, withFileTypes: true })) {
+    if (entry.isFile()) saved.push(entry.name);
+  }
+  return saved.sort();
+}
+
+const moodleFile = (filename: string, mimetype?: string) => ({
+  type: "file", filename, mimetype, fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/" + filename,
+});
+
+const materialsWith = (files: ReturnType<typeof moodleFile>[]) => JSON.stringify([{ id: 1, name: "Week one", modules:
+  files.map((file, index) => ({
+    id: index + 2, instance: index + 2, name: file.filename, modname: "resource", contents: [file],
+  })) }]);
+
+// Moodle sends a stored file with the type it lists for it, so another type is a page standing in.
+test("a page served in place of a file is neither kept nor opened, as on Mac", async ({
+  desktop, page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  const served = new Map<string, { type: string; body: string }>();
+  const requests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      const name = url.pathname.split("/").at(-1)!;
+      requests.push(name);
+      const { type, body } = served.get(name)!;
+      return response.writeHead(200, { "content-type": type }).end(body);
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([
+        moodleFile("notes.pdf", "application/pdf"),
+        moodleFile("untyped.txt"),
+        moodleFile("unknown.dat", "document/unknown"),
+        moodleFile("page.html", "text/html"),
+        moodleFile("readme.txt", "Text/Plain; charset=big5"),
+      ]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const openedPaths = await recordOpenedFiles(desktop);
+  await signInToSchool(page);
+  const panel = await openMaterials(page);
+  const click = (name: string) => panel.getByRole("button", { name, exact: true }).click();
+  const signInPage = { type: "text/html; charset=utf-8", body: "<html>Please log in</html>" };
+
+  for (const [name, answer, detail] of [
+    ["notes.pdf", signInPage, "text/html"],
+    ["notes.pdf", { type: "application/octet-stream", body: "other bytes" }, "application/octet-stream"],
+    ["untyped.txt", signInPage, "text/html"],
+    ["unknown.dat", { type: " TEXT/HTML ", body: "<html></html>" }, "text/html"],
+  ] as const) {
+    served.set(name, answer);
+    await click(name);
+    await expect(panel.getByRole("listitem").filter({ hasText: name }).getByRole("alert"), name + " " + detail)
+      .toHaveText("Moodle returned a malformed response: " + detail);
+  }
+  expect(await openedPaths()).toEqual([]);
+  expect(await savedDownloads(testInfo)).toEqual([]);
+
+  // Nothing was kept, so the next click asks the school again and opens what it sends.
+  const real: [string, string, string][] = [
+    ["notes.pdf", "application/pdf", "course bytes"],
+    ["untyped.txt", "text/plain", "plain bytes"],
+    ["unknown.dat", "application/octet-stream", "unknown bytes"],
+    ["page.html", "text/html; charset=utf-8", "<h1>Handout</h1>"],
+    ["readme.txt", "text/plain; charset=utf-8", "read me"],
+  ];
+  for (const [index, [name, type, body]] of real.entries()) {
+    served.set(name, { type, body });
+    await click(name);
+    await expect.poll(async () => (await openedPaths()).length, name).toBe(index + 1);
+    expect(await readFile((await openedPaths())[index], "utf8"), name).toBe(body);
+  }
+  expect(requests.filter(name => name === "notes.pdf")).toHaveLength(3);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("materials saved without a listed type still open their files", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let offline = false;
+  let body = { type: "text/html", text: "<html>Please log in</html>" };
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      return response.writeHead(200, { "content-type": body.type }).end(body.text);
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      if (offline) return void response.destroy();
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect((await openMaterials(page)).getByRole("button", { name: "notes.pdf", exact: true })).toBeVisible();
+  }, testInfo, options);
+
+  // As the release before this one saved them: no file says what type Moodle lists for it.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let path = "";
+  for await (const saved of glob("*/materials/1142cs200001.json", { cwd: moodle })) path = join(moodle, saved);
+  await writeFile(path, JSON.stringify({ lastUpdatedAt: new Date().toISOString(), data: [
+    { id: 1, name: "Week one", number: 1, materials: [{ id: 2, name: "Old handout", module: "resource", files: [
+      { name: "notes.pdf", url: moodleFile("notes.pdf").fileurl },
+    ] }] },
+  ] }));
+  offline = true;
+
+  await withDesktop(async desktop => {
+    const openedPaths = await recordOpenedFiles(desktop);
+    const panel = await openMaterials(await desktop.firstWindow());
+    const handout = panel.getByRole("button", { name: "Old handout", exact: true });
+    await handout.click();
+    await expect(panel.getByRole("listitem").getByRole("alert"))
+      .toHaveText("Moodle returned a malformed response: text/html");
+    body = { type: "application/x-anything", text: "course bytes" };
+    await handout.click();
+    await expect.poll(async () => (await openedPaths()).length).toBe(1);
+  }, testInfo, options);
+});
+
 /** A backend that will not sign the student in, so that TigerSync offers "sign in again". */
 const backendWithoutSignIn: RequestListener = (request, response) => {
   if (request.url !== "/v4/auth/login") return fakeTeachingTerm(request, response);
@@ -128,7 +270,7 @@ const backendWithoutSignIn: RequestListener = (request, response) => {
 async function openMaterials(page: Page) {
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
-  await page.getByRole("button", { name: "Materials 1" }).click();
+  await page.getByRole("button", { name: /^Materials \d+$/ }).click();
   return page.getByRole("dialog", { name: "Materials" });
 }
 
