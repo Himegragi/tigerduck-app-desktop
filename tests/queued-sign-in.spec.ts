@@ -210,6 +210,63 @@ for (const { way, start, end } of automaticSignIns) {
   });
 }
 
+// While a sign-in is under way, MacLoginView disables its button and shows progress on it
+// (MacLoginView.swift:87-101, :156-161), disables the other way off the screen (:124-131) and keeps the
+// typed text (:43-63), which stays after a failure too (:178-187). It shows an error only once a
+// sign-in has one (:79-85). Desktop also disables the fields and the switch while it waits, and clears
+// the password once the sign-in has a result.
+test("the sign-in screen shows a queued sign-in as signing in until it has its own result", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  backendHandler.respond = backendWithoutSignIn;
+  const campus = fakeCampus(fakeMoodleCourse({ language: "zh" }).respond);
+  schoolHandler.respond = campus.respond;
+
+  await withDesktop(async (desktop) => {
+    const { page, settings, login, messages } = await openSignInAgain(desktop);
+    const id = login.getByLabel(messages.sign_in_student_id, { exact: true });
+    const password = login.getByLabel(messages.sign_in_password, { exact: true });
+    const tigerSync = login.getByRole("switch", { name: messages.settings_sync_toggle_label });
+    const back = login.getByRole("button", { name: messages.action_back, exact: true });
+    const signingIn = async () => {
+      await expect(login.getByRole("button", { name: messages.browser_sign_in_working, exact: true })).toBeDisabled();
+      await expect(id).toHaveValue(fakeStudentId);
+      await expect(password).toHaveValue("mistyped");
+      for (const control of [id, password, tigerSync, back]) await expect(control).toBeDisabled();
+      await expect(login.getByRole("alert")).toHaveCount(0);
+    };
+    campus.holding = true;
+    campus.classTableExpired = true;
+    refreshTimetable(page);
+    await expectHeld(campus);
+    const posts = campus.posts.length;
+
+    await signInToSchool(settings, { password: "mistyped" });
+    await signingIn();
+    await delay(500);
+    await signingIn();
+    expect(campus.posts).toHaveLength(posts);
+
+    // The automatic sign-in ends, and only now is the typed password posted.
+    campus.held.shift()!.answer();
+    await expectHeld(campus);
+    expect(campus.posts.at(-1)).toMatchObject({ password: "mistyped" });
+    await signingIn();
+
+    campus.held.shift()!.refuse();
+    await expect(login.getByRole("alert")).toHaveText(messages.error_sso_sign_in_failed);
+    await expect(login.getByRole("button", { name: messages.action_sign_in, exact: true })).toBeEnabled();
+    await expect(id).toHaveValue(fakeStudentId);
+    await expect(password).toHaveValue("");
+    for (const control of [id, password, tigerSync, back]) await expect(control).toBeEnabled();
+
+    campus.holding = false;
+    await signInToSchool(settings);
+    await expect(login).toHaveCount(0);
+    expect(campus.mostAtOnce).toBe(1);
+  }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
+});
+
 test("a typed sign-in the school refuses after waiting is not counted, and the retry stays scheduled", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
