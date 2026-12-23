@@ -4,8 +4,14 @@ import { isTransientHttpStatus } from "../transient-reads";
 import { schoolFetch } from "../school/school-fetch";
 import { isRefusedSignIn, moodleOrigin, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
 
+/** What Moodle answered, where the request got an answer that says more than the kind. */
+export interface MoodleAnswer {
+  errorcode?: string;
+  status?: number;
+}
+
 export class AssignmentRequestError extends Error {
-  constructor(readonly kind: AssignmentError = "unavailable", readonly transient = false) {
+  constructor(readonly kind: AssignmentError = "unavailable", readonly transient = false, readonly answer?: MoodleAnswer) {
     super(kind);
   }
 }
@@ -56,13 +62,14 @@ async function jsonRequest(
   // Like Mac, use a Moodle error code before classifying the HTTP status.
   if (typeof value === "object" && value !== null) {
     if ("errorcode" in value && typeof value.errorcode === "string") {
-      throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
+      throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable", false,
+        { errorcode: value.errorcode });
     }
     if (response.ok && ("exception" in value || "errorcode" in value)) throw new AssignmentRequestError();
   }
   if (!response.ok) {
     throw new AssignmentRequestError("unavailable", classifyTransient && isTransientHttpStatus(response.status) &&
-      !(response.status === 503 && response.headers.has("retry-after")));
+      !(response.status === 503 && response.headers.has("retry-after")), { status: response.status });
   }
   return value;
 }

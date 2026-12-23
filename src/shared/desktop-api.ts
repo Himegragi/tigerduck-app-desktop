@@ -272,8 +272,8 @@ export interface DesktopApi {
   downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
   onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
-  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<void>;
-  dragCourseFile(semester: string, courseNo: string, url: string): Promise<void>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<import("./course-materials").CourseFileFailure | undefined>;
+  dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./course-materials").CourseFileFailure | undefined>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
   openMoodleActivity(activity: MoodleActivity): Promise<void>;

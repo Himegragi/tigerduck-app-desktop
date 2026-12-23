@@ -66,6 +66,7 @@ import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
+import { CourseFileError, courseFileFailure } from "./course-file-failure";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -981,6 +982,14 @@ export function registerDesktopIpc(
     if (!file) throw new Error("Unknown Moodle file");
     return { session, courseKey, id, file, current: () => school.getSession() === session && generation === moodleGeneration };
   }
+  /** Answers with why a course file failed, for the failures Mac words; others stay errors. */
+  async function courseFileAnswer(action: () => Promise<void>) {
+    try { await action(); } catch (error) {
+      const failure = courseFileFailure(error);
+      if (!failure) throw error;
+      return failure;
+    }
+  }
   windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
     if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
     const { session, id, file, current } = await courseFileContext([...args, "materials"]);
@@ -989,25 +998,27 @@ export function registerDesktopIpc(
     if (action === "reveal") shell.showItemInFolder(path);
     return true;
   });
-  windows.handle(IPC_CHANNELS.dragCourseFile, async (args, sender) => {
+  windows.handle(IPC_CHANNELS.dragCourseFile, (args, sender) => courseFileAnswer(async () => {
     const { session, id, file, current } = await courseFileContext([...args, "materials"]);
     const path = await downloads.completedPath(session.studentId, id, file);
     if (!path || !current()) return;
     const icon = await app.getFileIcon(path);
     if (current() && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
-  });
+  }));
   windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
     const args = [semester, courseNo, urlArg, source];
-    const { session, courseKey, id, file, current } = await courseFileContext(args);
-    if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
-    let connection = session.connection;
-    await downloads.open(session.studentId, id, courseKey, file, async renew => {
-      if (!connection) connection = await school.renewSession(session);
-      else if (renew) connection = await school.renewMoodleSession(session, connection);
-      if (!connection || school.getSession() !== session) throw new Error("Session expired");
-      return connection.moodleToken.wstoken;
-    }, current);
+    return courseFileAnswer(async () => {
+      const { session, courseKey, id, file, current } = await courseFileContext(args);
+      if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+      let connection = session.connection;
+      await downloads.open(session.studentId, id, courseKey, file, async renew => {
+        if (!connection) connection = await school.renewSession(session);
+        else if (renew) connection = await school.renewMoodleSession(session, connection);
+        if (!connection || school.getSession() !== session) throw new CourseFileError({ kind: "missing-credentials" });
+        return connection.moodleToken.wstoken;
+      }, current);
+    });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
   function courseAssignmentCache(studentId: string, key: string) {
