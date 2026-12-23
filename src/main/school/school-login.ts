@@ -7,7 +7,7 @@ import type { TransientReads } from "../transient-reads";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
-import { type PasswordPosting, StoredPasswordPosts, typedPassword } from "./stored-password-posts";
+import { type PasswordPosting, StoredPasswordPosts } from "./stored-password-posts";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -108,11 +108,11 @@ async function signInToService(
       const action = new URL(login.action || page.url, page.url);
       // Like Mac, post the password only to the SSO sign-in host.
       if (action.origin !== ssoOrigin) throw new SchoolResponseError("invalid-response");
-      posting.beforePost();
-      page = await visit(action, {
+      const loginPage = page.url;
+      page = await posting.post(() => visit(action, {
         fields: credentialFields(login.fields, credentials),
-        loginPage: page.url,
-      }).catch((error: unknown) => {
+        loginPage,
+      })).catch((error: unknown) => {
         // Like Mac, a sign-in page answering the password refuses it, whatever its HTTP status.
         if (error instanceof SchoolPageStatusError && error.page.url.origin === ssoOrigin &&
             findLoginForm(readSchoolPage(error.page.html).forms)) return error.page;
@@ -207,11 +207,11 @@ async function obtainMoodleToken(
       for (const name of ["cf-turnstile-response", "h-captcha-response", "g-recaptcha-response"]) {
         fields.set(name, "");
       }
-      posting.beforePost();
-      page = await http.visit(new URL(login.action || page.url, page.url), {
+      const loginPage = page.url;
+      page = await posting.post(() => http.visit(new URL(login.action || loginPage, loginPage), {
         fields: credentialFields(fields, credentials),
-        loginPage: page.url,
-      }, options);
+        loginPage,
+      }, options));
       posted = true;
       continue;
     }
@@ -382,6 +382,7 @@ export class SchoolLogin {
     this.moodleRenewal = undefined;
     this.moodleRenewalFailure = undefined;
     this.rejectedMoodleTokens.clear();
+    this.posts.signedOut();
     await Promise.all([
       this.credentials.clear(), this.moodleTokens.clear(), this.rememberedAccount.clear(), this.posts.forget(),
     ]);
@@ -575,7 +576,7 @@ export class SchoolLogin {
       const cachedToken = remember ? undefined : await this.readMoodleToken(studentId);
       // The student may have signed out while a typed sign-in waited for its turn.
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
-      const connection = remember ? await this.authenticate(credentials, typedPassword, generation)
+      const connection = remember ? await this.authenticate(credentials, this.posts.typed, generation)
         : await this.posts.send(studentId, (posting) => this.authenticate(credentials, posting, generation, cachedToken));
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       if (remember) await this.posts.forget().catch(() => {});
@@ -598,7 +599,7 @@ export class SchoolLogin {
       const portal = this.portalSignIn;
       if (!passwordSaved && portal?.session.studentId === studentId && portal.session === this.session) {
         // Use the freshly entered password while it is available, before publishing the new session.
-        await signInToService(connection.courseSelection, credentials, typedPassword, portal.page, () => {
+        await signInToService(connection.courseSelection, credentials, this.posts.typed, portal.page, () => {
           if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
         }).catch(() => {
           // A portal outage does not prevent sign-in to the other school services.

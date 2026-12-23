@@ -33,16 +33,11 @@ export interface PasswordPosting {
   readonly interactive: boolean;
   /** Throws the refused sign-in while the app is waiting. */
   checkWait(): void;
-  /** Call right before each post: checks the wait, and notes that the password is going out. */
-  beforePost(): void;
+  /** Makes one post of the password: checks the wait, then runs `send`, which the school answers. */
+  post<T>(send: () => Promise<T>): Promise<T>;
   /** The school took the password. Like Mac, the count starts over at once, except in a retry. */
   schoolAccepted(): Promise<void>;
 }
-
-/** For a password the student has just typed, which goes out whatever the saved one was refused for. */
-export const typedPassword: PasswordPosting = {
-  interactive: true, checkWait() {}, beforePost() {}, async schoolAccepted() {},
-};
 
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
@@ -57,6 +52,10 @@ export class StoredPasswordPosts {
   private queue: Promise<unknown> = Promise.resolve();
   // The one sign-in that may post a password now, and those waiting for it.
   private turns: Promise<unknown> = Promise.resolve();
+  // Settles once the school has answered the last password post.
+  private unanswered: Promise<unknown> = Promise.resolve();
+  // Resolves at the next sign-out.
+  private departure = Promise.withResolvers<void>();
   private timer?: NodeJS.Timeout;
   private timerDue = 0;
   private misses = 0;
@@ -101,8 +100,28 @@ export class StoredPasswordPosts {
    */
   takeTurn<T>(signIn: () => Promise<T>): Promise<T> {
     const result = this.turns.then(signIn);
-    this.turns = result.catch(() => {});
+    // A signed-out student's sign-in posts nothing more, so once the school has answered its post,
+    // the next student does not wait for the rest of it.
+    const abandoned = this.departure.promise.then(() => this.unanswered);
+    this.turns = Promise.race([result, abandoned]).catch(() => {});
     return result;
+  }
+
+  /** Call on sign-out, once nothing more can be posted for the sign-ins already running. */
+  signedOut() {
+    this.departure.resolve();
+    this.departure = Promise.withResolvers();
+  }
+
+  /** For a password the student has just typed, which goes out whatever the saved one was refused for. */
+  readonly typed: PasswordPosting = {
+    interactive: true, checkWait() {}, post: (send) => this.answered(send), async schoolAccepted() {},
+  };
+
+  private answered<T>(send: () => Promise<T>) {
+    const post = send();
+    this.unanswered = post.catch(() => {});
+    return post;
   }
 
   private enqueue<T>(
@@ -150,11 +169,12 @@ export class StoredPasswordPosts {
       const result = await signIn({
         interactive: false,
         checkWait,
-        beforePost: () => {
+        post: (send) => {
           checkWait();
           posted = true;
           this.sentCount++;
           this.postPending = true;
+          return this.answered(send);
         },
         schoolAccepted: async () => {
           if (!isRetry) await startOver();
