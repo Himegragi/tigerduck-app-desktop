@@ -99,13 +99,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const overview = ready && !page;
   const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials");
   const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades");
-  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members", 1_800_000);
+  // The profile's rows come from the member list, so the list keeps updating while a profile is open.
+  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members" || page === "profile", 1_800_000);
   const readProfile = useCallback(() => api.getMemberProfile(semester, courseNo, member!.id), [api, semester, courseNo, member]);
   const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000);
-  // Like Mac, a refused password still shows the profile what the member list holds: here the name,
-  // student ID and department.
-  const profile = profilePage.data ??
-    (profilePage.error === "sign-in-failed" ? { groups: [], courses: [], email: "" } : undefined);
   const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
   const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums");
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
@@ -136,6 +133,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const grades = gradesPage.data;
   const members = membersPage.data;
   const showsMembers = members?.some(person => !person.isMe);
+  // Like Mac, the profile shows the list's own copy of the member.
+  const shownMember = member && (members?.find(person => person.id === member.id) ?? member);
   const forums = forumsPage.data ?? [];
   const announcements = newsPage.data;
   const announcement = announcements?.find(item => item.id === articleId);
@@ -230,7 +229,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       const target = current ?? (overview && summaryDetails.current?.open ? summaryPage : undefined);
       if (!target || event.key.toLowerCase() !== "r" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (!event.repeat) void target.refresh();
+      if (event.repeat) return;
+      void target.refresh();
+      if (page === "profile") void membersPage.refresh();
     }} onCancel={event => {
       if (page) { event.preventDefault(); returnToDetails(); }
     }}
@@ -249,8 +250,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "grades" && grades && <MoodleGrades report={grades} />}
         {(page === "members" || page === "profile") && members && <div hidden={page !== "members"}><MoodleMemberList members={members} selectedId={member?.id} origin={memberOrigin}
           onSelect={person => { setMember(person); setPage("profile"); }} /></div>}
-        {page === "profile" && profile && member && <MemberProfileView key={member.id} member={member} profile={profile}
-          openPicture={() => api.openMemberPicture(semester, courseNo, member.id)} />}
+        {page === "profile" && shownMember && <MemberProfileView key={shownMember.id} member={shownMember} profile={profilePage.data}
+          openPicture={() => api.openMemberPicture(semester, courseNo, shownMember.id)} />}
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "announcements" && <div className="course-assignments">

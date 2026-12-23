@@ -1,5 +1,13 @@
+import { parseFragment } from "parse5";
 import type { CourseMember, MemberProfile } from "../shared/course-members";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { textContent } from "./school/school-forms";
+
+function groupNames(groups: unknown) {
+  return Array.isArray(groups) ? groups.map(group => record(group).name)
+    .filter((name): name is string => typeof name === "string")
+    .map(name => textContent(parseFragment(name)).trim()).filter(Boolean) : [];
+}
 
 function placement(shortName: string) {
   switch (shortName) {
@@ -28,13 +36,13 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
   const [site, enrolled] = await Promise.all([
     client.call("core_webservice_get_site_info"),
     client.call("core_enrol_get_enrolled_users", {
-      courseid: String(courseId), "options[0][name]": "userfields", "options[0][value]": "id,fullname,idnumber,roles",
+      courseid: String(courseId), "options[0][name]": "userfields", "options[0][value]": "id,fullname,idnumber,email,groups,roles",
     }),
   ]);
   const ownId = record(site).userid;
   if (!Number.isSafeInteger(ownId) || !Array.isArray(enrolled)) throw new AssignmentRequestError();
   const members = enrolled.map(raw => {
-    const { id, fullname, idnumber, roles } = record(raw);
+    const { id, fullname, idnumber, email, groups, roles } = record(raw);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || typeof fullname !== "string" ||
         (roles != null && !Array.isArray(roles))) throw new AssignmentRequestError();
     const assigned = (roles ?? []).map((value: unknown) => {
@@ -46,7 +54,8 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
     const role = assigned.sort(compareRoles)[0] ?? { shortName: "student", name: "", sortOrder: 0 };
     const person = moodlePersonName(fullname);
     const studentId = (typeof idnumber === "string" && idnumber.trim()) || person.studentId;
-    return { id, role, isMe: id === ownId, name: person.name, studentId };
+    return { id, role, isMe: id === ownId, name: person.name, studentId,
+      email: typeof email === "string" ? email.trim() : "", groups: groupNames(groups) };
   });
   return normalizeCourseMembers(members);
 }
@@ -75,8 +84,7 @@ export async function fetchMemberProfile(client: AssignmentMoodleClient, courseI
   });
   if (!Array.isArray(enrolled)) throw new AssignmentRequestError();
   const member = record(enrolled.find(user => user.id === memberId));
-  const groups = Array.isArray(member.groups) ? member.groups.map(group => record(group).name)
-    .filter((name): name is string => typeof name === "string") : [];
+  const groups = groupNames(member.groups);
   const ownId = record(await client.call("core_webservice_get_site_info")).userid;
   if (typeof ownId !== "number") throw new AssignmentRequestError();
   const courses = async () => {
