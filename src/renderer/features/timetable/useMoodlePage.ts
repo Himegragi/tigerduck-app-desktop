@@ -11,6 +11,8 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   initial: boolean, visible: boolean, interval = 300_000) {
   // `failures` counts the refreshes of `source` that ended in an error.
   const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number }>();
+  // The source an update is running for, whoever asked for it.
+  const [loading, setLoading] = useState<typeof read>();
   const pending = useRef<Promise<void> | undefined>(undefined);
   const last = useRef(0);
   const generation = useRef(0);
@@ -33,9 +35,11 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         if (current === generation.current) {
           if (!signal?.aborted) last.current = Date.now();
           pending.current = undefined;
+          setLoading(undefined);
         }
       }
     }
+    if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
   }, [read]);
   useEffect(() => {
@@ -47,9 +51,10 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   function updateData(update: (data: T) => T) {
     generation.current++;
     pending.current = undefined;
+    setLoading(undefined);
     setSnapshot(previous => previous?.source === read && previous.data !== undefined
       ? { ...previous, data: update(previous.data) } : previous);
   }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason,
-    failures: result?.failures ?? 0, refresh, updateData };
+    failures: result?.failures ?? 0, refreshing: loading === read, refresh, updateData };
 }

@@ -21,7 +21,6 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
     {failed && <div>
       <button type="button" onClick={retry}>{messages.action_retry}</button>
     </div>}
-    {!failed && !rows && <p role="status">{messages.desktop_class_table_loading_value}</p>}
     {rows && <input type="search" aria-label={messages.action_search} placeholder={messages.action_search}
       value={query} onChange={event => setQuery(event.target.value)} />}
     {keyword && matches?.length === 0 && <p role="status">{messages.desktop_bulletins_no_matches}</p>}

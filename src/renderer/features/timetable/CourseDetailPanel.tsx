@@ -1,7 +1,7 @@
 import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
-import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare } from "lucide-react";
+import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert } from "lucide-react";
 import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
@@ -13,12 +13,11 @@ import { CourseMaterials } from "./CourseMaterials";
 import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
-import { useLocalization } from "../../localization";
+import { formatMessage, useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
-import { MoodleSignInFailure } from "./MoodleSignInFailure";
-import { FocusReturn } from "./FocusReturn";
+import { MoodleFirstLoadFailure } from "./MoodleFirstLoadFailure";
 
 export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;
@@ -149,11 +148,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   // list, an announcement and a member's profile say nothing about it.
   const refused = refreshError === "sign-in-failed";
   const reportsRefusal = page !== "assignments" && page !== "article" && page !== "profile";
-  const showsSignInFailure = refused && reportsRefusal && current?.data === undefined;
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
   const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
     author: discussion.author ?? "", body: discussion.preview }];
-  const threadMissing = page === "posts" && !posts.data;
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -214,8 +211,23 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
     grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
     profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page];
-  const signInFailure = showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason}
-    progressLabel={title} icon={page !== "posts"} retry={() => current!.refresh()} returnFocus={back} />;
+  // A page with nothing to show, which is where Mac puts the progress or the failure. The assignment
+  // list, an announcement and a member's profile always have something of their own.
+  const missing = !!current && reportsRefusal && current.data === undefined;
+  const failedToLoad = missing && (refused || refreshError === "unreachable" || refreshError === "unavailable");
+  function firstLoad() {
+    if (!missing || !current) return null;
+    // Under a thread's opening post Mac shows progress only while there are replies to wait for.
+    const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
+    if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
+    const message = !refused
+      ? refreshError === "unreachable" ? messages.error_network_unavailable : messages.error_invalid_server_response
+      : current.reason ? formatMessage(messages.error_moodle_sso_rejected_with_reason, current.reason)
+        : messages.error_moodle_sso_rejected;
+    return <MoodleFirstLoadFailure key={`failure-${page}`} message={message} refreshing={current.refreshing}
+      progress={progress} icon={page !== "posts" && <TriangleAlert aria-hidden="true" />}
+      retry={() => current.refresh()} returnFocus={back} />;
+  }
   /** The notice for a request that failed for a reason other than the sign-in. */
   function requestFailure(error: AssignmentError | undefined) {
     if (error !== "unreachable" && error !== "unavailable") return null;
@@ -247,8 +259,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {refreshError === "session-expired" && expiredNotice}
-        {!threadMissing && requestFailure(refreshError)}
-        {page !== "posts" && signInFailure}
+        {!failedToLoad && requestFailure(refreshError)}
+        {page !== "posts" && firstLoad()}
         {current && reportsRefusal && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={refused && current.data !== undefined ? current.failures : 0} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
@@ -261,7 +273,6 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "syllabus" && syllabus && <CourseSyllabusView syllabus={syllabus} />}
         {page === "assignments" && <MoodleAssignmentList items={assignments} />}
         {page === "announcements" && <div className="course-assignments">
-          {!refreshError && !announcements && <progress aria-label={messages.feature_announcements} />}
           {announcements?.map(item => <button key={item.id} type="button"
             ref={item.id === announcement?.id ? articleOrigin : undefined}
             onClick={() => { setArticleId(item.id); setPage("article");
@@ -297,17 +308,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.name}{item.intro && <small>{item.intro}</small>}</span>
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
-        {page === "discussions" && !showsSignInFailure && <ForumDiscussions rows={discussions.data} failed={!!refreshError && !refused} retry={discussions.refresh}
+        {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
+          failed={!!refreshError && !refused && (!!discussions.data || refreshError === "session-expired")} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
         {page === "posts" && discussion && openingPost && <>
           <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />
-          {threadMissing && (signInFailure ||
-            (refreshError === "unreachable" || refreshError === "unavailable"
-              ? <FocusReturn returnTo={back} className="moodle-thread-failure">
-                {requestFailure(refreshError)}
-                <button type="button" onClick={() => void posts.refresh()}>{messages.action_retry}</button>
-              </FocusReturn>
-              : !refreshError && discussion.replies > 0 && <progress aria-label={discussion.title} />))}
+          {firstLoad()}
         </>}
       </> : <>
         <header className="course-detail-heading">
