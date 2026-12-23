@@ -18,6 +18,7 @@ import { refreshAssignments } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
 import { MoodleSignInFailure } from "./MoodleSignInFailure";
+import { FocusReturn } from "./FocusReturn";
 
 export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color, onClose, onLogin, children }: {
   showsMoodle: boolean;
@@ -149,6 +150,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const refused = refreshError === "sign-in-failed";
   const reportsRefusal = page !== "assignments" && page !== "article" && page !== "profile";
   const showsSignInFailure = refused && reportsRefusal && current?.data === undefined;
+  // The discussion list already holds the post that opened a thread, so it shows without the replies.
+  const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
+    author: discussion.author ?? "", body: discussion.preview }];
+  const threadMissing = page === "posts" && !posts.data;
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -209,6 +214,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     materials: folder?.name ?? messages.course_detail_files_label, announcements: messages.feature_announcements, article: announcement?.title,
     grades: `${messages.calendar_source_moodle} ${messages.course_detail_moodle_grades_label}`, members: messages.course_detail_members_label,
     profile: member?.name, forums: messages.course_detail_forums_label, discussions: forum?.name, posts: discussion?.title }[page];
+  const signInFailure = showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason}
+    progressLabel={title} icon={page !== "posts"} retry={() => current!.refresh()} returnFocus={back} />;
   /** The notice for a request that failed for a reason other than the sign-in. */
   function requestFailure(error: AssignmentError | undefined) {
     if (error !== "unreachable" && error !== "unavailable") return null;
@@ -240,9 +247,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {refreshError === "session-expired" && expiredNotice}
-        {requestFailure(refreshError)}
-        {showsSignInFailure && <MoodleSignInFailure key={`failure-${page}`} reason={current?.reason} progressLabel={title} icon={page !== "posts"}
-          retry={() => current!.refresh()} returnFocus={back} />}
+        {!threadMissing && requestFailure(refreshError)}
+        {page !== "posts" && signInFailure}
         {current && reportsRefusal && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={refused && current.data !== undefined ? current.failures : 0} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
@@ -293,7 +299,16 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           </button>)}</div>}
         {page === "discussions" && !showsSignInFailure && <ForumDiscussions rows={discussions.data} failed={!!refreshError && !refused} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
-        {page === "posts" && (posts.data ? <DiscussionPosts posts={posts.data} /> : !refreshError && <progress aria-label={discussion?.title} />)}
+        {page === "posts" && discussion && openingPost && <>
+          <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />
+          {threadMissing && (signInFailure ||
+            (refreshError === "unreachable" || refreshError === "unavailable"
+              ? <FocusReturn returnTo={back} className="moodle-thread-failure">
+                {requestFailure(refreshError)}
+                <button type="button" onClick={() => void posts.refresh()}>{messages.action_retry}</button>
+              </FocusReturn>
+              : !refreshError && discussion.replies > 0 && <progress aria-label={discussion.title} />))}
+        </>}
       </> : <>
         <header className="course-detail-heading">
           <h2 id="course-detail-title">{name}</h2>

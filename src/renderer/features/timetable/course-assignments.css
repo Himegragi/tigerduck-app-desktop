@@ -116,6 +116,9 @@
   @keyframes course-download-spin { to { transform: rotate(270deg); } }
 }
 
+.moodle-thread-failure { display: grid; justify-items: center; gap: 8px; padding-block: 12px; text-align: center; }
+.moodle-thread-failure p { margin: 0; }
+
 .moodle-sign-in-failure {
   display: grid;
   justify-items: center;

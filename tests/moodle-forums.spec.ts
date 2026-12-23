@@ -1,4 +1,5 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -151,4 +152,58 @@ test("course forums summarize discussions and unread posts and support back navi
   await expect(pinned).not.toContainText("Unread");
   await dialog.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("button", { name: "Forums 2", exact: true })).toBeFocused();
+});
+
+test("a thread that cannot load still shows the post that opened it, as Mac does", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  let posts: "lost" | "held" | "answered" = "lost";
+  let release: (() => void) | undefined;
+  schoolHandler.respond = async (request, response) => {
+    const operation = new URL(request.url ?? "/", "http://localhost").searchParams.get("wsfunction");
+    if (operation === "mod_forum_get_forum_discussions") {
+      return response.end(JSON.stringify({ discussions: [["one", 2], ["two", 0], ["three", 3]].map(([name, replies], index) => ({
+        discussion: 9 + index, name: `Week ${name}`, userfullname: "B123@Professor Lin",
+        message: "<p>Bring a notebook.</p><p>Room 201.</p>", numreplies: replies })) }));
+    }
+    if (operation === "mod_forum_get_discussion_posts") {
+      if (posts === "lost") return response.destroy();
+      if (posts === "held") await new Promise<void>(resolve => { release = resolve; });
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  const rows = page.getByRole("dialog", { name: "Lab forum" });
+  await rows.getByRole("button", { name: /Week one/ }).click();
+  const thread = page.getByRole("dialog", { name: "Week one" });
+  await expect(thread.getByRole("listitem")).toHaveText(/^Week oneProfessor LinBring a notebook\.\s*Room 201\.$/);
+  await expect(thread.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect(thread.getByRole("progressbar")).toHaveCount(0);
+
+  posts = "answered";
+  await thread.getByRole("button", { name: "Retry" }).click();
+  await expect(thread.getByText("Reply body 1")).toBeVisible();
+  await expect(thread.getByText("Bring a notebook.")).toHaveCount(0);
+  await expect(thread.getByRole("alert")).toHaveCount(0);
+
+  // Replies still on their way get the progress under the opening post; a post with none does not.
+  for (const [name, replies] of [["Week three", 3], ["Week two", 0]] as const) {
+    await thread.or(page.getByRole("dialog", { name: "Week three" })).getByRole("button", { name: "Back" }).click();
+    release = undefined;
+    posts = "held";
+    await rows.getByRole("button", { name: new RegExp(name) }).click();
+    const waiting = page.getByRole("dialog", { name });
+    await expect.poll(() => !!release).toBe(true);
+    await expect(waiting.getByRole("listitem")).toContainText("Bring a notebook.");
+    await expect(waiting.getByRole("progressbar", { name })).toHaveCount(replies ? 1 : 0);
+    posts = "answered";
+    release!();
+    await expect(waiting.getByText("Reply body 1")).toBeVisible();
+  }
 });
