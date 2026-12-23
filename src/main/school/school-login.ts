@@ -464,18 +464,22 @@ export class SchoolLogin {
     return result;
   }
 
+  /**
+   * The Moodle token that takes no password: the live connection's, else the saved one. A token
+   * Moodle rejected is never reused, wherever it is read from; a still-valid one is, as it is.
+   */
+  async heldMoodleToken(session: SchoolSession): Promise<MoodleToken | undefined> {
+    const token = session.connection?.moodleToken ?? await this.readMoodleToken(session.studentId);
+    return token && !this.rejectedMoodleTokens.has(token.wstoken) ? token : undefined;
+  }
+
   private async reconnect(session: SchoolSession, send: SendPassword): Promise<SchoolConnection | undefined> {
     try {
       return await send(async (posting) => {
         const saved = await this.credentials.read();
         if (this.session !== session || saved?.studentId !== session.studentId) return undefined;
-        // A token Moodle rejected is never reused, in the live connection or re-read from disk;
-        // a still-valid one is reused as it is.
-        const liveToken = session.connection?.moodleToken;
-        const loadedToken = liveToken ?? await this.readMoodleToken(session.studentId);
+        const cachedToken = await this.heldMoodleToken(session);
         if (this.session !== session) return undefined;
-        const cachedToken = loadedToken && !this.rejectedMoodleTokens.has(loadedToken.wstoken)
-          ? loadedToken : undefined;
         const generation = this.sessionGeneration;
         const connection = await this.authenticate(saved, posting, generation, cachedToken, session);
         if (this.session !== session) return undefined;
