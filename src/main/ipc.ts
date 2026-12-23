@@ -584,14 +584,18 @@ export function registerDesktopIpc(
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     let signedIn = false;
-    calendar.cancel();
-    tigerSync.cancel();
-    const previous = school.getSession();
-    // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
-    // sign-out, so the earlier account's data is gone even when the new password is refused. The
-    // sign-in screen has already asked when that deletes data not synced with TigerSync.
-    const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
     try {
+      // The launch's automatic sign-in goes first. Only then is it known whose account this replaces.
+      const stillWanted = school.watchSignOut();
+      await restoringSchool.catch(() => {});
+      if (!stillWanted() || signingOut || changingEndpoint) return { ok: false, error: "busy" } as const;
+      calendar.cancel();
+      tigerSync.cancel();
+      const previous = school.getSession();
+      // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
+      // sign-out, so the earlier account's data is gone even when the new password is refused. The
+      // sign-in screen has already asked when that deletes data not synced with TigerSync.
+      const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
       if (replacing) {
         const cleared = await clearAccount().then(() => true, () => false);
         if (!cleared) {

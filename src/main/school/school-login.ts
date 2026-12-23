@@ -367,6 +367,12 @@ export class SchoolLogin {
     return data;
   }
 
+  /** Returns a check that holds until the next sign-out. */
+  watchSignOut() {
+    const generation = this.sessionGeneration;
+    return () => generation === this.sessionGeneration;
+  }
+
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
@@ -413,8 +419,10 @@ export class SchoolLogin {
   }
 
   private renewMoodle(session: SchoolSession, rejected: SchoolConnection, send: SendPassword) {
-    if (this.session !== session || this.pending) return Promise.resolve(undefined);
+    if (this.session !== session) return Promise.resolve(undefined);
     if (this.moodleRenewal?.session === session) return this.moodleRenewal.result;
+    // A sign-in is on its way, so no new renewal starts.
+    if (this.pending) return Promise.resolve(undefined);
     const current = session.connection;
     const token = rejected.moodleToken;
     if (!current || current.moodleToken !== token) return Promise.resolve(current);
@@ -452,10 +460,11 @@ export class SchoolLogin {
   private renew(
     session: SchoolSession, expired: SchoolConnection | undefined, send: SendPassword,
   ): Promise<SchoolConnection | undefined> {
-    if (this.session !== session || this.pending) return Promise.resolve(undefined);
+    if (this.session !== session) return Promise.resolve(undefined);
     // A Moodle-only replacement can leave the very same school cookies expired.
     if (session.connection?.courseSelection !== expired?.courseSelection) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
+    if (this.pending) return Promise.resolve(undefined);
 
     const result = this.reconnect(session, send).finally(() => {
       if (this.renewal?.result === result) this.renewal = undefined;
@@ -541,15 +550,31 @@ export class SchoolLogin {
     }
   }
 
+  /** `remember` marks a typed password; otherwise the app is posting the saved one by itself. */
   private async connect(credentials: Credentials, remember: boolean): Promise<SchoolLoginResult> {
-    if (this.pending || this.renewal || this.moodleRenewal) return { ok: false, error: "busy" };
+    // Like Mac, a typed sign-in waits for an automatic one under way; an automatic one gives way.
+    if (this.pending || (!remember && (this.renewal || this.moodleRenewal))) return { ok: false, error: "busy" };
     this.pending = true;
     const generation = this.sessionGeneration;
+    const establish = () => this.establish(credentials, remember, generation);
+    try {
+      // A typed sign-in holds its turn until the new session is in place, so that a queued
+      // automatic one finds it there and does not post the password saved before.
+      return await (remember ? this.posts.takeTurn(establish) : establish());
+    } finally {
+      this.pending = false;
+    }
+  }
+
+  /** Signs in and publishes the session. A sign-out since `generation` leaves nothing posted or kept. */
+  private async establish(
+    credentials: Credentials, remember: boolean, generation: number,
+  ): Promise<SchoolLoginResult> {
     try {
       const { studentId } = credentials;
       const cachedToken = remember ? undefined : await this.readMoodleToken(studentId);
+      // The student may have signed out while a typed sign-in waited for its turn.
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
-      // `remember` marks a typed password; otherwise the app is posting the saved one by itself.
       const connection = remember ? await this.authenticate(credentials, typedPassword, generation)
         : await this.posts.send(studentId, (posting) => this.authenticate(credentials, posting, generation, cachedToken));
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
@@ -588,8 +613,6 @@ export class SchoolLogin {
     } catch (error) {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       return { ok: false, error: error instanceof SchoolRequestError ? error.kind : "school-unavailable" };
-    } finally {
-      this.pending = false;
     }
   }
 

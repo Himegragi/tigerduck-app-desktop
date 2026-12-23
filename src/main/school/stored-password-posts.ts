@@ -47,12 +47,16 @@ export const typedPassword: PasswordPosting = {
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
  * school's last refusal has the app waiting, and the refusals are counted per account on disk.
- * `retry` is called when a wait is over.
+ * `retry` is called when a wait is over. A typed sign-in takes its turn here too, so that the
+ * school never has two posts at once.
  */
 export class StoredPasswordPosts {
   private readonly file: LocalCache<Refusals>;
   private refusals?: Promise<Refusals | undefined>;
+  // The automatic sign-ins, waiting on each other.
   private queue: Promise<unknown> = Promise.resolve();
+  // The one sign-in that may post a password now, and those waiting for it.
+  private turns: Promise<unknown> = Promise.resolve();
   private timer?: NodeJS.Timeout;
   private timerDue = 0;
   private misses = 0;
@@ -90,10 +94,22 @@ export class StoredPasswordPosts {
     return this.enqueue(studentId, signIn, true);
   }
 
+  /**
+   * Runs `signIn` once no other sign-in is posting a password. An automatic one asks only when it
+   * heads `queue`, so, like Mac's, a typed one waits for the sign-in under way but gets ahead of the
+   * automatic ones still queued, which wait until it is done.
+   */
+  takeTurn<T>(signIn: () => Promise<T>): Promise<T> {
+    const result = this.turns.then(signIn);
+    this.turns = result.catch(() => {});
+    return result;
+  }
+
   private enqueue<T>(
     studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean,
   ) {
-    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
+    // Only the sign-in at the head of the queue asks for a turn, so a typed one gets ahead of the rest.
+    const result = this.queue.then(() => this.takeTurn(() => this.run(accountCacheKey(studentId), signIn, isRetry)));
     this.queue = result.catch(() => {});
     return result;
   }
