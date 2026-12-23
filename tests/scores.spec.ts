@@ -5,12 +5,24 @@ import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
-import { expect, test } from "./fixtures/network";
+import { expect, test as networkTest } from "./fixtures/network";
 import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { transcriptRankingCases } from "./fixtures/transcript-rankings";
+
+// The computer's own pointer can rest over the GPA chart, and Playwright's mouse does not move it.
+// Another window closing over the app then reports that pointer to the page, and the chart selects
+// the term under it, as Mac's chart does on hover. Leave Playwright's mouse as the only one.
+const test = networkTest.extend({
+  page: async ({ desktop, page }, use) => {
+    await desktop.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true);
+    });
+    await use(page);
+  },
+});
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -517,10 +529,7 @@ test("keeps the GPA trend visible for a scope with ranks but no plottable GPA", 
     ${courseHeaderOnly.replace("</table>", `<tr><td>1</td><td>1142</td><td>CS101</td>
       <td>程式設計</td><td>3</td><td>A</td><td></td><td></td><td>否</td></tr></table>`)}`);
 
-  await expect(await signInToSchool(page)).toHaveCount(0);
-  // Enter from the sidebar so the pointer stays clear of the chart as it loads.
-  await page.getByRole("navigation").getByRole("button", { name: "歷年成績", exact: true }).click();
-  const main = page.getByRole("main");
+  const main = await openScores(page);
   const trend = main.getByRole("region", { name: "GPA 趨勢", exact: true });
   await expect(trend.getByRole("img", { name: "1142 GPA 4.10", exact: true })).toBeVisible();
   await main.getByRole("radio", { name: "累積", exact: true }).check();
