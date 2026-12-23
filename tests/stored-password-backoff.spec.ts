@@ -570,6 +570,7 @@ test("a refusal that arrives after signing out is not recorded", async ({
     const answer = page.evaluate(() => window.tigerDuck.refreshTimetable().catch(() => undefined));
     await expect.poll(() => school.passwordPosts).toBe(1);
     await signOutInSettings(desktop, page);
+    await expect(await loginScreen(page)).toBeVisible();
     school.release();
     // A refusal is saved before the answer comes back, so the answer is late enough to look.
     await answer;
