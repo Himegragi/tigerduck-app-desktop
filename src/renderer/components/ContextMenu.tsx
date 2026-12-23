@@ -59,10 +59,13 @@ export function ContextMenu({ label, container, position, entries, onClose }: Pr
     };
     const dismissAlways = () => close.current();
     window.addEventListener("pointerdown", dismiss, true);
-    window.addEventListener("scroll", dismiss, true);
+    // The keyboard's menu key scrolls the focused element into view before asking for the menu,
+    // but that scroll's event only arrives with the next frame. Listen for scrolls after it.
+    const listenForScroll = requestAnimationFrame(() => window.addEventListener("scroll", dismiss, true));
     window.addEventListener("resize", dismissAlways);
     window.addEventListener("blur", dismissAlways);
     return () => {
+      cancelAnimationFrame(listenForScroll);
       window.removeEventListener("pointerdown", dismiss, true);
       window.removeEventListener("scroll", dismiss, true);
       window.removeEventListener("resize", dismissAlways);
