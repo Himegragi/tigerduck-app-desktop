@@ -4,7 +4,7 @@ import { desktopProfilePath } from "./fixtures/electron";
 import { expect, serveProductionSchool, showBulletins, signInAndShowBulletins, test } from "./fixtures/bulletins";
 import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -168,6 +168,8 @@ test.describe("session-required backend", () => {
       await previous.click();
       await pending.promise;
       const settings = await signOutInSettings(desktop, page);
+      // The window that asked has to stay open until the sign-out is through.
+      await expect(await loginScreen(page)).toBeVisible();
       await settings.close();
       second = true;
       await expect(await signInToSchool(page, { studentId: "SECOND" })).toHaveCount(0);
