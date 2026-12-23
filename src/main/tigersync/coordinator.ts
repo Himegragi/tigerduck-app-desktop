@@ -189,8 +189,9 @@ export class TigerSyncCoordinator {
       const signedIn = !!session.connection || await this.backend.isSignedIn();
       checkSyncAccount(account);
       if (!signedIn) {
-        // Like Mac, with neither a school connection nor a TigerDuck session the sync is skipped,
-        // and the registration that found no session has the settings ask to sign in again.
+        // Like Mac, the sync is skipped without a TigerDuck session, and the registration that found
+        // none has the settings ask to sign in again. With a school connection the pass goes on and
+        // reports what fails.
         this.reported = undefined;
         this.status.registrationFailed(undefined, true);
         return undefined;
