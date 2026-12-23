@@ -984,7 +984,9 @@ export function registerDesktopIpc(
       : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
     const file = files?.find(item => item.url === url);
     if (!file) throw new Error("Unknown Moodle file");
-    return { session, courseKey, id, file, current: () => school.getSession() === session && generation === moodleGeneration };
+    // Like Mac's `SignIn.isCurrent`, the same student typing the password again changes nothing.
+    const current = () => school.getSession()?.studentId === session.studentId && generation === moodleGeneration;
+    return { session, courseKey, id, file, current };
   }
   /** Answers with why a course file failed, for the failures Mac words; others stay errors. */
   async function courseFileAnswer(action: () => Promise<void>) {
@@ -1011,31 +1013,28 @@ export function registerDesktopIpc(
   }));
   windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
-    const args = [semester, courseNo, urlArg, source];
     return courseFileAnswer(async () => {
-      for (;;) {
-        const { session, courseKey, id, file, current } = await courseFileContext(args);
-        if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
-        let connection = session.connection;
-        let signIn: Promise<unknown> | undefined;
-        try {
-          return await downloads.open(session.studentId, id, courseKey, file, async renew => {
-            if (!connection) connection = await school.renewSession(session);
-            else if (renew) connection = await school.renewMoodleSession(session, connection);
-            if (!connection || school.getSession() !== session) {
-              signIn = school.signInUnderWay();
-              throw new MoodleFailureError({ kind: "missing-credentials" });
-            }
-            return connection.moodleToken.wstoken;
-          }, current);
-        } catch (error) {
-          if (!signIn) throw error;
+      const { session, courseKey, id, file, current } = await courseFileContext([semester, courseNo, urlArg, source]);
+      if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+      // The connection whose token the download has.
+      let connection = session.connection;
+      return downloads.open(session.studentId, id, courseKey, file, async renew => {
+        for (;;) {
+          const latest = school.getSession();
+          if (latest?.studentId !== session.studentId) break;
+          const next = !connection ? latest.connection ?? await school.renewSession(latest)
+            : renew ? await school.renewMoodleSession(latest, connection) : connection;
+          // A sign-in replaced the session meanwhile, so ask with the new one.
+          if (school.getSession() !== latest) continue;
+          if (next) return (connection = next).moodleToken.wstoken;
+          // No renewal starts during a sign-in, which says nothing about the saved password. Like
+          // Mac's, the download goes on once the sign-in has its result.
+          const signIn = school.signInUnderWay();
+          if (!signIn) break;
+          await signIn;
         }
-        // No renewal starts during a sign-in, which says nothing about the saved password. Like
-        // Mac's, the download goes on: it is asked for again once the sign-in has its result.
-        await signIn;
-        if (school.getSession()?.studentId !== session.studentId) return;
-      }
+        throw new MoodleFailureError({ kind: "missing-credentials" });
+      }, current);
     });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();

@@ -1,4 +1,4 @@
-import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
@@ -9,6 +9,7 @@ import { mainClockWaits } from "./fixtures/main-clock";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
+import { fakeStudentId } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
@@ -274,92 +275,224 @@ async function openMaterials(page: Page) {
   return page.getByRole("dialog", { name: "Materials" });
 }
 
-// The sign-in screen covers only its own window, so a file in the other one can be asked for while
-// a sign-in from there is running (#201 with #202).
+const otherStudentId = "FIXTURE-OTHER";
+/** Inside the term `fakeTeachingTerm` serves. */
+const startsAt = Date.parse("2027-03-01T09:00:00+08:00");
+
+interface Fixtures {
+  desktopOptions: NonNullable<Parameters<typeof withDesktop>[2]>;
+  schoolHandler: { respond: RequestListener };
+  backendHandler: { respond: RequestListener };
+}
+
+interface SignInHeld {
+  desktop: ElectronApplication;
+  page: Page;
+  settings: Page;
+  panel: Locator;
+  handout: Locator;
+  school: {
+    holding: boolean; held: (() => void)[];
+    holdingFiles: boolean; heldFiles: (() => void)[];
+    /** The school no longer takes any password. */
+    refuses: boolean;
+  };
+  /** Every password post the school has had, in order. */
+  posts: { studentId: string; password: string; service: string }[];
+  fileRequests: () => number;
+  openedPaths: () => Promise<string[]>;
+  /** Answers the held password post and lets the later ones through. */
+  release(): void;
+}
+
+/**
+ * A typed sign-in from the settings window, held at the school, with the main window's Materials
+ * page open behind it and the Moodle token run out (or, with `connected` false, no school
+ * connection at all). The sign-in screen covers only its own window, so a file can be asked for
+ * from the other one while the sign-in runs (#201 with #202).
+ */
+async function duringTypedSignIn(
+  { connected = true, typed }: { connected?: boolean; typed?: Parameters<typeof signInToSchool>[1] },
+  { desktopOptions, schoolHandler, backendHandler }: Fixtures, testInfo: TestInfo,
+  run: (held: SignInHeld) => Promise<void>,
+) {
+  const course = fakeMoodleCourse();
+  const school: SignInHeld["school"] = { holding: false, held: [], holdingFiles: false, heldFiles: [], refuses: false };
+  const posts: SignInHeld["posts"] = [];
+  let fileRequests = 0;
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const signIn = request.method === "POST" && url.pathname === "/account/login";
+    const file = url.pathname.startsWith("/webservice/pluginfile.php/");
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")])
+        .replace('"name":"notes.pdf","modname"', '"name":"Handout","modname"'));
+    }
+    if (!signIn && !file) return course.respond(request, response);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const fields = new URLSearchParams(Buffer.concat(chunks).toString());
+    if (file) {
+      fileRequests += 1;
+      const answer = fields.get("token") === course.state.token
+        ? () => response.writeHead(200, { "content-type": "application/pdf" }).end("course bytes")
+        : () => response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
+      if (school.holdingFiles) school.heldFiles.push(answer);
+      else answer();
+      return;
+    }
+    posts.push({ studentId: fields.get("Username") ?? "", password: fields.get("Password") ?? "",
+      service: url.searchParams.get("service") ?? "" });
+    const answer = () => {
+      if (school.refuses) {
+        return void response.writeHead(200, { "content-type": "text/html" }).end(
+          '<div class="validation-summary-errors">Refused</div>' +
+          '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>');
+      }
+      // The fake school knows one student, so the other one signs in as far as it can tell.
+      if (fields.get("Username") === otherStudentId) fields.set("Username", fakeStudentId);
+      course.respond(Object.assign(Readable.from([Buffer.from(fields.toString())]), {
+        method: request.method, url: request.url, headers: request.headers,
+      }) as unknown as IncomingMessage, response);
+    };
+    if (school.holding) school.held.push(answer);
+    else answer();
+  };
+  backendHandler.respond = backendWithoutSignIn;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  if (!connected) {
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      await expect((await openMaterials(page)).getByRole("button", { name: "Handout", exact: true })).toBeVisible();
+    }, testInfo, options);
+    // The next launch's own sign-in is refused, which leaves no school connection.
+    school.refuses = true;
+  }
+
+  await withDesktop(async (desktop) => {
+    const openedPaths = await recordOpenedFiles(desktop);
+    const page = await desktop.firstWindow();
+    if (connected) await expect(await signInToSchool(page)).toHaveCount(0);
+    else await expect.poll(() => mainClockWaits(desktop)).toContain(10_000);
+    const panel = await openMaterials(page);
+    const handout = panel.getByRole("button", { name: "Handout", exact: true });
+    await expect(handout).toBeVisible();
+    const settings = await openSettings(desktop, page, "tigersync");
+    await settings.getByRole("button", { name: "Sign in again", exact: true }).click();
+    school.refuses = false;
+    school.holding = true;
+    await signInToSchool(settings, typed);
+    await expect.poll(() => school.held.length).toBe(1);
+    course.state.token = "fixture-replacement-token";
+
+    await run({
+      desktop, page, settings, panel, handout, school, posts, openedPaths,
+      fileRequests: () => fileRequests,
+      release() { school.holding = false; school.held.shift()!(); },
+    });
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+}
+
+/** An accepted sign-in redraws the main window, which closes the page the file was on. */
+async function reopenMaterials(page: Page) {
+  await expect(page.getByRole("dialog", { name: "Materials" })).toHaveCount(0);
+  await openMaterials(page);
+}
+
+const downloadsUnderWay = (page: Page) => page.evaluate(() => window.tigerDuck.getCourseDownloads());
+const ring = (panel: Locator) => panel.getByRole("progressbar", { name: "Handout" });
+const cancelButton = (panel: Locator) => panel.getByRole("button", { name: "Cancel Handout", exact: true });
+
+/** Clicks the file and waits until it shows that it waits for the sign-in. */
+async function askAndWait({ handout, panel, fileRequests }: SignInHeld, connected: boolean) {
+  await handout.click();
+  // The token that ran out is only found out by asking with it.
+  if (connected) await expect.poll(fileRequests).toBe(1);
+  await delay(500);
+  await expect(ring(panel)).toBeVisible();
+}
+
 for (const connected of [true, false]) {
   const state = connected ? "whose Moodle token ran out" : "with no school connection";
-  test(`a file asked for ${state} during a typed sign-in downloads after it`, async ({
+
+  // Mac's row shows its progress from the click until the download ends.
+  test(`a file asked for ${state} during a typed sign-in shows its ring and downloads once after it`, async ({
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
-    const course = fakeMoodleCourse();
-    const school = { refuses: false, holding: false, held: [] as (() => void)[] };
-    let fileRequests = 0;
-    schoolHandler.respond = async (request, response) => {
-      const url = new URL(request.url ?? "/", "http://localhost");
-      const signIn = request.method === "POST" && url.pathname === "/account/login";
-      const file = url.pathname.startsWith("/webservice/pluginfile.php/");
-      if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
-        return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
-          { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
-        ] }]));
-      }
-      if (!signIn && !file) return course.respond(request, response);
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk);
-      const body = Buffer.concat(chunks);
-      if (file) {
-        fileRequests += 1;
-        if (new URLSearchParams(body.toString()).get("token") === course.state.token) {
-          return response.writeHead(200, { "content-type": "application/pdf" }).end("course bytes");
-        }
-        return response.writeHead(200, { "content-type": "application/json" })
-          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
-      }
-      const answer = () => {
-        if (school.refuses) {
-          return void response.writeHead(200, { "content-type": "text/html" }).end(
-            '<div class="validation-summary-errors">Refused</div>' +
-            '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>');
-        }
-        course.respond(Object.assign(Readable.from([body]), {
-          method: request.method, url: request.url, headers: request.headers,
-        }) as unknown as IncomingMessage, response);
-      };
-      if (school.holding) school.held.push(answer);
-      else answer();
-    };
-    backendHandler.respond = backendWithoutSignIn;
-    const options = { ...desktopOptions, testKeystore: "available" as const };
-    if (!connected) {
-      await withDesktop(async (desktop) => {
-        const page = await desktop.firstWindow();
-        await expect(await signInToSchool(page)).toHaveCount(0);
-        await expect((await openMaterials(page)).getByRole("button", { name: "Handout", exact: true })).toBeVisible();
-      }, testInfo, options);
-      // The next launch's own sign-in is refused, which leaves no school connection.
-      school.refuses = true;
-    }
+    await duringTypedSignIn({ connected }, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+      const { page, settings, fileRequests, openedPaths } = held;
+      await askAndWait(held, connected);
+      // Asked for again while it waits, it is still the one download.
+      await page.evaluate(() => window.tigerDuck.openCourseFile("1142", "CS200001",
+        "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf"));
+      expect(await downloadsUnderWay(page)).toHaveLength(1);
 
-    await withDesktop(async (desktop) => {
-      await desktop.evaluate(({ shell }) => {
-        const opened = globalThis as unknown as { openedFiles: number };
-        opened.openedFiles = 0;
-        shell.openPath = async () => { opened.openedFiles += 1; return ""; };
-      });
-      const openedFiles = () => desktop.evaluate(() => (globalThis as unknown as { openedFiles: number }).openedFiles);
-      const page = await desktop.firstWindow();
-      if (connected) await expect(await signInToSchool(page)).toHaveCount(0);
-      else await expect.poll(() => mainClockWaits(desktop)).toContain(10_000);
-      const panel = await openMaterials(page);
-      const handout = panel.getByRole("button", { name: "Handout", exact: true });
-      await expect(handout).toBeVisible();
-      const settings = await openSettings(desktop, page, "tigersync");
-      await settings.getByRole("button", { name: "Sign in again", exact: true }).click();
-      school.refuses = false;
-      school.holding = true;
-      await signInToSchool(settings);
-      await expect.poll(() => school.held.length).toBe(1);
-
-      course.state.token = "fixture-replacement-token";
-      await handout.click();
-      if (connected) await expect.poll(() => fileRequests).toBe(1);
-      await delay(500);
-      await expect(panel.getByRole("alert")).toHaveCount(0);
-
-      school.holding = false;
-      school.held.shift()!();
+      held.release();
       await expect(await loginScreen(settings)).toHaveCount(0);
-      await expect.poll(openedFiles).toBe(1);
-    }, testInfo, { ...options, mainClockStartsAt: Date.parse("2027-03-01T09:00:00+08:00") });
+      await expect.poll(async () => (await openedPaths()).length).toBe(1);
+      expect(await downloadsUnderWay(page)).toEqual([]);
+      expect(fileRequests()).toBe(connected ? 2 : 1);
+      expect(await readFile((await openedPaths())[0], "utf8")).toBe("course bytes");
+    });
   });
+
+  // Mac's second click cancels the download, wherever it has got to.
+  test(`a second click cancels a file ${state} that waits for a sign-in, and a later click starts anew`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    await duringTypedSignIn({ connected }, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+      const { page, settings, panel, handout, posts, fileRequests, openedPaths } = held;
+      await askAndWait(held, connected);
+      await cancelButton(panel).click();
+      await expect(ring(panel)).toHaveCount(0);
+      expect(await downloadsUnderWay(page)).toEqual([]);
+      const requests = fileRequests();
+
+      held.release();
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      await delay(1000);
+      expect(fileRequests()).toBe(requests);
+      expect(await openedPaths()).toEqual([]);
+      expect(await savedDownloads(testInfo)).toEqual([]);
+
+      const postsBefore = posts.length;
+      await reopenMaterials(page);
+      await handout.click();
+      await expect.poll(async () => (await openedPaths()).length).toBe(1);
+      expect(posts).toHaveLength(postsBefore);
+    });
+  });
+
+  // A sign-out ends the download. It must not wait for one that waits for the sign-in it ends.
+  for (const [ending, end] of [
+    ["signing out", (page: Page) => page.evaluate(() => window.tigerDuck.signOut())],
+    ["clearing the Moodle data", (page: Page) => page.evaluate(() => window.tigerDuck.clearMoodleCache())],
+  ] as const) {
+    test(`${ending} ends a file ${state} that waits for a sign-in, without waiting for the sign-in`, async ({
+      desktopOptions, schoolHandler, backendHandler,
+    }, testInfo) => {
+      await duringTypedSignIn({ connected }, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+        const { page, school, posts, fileRequests, openedPaths } = held;
+        await askAndWait(held, connected);
+        const requests = fileRequests();
+        let ended = false;
+        // Should the end wait for the sign-in, the app closes on it, and the check below says so.
+        void end(page).then(() => { ended = true; }, () => {});
+        await expect.poll(() => ended, ending + " finishes while the sign-in is held").toBe(true);
+        expect(school.held).toHaveLength(1);
+        expect(await downloadsUnderWay(page)).toEqual([]);
+        const postsBefore = posts.length;
+
+        held.release();
+        await delay(1500);
+        expect(fileRequests()).toBe(requests);
+        expect(await openedPaths()).toEqual([]);
+        expect(await savedDownloads(testInfo)).toEqual([]);
+        // A signed-out student's sign-in posts nothing more, and neither does their download.
+        if (ending === "signing out") expect(posts).toHaveLength(postsBefore);
+      });
+    });
+  }
 }

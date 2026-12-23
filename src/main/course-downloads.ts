@@ -109,8 +109,12 @@ export class CourseDownloads {
     const key = JSON.stringify([student, courseKey, url]);
     if (this.pending.has(key)) return;
     const controller = new AbortController();
+    // A token can wait for a sign-in. A cancel, a sign-out or a cache clear ends the download without
+    // waiting for it, as the sign-in may itself be waiting for the sign-out.
+    const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
+    aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => token(renew), controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew), aborted]), controller.signal, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
