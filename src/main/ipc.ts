@@ -5,7 +5,7 @@ import { readMoodleGrades } from "./moodle-grades";
 import { app, clipboard, net, shell } from "electron";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
+import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed, savedMessages } from "./course-forums";
 import type { CourseMember } from "../shared/course-members";
 import type { ForumFileSource } from "../shared/course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
@@ -25,7 +25,7 @@ import type { CachedTimetable, TimetableRefresh } from "../shared/timetable";
 import { aboutLinkUrls } from "./about-links";
 import { accountCacheKey } from "./account-cache-key";
 import { assignmentPersonalMarksPath, AssignmentPersonalMarkStore, isSavedAssignmentPersonalMarks } from "./assignments/assignment-personal-marks";
-import { announcements, newsForum } from "./course-announcements";
+import { announcements, newsForum, savedAnnouncements } from "./course-announcements";
 import { fetchCourseMembers, fetchMemberProfile, normalizeCourseMembers } from "./course-members";
 import { Assignments, isCourseAssignmentList, isSavedAssignments, type SavedAssignments } from "./assignments/assignments";
 import type { BackendEndpoint } from "./backend-endpoint";
@@ -1155,7 +1155,9 @@ export function registerDesktopIpc(
   savedPages.set("assignments", (studentId, args) => courseAssignmentCache(studentId, moodleCourseKey(args)).read());
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
     fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
-    observation?: "list" | "overview") {
+    observation?: "list" | "overview",
+    // Brings a saved copy, which an earlier version may have written, to what a read gives now.
+    asRead: (saved: T) => T = saved => saved) {
     const caches = new Map<string, LocalCache<T>>();
     const revisions = new WeakMap<LocalCache<T>, number>();
     const acceptedRead = new WeakMap<LocalCache<T>, string>();
@@ -1176,7 +1178,10 @@ export function registerDesktopIpc(
       return scope === "forum" ? String(forumId)
         : moodleCourseKey(scope === "member" ? args.slice(0, 2) : args).toLowerCase() + (memberId ? "-" + memberId : "");
     }
-    savedPages.set(name, (studentId, args) => cacheFor(studentId, keyOf(args)).read());
+    savedPages.set(name, async (studentId, args) => {
+      const saved = await cacheFor(studentId, keyOf(args)).read();
+      return saved && { ...saved, data: asRead(saved.data) };
+    });
     async function read(args: unknown[]) {
       if (clearingMoodle) return { error: "unavailable" };
       const generation = moodleGeneration;
@@ -1230,7 +1235,7 @@ export function registerDesktopIpc(
         if (school.getSession() !== session) return { error: "session-expired" };
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
         const failure = moodleFailureDetail(error);
-        return { data: saved?.data, ...moodleFailure(error), ...(failure && { failure }),
+        return { data: saved && asRead(saved.data), ...moodleFailure(error), ...(failure && { failure }),
           snapshotAt: saved?.lastUpdatedAt };
       }
     }
@@ -1319,9 +1324,9 @@ export function registerDesktopIpc(
     if (school.getSession() !== session || generation !== moodleGeneration || clearingMoodle) return {};
     return { data, snapshotAt: snapshot?.lastUpdatedAt };
   });
-  const discussionsPage = cachedMoodlePage("discussions", isDiscussions, forumDiscussions, "forum");
+  const discussionsPage = cachedMoodlePage("discussions", isDiscussions, forumDiscussions, "forum", undefined, savedMessages);
   windows.handle(IPC_CHANNELS.getForumDiscussions, discussionsPage.read);
-  const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum");
+  const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum", undefined, savedMessages);
   windows.handle(IPC_CHANNELS.getDiscussionPosts, postsPage.read);
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
@@ -1410,7 +1415,8 @@ export function registerDesktopIpc(
     const news = await newsForum(client, id);
     return news ? announcements(client, news.id) : [];
   }
-  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list");
+  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list",
+    savedAnnouncements);
   windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {

@@ -4,13 +4,8 @@ import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-f
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { bodyParts } from "./course-announcements";
 import { moodleFile } from "./course-materials";
-import { moodlePersonName } from "./course-members";
+import { moodleLinkUrl, moodlePersonName, plain, savedLinks } from "./moodle-text";
 import { moodleOrigin } from "./school/school-http";
-import { textContent } from "./school/school-forms";
-
-function plain(value: unknown) {
-  return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";
-}
 
 /** Like Mac's links: a message's images are links too, and none keeps a token or asks for one. */
 function postLink(element: DefaultTreeAdapterTypes.Element) {
@@ -20,13 +15,7 @@ function postLink(element: DefaultTreeAdapterTypes.Element) {
   const written = value(image ? "src" : "href");
   const url = written ? URL.parse(written, moodleOrigin) : null;
   if (!url) return;
-  // By host, so that a link written over http: loses its token too.
-  if (url.hostname === new URL(moodleOrigin).hostname) {
-    url.pathname = url.pathname.replace(/^\/webservice\/pluginfile\.php\//, "/pluginfile.php/");
-    url.searchParams.delete("token");
-    url.searchParams.delete("wstoken");
-  }
-  const href = bulletinLinkUrl(url.href);
+  const href = bulletinLinkUrl(moodleLinkUrl(url).href);
   if (!href) return;
   if (!image) return { url: href };
   const name = url.pathname.split("/").pop()!;
@@ -101,4 +90,9 @@ export async function discussionPosts(client: AssignmentMoodleClient, discussion
 export async function markDiscussionViewed(client: AssignmentMoodleClient, discussionId: number) {
   const result = record(await client.call("mod_forum_view_forum_discussion", { discussionid: String(discussionId) }));
   if (result.status !== true) throw new AssignmentRequestError();
+}
+
+/** Discussions or posts as saved by any version, linked as they are read now. */
+export function savedMessages<T extends { parts?: { text: string; url?: string }[] }>(rows: T[]) {
+  return rows.map(row => row.parts ? { ...row, parts: savedLinks(row.parts) } : row);
 }

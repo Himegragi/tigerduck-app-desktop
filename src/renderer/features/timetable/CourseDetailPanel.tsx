@@ -383,12 +383,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />
-            <span>{item.title}<small>{item.author}</small></span>
+            <span>{item.title}{item.author && <small>{item.author}</small>}</span>
             {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
           </button>)}
         </div>}
         {page === "article" && announcement && <article className="course-announcement">
-          <p>{announcement.author}</p>
+          {announcement.author && <p>{announcement.author}</p>}
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
           <p>{announcement.parts
             ? <LinkedText parts={announcement.parts} forgetPendingOpen={forgetPendingOpen} /> : announcement.body}</p>

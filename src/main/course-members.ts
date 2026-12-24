@@ -1,6 +1,7 @@
 import { parseFragment } from "parse5";
 import type { CourseMember, MemberProfile } from "../shared/course-members";
 import { bodyParts } from "./course-announcements";
+import { moodlePersonName } from "./moodle-text";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { textContent } from "./school/school-forms";
 
@@ -38,13 +39,6 @@ function compareRoles(a: CourseMember["role"], b: CourseMember["role"]) {
   const order = placement(a.shortName) - placement(b.shortName);
   if (order || placement(a.shortName) !== 2) return order;
   return a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
-}
-
-export function moodlePersonName(fullName: string) {
-  const full = fullName.trim();
-  const parts = /^([^@]*)@\s*(.+)$/u.exec(full);
-  const reversed = /^(.+?)\s+(\S*\d\S*)@$/u.exec(full);
-  return { name: parts?.[2].trim() || reversed?.[1] || full, studentId: parts?.[1].trim() || reversed?.[2] || "" };
 }
 
 export async function fetchCourseMembers(client: AssignmentMoodleClient, courseId: number): Promise<CourseMember[]> {
