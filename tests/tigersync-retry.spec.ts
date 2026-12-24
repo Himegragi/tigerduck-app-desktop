@@ -120,3 +120,97 @@ test("a refused TigerDuck sign-in is not tried again by itself for five minutes"
     expect(await pass(minute)).toBe(2);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });
+
+test("an automatic retry that fails again recovers by itself and sends a waiting change once", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  /** Every choice document sent, and whether TigerSync took it. It keeps what it took. */
+  const sent: boolean[] = [];
+  let kept: unknown;
+  backendHandler.respond = async (request, response) => {
+    if (request.url !== "/v4/settings/schedule_display" || backend.state.failure) {
+      if (request.method === "PUT") sent.push(false);
+      return backend.respond(request, response);
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (request.method === "PUT") {
+      sent.push(true);
+      kept = (JSON.parse(Buffer.concat(chunks).toString()) as { document: unknown }).document;
+    }
+    response.writeHead(kept ? 200 : 404, { "content-type": "application/json" })
+      .end(JSON.stringify(kept ? { document: kept, revision: 1 } : { error: "settings_document_not_found" }));
+  };
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    const settled = () => expect.poll(async () => (await state()).syncing).toBe(false);
+    await expect.poll(async () => (await state()).state).toBe("ok");
+    await settled();
+    const retriedAfter = async (time: number) => {
+      const before = backend.syncRequests;
+      await advanceMainClock(desktop, time);
+      await expect.poll(() => backend.syncRequests).toBeGreaterThan(before);
+      await delay(300);
+      await settled();
+    };
+
+    backend.state.failure = 400;
+    await page.evaluate(() => window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", true));
+    await expect.poll(async () => (await state()).state).toBe("failed");
+    await settled();
+    await retriedAfter(2 * minute);
+    expect((await state()).state).toBe("failed");
+    expect(sent.filter(Boolean)).toEqual([]);
+
+    backend.state.failure = undefined;
+    await retriedAfter(4 * minute);
+    await expect.poll(async () => (await state()).state).toBe("ok");
+    expect(sent.filter(Boolean)).toHaveLength(1);
+    const attempts = sent.length;
+    await retriedAfter(minute);
+    expect((await state()).state).toBe("ok");
+    expect(sent).toHaveLength(attempts);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
+test("a sync asked for during the launch's slow sign-in waits for it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const backend = fakeBackend();
+  backendHandler.respond = backend.respond;
+  const school = fakeSchoolLogin();
+  const held: (() => void)[] = [];
+  let hold = false;
+  schoolHandler.respond = (request, response) => {
+    if (hold) held.push(() => school(request, response));
+    else school(request, response);
+  };
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect.poll(() => backend.syncRequests).toBeGreaterThan(0);
+  }, testInfo, options);
+
+  hold = true;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    await expect(refresh).toBeDisabled();
+    const before = backend.syncRequests;
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await delay(500);
+    expect(backend.syncRequests).toBe(before);
+    hold = false;
+    for (const answer of held.splice(0)) answer();
+    await expect.poll(() => backend.syncRequests).toBeGreaterThan(before);
+    await expect(refresh).toBeEnabled();
+  }, testInfo, options);
+});

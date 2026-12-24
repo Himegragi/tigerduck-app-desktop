@@ -39,11 +39,20 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
   const storedTigerSync = useDeviceSettings()?.cloudSyncEnabled;
   const [tigerSyncChoice, setTigerSyncChoice] = useState<boolean>();
   const tigerSyncEnabled = tigerSyncChoice ?? storedTigerSync ?? true;
+  // Read when the request leaves, which is after `submit` has asked about the account.
+  const latestTigerSync = useRef(tigerSyncEnabled);
+  useEffect(() => {
+    latestTigerSync.current = tigerSyncEnabled;
+  }, [tigerSyncEnabled]);
+  // Like MacLoginView, no switch while a student is signed in.
+  const signingInAgain = initialStudentId !== undefined;
   useScreenCaptureProtection();
 
+  // Only as the screen appears: a sign-out during a sign-in must not move the focus.
+  const startsAtPassword = useRef(!!initialStudentId);
   useEffect(() => {
-    (initialStudentId ? password.current : studentId.current)?.focus();
-  }, [initialStudentId]);
+    (startsAtPassword.current ? password.current : studentId.current)?.focus();
+  }, []);
 
   useEffect(() => {
     if (!onBack || pending || changingTo) return;
@@ -84,7 +93,7 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
     try {
       // Like MacLoginView, a sign-in that fails keeps the password, masked, so the student corrects it
       // or sends it again. A successful one clears it, as does leaving the screen, which drops the field.
-      const response = await window.tigerDuck.signInToSchool(id, typed, tigerSyncEnabled);
+      const response = await window.tigerDuck.signInToSchool(id, typed, latestTigerSync.current);
       if (response.ok) passwordInput.value = "";
       else if (response.error !== "busy") setError(response.error);
     } catch {
@@ -132,19 +141,22 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
             {pending ? messages.browser_sign_in_working : messages.action_sign_in}
           </button>
         </form>
-        <div className="school-login-tigersync">
-          <label>
-            {messages.settings_sync_toggle_label}
-            <input type="checkbox" role="switch" checked={tigerSyncEnabled}
-              aria-describedby="school-login-tigersync-description"
-              onChange={(event) => {
-                const enabled = event.target.checked;
-                setTigerSyncChoice(enabled);
-                void window.tigerDuck.setDeviceSetting("cloudSyncEnabled", enabled).catch(() => {});
-              }} />
-          </label>
-          <p id="school-login-tigersync-description">{messages.settings_sync_brief_description}</p>
-        </div>
+        {!signingInAgain && (
+          <div className="school-login-tigersync">
+            <label>
+              {messages.settings_sync_toggle_label}
+              <input type="checkbox" role="switch" checked={tigerSyncEnabled}
+                aria-describedby="school-login-tigersync-description"
+                onChange={(event) => {
+                  const enabled = event.target.checked;
+                  latestTigerSync.current = enabled;
+                  setTigerSyncChoice(enabled);
+                  void window.tigerDuck.setDeviceSetting("cloudSyncEnabled", enabled).catch(() => {});
+                }} />
+            </label>
+            <p id="school-login-tigersync-description">{messages.settings_sync_brief_description}</p>
+          </div>
+        )}
         <button type="button" className="school-login-link" onClick={() => void window.tigerDuck.openServerStatus().catch(() => {})}>
           {messages.settings_check_server_status}
         </button>

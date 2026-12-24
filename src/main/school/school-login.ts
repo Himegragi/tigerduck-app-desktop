@@ -272,6 +272,11 @@ export class SchoolLogin {
     this.signedInAgainListeners.add(listener);
   }
 
+  /** The student of the sign-in saved on this computer, which `restore` would bring back. */
+  async savedStudentId(): Promise<string | undefined> {
+    return (await this.credentials.read())?.studentId ?? (await this.rememberedAccount.read())?.data;
+  }
+
   getSession(): SchoolSession | undefined {
     return this.session;
   }

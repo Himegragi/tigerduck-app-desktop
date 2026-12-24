@@ -814,17 +814,15 @@ for (const [next, nextStudentId] of [
       const answered = await countFileAnswers(desktop);
       const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
       await askAndWait(held, true);
-      const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
-      await rm(preferences, { force: true });
-      await mkdir(preferences, { recursive: true });
       school.holdingFiles = true;
       held.release();
       await expect.poll(() => school.heldFiles.length).toBe(1);
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      await page.evaluate(() => window.tigerDuck.signOut());
       await expect.poll(studentId).toBeNull();
 
-      await rm(preferences, { recursive: true });
-      await signInToSchool(settings, { studentId: nextStudentId });
-      await expect(await loginScreen(settings)).toHaveCount(0);
+      await signInToSchool(page, { studentId: nextStudentId });
+      await expect(await loginScreen(page)).toHaveCount(0);
       expect(await studentId()).toBe(nextStudentId);
       school.holdingFiles = false;
       school.heldFiles.shift()!();
