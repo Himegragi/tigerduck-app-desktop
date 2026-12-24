@@ -98,7 +98,7 @@ test("a school connection without a TigerDuck session skips the sync instead of 
   }, testInfo, desktopOptions);
 });
 
-test("a refused TigerDuck sign-in is not tried again by itself for five minutes", async ({
+test("a refused TigerDuck sign-in is tried again by itself only every five minutes, until it works", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   const backend = fakeBackend();
@@ -115,9 +115,24 @@ test("a refused TigerDuck sign-in is not tried again by itself for five minutes"
       await delay(300);
       return backend.logins;
     };
+    const status = () => page.evaluate(() => window.tigerDuck.getSyncStatus());
     await expect.poll(() => backend.logins).toBe(1);
     expect(await pass(4 * minute)).toBe(1);
     expect(await pass(minute)).toBe(2);
+    // The second refusal holds the next try back as the first did.
+    expect(await pass(4 * minute)).toBe(2);
+    expect((await status()).device.signInFailed).toBe(true);
+    expect(backend.syncRequests).toBe(0);
+
+    backend.refusesLogin = false;
+    expect(await pass(minute)).toBe(3);
+    await expect.poll(async () => (await status()).services.tigerSync.state).toBe("ok");
+    expect((await status()).device.signInFailed).toBe(false);
+    expect(backend.syncRequests).toBeGreaterThan(0);
+    // The session is in use, so the next pass does not sign in again.
+    const synced = backend.syncRequests;
+    expect(await pass(5 * minute)).toBe(3);
+    await expect.poll(() => backend.syncRequests).toBeGreaterThan(synced);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });
 
