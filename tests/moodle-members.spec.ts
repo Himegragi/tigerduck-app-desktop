@@ -237,23 +237,32 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
     "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
   ]);
   await expect(list.getByRole("listitem")).toHaveText(roster);
+  // Ctrl+R is ignored while a refresh is still under way, as the disabled Refresh button shows.
+  const refresh = page.locator('.sync-toolbar button[aria-label="Refresh"]');
+  const pressRefresh = async () => {
+    await expect(refresh).toBeEnabled();
+    await page.keyboard.press("Control+r");
+  };
   instructor = "Robin";
-  await page.keyboard.press("Control+r");
+  await pressRefresh();
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   const online = schoolHandler.respond;
   schoolHandler.respond = request => request.socket.destroy();
-  await page.keyboard.press("Control+r");
+  await pressRefresh();
   await expect(list.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   schoolHandler.respond = online;
-  await page.keyboard.press("Control+r");
+  // A name only the recovery's own read gives, which shows that it has answered.
+  instructor = "Alex";
+  await pressRefresh();
+  await expect(list.getByRole("listitem").first()).toHaveText("Alex");
   await expect(list.getByRole("alert")).toHaveCount(0);
   await list.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();
   reduced = true;
-  await page.keyboard.press("Control+r");
-  await expect(list.getByText("Robin")).toHaveCount(0);
+  await pressRefresh();
+  await expect(list.getByText("Alex")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Members/ })).toHaveCount(0);
 });
