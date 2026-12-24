@@ -566,10 +566,13 @@ async function duringTypedSignIn(
   };
   backendHandler.respond = backendWithoutSignIn;
   const options = { ...desktopOptions, testKeystore: "available" as const };
+  // Longer than the default, as in `tigerduck-revoked.spec.ts`: a launch's first sign-in goes through the
+  // school, Moodle and the backend before the screen closes, and ran past 5 s under load.
+  const launchSignIn = { timeout: 15_000 };
   if (!connected) {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await expect(await signInToSchool(page)).toHaveCount(0);
+      await expect(await signInToSchool(page)).toHaveCount(0, launchSignIn);
       await expect((await openMaterials(page)).getByRole("button", { name: "Handout", exact: true })).toBeVisible();
     }, testInfo, options);
     // The next launch's own sign-in is refused, which leaves no school connection.
@@ -579,7 +582,7 @@ async function duringTypedSignIn(
   await withDesktop(async (desktop) => {
     const openedPaths = await recordOpenedFiles(desktop);
     const page = await desktop.firstWindow();
-    if (connected) await expect(await signInToSchool(page)).toHaveCount(0);
+    if (connected) await expect(await signInToSchool(page)).toHaveCount(0, launchSignIn);
     else await expect.poll(() => mainClockWaits(desktop)).toContain(10_000);
     const panel = await openMaterials(page);
     const handout = panel.getByRole("button", { name: "Handout", exact: true });

@@ -19,7 +19,9 @@ test.beforeEach(({ backendHandler }) => {
 });
 
 async function signIn(page: Page) {
-  await expect(await signInToSchool(page)).toHaveCount(0);
+  // Longer than the default, as in `tigerduck-revoked.spec.ts`: a launch's first sign-in goes through the
+  // school, Moodle and the backend before the screen closes, and ran past 5 s under load.
+  await expect(await signInToSchool(page)).toHaveCount(0, { timeout: 15_000 });
 }
 
 function nextClassCard(page: Page, name = "Next class") {
