@@ -223,7 +223,7 @@ for (const { way, start, end } of automaticSignIns) {
 
 // While a sign-in is under way, MacLoginView disables its button and shows progress on it
 // (MacLoginView.swift:87-101, :159-163), disables the other way off the screen (:124-131) and leaves the
-// fields (:43-77) and the TigerSync switch (:103-118) usable. Typed text stays after a failure too
+// fields (:43-77) usable. A signed-in student is shown no TigerSync switch (:103, :158). Typed text stays after a failure too
 // (:181-190). It shows an error only once a sign-in has one (:79-85).
 test("the sign-in screen shows a queued sign-in as signing in until it has its own result", async ({
   desktopOptions, backendHandler, schoolHandler,
@@ -242,7 +242,8 @@ test("the sign-in screen shows a queued sign-in as signing in until it has its o
       await expect(login.getByRole("button", { name: messages.browser_sign_in_working, exact: true })).toBeDisabled();
       await expect(id).toHaveValue(fakeStudentId);
       await expect(password).toHaveValue("mistyped");
-      for (const control of [id, password, tigerSync]) await expect(control).toBeEnabled();
+      for (const control of [id, password]) await expect(control).toBeEnabled();
+      await expect(tigerSync).toHaveCount(0);
       await expect(back).toBeDisabled();
       await expect(login.getByRole("alert")).toHaveCount(0);
     };
@@ -269,7 +270,7 @@ test("the sign-in screen shows a queued sign-in as signing in until it has its o
     await expect(login.getByRole("button", { name: messages.action_sign_in, exact: true })).toBeEnabled();
     await expect(id).toHaveValue(fakeStudentId);
     await expect(password).toHaveValue("mistyped");
-    for (const control of [id, password, tigerSync, back]) await expect(control).toBeEnabled();
+    for (const control of [id, password, back]) await expect(control).toBeEnabled();
 
     campus.holding = false;
     await signInToSchool(settings);
