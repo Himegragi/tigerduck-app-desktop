@@ -1,8 +1,10 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
+import { withDesktop } from "./fixtures/electron";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
+import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -338,3 +340,53 @@ test("a member's profile and an announcement say nothing about a failed update, 
   await silent();
   await expect(panel).toContainText("Article 1");
 });
+
+// An expired or refused sign-in is no different: Mac reads the out-of-date page on opening it too. The
+// renewal that read asks for still waits its turn for the saved password.
+for (const { sign, keystore, message } of [
+  { sign: "an expired", keystore: "unavailable", message: "Session expired" },
+  { sign: "a refused", keystore: "available", message: undefined },
+] as const) {
+  test(`${sign} sign-in does not stop an out-of-date page being read on opening, and posts no password early`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const { state, respond } = fakeMoodleCourse();
+    const refusing = fakeSchoolLogin({ studentIds: [] });
+    let refuses = false;
+    let reads = 0;
+    let passwordPosts = 0;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "https://school");
+      if (request.method === "POST" && url.pathname === "/account/login") passwordPosts++;
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") reads++;
+      return refuses && !url.pathname.startsWith("/webservice/") ? refusing(request, response) : respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      const panel = await openCourse(page);
+      const files = () => panel.getByRole("button", { name: /Materials 1/ });
+      await files().click();
+      await expect(panel).toContainText("Section 1");
+      refuses = true;
+      state.token = "expired-session-replacement";
+      passwordPosts = 0;
+      await page.keyboard.press("Control+r");
+      // The refused sign-in posts the saved password once and starts the wait; with none saved, nothing goes.
+      await expect(panel.locator(".moodle-refresh-note button")).toBeVisible();
+      const posts = passwordPosts;
+      expect(posts).toBe(message ? 0 : 1);
+      await page.keyboard.press("Escape");
+      await page.clock.fastForward(300_000);
+      // Let the course's own scheduled update finish.
+      await page.waitForTimeout(1000);
+      const before = reads;
+      await files().click();
+      await expect.poll(() => reads).toBeGreaterThan(before);
+      // Long enough for a password post to have reached the school.
+      await page.waitForTimeout(1000);
+      expect(passwordPosts).toBe(posts);
+      await expect(panel).toContainText("Section 1");
+    }, testInfo, { ...desktopOptions, testKeystore: keystore, mainClockStartsAt: Date.now() });
+  });
+}

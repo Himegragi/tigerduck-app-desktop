@@ -225,10 +225,11 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const failed = refused || refreshError === "unreachable" || refreshError === "unavailable";
   const failedToLoad = missing && failed;
   const offline = refreshError === "unreachable";
-  // Mac reads a page again on opening it only when what it holds is out of date. The course reads some
-  // pages for its counts, so theirs can have failed before they are opened.
+  // Mac reads a page again on opening it only when what it holds is out of date, however its last update
+  // went. The course reads some pages for its counts, so theirs can have failed before they are opened.
+  // A sign-in this needs waits its turn for the stored password like any other.
   useEffect(() => {
-    if (reportsFailure && (offline || refreshError === "unavailable") && current?.stale()) void current.refresh();
+    if (reportsFailure && current?.stale()) void current.refresh();
   }, [page]);
   function firstLoad() {
     if (!missing || !current) return null;
