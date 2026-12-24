@@ -3,7 +3,8 @@ import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../.
 import type { RefObject } from "react";
 import type { ForumDiscussion, ForumFileSource, ForumPost } from "../../../shared/course-forums";
 import type { CourseDownloadProgress } from "../../../shared/course-materials";
-import { CourseFileButton } from "./CourseFileButton";
+import { AttachmentRow } from "./MoodleRow";
+import { LinkedText } from "./LinkedText";
 import { useLocalization } from "../../localization";
 
 export function ForumDiscussions({ rows, failed, retry, open, selected, origin }: {
@@ -67,24 +68,21 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
     if (siblings) siblings.push(post);
     else replies.set(parent, [post]);
   }
+  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
+  // Like Mac (MoodleDiscussionView.swift:204), only the post that opened the thread shows its subject.
+  const opening = replies.get(null)?.[0];
   function list(parent: number | null): React.ReactNode {
     const children = replies.get(parent);
     // Consume each group once, including when Moodle returns a duplicate ID.
     replies.delete(parent);
     return children && <ul>{children.map(post => <li key={post.id}>
-      <strong>{post.subject}</strong>
+      {post === opening && <strong>{post.subject}</strong>}
       {post.author && <small>{post.author}</small>}
       {!!post.created && <small><time dateTime={new Date(post.created).toISOString()}>{postDate(post.created)}</time></small>}
-      <p>{post.parts?.map((part, index) => part.url
-        ? <a key={index} href={part.url} onClick={event => {
-          event.preventDefault();
-          // Like Mac, following a link means a file still downloading is no longer the one waited for.
-          void window.tigerDuck.leaveCourseFilePage().catch(() => {});
-          void window.tigerDuck.openBulletinLink(event.currentTarget.href).catch(() => {});
-        }}>{part.text}</a> : part.text) ?? post.body}</p>
+      <p>{post.parts ? <LinkedText parts={post.parts} forgetPendingOpen={forgetPendingOpen} /> : post.body}</p>
       {!!post.attachments?.length && <div className="course-material-list">
-        {post.attachments.map(file => <div key={file.url}><CourseFileButton downloads={downloads} semester={semester}
-          courseNo={courseNo} source={source} url={file.url} label={file.name} /></div>)}
+        {post.attachments.map(file => <AttachmentRow key={file.url} as="div" file={file} discussionId={source.discussionId}
+          downloads={downloads} semester={semester} courseNo={courseNo} source={source} />)}
       </div>}
       {list(post.id)}
     </li>)}</ul>;

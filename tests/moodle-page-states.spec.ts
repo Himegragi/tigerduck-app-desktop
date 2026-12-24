@@ -242,7 +242,7 @@ for (const { read, path, content, interval } of [
   });
 }
 
-test("a saved copy that is still fresh is not read again on opening, however its update went", async ({
+test("a saved copy that is still fresh is not read again when the course is opened again", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const school = answeringSchool("core_course_get_contents");
@@ -255,14 +255,11 @@ test("a saved copy that is still fresh is not read again on opening, however its
   await expect(panel).toHaveCount(0);
   school.answer = "lost";
   await page.getByRole("button", { name: /^Networks/ }).first().click();
-  await expect.poll(() => school.failed).toBeGreaterThan(0);
-  // Long enough for the failed answer to reach the course.
-  await page.waitForTimeout(1000);
-  const before = school.failed;
   await files().click();
   await expect(panel).toContainText("Section 1");
+  // Long enough for a read to have reached the school.
   await page.waitForTimeout(1000);
-  expect(school.failed).toBe(before);
+  expect(school.failed).toBe(0);
   await expect(panel.locator(".moodle-refresh-note button")).toHaveCount(0);
 });
 
@@ -412,6 +409,8 @@ test("with a saved password that works, an expired course still has a way to sig
     // The course stops taking the tokens the school hands out, renewed ones too.
     refusing = true;
     await page.keyboard.press("Escape");
+    // Like Mac, only an out-of-date copy is read again, which is what finds the sign-in expired.
+    await page.clock.fastForward(300_000);
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await expect(panel.getByRole("alert")).toContainText("Session expired");
     const settings = await openSettings(desktop, page, "account");
@@ -426,5 +425,31 @@ test("with a saved password that works, an expired course still has a way to sig
     await panel.getByRole("button", { name: /Materials 1/ }).click();
     await expect(panel).toContainText("Section 1");
     await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+test("a page whose expired token's sign-in is refused without naming the password says the automatic sign-in failed", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let refusing = false;
+  schoolHandler.respond = (request, response) => {
+    if (refusing && request.method === "POST" && request.url?.startsWith("/account/login")) {
+      request.resume();
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end('<p class="validation-summary-errors">Something went wrong</p>');
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Forums 2/ }).click();
+    await expect(panel.getByRole("button", { name: /Lab forum/ })).toBeVisible();
+    refusing = true;
+    course.state.token = "fixture-replacement-token";
+    await panel.getByRole("button", { name: /Lab forum/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Auto sign-in failed");
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });

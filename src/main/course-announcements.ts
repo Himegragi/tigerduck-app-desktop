@@ -3,6 +3,7 @@ import { moodleOrigin } from "./school/school-http";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { CourseAnnouncement } from "../shared/course-announcements";
 import { moodleFile } from "./course-materials";
+import { moodleLinkUrl, moodlePersonName, plain, savedLinks } from "./moodle-text";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 
 /** A message as text and links. `link` words what an element points at, or says it is no link. */
@@ -22,7 +23,7 @@ export function bodyParts(node: DefaultTreeAdapterTypes.Node,
 function anchorLink(element: DefaultTreeAdapterTypes.Element) {
   if (element.tagName !== "a") return;
   const href = element.attrs.find(attribute => attribute.name === "href")?.value;
-  const url = href && URL.canParse(href, moodleOrigin) && bulletinLinkUrl(new URL(href, moodleOrigin).href);
+  const url = href && URL.canParse(href, moodleOrigin) && bulletinLinkUrl(moodleLinkUrl(new URL(href, moodleOrigin)).href);
   return url ? { url } : undefined;
 }
 
@@ -54,8 +55,14 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
       body: parts.map(part => part.text).join("").trim(), parts,
       attachments: Array.isArray(attachments) ? attachments.flatMap(moodleFile) : [],
       replies: typeof numreplies === "number" && Number.isSafeInteger(numreplies) && numreplies >= 0 ? numreplies : undefined,
-      author: typeof userfullname === "string" ? userfullname : "",
+      author: moodlePersonName(plain(userfullname)).name,
       created: typeof created === "number" ? created * 1000 : null, unread: Number(numunread) || 0,
     };
   });
+}
+
+/** Announcements as saved by any version, named and linked as they are read now. */
+export function savedAnnouncements(rows: CourseAnnouncement[]) {
+  return rows.map(row => ({ ...row, author: moodlePersonName(row.author).name,
+    ...row.parts && { parts: savedLinks(row.parts) } }));
 }

@@ -62,12 +62,12 @@ for (const entry of entries) {
       await expect(panel).toContainText(`${entry.text} 3`);
       // As on Mac: the summary says why, a profile and an announcement say nothing, and the other pages
       // note the failed update over what they saved.
-      if (entry.page === "Summary") await expect(panel.getByRole("alert")).toBeVisible();
-      else if (["Member profile", "Article"].includes(entry.page)) await expect(panel.getByRole("alert")).toHaveCount(0);
+      if (["Member profile", "Article"].includes(entry.page)) await expect(panel.getByRole("alert")).toHaveCount(0);
       else {
         // A copy still fresh is not read again on opening, so the update is asked for.
         await (await desktop.firstWindow()).keyboard.press("Control+r");
-        await expect(panel.locator(".moodle-refresh-note button"))
+        if (entry.page === "Summary") await expect(panel.getByRole("alert")).toBeVisible();
+        else await expect(panel.locator(".moodle-refresh-note button"))
           .toHaveText("Unable to connect. Please check your network connection.");
       }
     }, testInfo, options);

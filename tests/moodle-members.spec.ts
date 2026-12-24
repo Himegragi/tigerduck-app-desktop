@@ -1,4 +1,5 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -536,3 +537,57 @@ test("a profile shows custom fields, description and interests as text, and writ
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
     .toBe("mailto:jo%3Fsubject%3Dhi@example.edu");
 });
+
+// Like Mac's `api.picture` (MoodleFileRequests.swift:27-45), an error reply to a picture is handled like
+// any other read's: one more try after an access error, and a new token after an expired one.
+for (const { reply, renewals, shown } of [
+  { reply: "an access error once", renewals: 0, shown: true },
+  { reply: "an expired token", renewals: 1, shown: true },
+  { reply: "an expired token for that picture alone", renewals: 0, shown: false },
+] as const) {
+  test(`a member picture answered with ${reply} is ${shown ? "read again" : "left out without signing in"}`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=";
+    const course = fakeMoodleCourse();
+    let asked = 0;
+    let signIns = 0;
+    schoolHandler.respond = async (request, response) => {
+      if (request.method === "POST" && request.url === "/account/login?service=moodle") signIns++;
+      if (request.url?.startsWith("/webservice/pluginfile.php/")) {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const token = new URLSearchParams(Buffer.concat(chunks).toString()).get("token");
+        asked++;
+        const refuse = (errorcode: string) => response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode, error: "Moodle said no" }));
+        if (reply === "an access error once" && asked === 1) return refuse("accessexception");
+        if (reply === "an expired token for that picture alone") return refuse("invalidtoken");
+        // The token runs out just as the picture is asked for.
+        if (reply === "an expired token" && asked === 1) course.state.token = "fixture-replacement-token";
+        if (token !== course.state.token) return refuse("invalidtoken");
+        return response.writeHead(200, { "content-type": "image/png" }).end(Buffer.from(pixel, "base64"));
+      }
+      if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
+        return response.end(JSON.stringify([{ id: 43, fullname: "Jo", idnumber: "B11215001", groups: [{ name: "Tuesday lab" }],
+          profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/43/user/icon/moove/f1" }]));
+      }
+      return course.respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const panel = page.getByRole("dialog");
+      await panel.getByRole("button", { name: "Members 1" }).click();
+      const before = signIns;
+      await panel.getByRole("button", { name: /Jo/ }).click();
+      await expect(panel).toContainText("Tuesday lab");
+      if (shown) await expect(panel.getByRole("img", { name: "Jo" })).toBeVisible();
+      else await expect(panel.getByRole("img", { name: "Jo" })).toHaveCount(0);
+      expect(signIns - before).toBe(renewals);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}

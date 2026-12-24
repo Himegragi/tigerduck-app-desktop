@@ -216,6 +216,9 @@ for (const fallback of [false, true]) test(
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       newerOverview = true;
+      // Old enough for the reopened course to read both again, as Mac does.
+      await page.clock.install();
+      await page.clock.fastForward(300_000);
       await page.getByRole("button", { name: /^Networks/ }).first().click();
     }
     const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
@@ -306,7 +309,9 @@ test("a held two-discussion list preserves the newer three-discussion overview",
   await page.keyboard.press("Escape");
   const entry = page.getByRole("button", { name: /Announcements.*3/ });
   await expect(entry.getByLabel("Unread")).toBeVisible();
-  // Reopening waits for the acknowledgement and its cache writes before reading.
+  // Reopening waits for the acknowledgement and its cache writes before reading. Like Mac, the list is
+  // read again on returning only once it is out of date.
+  await page.clock.setFixedTime(new Date(Date.now() + 360_000));
   await entry.click();
   await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
   await expect(page.getByRole("button", { name: /Returned lab/ }).getByLabel("Unread")).toHaveCount(0);
@@ -395,6 +400,8 @@ for (const schedule of staleListSchedules) test("superseded refresh completes " 
     await expect(entry.getByLabel("Unread")).toHaveCount(0);
     offline = true;
     view.release();
+    // Out of date again, so returning reads it.
+    await page.clock.setFixedTime(new Date(Date.now() + 720_000));
     await entry.click();
     await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
     const summary = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
@@ -477,6 +484,7 @@ for (const schedule of replySchedules)
     // Reopening the panel waits for the pending acknowledgement and cache writes.
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
     await page.getByRole("button", { name: /Announcements.*1/ }).click();
     await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
   }, info, options);

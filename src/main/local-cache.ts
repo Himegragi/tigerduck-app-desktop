@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-interface CacheSnapshot<T> {
+export interface CacheSnapshot<T> {
   data: T;
   lastUpdatedAt: string;
 }

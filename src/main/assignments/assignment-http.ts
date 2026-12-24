@@ -119,10 +119,22 @@ export class AssignmentMoodleClient {
         !/^\/(?:webservice\/)?pluginfile\.php\/\d+\/user\/icon\//u.test(url.pathname)) return;
     url.pathname = url.pathname.replace(/^\/pluginfile/u, "/webservice/pluginfile");
     url.searchParams.delete("token");
+    return retryingAccessError(() => this.readPicture(url));
+  }
+
+  private async readPicture(url: URL) {
     const response = await schoolFetch(url, {
       method: "POST", body: new URLSearchParams({ token: this.token }), redirect: "manual", signal: AbortSignal.timeout(15_000),
     }, this.testOrigin);
     const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    // Moodle says why in place of the picture, which is handled like any other read's error.
+    if (mime === "application/json") {
+      const errorcode = (await response.json().catch(() => null) as { errorcode?: unknown } | null)?.errorcode;
+      if (typeof errorcode === "string") {
+        throw new AssignmentRequestError(errorcode === "invalidtoken" ? "session-expired" : "unavailable", false, { errorcode });
+      }
+      throw new AssignmentRequestError();
+    }
     if (!response.ok || !mime || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mime)) {
       await response.body?.cancel();
       if (response.status === 404 || response.status === 410) return;

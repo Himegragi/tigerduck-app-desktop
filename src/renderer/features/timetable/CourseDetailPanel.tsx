@@ -2,15 +2,22 @@ import { announcementSummary } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert, WifiOff } from "lucide-react";
-import type { CourseForum, ForumDiscussion } from "../../../shared/course-forums";
+import type { CourseForum, ForumDiscussion, ForumPost } from "../../../shared/course-forums";
 import { DiscussionPosts, ForumDiscussions } from "./ForumDiscussions";
 import { MoodleGrades } from "./MoodleGrades";
 import type { CourseMember } from "../../../shared/course-members";
 import { MemberProfileView } from "./MemberProfileView";
 import { MoodleMemberList } from "./MoodleMemberList";
-import { useMoodlePage } from "./useMoodlePage";
+import { isFresh, useMoodlePage } from "./useMoodlePage";
+import type { AnnouncementSummary, CourseAnnouncement } from "../../../shared/course-announcements";
+import type { CourseMaterialsPage } from "../../../shared/course-materials";
+import type { MoodleGradeReport } from "../../../shared/moodle-grades";
+import type { MemberProfile } from "../../../shared/course-members";
+import type { MoodlePageResult, SavedMoodlePage } from "../../../shared/desktop-api";
 import { CourseMaterials } from "./CourseMaterials";
-import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
+import { useCourseDownloads } from "./CourseFileButton";
+import { LinkedText } from "./LinkedText";
+import { AttachmentRow } from "./MoodleRow";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -47,23 +54,35 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
   const announcementView = useRef<Promise<void>>(Promise.resolve());
+  // Clearing the saved data also forgets which Moodle course this is, which reading the assignments
+  // learns again. Registered before the pages' own listeners, so that their reads wait for it.
+  const restoring = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => api.onMoodleCacheCleared(() => {
+    setCached([]);
+    restoring.current = refreshAssignments().catch(() => {});
+  }), [api]);
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
+    const restored = <T,>(read: () => Promise<T>) => async () => {
+      await restoring.current;
+      return read();
+    };
     return {
-      materials: () => api.getCourseMaterials(...args),
-      members: () => api.getCourseMembers(...args),
-      grades: () => api.getCourseMoodleGrades(...args),
-      forums: () => api.getCourseForums(...args),
-      news: async () => {
+      materials: restored(() => api.getCourseMaterials(...args)),
+      members: restored(() => api.getCourseMembers(...args)),
+      grades: restored(() => api.getCourseMoodleGrades(...args)),
+      forums: restored(() => api.getCourseForums(...args)),
+      news: restored(async () => {
         await announcementView.current;
         return api.getCourseAnnouncements(...args);
-      },
-      newsCount: async () => {
+      }),
+      newsCount: restored(async () => {
         await announcementView.current;
         return api.getAnnouncementSummary(...args);
-      },
-      summary: () => api.getCourseMoodleSummary(...args),
+      }),
+      summary: restored(() => api.getCourseMoodleSummary(...args)),
       assignments: async (scheduled: boolean) => {
+        await restoring.current;
         let error: AssignmentError | undefined;
         if (scheduled) {
           const refresh = await refreshAssignments();
@@ -77,6 +96,26 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       },
     };
   }, [api, semester, courseNo]);
+  const saved = useMemo(() => {
+    const of = <T,>(page: SavedMoodlePage) => () =>
+      api.getSavedMoodlePage(page, semester, courseNo) as Promise<Pick<MoodlePageResult<T>, "data" | "snapshotAt">>;
+    return {
+      materials: of<CourseMaterialsPage>("materials"),
+      members: of<CourseMember[]>("members"),
+      grades: of<MoodleGradeReport>("grades"),
+      forums: of<CourseForum[]>("forums"),
+      news: async () => {
+        await announcementView.current;
+        return of<CourseAnnouncement[]>("news")();
+      },
+      newsCount: async () => {
+        await announcementView.current;
+        return of<AnnouncementSummary | null>("news-count")();
+      },
+      summary: of<string>("summary"),
+      assignments: of<CourseMoodleAssignment[]>("assignments"),
+    };
+  }, [api, semester, courseNo]);
   useEffect(() => {
     if (!showsMoodle) return;
     let active = true;
@@ -84,7 +123,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       const items = await api.getCachedCourseMoodleAssignments(semester, courseNo);
       if (!active) return;
       setCached(items);
-      const result = await refreshAssignments();
+      // What the course saved shows without waiting for Moodle.
+      const known = await api.hasMoodleCourse(semester, courseNo);
+      if (!active) return;
+      if (known) { setAvailable(true); setReady(true); }
+      // A course opened again soon after its assignments were read does not read them all again.
+      const copy = await saved.assignments();
+      const result = known && isFresh(Date.parse(copy.snapshotAt ?? "")) ? {} : await refreshAssignments();
       if (!active) return;
       const found = await api.hasMoodleCourse(semester, courseNo);
       if (!active) return;
@@ -95,37 +140,67 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }
     void load().catch(() => {});
     return () => { active = false; };
-  }, [api, semester, courseNo, showsMoodle]);
+  }, [api, semester, courseNo, showsMoodle, saved]);
   const showsNews = page === "announcements" || page === "article";
   const overview = ready && !page;
-  const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials");
-  const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades");
+  const materialsPage = useMoodlePage(reads.materials, ready, overview || page === "materials",
+    300_000, false, saved.materials);
+  const gradesPage = useMoodlePage(reads.grades, ready, overview || page === "grades",
+    300_000, false, saved.grades);
   // The profile's rows come from the member list, so the list keeps updating while a profile is open.
-  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members" || page === "profile", 1_800_000);
-  const readProfile = useCallback(() => api.getMemberProfile(semester, courseNo, member!.id), [api, semester, courseNo, member]);
-  const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000);
-  const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000);
-  const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums");
-  const newsPage = useMoodlePage(reads.news, showsNews, showsNews);
-  const newsCountPage = useMoodlePage(reads.newsCount, ready, overview);
-  const summaryPage = useMoodlePage(reads.summary, ready, overview);
+  const membersPage = useMoodlePage(reads.members, ready, overview || page === "members" || page === "profile",
+    1_800_000, false, saved.members);
+  const memberId = member?.id;
+  const readProfile = useCallback(async () => {
+    await restoring.current;
+    return api.getMemberProfile(semester, courseNo, memberId!);
+  }, [api, semester, courseNo, memberId]);
+  const savedProfile = useCallback(() => api.getSavedMoodlePage("profiles", semester, courseNo, memberId!) as
+    Promise<Pick<MoodlePageResult<MemberProfile>, "data" | "snapshotAt">>, [api, semester, courseNo, memberId]);
+  const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000, false, savedProfile);
+  const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000,
+    false, saved.assignments);
+  const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums", 300_000, false, saved.forums);
+  const newsPage = useMoodlePage(reads.news, showsNews, showsNews, 300_000, false, saved.news);
+  const newsCountPage = useMoodlePage(reads.newsCount, ready, overview, 300_000, false, saved.newsCount);
+  const summaryPage = useMoodlePage(reads.summary, ready, overview, 300_000, false, saved.summary);
   const pendingView = useRef<Promise<void>>(Promise.resolve());
+  const forumId = forum?.id;
   const readDiscussions = useCallback(async () => {
     await pendingView.current;
-    return forum ? api.getForumDiscussions(forum.id) : { data: [] };
-  }, [api, forum]);
-  const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions");
+    return forumId ? api.getForumDiscussions(forumId) : { data: [] };
+  }, [api, forumId]);
+  const savedDiscussions = useCallback(async (): Promise<Pick<MoodlePageResult<ForumDiscussion[]>, "data" | "snapshotAt">> => {
+    await pendingView.current;
+    return forumId ? await api.getSavedMoodlePage("discussions", forumId) as
+      Pick<MoodlePageResult<ForumDiscussion[]>, "data" | "snapshotAt"> : {};
+  }, [api, forumId]);
+  const discussions = useMoodlePage(readDiscussions, page === "discussions", page === "discussions", 300_000, false,
+    savedDiscussions);
   const readPosts = useCallback(() => {
     if (!discussion) return Promise.resolve({ data: [] });
     return api.getDiscussionPosts(discussion.id);
   }, [api, discussion]);
+  const savedPosts = useCallback(async (): Promise<Pick<MoodlePageResult<ForumPost[]>, "data" | "snapshotAt">> =>
+    discussion ? await api.getSavedMoodlePage("posts", discussion.id) as
+      Pick<MoodlePageResult<ForumPost[]>, "data" | "snapshotAt"> : {}, [api, discussion]);
   // Mac reads a thread on every opening, as the list may not know of a reply yet.
-  const posts = useMoodlePage(readPosts, page === "posts", page === "posts", 300_000, true);
-  const viewedDiscussion = page === "posts" && !posts.error && posts.data?.length ? discussion?.id : undefined;
+  const posts = useMoodlePage(readPosts, page === "posts", page === "posts", 300_000, true, savedPosts);
+  // Only a thread Moodle has answered for is viewed, not the saved copy shown while it is asked.
+  const viewedDiscussion = page === "posts" && !posts.error && !posts.savedOnly && posts.data?.length
+    ? discussion?.id : undefined;
   useEffect(() => {
     if (!viewedDiscussion) return;
-    const view = api.markDiscussionViewed(viewedDiscussion);
+    const view = forum ? api.markDiscussionViewed(viewedDiscussion, semester, courseNo, forum.id)
+      : api.markDiscussionViewed(viewedDiscussion);
     pendingView.current = Promise.allSettled([pendingView.current, view]).then(() => {});
+    // Like Mac's `MoodleDiscussionPages.markRead`, what the panel holds shows it read without a read.
+    void view.then(() => {
+      const rows = discussions.updateData(held => held.some(row => row.id === viewedDiscussion && row.unread)
+        ? held.map(row => row.id === viewedDiscussion ? { ...row, unread: false } : row) : held);
+      if (rows && !rows.some(row => row.unread)) forumsPage.updateData(held => held.some(row => row.id === forumId && row.unread)
+        ? held.map(row => row.id === forumId ? { ...row, unread: false } : row) : held);
+    }, () => {});
   }, [api, viewedDiscussion, posts.data]);
   const assignments = assignmentsPage.data ?? cached;
   const sections = materialsPage.data?.sections ?? [];
@@ -147,7 +222,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
   // A failed update is shown as Mac shows it, page by page. The assignment list, an announcement and a
-  // member's profile say nothing about it.
+  // member's profile say nothing about it, not even of an expired session.
   const refused = refreshError === "sign-in-failed";
   const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
@@ -185,7 +260,6 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setFolderId(undefined);
       requestAnimationFrame(() => document.getElementById(`course-folder-${folder.id}`)?.focus());
     } else if (page === "posts") {
-      void pendingView.current.then(() => forumsPage.refresh());
       setPage("discussions");
       requestAnimationFrame(() => discussionOrigin.current?.focus());
     } else if (page === "profile") {
@@ -208,7 +282,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   // Mac opens a downloaded file only if its page is still on screen. A search and a folder stay on the
   // materials page, as Mac lists a folder's files there.
-  const forgetPendingOpen = () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); };
+  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   useEffect(() => forgetPendingOpen, [page]);
   useEffect(() => {
     dialog.current?.showModal();
@@ -236,9 +310,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     // Under a thread's opening post Mac shows progress only while there are replies to wait for.
     const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
     if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
-    const message = refused ? moodleFailureMessage(messages, { kind: "sign-in-rejected", reason: current.reason })
-      : offline ? messages.error_network_unavailable
-        : current.failure ? moodleFailureMessage(messages, current.failure) : messages.error_invalid_server_response;
+    const message = current.failure ? moodleFailureMessage(messages, current.failure)
+      : offline ? messages.error_network_unavailable : messages.error_invalid_server_response;
     const Sign = offline ? WifiOff : TriangleAlert;
     return <MoodleFirstLoadFailure key={`failure-${page}`} message={message} refreshing={current.refreshing}
       progress={progress} icon={page !== "posts" && <Sign aria-hidden="true" />}
@@ -284,8 +357,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {/* Over saved content Mac only notes the failure. The course itself keeps the way to sign in. */}
-        {refreshError === "session-expired" && (page === "assignments" || current?.data === undefined) && expiredNotice}
-        {page === "assignments" && requestFailure(refreshError)}
+        {refreshError === "session-expired" && page !== "assignments" && current?.data === undefined && expiredNotice}
         {page !== "posts" && firstLoad()}
         {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={current.failures} note={current.data !== undefined && refreshError ? updateNote() : undefined} />}
@@ -311,22 +383,18 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />
-            <span>{item.title}<small>{item.author}</small></span>
+            <span>{item.title}{item.author && <small>{item.author}</small>}</span>
             {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
           </button>)}
         </div>}
         {page === "article" && announcement && <article className="course-announcement">
-          <p>{announcement.author}</p>
+          {announcement.author && <p>{announcement.author}</p>}
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
-          <p>{announcement.parts?.map((part, index) => part.url
-            ? <a key={index} href={part.url} onClick={event => {
-              event.preventDefault();
-              forgetPendingOpen();
-              void api.openBulletinLink(event.currentTarget.href).catch(() => {});
-            }}>{part.text}</a> : part.text) ?? announcement.body}</p>
+          <p>{announcement.parts
+            ? <LinkedText parts={announcement.parts} forgetPendingOpen={forgetPendingOpen} /> : announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">
-            {announcement.attachments.map(file => <li key={file.url}><CourseFileButton downloads={downloads} semester={semester}
-              courseNo={courseNo} source="news" url={file.url} label={file.name} /></li>)}
+            {announcement.attachments.map(file => <AttachmentRow key={file.url} file={file} discussionId={announcement.id}
+              downloads={downloads} semester={semester} courseNo={courseNo} source="news" />)}
           </ul>}
         </article>}
         {page === "forums" && <div className="course-assignments">{forums.map(item =>

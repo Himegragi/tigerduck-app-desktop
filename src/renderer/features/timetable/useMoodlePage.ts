@@ -7,11 +7,23 @@ function failuresOf(snapshot: { source: object; failures: number } | undefined, 
   return snapshot?.source === source ? snapshot.failures : 0;
 }
 
+/** Like Mac's `MoodleRefreshTimer`, what was read within the interval is not read again. */
+export function isFresh(fetchedAt: number, interval = 300_000) {
+  const age = Date.now() - fetchedAt;
+  return age >= 0 && age < interval;
+}
+
 export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePageResult<T>>,
-  initial: boolean, visible: boolean, interval = 300_000, everyOpening = false) {
+  initial: boolean, visible: boolean, interval = 300_000, everyOpening = false,
+  saved?: () => Promise<Pick<MoodlePageResult<T>, "data" | "snapshotAt">>) {
+  const savedCopy = useRef(saved);
+  savedCopy.current = saved;
+  // A copy updated less often than the interval Mac trusts one for is still fresh that long.
+  const freshFor = Math.max(interval, 300_000);
   // `failures` counts the refreshes of `source` that ended in an error.
-  // `fetchedAt` is when `data` was read from Moodle.
-  const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number; fetchedAt?: number }>();
+  // `fetchedAt` is when `data` was read from Moodle. `unread` marks a saved copy no read has answered for.
+  const [snapshot, setSnapshot] = useState<MoodlePageResult<T> &
+    { source: typeof read; failures: number; fetchedAt?: number; unread?: boolean }>();
   const held = useRef(snapshot);
   held.current = snapshot;
   // The source an update is running for, whoever asked for it.
@@ -19,10 +31,26 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   const pending = useRef<Promise<void> | undefined>(undefined);
   const last = useRef(0);
   const generation = useRef(0);
-  const refresh = useCallback((signal?: AbortSignal) => {
+  const update = useCallback((opening: boolean, signal?: AbortSignal) => {
     const current = generation.current;
     async function load() {
+      let adopted: number | undefined;
       try {
+        // Like Mac's `MoodleFeed`, a page first opened shows its saved copy at once, however old, and reads
+        // over it only when that is out of date.
+        if (opening) {
+          const copy = await savedCopy.current?.().catch(() => undefined);
+          if (current !== generation.current) return;
+          if (copy?.data !== undefined) {
+            const fetchedAt = Date.parse(copy.snapshotAt ?? "");
+            setSnapshot({ source: read, data: copy.data, snapshotAt: copy.snapshotAt, failures: 0, fetchedAt,
+              unread: true });
+            if (!everyOpening && isFresh(fetchedAt, freshFor)) {
+              adopted = fetchedAt;
+              return;
+            }
+          }
+        }
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
         setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
@@ -31,6 +59,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
           // A failed update answers with the saved copy and the time it was saved.
           fetchedAt: !result.error ? Date.now() : result.data !== undefined && result.snapshotAt ? Date.parse(result.snapshotAt)
             : previous?.source === read ? previous.fetchedAt : undefined,
+          unread: !!result.error && previous?.source === read && previous.unread,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
@@ -40,7 +69,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         }
       } finally {
         if (current === generation.current) {
-          if (!signal?.aborted) last.current = Date.now();
+          if (!signal?.aborted) last.current = adopted ?? Date.now();
           pending.current = undefined;
           setLoading(undefined);
         }
@@ -48,29 +77,46 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     }
     if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
-  }, [read]);
+  }, [read, freshFor, everyOpening]);
+  const refresh = useCallback((signal?: AbortSignal) => update(false, signal), [update]);
   // Like Mac, nothing held, or a copy older than the page's interval, is read again on opening.
   const stale = useCallback(() => {
     const current = held.current;
-    const age = current?.source === read && current.data !== undefined ? Date.now() - (current.fetchedAt ?? NaN) : NaN;
-    return !(age >= 0 && age < interval);
+    return !(current?.source === read && current.data !== undefined && isFresh(current.fetchedAt ?? NaN, interval));
   }, [read, interval]);
   useEffect(() => {
-    // A failed update leaves a copy that is still fresh as it is, unless every opening reads.
-    if (initial && (everyOpening || !held.current?.error || stale())) void refresh();
+    if (initial && (everyOpening || stale())) void update(held.current?.source !== read);
     // A read dropped on leaving the page no longer counts as running.
     else if (initial) setLoading(undefined);
     return () => { generation.current++; pending.current = undefined; };
-  }, [refresh, initial]);
+  }, [update, initial]);
+  // Clearing the saved data takes what is shown from it too.
+  useEffect(() => window.tigerDuck.onMoodleCacheCleared(() => {
+    generation.current++;
+    pending.current = undefined;
+    held.current = undefined;
+    last.current = 0;
+    setLoading(undefined);
+    setSnapshot(undefined);
+    if (initial) void update(false);
+  }), [update, initial]);
   useMoodleAutoRefresh(visible, interval, last, refresh);
   const result = snapshot?.source === read ? snapshot : undefined;
-  function updateData(update: (data: T) => T) {
+  /**
+   * Changes what is held, and like Mac's `MoodleFeed.applyUserEdit` leaves a read still running to lose
+   * to it. A change that returns what it was given is no change. Returns what is held after it.
+   */
+  function updateData(change: (data: T) => T) {
+    const previous = held.current?.source === read ? held.current : undefined;
+    const data = previous?.data === undefined ? undefined : change(previous.data);
+    if (data !== undefined && data === previous!.data) return data;
     generation.current++;
     pending.current = undefined;
     setLoading(undefined);
-    setSnapshot(previous => previous?.source === read && previous.data !== undefined
-      ? { ...previous, data: update(previous.data) } : previous);
+    setSnapshot(current => current?.source === read && current.data !== undefined
+      ? { ...current, data: change(current.data) } : current);
+    return data;
   }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
-    failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
+    savedOnly: !!result?.unread, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
 }

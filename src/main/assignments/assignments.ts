@@ -182,6 +182,19 @@ export class Assignments {
     }
   }
 
+  /** A course's saved list with the statuses read since, as Mac takes them from its own assignment store. */
+  async withCurrentStatuses(session: SchoolSession, items: CourseMoodleAssignment[]) {
+    const current = this.latest.get(session) ?? (await this.cache(session.studentId).read())?.data;
+    const listed = new Map(current?.items.map(item => [item.cmid, item]));
+    return items.map(item => {
+      const known = listed.get(item.cmid);
+      if (!known) return item;
+      const { submission } = known;
+      const extension = submission?.extensionDueAt;
+      return { ...item, submission, dueAt: extension ? Math.max(extension, item.dueAt ?? 0) : item.dueAt };
+    });
+  }
+
   async forCourse(courseId: number, session: SchoolSession) {
     const connection = session.connection ?? await this.school.renewSession(session);
     if (!connection || this.school.getSession() !== session) throw new AssignmentRequestError("session-expired");
