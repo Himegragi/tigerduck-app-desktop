@@ -1,12 +1,13 @@
 import { AssignmentMoodleClient, AssignmentRequestError, record, retryingAccessError } from "./assignments/assignment-http";
 import { shell } from "electron";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
+import { downloadName } from "./course-materials";
 import { MoodleFailureError, moodleCodeFailure, moodleFailureDetail } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
@@ -107,7 +108,7 @@ export class CourseDownloads {
     const source = new URL(url);
     if (source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
-    const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
+    const folder = join(this.directory, accountCacheKey(student), String(course), file.savedAs ?? downloadName(url));
     const path = join(folder, localName(file.name));
     return { source, folder, path };
   }

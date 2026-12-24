@@ -16,6 +16,8 @@ export interface MoodleFile {
   /** In bytes, and in Unix seconds. Caches saved by earlier versions have neither. */
   size?: number;
   modified?: number;
+  /** What a download is kept under, when an earlier address of the file named it otherwise. */
+  savedAs?: string;
 }
 
 export interface CourseMaterial {

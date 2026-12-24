@@ -66,7 +66,7 @@ import { ImportedTimetables, PenPalTimetables, isSavedImports } from "./timetabl
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
-import { courseMaterials } from "./course-materials";
+import { courseMaterials, savedFiles, savedMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
 import { MoodleFailureError, moodleFailureDetail } from "./moodle/failure";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
@@ -1088,7 +1088,8 @@ export function registerDesktopIpc(
       : source === "news"
       ? (await read(newsPage.cacheFor(session.studentId, key)))?.data.flatMap(article => article.attachments ?? [])
       : (await read(materials.cacheFor(session.studentId, key)))?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
-    const file = files?.find(item => item.url === url);
+    // By the address the page has, whatever an earlier version saved.
+    const file = files && savedFiles(files).find(item => item.url === url);
     if (!file) throw new Error("Unknown Moodle file");
     // Like Mac's `SignIn.isCurrent`, a sign-out ends the request, and the same student typing the
     // password again changes nothing.
@@ -1282,7 +1283,8 @@ export function registerDesktopIpc(
     fetch: (client: AssignmentMoodleClient, id: number, memberId?: number) => Promise<T>, scope: "course" | "forum" | "member" = "course") {
     windows.handle(channel, cachedMoodlePage(name, valid, fetch, scope).read);
   }
-  const materials = cachedMoodlePage("materials", isMaterials, courseMaterials);
+  const materials = cachedMoodlePage("materials", isMaterials, courseMaterials, "course", undefined,
+    savedMaterials);
   windows.handle(IPC_CHANNELS.getCourseMaterials, async args => {
     const session = school.getSession();
     const result = await materials.read(args);

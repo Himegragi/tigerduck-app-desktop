@@ -2,7 +2,7 @@ import { bulletinLinkUrl } from "../shared/bulletin-links";
 import { moodleOrigin } from "./school/school-http";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import type { CourseAnnouncement } from "../shared/course-announcements";
-import { moodleFile } from "./course-materials";
+import { moodleFile, savedFiles } from "./course-materials";
 import { moodleLinkUrl, moodlePersonName, plain, savedLinks } from "./moodle-text";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 
@@ -64,5 +64,6 @@ export async function announcements(client: AssignmentMoodleClient, forumId: num
 /** Announcements as saved by any version, named and linked as they are read now. */
 export function savedAnnouncements(rows: CourseAnnouncement[]) {
   return rows.map(row => ({ ...row, author: moodlePersonName(row.author).name,
-    ...row.parts && { parts: savedLinks(row.parts) } }));
+    ...row.parts && { parts: savedLinks(row.parts) },
+    ...row.attachments && { attachments: savedFiles(row.attachments) } }));
 }

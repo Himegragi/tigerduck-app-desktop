@@ -15,7 +15,8 @@ function files(v: unknown) {
   return Array.isArray(v) && v.every(file => row(file) && typeof file.name === "string" && typeof file.url === "string" &&
     (file.mimetype === undefined || typeof file.mimetype === "string") &&
     (file.size === undefined || typeof file.size === "number") &&
-    (file.modified === undefined || typeof file.modified === "number"));
+    (file.modified === undefined || typeof file.modified === "number") &&
+    (file.savedAs === undefined || typeof file.savedAs === "string" && /^[0-9a-f]{24}$/.test(file.savedAs)));
 }
 function parts(v: unknown) {
   return v === undefined || Array.isArray(v) && v.every(part => row(part) &&

@@ -1,9 +1,10 @@
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-forums";
+import type { MoodleFile } from "../shared/course-materials";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { bodyParts } from "./course-announcements";
-import { moodleFile } from "./course-materials";
+import { moodleFile, savedFiles } from "./course-materials";
 import { moodleLinkUrl, moodlePersonName, plain, savedLinks } from "./moodle-text";
 import { moodleOrigin } from "./school/school-http";
 
@@ -93,6 +94,7 @@ export async function markDiscussionViewed(client: AssignmentMoodleClient, discu
 }
 
 /** Discussions or posts as saved by any version, linked as they are read now. */
-export function savedMessages<T extends { parts?: { text: string; url?: string }[] }>(rows: T[]) {
-  return rows.map(row => row.parts ? { ...row, parts: savedLinks(row.parts) } : row);
+export function savedMessages<T extends { parts?: { text: string; url?: string }[]; attachments?: MoodleFile[] }>(rows: T[]) {
+  return rows.map(row => ({ ...row, ...row.parts && { parts: savedLinks(row.parts) },
+    ...row.attachments && { attachments: savedFiles(row.attachments) } }));
 }

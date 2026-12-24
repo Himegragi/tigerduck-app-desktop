@@ -1,18 +1,54 @@
+import { createHash } from "node:crypto";
 import { parseFragment } from "parse5";
-import type { CourseMaterial, CourseMaterialSection } from "../shared/course-materials";
+import type { CourseMaterial, CourseMaterialSection, MoodleFile } from "../shared/course-materials";
 import { syllabusWebsite } from "../shared/course-syllabus";
 import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
+import { moodleLinkUrl, withoutCredentials } from "./moodle-text";
 import { textContent } from "./school/school-forms";
 import { isRecord } from "./timetable/course-selection";
+
+/**
+ * What a download of `address` is kept under, by this version and by those before it, which took only
+ * these two parameters out of an address.
+ */
+export function downloadName(address: string) {
+  const url = new URL(address);
+  url.username = url.password = url.hash = "";
+  url.searchParams.delete("token");
+  url.searchParams.delete("wstoken");
+  return createHash("sha256").update(url.href).digest("hex").slice(0, 24);
+}
+
+/** A file's address without its credentials. `savedAs` keeps a copy downloaded under the written one found. */
+function fileAddress(written: string, savedAs = downloadName(written)) {
+  const url = new URL(written);
+  url.hash = "";
+  const { href } = withoutCredentials(url);
+  return { url: href, ...(downloadName(href) !== savedAs && { savedAs }) };
+}
+
+/** Files as saved by any version, addressed as they are read now. */
+export function savedFiles(files: MoodleFile[]) {
+  return files.map(file => {
+    const address = fileAddress(file.url, file.savedAs);
+    return address.url === file.url ? file : { ...file, ...address };
+  });
+}
+
+/** Materials as saved by any version, addressed as they are read now. */
+export function savedMaterials(sections: CourseMaterialSection[]) {
+  return sections.map(section => ({ ...section, materials: section.materials.map(material => ({
+    ...material,
+    ...material.url && { url: moodleLinkUrl(new URL(material.url)).href },
+    ...material.files && { files: savedFiles(material.files) },
+  })) }));
+}
 
 export function moodleFile(value: unknown) {
   if (!isRecord(value) || typeof value.filename !== "string" || typeof value.fileurl !== "string") return [];
   const url = URL.parse(value.fileurl);
   if (!url || !["https:", "http:"].includes(url.protocol)) return [];
-  url.username = url.password = url.hash = "";
-  url.searchParams.delete("token");
-  url.searchParams.delete("wstoken");
-  return [{ name: value.filename, url: url.href, ...(typeof value.mimetype === "string" && { mimetype: value.mimetype }),
+  return [{ name: value.filename, ...fileAddress(value.fileurl), ...(typeof value.mimetype === "string" && { mimetype: value.mimetype }),
     // Like Mac, a file Moodle lists no size for counts as empty.
     size: typeof value.filesize === "number" ? value.filesize : 0,
     ...(typeof value.timemodified === "number" && { modified: value.timemodified }) }];
@@ -29,7 +65,7 @@ function material(value: unknown): CourseMaterial[] {
   const contents = value.contents.filter(isRecord);
   if (value.modname === "url") {
     const url = syllabusWebsite(contents.find(content => content.type === "url")?.fileurl);
-    return url ? [{ ...entry, module: "url", url }] : [];
+    return url ? [{ ...entry, module: "url", url: moodleLinkUrl(new URL(url)).href }] : [];
   }
   const files = contents.filter(content => content.type === "file").flatMap(moodleFile);
   if (!files.length) return [];
