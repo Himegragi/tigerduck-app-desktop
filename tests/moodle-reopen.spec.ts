@@ -224,11 +224,19 @@ const savedPages = [
   { path: [/Materials 1/], text: "Section" },
   { path: [/Grades 1/], text: "Quiz" },
   { path: [/Members 1/], text: "Student" },
+  { path: [/Members 1/, /Student/], text: "Lab group" },
   { path: [/Forums 2/], text: "General" },
   { path: [/Forums 2/, /Lab forum/], text: "Discussion" },
   { path: [/Forums 2/, /Lab forum/, /Discussion/], text: "Reply body" },
   { path: [/Announcements 1/], text: "Bulletin" },
 ];
+
+async function visitAssignments(page: Page) {
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: /^Assignments/ }).click();
+  await expect(panel.getByRole("button", { name: /Group network report/ })).toBeVisible();
+  await back(page);
+}
 
 async function visit(page: Page, { path, text }: (typeof savedPages)[number], revision: number) {
   const panel = page.getByRole("dialog");
@@ -248,6 +256,7 @@ test("a copy out of date shows at once while it is read again, as Mac does", asy
   await expect(panel).toContainText("Overview 1");
   await expect(panel.getByRole("button", { name: /^Assignments/ })).toBeVisible();
   for (const entry of savedPages) await visit(page, entry, 1);
+  await visitAssignments(page);
   await closeCourse(page);
 
   school.state.revision = 2;
@@ -258,6 +267,7 @@ test("a copy out of date shows at once while it is read again, as Mac does", asy
   await expect(panel).toContainText("Overview 1");
   await expect(panel.getByRole("button", { name: /^Assignments/ })).toBeVisible();
   for (const entry of savedPages) await visit(page, entry, 1);
+  await visitAssignments(page);
   expect(school.held.length).toBeGreaterThan(0);
   school.release();
   await expect(panel).toContainText("Overview 2");
