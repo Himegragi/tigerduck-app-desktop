@@ -824,7 +824,11 @@ for (const outcome of ["accepted", "refused"] as const) {
     backendHandler.respond = backendWithoutSignIn;
     const course = courseWithFile();
     const campus = fakeCampus(course.respond);
-    schoolHandler.respond = campus.respond;
+    let courseReads = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.url?.includes("core_course_get_contents")) courseReads++;
+      return campus.respond(request, response);
+    };
     const options = { ...desktopOptions, testKeystore: "available" as const, mainClockStartsAt: startsAt };
     const openCourse = async (page: Page) => {
       const messages = await appMessages(page);
@@ -839,13 +843,14 @@ for (const outcome of ["accepted", "refused"] as const) {
     }, testInfo, options);
     campus.posts.length = 0;
     campus.holding = true;
+    courseReads = 0;
 
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       await desktop.evaluate(({ shell }) => { shell.openPath = async path => { Reflect.set(shell, "handout", path); return ""; }; });
       const opened = () => desktop.evaluate(({ shell }) => !!Reflect.get(shell, "handout"));
       await expectHeld(campus);
-      // Old enough for the course to need reading again; a copy still fresh would show without it.
+      // Old enough for the course to need reading again.
       await page.clock.install();
       await page.clock.fastForward(300_000);
       const { panel, files } = await openCourse(page);
@@ -855,7 +860,9 @@ for (const outcome of ["accepted", "refused"] as const) {
       void download.then(() => { answered = true; }, () => {});
       await delay(1000);
       expect(answered).toBe(false);
-      await expect(files).toHaveCount(0);
+      // Like Mac, the saved copy shows at once, however old, while the read over it waits.
+      await expect(files).toBeVisible();
+      expect(courseReads).toBe(0);
       expect(campus.posts).toHaveLength(1);
 
       campus.holding = false;
@@ -864,6 +871,7 @@ for (const outcome of ["accepted", "refused"] as const) {
         post.answer();
         expect(await download).toBeUndefined();
         expect(await opened()).toBe(true);
+        await expect.poll(() => courseReads).toBeGreaterThan(0);
         await files.click();
         await expect(panel.getByRole("button", { name: "Handout", exact: true })).toBeVisible();
       } else {

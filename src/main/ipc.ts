@@ -428,6 +428,8 @@ export function registerDesktopIpc(
       ++moodleGeneration;
       assignments.clear(school.getSession());
       clearingMoodle = personalCaches.clearMoodle().finally(() => { clearingMoodle = undefined; });
+      // Told once the files are gone, so that what reads again finds nothing saved.
+      void clearingMoodle.then(() => windows.broadcast(IPC_CHANNELS.moodleCacheCleared), () => {});
     }
     await clearingMoodle;
     return personalCaches.moodleSize();

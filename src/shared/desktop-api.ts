@@ -40,6 +40,7 @@ export const IPC_CHANNELS = {
   updateRequired: "app:update-required",
   getMoodleCacheSize: "moodle:cache-size",
   clearMoodleCache: "moodle:clear-cache",
+  moodleCacheCleared: "moodle:cache-cleared",
   getBackendEndpoint: "app:get-backend-endpoint",
   getHomeGreeting: "home:get-greeting",
   refreshHomeGreeting: "home:refresh-greeting",
@@ -197,6 +198,8 @@ export interface DesktopApi {
   onUpdateRequired(listener: () => void): () => void;
   getMoodleCacheSize(): Promise<number>;
   clearMoodleCache(): Promise<number>;
+  /** The saved Moodle data is being cleared, so nothing read before this is to stay on screen. */
+  onMoodleCacheCleared(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;
   getHomeGreeting(): Promise<HomeGreetingCopy | undefined>;
   refreshHomeGreeting(): Promise<void>;
@@ -312,7 +315,7 @@ export interface DesktopApi {
 }
 
 export type SavedMoodlePage = "assignments" | "materials" | "grades" | "members" | "profiles" | "forums" |
-  "discussions" | "news" | "news-count" | "summary";
+  "discussions" | "posts" | "news" | "news-count" | "summary";
 
 export interface MoodlePageResult<T> {
   data?: T;

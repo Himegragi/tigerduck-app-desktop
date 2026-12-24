@@ -971,7 +971,7 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
       { path: [/討論區 2/], content: "General 1" },
       { path: [/討論區 2/, /Lab forum/], content: "Discussion 1" },
       { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1", refreshesOnOpen: true },
-      { path: [/公告 1/], content: "Bulletin 1", refreshesOnOpen: true },
+      { path: [/公告 1/], content: "Bulletin 1" },
     ];
     async function open({ path, content }: (typeof pages)[number]) {
       for (const name of path) await panel.getByRole("button", { name }).click();

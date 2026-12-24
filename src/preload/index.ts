@@ -180,6 +180,11 @@ const api: DesktopApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
   getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
   setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
+  onMoodleCacheCleared: listener => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.moodleCacheCleared, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.moodleCacheCleared, notify);
+  },
   onAssignmentMarksSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.assignmentMarksSynced, notify);

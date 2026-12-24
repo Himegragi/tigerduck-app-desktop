@@ -127,7 +127,8 @@ test("course forums summarize discussions and unread posts and support back navi
   delayPosts = false;
   finishPosts!();
   await expect(pinned.getByRole("button")).toBeFocused();
-  await expect(pinned).toContainText("Reply 9");
+  // Like Mac, returning to a list read within the last five minutes asks for nothing.
+  await expect(pinned).toContainText("Reply 8");
   replies = 10;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 10");
