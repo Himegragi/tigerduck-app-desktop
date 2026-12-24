@@ -7,7 +7,7 @@ import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin, fakeTigerDuckSession } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 // #200: while the school's refusal has the app waiting, TigerSync runs on the saved TigerDuck
@@ -24,12 +24,17 @@ const refusedAt = startsAt + minute;
 
 type Options = Parameters<typeof withDesktop>[2];
 
+/** The SSO's words for a wrong account or password, which the app tells from its other refusals. */
+const wrongPassword = "帳號或密碼輸入錯誤 Your username or password is incorrect.";
+
 /** A school that can start refusing every password, and counts the posts that carry one. */
 function fakeSchool() {
   const accepting = fakeSchoolLogin();
   const refusing = fakeSchoolLogin({ studentIds: [] });
   const school = {
     refuses: false,
+    /** What the sign-in page says while refusing. */
+    message: wrongPassword,
     /** The course selection has signed the student out, so reading it posts the password again. */
     expired: false,
     passwordPosts: 0,
@@ -38,6 +43,11 @@ function fakeSchool() {
       if (request.method === "POST" && pathname === "/account/login") school.passwordPosts += 1;
       if (school.expired && pathname === "/ChooseList/D01/D01") {
         return response.writeHead(302, { location: "https://ssoam2.ntust.edu.tw/account/login?service=courses" }).end();
+      }
+      if (school.refuses) {
+        const end = response.end.bind(response);
+        response.end = ((body?: unknown) => end(typeof body === "string"
+          ? body.replace("Login rejected", school.message) : body)) as typeof response.end;
       }
       return (school.refuses ? refusing : accepting)(request, response);
     }) as RequestListener,
@@ -221,26 +231,19 @@ test("without a TigerDuck sign-in, the saved Moodle token signs in during the wa
   }, testInfo, { ...options, mainClockStartsAt: refusedAt + 5 * second });
 });
 
-for (const { session, when, posts } of [
-  // A restart during the wait posts nothing.
-  { session: "missing", when: refusedAt + 5 * second, posts: 0 },
-  // The access token has run out and the refresh token is refused, by the launch that posts the
-  // saved password once and starts a wait.
-  { session: "refused", when: startsAt + 2 * hour, posts: 1 },
+for (const { refusal, message, asks } of [
+  { refusal: "a wrong password", message: wrongPassword, asks: true },
+  // Mac asks only when the school says the password is wrong, not for its other refusals.
+  { refusal: "a held account", message: "Your account is locked for 15 minutes.", asks: false },
 ]) {
-  test(`with the TigerDuck sign-in ${session} and no Moodle token, the sync is skipped and asks to sign in again`, async ({
+  test(`without a TigerDuck or Moodle sign-in after ${refusal}, the sync is skipped and ${asks ? "asks" : "does not ask"} to sign in again`, async ({
     desktopOptions, backendHandler, schoolHandler,
   }, testInfo) => {
     const { school, backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
     await savePassword(testInfo, options);
-    if (session === "missing") {
-      await refuseAtLaunch(testInfo, options, school);
-      await rm(desktopProfilePath(testInfo, "tigerduck-session.json"));
-    } else {
-      school.refuses = true;
-      school.passwordPosts = 0;
-      backend.refusesRefresh = true;
-    }
+    school.message = message;
+    await refuseAtLaunch(testInfo, options, school);
+    await rm(desktopProfilePath(testInfo, "tigerduck-session.json"));
     await rm(desktopProfilePath(testInfo, "moodle-token.json"));
     backend.moodleTokens = [];
     backend.preferences = [];
@@ -248,24 +251,47 @@ for (const { session, when, posts } of [
 
     await withDesktop(async (desktop) => {
       const page = await launchedPage(desktop);
-      await expectNextTryIn(desktop, session === "missing" ? 5 * second : 10 * second);
+      await expectNextTryIn(desktop, 5 * second);
       const settings = await openSettings(desktop, page, "tigersync");
-      await expect(statusRow(settings, "Auto sign-in failed")
-        .getByRole("button", { name: "Sign in again", exact: true })).toBeVisible();
       await expect(statusRow(settings, "Device registration")).toContainText("Not yet done");
-      await expect(statusRow(settings, "Recent error")).toHaveCount(0);
+      const signInAgain = statusRow(settings, "Auto sign-in failed")
+        .getByRole("button", { name: "Sign in again", exact: true });
+      if (asks) {
+        await expect(signInAgain).toBeVisible();
+        await expect(statusRow(settings, "Recent error")).toHaveCount(0);
+      } else {
+        await expect(statusRow(settings, "Recent error")).toContainText("register: Auto sign-in failed");
+        await expect(signInAgain).toHaveCount(0);
+      }
       await syncAgain(page);
       // Mac skips this sync, so it neither succeeded nor failed.
       expect(await tigerSyncStatus(page)).toBe("unknown");
       expect(backend.moodleTokens).toEqual([]);
       expect(backend.preferences).toEqual([]);
       expect(backend.syncReads).toBe(0);
-      expect(school.passwordPosts).toBe(posts);
-      if (session === "refused") await expect(stat(desktopProfilePath(testInfo, "tigerduck-session.json")))
-        .rejects.toMatchObject({ code: "ENOENT" });
-    }, testInfo, { ...options, mainClockStartsAt: when });
+      expect(school.passwordPosts).toBe(0);
+    }, testInfo, { ...options, mainClockStartsAt: refusedAt + 5 * second });
   });
 }
+
+test("a TigerDuck session ended by the time its token is renewed signs out, wait or no wait", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { school, backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await savePassword(testInfo, options);
+  school.refuses = true;
+  backend.refusesRefresh = true;
+  backend.moodleTokens = [];
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await loginScreen(page)).toBeVisible();
+    await expect.poll(() => stat(desktopProfilePath(testInfo, "school-credentials.json"))
+      .then(() => "kept", () => "deleted")).toBe("deleted");
+    expect(backend.moodleTokens).toEqual([]);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt + 2 * hour });
+});
 
 test("turning course sync and TigerSync off during the wait reaches the backend", async ({
   desktopOptions, backendHandler, schoolHandler,
