@@ -487,6 +487,7 @@ interface SignInHeld {
   school: {
     holding: boolean; held: (() => void)[];
     holdingFiles: boolean; heldFiles: (() => void)[];
+    holdingReads: boolean; heldReads: (() => void)[];
     /** The school no longer takes any password. */
     refuses: boolean;
   };
@@ -505,12 +506,16 @@ interface SignInHeld {
  * from the other one while the sign-in runs (#201 with #202).
  */
 async function duringTypedSignIn(
-  { connected = true, typed }: { connected?: boolean; typed?: Parameters<typeof signInToSchool>[1] },
+  { connected = true, typed, beforeTyping }: {
+    connected?: boolean; typed?: Parameters<typeof signInToSchool>[1];
+    beforeTyping?: (page: Page, school: SignInHeld["school"]) => Promise<void>;
+  },
   { desktopOptions, schoolHandler, backendHandler }: Fixtures, testInfo: TestInfo,
   run: (held: SignInHeld) => Promise<void>,
 ) {
   const course = fakeMoodleCourse();
-  const school: SignInHeld["school"] = { holding: false, held: [], holdingFiles: false, heldFiles: [], refuses: false };
+  const school: SignInHeld["school"] = { holding: false, held: [], holdingFiles: false, heldFiles: [],
+    holdingReads: false, heldReads: [], refuses: false };
   const posts: SignInHeld["posts"] = [];
   let fileRequests = 0;
   schoolHandler.respond = async (request, response) => {
@@ -518,8 +523,9 @@ async function duringTypedSignIn(
     const signIn = request.method === "POST" && url.pathname === "/account/login";
     const file = url.pathname.startsWith("/webservice/pluginfile.php/");
     if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
-      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")])
+      const answer = () => response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")])
         .replace('"name":"notes.pdf","modname"', '"name":"Handout","modname"'));
+      return void (school.holdingReads ? school.heldReads.push(answer) : answer());
     }
     if (!signIn && !file) return course.respond(request, response);
     const chunks: Buffer[] = [];
@@ -582,6 +588,7 @@ async function duringTypedSignIn(
     await rename(`${saved}.aside`, saved);
     school.refuses = false;
     school.holding = true;
+    await beforeTyping?.(page, school);
     await signInToSchool(settings, typed);
     await expect.poll(() => school.held.length).toBe(1);
     course.state.token = "fixture-replacement-token";
@@ -789,22 +796,40 @@ test("a file that waited says when the saved password is refused too, and downlo
   });
 });
 
-// The sign-in ends the earlier student's session before it posts, while their page still shows.
-test("a file asked for while another student signs in is not downloaded", async ({
+// The sign-in ends the earlier student's session before it posts. Like Mac, whose main window then shows
+// the sign-in view (MacRootView.swift), no window keeps that student's pages while the new one is checked.
+test("signing in as another student takes the first one's pages from every window before it has an answer", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
-  await duringTypedSignIn({ typed: { studentId: otherStudentId } },
+  // A read of the first student's page is under way as their account goes.
+  const beforeTyping = async (page: Page, school: SignInHeld["school"]) => {
+    school.holdingReads = true;
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => school.heldReads.length).toBe(1);
+  };
+  await duringTypedSignIn({ typed: { studentId: otherStudentId }, beforeTyping },
     { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-      const { page, settings, panel, handout, posts, fileRequests, openedPaths } = held;
+      const { page, settings, school, posts, fileRequests, openedPaths } = held;
       expect(posts.at(-1)?.studentId).toBe(otherStudentId);
-      await handout.click();
+      await expect(await loginScreen(page)).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByText("Handout")).toHaveCount(0);
+
+      // The departed student's read is answered only now: nothing of it is saved.
+      school.holdingReads = false;
+      school.heldReads.shift()!();
+      // A file of theirs asked for from that window now is refused.
+      const asked = await page.evaluate(() => window.tigerDuck.openCourseFile("1142", "CS200001",
+        "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf").then(() => "answered", () => "refused"));
+      expect(asked).toBe("refused");
       await delay(500);
-      await expect(ring(panel)).toHaveCount(0);
-      expect(await downloadsUnderWay(page)).toEqual([]);
+      expect(await page.evaluate(() => window.tigerDuck.getMoodleCacheSize())).toBe(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
 
       held.release();
       await expect(await loginScreen(settings)).toHaveCount(0);
-      await delay(1000);
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(otherStudentId);
       expect(fileRequests()).toBe(0);
       expect(await openedPaths()).toEqual([]);

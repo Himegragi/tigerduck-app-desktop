@@ -649,7 +649,7 @@ export function registerDesktopIpc(
     const result = await feed?.history.setRead(ids, isRead, feed.isCurrent);
     return feed?.isCurrent() ? result ?? [] : [];
   });
-  windows.handle(IPC_CHANNELS.signInToSchool, async (args, sender) => {
+  windows.handle(IPC_CHANNELS.signInToSchool, async (args) => {
     const [studentId, password, tigerSyncEnabled] = args;
     if (args.length !== 3 ||
         typeof studentId !== "string" || !studentId.trim() || studentId.length > 128 ||
@@ -684,13 +684,12 @@ export function registerDesktopIpc(
           return { ok: false, error: "school-unavailable" } as const;
         }
         // Mac shows no switch while an account is signed in. Once the sign-out has removed it, the
-        // switch appears, off, while this sign-in still runs, and can be turned on for it. Only the
-        // window asking is told yet, so no other window changes screen in the middle of the sign-in.
+        // switch appears, off, while this sign-in still runs, and can be turned on for it. Like Mac's
+        // main window, which then shows the sign-in view, no window keeps the earlier student's pages.
         if (previous) signInTigerSync = false;
-        if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.schoolAccountChanged, null);
+        windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       }
       const login = await signInAs(studentId, password, previous);
-      if (replacing && !login.ok) windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       signedIn = login.ok;
       return login;
     } finally {
