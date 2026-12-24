@@ -337,11 +337,13 @@ export function registerDesktopIpc(
     assignments.clear(previous);
     tigerSync.clear();
     syncStatus.reset();
+    // Signing in again as the same student shows no switch and leaves the TigerSync setting alone.
+    const signingInAgain = previous?.studentId === session.studentId;
     // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
     // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
     let applied: boolean | undefined;
     const applyTigerSyncChoice = async () => {
-      while (applied !== signInTigerSync) {
+      while (!signingInAgain && applied !== signInTigerSync) {
         const enabled = signInTigerSync;
         await syncSettings.change(session.studentId, { cloud_sync_enabled: enabled }, () => school.getSession() === session);
         applied = enabled;
@@ -679,6 +681,9 @@ export function registerDesktopIpc(
           return { ok: false, error: "school-unavailable" } as const;
         }
       }
+      // Mac shows no switch while an account is signed in, so another student finds TigerSync as the
+      // sign-out leaves it: off.
+      if (previous) signInTigerSync = false;
       const login = await signInAs(studentId, password, previous);
       if (replacing && !login.ok) windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       signedIn = login.ok;
