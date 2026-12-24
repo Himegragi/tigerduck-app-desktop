@@ -182,6 +182,8 @@ for (const { read, path, content } of savedPages.slice(0, 4)) {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
+    // Old enough for Mac to read the page again on opening it.
+    await page.clock.fastForward(1_800_000);
     school.answer = "lost";
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await expect.poll(() => school.failed).toBeGreaterThan(0);
@@ -193,6 +195,108 @@ for (const { read, path, content } of savedPages.slice(0, 4)) {
     await expect(panel).toContainText(content);
   });
 }
+
+// Mac reads a page again on opening it only when what it holds is out of date.
+for (const { read, path, content, interval } of [
+  { read: "core_course_get_contents", path: [/Materials 1/], content: "Section 1", interval: 300_000 },
+  { read: "gradereport_user_get_grade_items", path: [/Grades 1/], content: "Quiz 1", interval: 300_000 },
+  { read: "core_enrol_get_enrolled_users", path: [/Members 1/], content: "Student 1", interval: 1_800_000 },
+  { read: "mod_forum_get_forum_discussions", path: [/Forums 2/, /Lab forum/], content: "Discussion 1", interval: 300_000 },
+  { read: "mod_forum_get_forum_discussions", path: [/Announcements 1/], content: "Bulletin 1", interval: 300_000 },
+]) {
+  test(`${content} whose update failed is read again on opening only once it is out of date`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const school = answeringSchool(read);
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const panel = await openCourse(page);
+    for (const button of path) await panel.getByRole("button", { name: button }).click();
+    await expect(panel).toContainText(content);
+    const note = panel.locator(".moodle-refresh-note button");
+    school.answer = "lost";
+    await page.keyboard.press("Control+r");
+    await expect(note).toBeVisible();
+    const open = () => panel.getByRole("button", { name: path.at(-1) }).click();
+    await page.keyboard.press("Escape");
+    let before = school.failed;
+    await open();
+    await expect(panel).toContainText(content);
+    // Long enough for a read to have reached the school.
+    await page.waitForTimeout(1000);
+    expect(school.failed).toBe(before);
+    await expect(note).toHaveCount(0);
+    // Asking for it still reads it.
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+    await page.keyboard.press("Escape");
+    await page.clock.fastForward(interval);
+    // Let any update of the page left behind finish.
+    await page.waitForTimeout(1000);
+    before = school.failed;
+    await open();
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+  });
+}
+
+test("a saved copy that is still fresh is not read again on opening, however its update went", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = answeringSchool("core_course_get_contents");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  const files = () => panel.getByRole("button", { name: /Materials 1/ });
+  await expect(files()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  school.answer = "lost";
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await expect.poll(() => school.failed).toBeGreaterThan(0);
+  // Long enough for the failed answer to reach the course.
+  await page.waitForTimeout(1000);
+  const before = school.failed;
+  await files().click();
+  await expect(panel).toContainText("Section 1");
+  await page.waitForTimeout(1000);
+  expect(school.failed).toBe(before);
+  await expect(panel.locator(".moodle-refresh-note button")).toHaveCount(0);
+});
+
+test("a thread is read again on every opening, as on Mac, however fresh its posts are", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = answeringSchool("mod_forum_get_discussion_posts");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  for (const button of [/Forums 2/, /Lab forum/, /Discussion 1/]) await panel.getByRole("button", { name: button }).click();
+  await expect(panel).toContainText("Reply body 1");
+  school.answer = "lost";
+  await page.keyboard.press("Control+r");
+  await expect(panel.locator(".moodle-refresh-note button")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const before = school.failed;
+  await panel.getByRole("button", { name: /Discussion 1/ }).click();
+  await expect.poll(() => school.failed).toBeGreaterThan(before);
+});
+
+test("a page with nothing saved is read again on every opening", async ({ page, schoolHandler, backendHandler }) => {
+  const school = answeringSchool("mod_forum_get_forum_discussions");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  await panel.getByRole("button", { name: /Forums 2/ }).click();
+  school.answer = "lost";
+  const open = () => panel.getByRole("button", { name: /Lab forum/ }).click();
+  for (let opening = 0; opening < 3; opening++) {
+    const before = school.failed;
+    await open();
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+});
 
 test("a member's profile and an announcement say nothing about a failed update, as on Mac", async ({
   page, schoolHandler, backendHandler,

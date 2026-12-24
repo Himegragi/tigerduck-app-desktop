@@ -1143,7 +1143,7 @@ export function registerDesktopIpc(
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
         const failure = moodleFailureDetail(error);
         return { data: saved?.data, ...moodleFailure(error), ...(failure && { failure }),
-          ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
+          snapshotAt: saved?.lastUpdatedAt };
       }
     }
     function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,

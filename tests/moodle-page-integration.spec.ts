@@ -64,8 +64,12 @@ for (const entry of entries) {
       // note the failed update over what they saved.
       if (entry.page === "Summary") await expect(panel.getByRole("alert")).toBeVisible();
       else if (["Member profile", "Article"].includes(entry.page)) await expect(panel.getByRole("alert")).toHaveCount(0);
-      else await expect(panel.locator(".moodle-refresh-note button"))
-        .toHaveText("Unable to connect. Please check your network connection.");
+      else {
+        // A copy still fresh is not read again on opening, so the update is asked for.
+        await (await desktop.firstWindow()).keyboard.press("Control+r");
+        await expect(panel.locator(".moodle-refresh-note button"))
+          .toHaveText("Unable to connect. Please check your network connection.");
+      }
     }, testInfo, options);
   });
 
@@ -87,8 +91,21 @@ for (const entry of entries) {
       await expect(stat(tokenFile)).rejects.toMatchObject({ code: "ENOENT" });
       state.token = "expired-session-replacement";
       await page.keyboard.press("Control+r");
+      if (entry.page !== "Summary") {
+        // As on Mac, saved content gets a note for three seconds where it has one, and no lasting notice.
+        const note = panel.locator(".moodle-refresh-note button");
+        if (!["Member profile", "Article"].includes(entry.page)) await expect(note).toHaveText("Couldn't refresh");
+        // Long enough for the refused answer to reach a page that says nothing about it.
+        await page.waitForTimeout(1000);
+        await expect(note).toHaveCount(0);
+        await expect(panel.getByRole("alert")).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Retry" })).toHaveCount(0);
+        await expect(panel).toContainText(`${entry.text} 1`);
+        // The course itself keeps the way to sign in again.
+        for (let depth = 0; depth < entry.path.length; depth++) await page.keyboard.press("Escape");
+      }
       await expect(panel.getByRole("alert")).toContainText("Session expired");
-      await expect(panel).toContainText(`${entry.text} 1`);
+      if (entry.page === "Summary") await expect(panel).toContainText(`${entry.text} 1`);
       await panel.getByRole("button", { name: "Sign in again" }).click();
       await expect(page.getByRole("textbox", { name: "Student ID" })).toBeVisible();
     }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });

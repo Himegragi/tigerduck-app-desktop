@@ -119,7 +119,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     if (!discussion) return Promise.resolve({ data: [] });
     return api.getDiscussionPosts(discussion.id);
   }, [api, discussion]);
-  const posts = useMoodlePage(readPosts, page === "posts", page === "posts");
+  // Mac reads a thread on every opening, as the list may not know of a reply yet.
+  const posts = useMoodlePage(readPosts, page === "posts", page === "posts", 300_000, true);
   const viewedDiscussion = page === "posts" && !posts.error && posts.data?.length ? discussion?.id : undefined;
   useEffect(() => {
     if (!viewedDiscussion) return;
@@ -222,10 +223,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const failed = refused || refreshError === "unreachable" || refreshError === "unavailable";
   const failedToLoad = missing && failed;
   const offline = refreshError === "unreachable";
-  // Mac reads a page again on opening it when what it holds is out of date, as a failed update leaves
-  // it. The course reads some pages for its counts, so theirs can have failed before they are opened.
+  // Mac reads a page again on opening it only when what it holds is out of date. The course reads some
+  // pages for its counts, so theirs can have failed before they are opened.
   useEffect(() => {
-    if (reportsFailure && (offline || refreshError === "unavailable")) void current?.refresh();
+    if (reportsFailure && (offline || refreshError === "unavailable") && current?.stale()) void current.refresh();
   }, [page]);
   function firstLoad() {
     if (!missing || !current) return null;
@@ -277,11 +278,12 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       {page ? <>
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
-        {refreshError === "session-expired" && expiredNotice}
+        {/* Over saved content Mac only notes the failure. The course itself keeps the way to sign in. */}
+        {refreshError === "session-expired" && (page === "assignments" || current?.data === undefined) && expiredNotice}
         {page === "assignments" && requestFailure(refreshError)}
         {page !== "posts" && firstLoad()}
         {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
-          failures={current.failures} note={current.data !== undefined && failed ? updateNote() : undefined} />}
+          failures={current.failures} note={current.data !== undefined && refreshError ? updateNote() : undefined} />}
         {page === "materials" && <CourseMaterials downloads={downloads} sections={sections} weeklyStart={materialsPage.data?.weeklyStart}
           semester={semester} courseNo={courseNo} folder={folder} openFolder={id => { setFolderId(id); back.current?.focus(); }} />}
         {page === "grades" && grades && <MoodleGrades report={grades} />}
@@ -328,7 +330,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
         {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
-          failed={refreshError === "session-expired"} retry={discussions.refresh}
+          failed={refreshError === "session-expired" && discussions.data === undefined} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
         {page === "posts" && discussion && openingPost && <>
           <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />
