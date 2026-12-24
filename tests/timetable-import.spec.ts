@@ -312,6 +312,8 @@ test("person menu switches between own and the listed class tables", async ({ pa
 });
 
 async function importClassmate(page: Page, schoolHandler: { respond: RequestListener }, nickname = "Alex", image = "ONE_TERM") {
+  // The school's answers change for the classmate only once the student's own timetable has been read.
+  await expect(page.getByRole("button", { name: /Software Eng.*IB-301/ }).first()).toBeVisible();
   const school = schoolHandler.respond;
   schoolHandler.respond = (req, res) => req.url === "/QueryCourse/api//courses"
     ? res.writeHead(200, { "content-type": "application/json" }).end("[]") : school(req, res);
