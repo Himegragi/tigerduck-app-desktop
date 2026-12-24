@@ -68,7 +68,8 @@ test("a Moodle renewal finishing after sign-out cannot replace the next student'
   schoolHandler.respond = (request, response) => {
     if (holdReplacement && request.url === "/mobile-result") {
       holdReplacement = false;
-      response.once("finish", answered.resolve);
+      // Sign-out hangs up on the departing renewal, so the answer is over without being sent.
+      response.once("close", answered.resolve);
       waiting.resolve();
       void release.promise.then(() => first.respond(request, response));
       return;
