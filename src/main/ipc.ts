@@ -203,6 +203,7 @@ export function registerDesktopIpc(
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
+  let typedSignIn: Promise<void> = Promise.resolve();
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
@@ -341,6 +342,18 @@ export function registerDesktopIpc(
     void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
     return signingOut;
   }
+
+  // Spec #11 story 18, not Mac: a session ended elsewhere signs this computer out.
+  async function endRevokedSession(studentId: string) {
+    // A sign-in under way may replace the ended session, or the account it belonged to.
+    await typedSignIn;
+    const current = school.getSession()?.studentId;
+    if (!backend.isRevoked(studentId) || (current !== undefined && current !== studentId)) return;
+    await signOut();
+  }
+  backend.onSessionRevoked((studentId) => {
+    void endRevokedSession(studentId).catch((error: unknown) => console.error("Unable to end the revoked session", error));
+  });
 
   windows.handle(IPC_CHANNELS.getAppVersion, (args) => {
     if (args.length !== 0) throw new Error("Invalid app version request");
@@ -584,6 +597,8 @@ export function registerDesktopIpc(
     }
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
+    const settled = Promise.withResolvers<void>();
+    typedSignIn = settled.promise;
     let signedIn = false;
     try {
       // The launch's automatic sign-in goes first. Only then is it known whose account this replaces.
@@ -610,6 +625,7 @@ export function registerDesktopIpc(
       return login;
     } finally {
       signingIn = false;
+      settled.resolve();
       // Like Mac, a sign-in registers the device with TigerSync straight away.
       if (signedIn) void tigerSync.request();
     }
