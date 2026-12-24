@@ -20,7 +20,8 @@ function postLink(element: DefaultTreeAdapterTypes.Element) {
   const written = value(image ? "src" : "href");
   const url = written ? URL.parse(written, moodleOrigin) : null;
   if (!url) return;
-  if (url.origin === moodleOrigin) {
+  // By host, so that a link written over http: loses its token too.
+  if (url.hostname === new URL(moodleOrigin).hostname) {
     url.pathname = url.pathname.replace(/^\/webservice\/pluginfile\.php\//, "/pluginfile.php/");
     url.searchParams.delete("token");
     url.searchParams.delete("wstoken");
@@ -88,7 +89,7 @@ export async function discussionPosts(client: AssignmentMoodleClient, discussion
       id: post.id,
       parentId: post.hasparent !== false && typeof post.parentid === "number" && post.parentid > 0 ? post.parentid : null,
       subject: plain(post.subject),
-      author: post.author ? plain(record(post.author).fullname) : "",
+      author: post.author ? moodlePersonName(plain(record(post.author).fullname)).name : "",
       body: plain(post.message),
       created: time(post.timecreated),
       // A deleted post says only that it was.

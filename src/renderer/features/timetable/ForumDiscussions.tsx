@@ -67,12 +67,14 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
     if (siblings) siblings.push(post);
     else replies.set(parent, [post]);
   }
+  // Like Mac (MoodleDiscussionView.swift:204), only the post that opened the thread shows its subject.
+  const opening = replies.get(null)?.[0];
   function list(parent: number | null): React.ReactNode {
     const children = replies.get(parent);
     // Consume each group once, including when Moodle returns a duplicate ID.
     replies.delete(parent);
     return children && <ul>{children.map(post => <li key={post.id}>
-      <strong>{post.subject}</strong>
+      {post === opening && <strong>{post.subject}</strong>}
       {post.author && <small>{post.author}</small>}
       {!!post.created && <small><time dateTime={new Date(post.created).toISOString()}>{postDate(post.created)}</time></small>}
       <p>{post.parts?.map((part, index) => part.url

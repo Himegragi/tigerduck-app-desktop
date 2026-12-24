@@ -147,7 +147,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const current = page && page !== "syllabus" ? pages[page] : undefined;
   const refreshError = current?.error;
   // A failed update is shown as Mac shows it, page by page. The assignment list, an announcement and a
-  // member's profile say nothing about it.
+  // member's profile say nothing about it, not even of an expired session.
   const refused = refreshError === "sign-in-failed";
   const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
@@ -283,8 +283,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {/* Over saved content Mac only notes the failure. The course itself keeps the way to sign in. */}
-        {refreshError === "session-expired" && (page === "assignments" || current?.data === undefined) && expiredNotice}
-        {page === "assignments" && requestFailure(refreshError)}
+        {refreshError === "session-expired" && page !== "assignments" && current?.data === undefined && expiredNotice}
         {page !== "posts" && firstLoad()}
         {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={current.failures} note={current.data !== undefined && refreshError ? updateNote() : undefined} />}

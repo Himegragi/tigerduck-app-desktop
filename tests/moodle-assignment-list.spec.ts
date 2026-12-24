@@ -64,6 +64,13 @@ for (const read of ["load", "refresh"]) {
           await page.keyboard.press("Control+r");
         }
         if (testKeystore === "unavailable") {
+          // Mac's assignment list says nothing of a failed update; the course keeps the way to sign in.
+          if (read === "refresh") {
+            await page.waitForTimeout(1000);
+            await expect(panel.getByRole("alert")).toHaveCount(0);
+            await page.keyboard.press("Escape");
+            panel = course;
+          }
           await expect(panel.getByRole("alert")).toContainText("Session expired");
           await panel.getByRole("button", { name: "Sign in again" }).click();
           await expect(page.getByRole("textbox", { name: "Student ID" })).toBeVisible();
@@ -107,16 +114,18 @@ test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, sch
   expect(requests).toEqual(["mod_assign_get_assignments"]);
 
   const online = schoolHandler.respond;
-  schoolHandler.respond = request => request.socket.destroy();
+  let lost = 0;
+  schoolHandler.respond = request => { lost++; request.socket.destroy(); };
   await page.keyboard.press("Control+r");
-  await expect(list.getByRole("alert")).toHaveText("Unable to connect. Please check your network connection.");
+  await expect.poll(() => lost).toBeGreaterThan(0);
+  // Long enough for the failure to reach the page. Mac's list says nothing of it (MoodleAssignmentsView.swift).
+  await page.waitForTimeout(2000);
+  await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(list.getByRole("button", { name: /New lab/ })).toBeVisible();
   schoolHandler.respond = online;
-  await page.keyboard.press("Control+r");
-  await expect(list.getByRole("alert")).toHaveCount(0);
 });
 
-test("a scheduled course refresh shows the fresh grade and warns when another status is dropped", async ({
+test("a scheduled course refresh shows the fresh grade when another status is dropped", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
@@ -148,9 +157,9 @@ test("a scheduled course refresh shows the fresh grade and warns when another st
   droppedAssignmentStatuses.add(31);
   assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
   await page.clock.fastForward(60_000);
-  await expect(alert).toHaveText("Unable to connect. Please check your network connection.");
-  await expect(report).toContainText("Submitted");
   await expect(participation).toContainText("Submitted");
+  await expect(report).toContainText("Submitted");
+  await expect(alert).toHaveCount(0);
 });
 
 for (const dropStatus of [false, true]) {
@@ -209,7 +218,8 @@ for (const dropStatus of [false, true]) {
     for (const attempt of [1, 2]) {
       await page.clock.fastForward(60_000);
       await expect.poll(() => followUpReads).toBe(attempt);
-      await expect(alert).toHaveText("Unable to connect. Please check your network connection.");
+      await page.waitForTimeout(1000);
+      await expect(alert).toHaveCount(0);
       await expect(report).toContainText("Submitted");
       await expect(participation).toBeVisible();
       await expect(participation).not.toContainText("Submitted");
@@ -271,11 +281,13 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   failing = true;
   await page.clock.fastForward(60_000);
   // The scheduled refresh first waits through the shared Moodle assignment retry intervals.
-  await expect(list.getByRole("alert")).toBeVisible({ timeout: 15_000 });
+  await quiet(requests);
+  await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(row).toBeVisible();
   failing = false;
+  moodle = fakeAssignmentSchool({ reportTitle: "Recovered report" });
   await page.clock.fastForward(60_000);
-  await expect(list.getByRole("alert")).toHaveCount(0);
+  await expect(list.getByRole("button", { name: /Recovered report/ })).toBeVisible();
 
   const afterRecovery = requests.length;
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));

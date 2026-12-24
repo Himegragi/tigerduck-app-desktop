@@ -50,10 +50,10 @@ test("course forums summarize discussions and unread posts and support back navi
     if (fields.get("discussionid") === "11") {
       if (operation === "mod_forum_get_discussion_posts" && delayPosts) await new Promise<void>(resolve => { finishPosts = resolve; });
       if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
-        ...(newReply ? [{ id: 24, parentid: 17, subject: "Fresh reply" }] : []),
+        ...(newReply ? [{ id: 24, parentid: 17, subject: "Re: Root post", message: "A fresh answer" }] : []),
         { id: 17, subject: "Root post", message: "<p>Lab instructions</p>" },
         { id: 21, parentid: 17, subject: "First reply", message: "A question" },
-        { id: 22, parentid: 17, subject: "Sibling reply" },
+        { id: 22, parentid: 17, subject: "Sibling reply", message: "Another view" },
         { id: 23, parentid: 21, subject: "Nested reply", author: { fullname: "Professor Lin" }, message: "An answer" },
       ] }));
       if (operation === "mod_forum_view_forum_discussion") {
@@ -138,18 +138,17 @@ test("course forums summarize discussions and unread posts and support back navi
   const root = thread.getByRole("list").first().getByRole("listitem").filter({ has: page.getByText("Root post", { exact: true }) });
   const children = root.locator(":scope > ul > li");
   await expect(children).toHaveCount(2);
-  await expect(children.first()).toContainText("First reply");
-  await expect(children.first().getByRole("listitem")).toContainText("Nested reply");
+  await expect(children.first()).toContainText("A question");
   await expect(children.first().getByRole("listitem")).toContainText("Professor Lin");
   await expect(children.first().getByRole("listitem")).toContainText("An answer");
-  await expect(children.last()).toContainText("Sibling reply");
+  await expect(children.last()).toContainText("Another view");
   await expect.poll(() => viewAttempts).toBe(1);
   await page.keyboard.press("Control+r");
   await expect.poll(() => viewed).toBe(true);
   viewed = false;
   newReply = true;
   await page.keyboard.press("Control+r");
-  await expect(thread.getByText("Fresh reply")).toBeVisible();
+  await expect(thread.getByText("A fresh answer")).toBeVisible();
   await expect.poll(() => viewed).toBe(true);
   expect(viewAttempts).toBe(3);
   await page.keyboard.press("Escape");
@@ -218,6 +217,8 @@ test("every post shows its date, links and attachments, and they open with the s
 }) => {
   const course = fakeMoodleCourse();
   const file = (name: string) => `https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/mod_forum/attachment/${name}`;
+  // A link written over http: to Moodle's own host.
+  const oldLink = '<a href="http://moodle2.ntust.edu.tw/mod/page/view.php?id=1&token=over-http">an old page</a>';
   // Noon UTC is 20:00 in Taipei.
   const thisYear = new Date().getUTCFullYear();
   const opened = Date.UTC(thisYear, 0, 2, 12) / 1000;
@@ -241,7 +242,7 @@ test("every post shows its date, links and attachments, and they open with the s
     if (operation === "mod_forum_get_discussion_posts") {
       if (postsLost) return response.destroy();
       return response.end(JSON.stringify({ posts: [
-        { id: 1, subject: "Lab rules", timecreated: opened, message: '<p>Read <a href="' + file("guide.pdf") + '?token=in-body">the guide</a></p>' +
+        { id: 1, subject: "Lab rules", timecreated: opened, message: oldLink + '<p>Read <a href="' + file("guide.pdf") + '?token=in-body">the guide</a></p>' +
           '<script>window.injected = 1</script><img src="' + file("wiring%20plan.png") + '?token=in-body" onerror="window.injected = 1">',
           attachments: [{ filename: "rules.pdf", url: file("rules.pdf"), mimetype: "application/pdf" }] },
         { id: 2, parentid: 1, subject: "Re", timecreated: answered, message: "Here is mine",
@@ -292,6 +293,38 @@ test("every post shows its date, links and attachments, and they open with the s
   // Neither the thread the renderer gets nor what it draws holds a token.
   const posts = await page.evaluate(() => window.tigerDuck.getDiscussionPosts(9));
   expect(JSON.stringify(posts) + await page.content()).not.toMatch(/token=|fixture-webservice-token/);
+});
+
+// Like Mac (MoodleDiscussionView.swift:179-181, 204), a post names its author without the student ID, and
+// only the post that opened the thread shows its subject.
+test("replies name their authors without student IDs and leave out their subjects, as on Mac", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("wsfunction=mod_forum_get_discussion_posts")) {
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Opening subject", message: "Question", author: { fullname: "B10900001@Root Writer" } },
+        { id: 2, parentid: 1, subject: "Re: reply subject", message: "Answer", author: { fullname: "Reply Person b10900002@" } },
+        { id: 3, subject: "Stray subject", message: "Another", author: { fullname: "B10900003 @ Third Writer" } },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  for (const name of [/Forums 2/, /Lab forum/, /Discussion 1/]) await page.getByRole("dialog").getByRole("button", { name }).click();
+  const thread = page.getByRole("dialog", { name: "Discussion 1" });
+  await expect(thread.getByText("Answer", { exact: true })).toBeVisible();
+  for (const author of ["Root Writer", "Reply Person", "Third Writer"]) {
+    await expect(thread.getByText(author, { exact: true })).toBeVisible();
+  }
+  await expect(thread).not.toContainText("10900");
+  await expect(thread.getByText("Opening subject", { exact: true })).toBeVisible();
+  await expect(thread.getByText("Re: reply subject")).toHaveCount(0);
+  await expect(thread.getByText("Stray subject")).toHaveCount(0);
 });
 
 test("threads saved before posts held dates and attachments still open", async ({
