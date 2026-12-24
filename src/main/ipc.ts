@@ -1043,14 +1043,20 @@ export function registerDesktopIpc(
         (source !== "materials" && source !== "news" && !thread) || school.getSession() !== session)
       throw new Error("Invalid material request");
     const key = courseKey.toLowerCase();
+    // A saved copy read as its account left may still be that account's.
+    const read = async <T>(cache: { read(): Promise<T> }): Promise<T> => {
+      const saved = await cache.read();
+      if (school.getSession() !== session) throw new Error("Invalid material request");
+      return saved;
+    };
     const files = thread
       // The list row's are those of the opening post shown while the thread is not there.
-      ? [...(await postsPage.cacheFor(session.studentId, String(thread.discussionId)).read())?.data ?? [],
-        ...(await discussionsPage.cacheFor(session.studentId, String(thread.forumId)).read())?.data
+      ? [...(await read(postsPage.cacheFor(session.studentId, String(thread.discussionId))))?.data ?? [],
+        ...(await read(discussionsPage.cacheFor(session.studentId, String(thread.forumId))))?.data
           .filter(row => row.id === thread.discussionId) ?? []].flatMap(post => post.attachments ?? [])
       : source === "news"
-      ? (await newsPage.cacheFor(session.studentId, key).read())?.data.flatMap(article => article.attachments ?? [])
-      : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
+      ? (await read(newsPage.cacheFor(session.studentId, key)))?.data.flatMap(article => article.attachments ?? [])
+      : (await read(materials.cacheFor(session.studentId, key)))?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
     const file = files?.find(item => item.url === url);
     if (!file) throw new Error("Unknown Moodle file");
     // Like Mac's `SignIn.isCurrent`, a sign-out ends the request, and the same student typing the

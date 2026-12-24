@@ -362,3 +362,52 @@ test("asking to sign in again during a download keeps the file and opens nothing
   expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
   expect(await system()).toMatchObject({ opened: [], shown: [] });
 });
+
+// docs/agents/personal-caches.md: the session is checked again after each awaited read, for every source.
+const sources = [
+  {
+    source: "materials" as const, cache: "materials",
+    open: async (page: Page) => { await materialsEntry(page).click(); await expect(materials(page)).toBeVisible(); },
+  },
+  {
+    source: "news" as const, cache: "news",
+    open: async (page: Page) => { await openAnnouncement(page); await expect(page.getByRole("article")).toBeVisible(); },
+  },
+  {
+    source: { forumId: 2, discussionId: 9 }, cache: "discussions",
+    open: async (page: Page) => {
+      for (const name of [/Forums 2/, /Lab forum/]) await page.getByRole("dialog").getByRole("button", { name }).click();
+      await expect(page.getByRole("button", { name: /^Bulletin/ })).toBeVisible();
+    },
+  },
+];
+
+for (const { source, cache, open } of sources) {
+  test(`a sign-out while the saved ${cache} are read ends the request for one of their files`, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+    const school = fakeFileSchool();
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    await openCourse(page);
+    await open(page);
+    await desktop.evaluate(({ ipcMain, BrowserWindow }, folder) => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const readFile = fs.readFile;
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const signOut = Reflect.get(ipcMain, "_invokeHandlers").get("account:sign-out");
+      fs.readFile = (async (...args: Parameters<typeof readFile>) => {
+        const data = await readFile(...args);
+        if (!String(args[0]).replaceAll("\\", "/").includes(`/${folder}/`)) return data;
+        fs.readFile = readFile;
+        void signOut({ sender: contents, senderFrame: contents.mainFrame });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return data;
+      }) as typeof readFile;
+    }, cache);
+    const asked = page.evaluate(([url, from]) => window.tigerDuck.openCourseFile("1142", "CS200001", url, true, from)
+      .then(() => "answered", (error: Error) => error.message),
+    ["https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf", source] as const);
+    expect(await asked).toContain("Invalid material request");
+  });
+}
