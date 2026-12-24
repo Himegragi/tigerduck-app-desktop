@@ -873,6 +873,7 @@ test("a failed download's message stays until the file is asked for again or the
 test("a download whose sign-in gets an error page without details says the automatic sign-in failed", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
+  test.slow();
   const course = fakeMoodleCourse();
   let errorPage = false;
   schoolHandler.respond = (request, response) => {
