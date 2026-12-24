@@ -213,8 +213,7 @@ for (const { way, start, end } of automaticSignIns) {
 // While a sign-in is under way, MacLoginView disables its button and shows progress on it
 // (MacLoginView.swift:87-101, :156-161), disables the other way off the screen (:124-131) and keeps the
 // typed text (:43-63), which stays after a failure too (:178-187). It shows an error only once a
-// sign-in has one (:79-85). Desktop also disables the fields and the switch while it waits, and clears
-// the password once the sign-in has a result.
+// sign-in has one (:79-85). Desktop also disables the fields and the switch while it waits.
 test("the sign-in screen shows a queued sign-in as signing in until it has its own result", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -257,7 +256,7 @@ test("the sign-in screen shows a queued sign-in as signing in until it has its o
     await expect(login.getByRole("alert")).toHaveText(messages.error_sso_sign_in_failed);
     await expect(login.getByRole("button", { name: messages.action_sign_in, exact: true })).toBeEnabled();
     await expect(id).toHaveValue(fakeStudentId);
-    await expect(password).toHaveValue("");
+    await expect(password).toHaveValue("mistyped");
     for (const control of [id, password, tigerSync, back]) await expect(control).toBeEnabled();
 
     campus.holding = false;
