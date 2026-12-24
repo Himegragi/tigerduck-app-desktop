@@ -98,6 +98,12 @@ const refreshAssignments = (page: Page) =>
 const refreshScores = (page: Page) =>
   void page.evaluate(() => window.tigerDuck.refreshScoreHistory().catch(() => undefined)).catch(() => {});
 
+/**
+ * Waits out the assignment read the sign-in started. One still under way would answer a later call with what
+ * it read by the old token, and no renewal would follow.
+ */
+const assignmentsRead = (page: Page) => page.evaluate(async () => { await window.tigerDuck.refreshAssignments(); });
+
 /** What the sign-in screen asks for, for the moments when no window can show that screen. */
 const typeIn = (page: Page, studentId = fakeStudentId, password = fakePassword) => page.evaluate(
   ([id, typed]) => window.tigerDuck.signInToSchool(id, typed, false), [studentId, password]);
@@ -171,6 +177,7 @@ const automaticSignIns: {
   {
     way: "a Moodle renewal",
     async start(desktop, _campus, course) {
+      await assignmentsRead(await desktop.firstWindow());
       course.state.token = "fixture-replacement-token";
       refreshAssignments(await desktop.firstWindow());
     },
@@ -498,6 +505,7 @@ test("a second screen joins the renewal under way while a typed sign-in waits be
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await expect(await signInToSchool(page)).toHaveCount(0);
+    await assignmentsRead(page);
     campus.holding = true;
     course.state.token = "fixture-replacement-token";
     refreshAssignments(page);
