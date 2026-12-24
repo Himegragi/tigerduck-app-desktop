@@ -102,7 +102,8 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: (renew: boolean) => Promise<string>, current: () => boolean) {
+  async open(student: string, course: number, courseKey: string, file: MoodleFile,
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
@@ -114,7 +115,7 @@ export class CourseDownloads {
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
     aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew), aborted]), controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();

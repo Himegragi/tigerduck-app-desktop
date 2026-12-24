@@ -1018,8 +1018,10 @@ export function registerDesktopIpc(
       if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
       // The connection whose token the download has.
       let connection = session.connection;
-      return downloads.open(session.studentId, id, courseKey, file, async renew => {
+      return downloads.open(session.studentId, id, courseKey, file, async (renew, signal) => {
         for (;;) {
+          // An ended download starts no renewal, so the saved password is not posted for it.
+          signal.throwIfAborted();
           const latest = school.getSession();
           if (latest?.studentId !== session.studentId) break;
           const next = !connection ? latest.connection ?? await school.renewSession(latest)

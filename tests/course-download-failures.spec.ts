@@ -545,6 +545,36 @@ test("a file that waited for a typed sign-in the school refuses downloads with t
     });
 });
 
+// Mac's second click and its clearing cancel the download's task, so nothing more starts for it.
+// The test above is the control: left waiting, the file has the saved password posted.
+for (const [ending, end] of [
+  ["a cancel", ({ panel }: SignInHeld) => cancelButton(panel).click()],
+  ["clearing the Moodle data", ({ page }: SignInHeld) => page.evaluate(() => window.tigerDuck.clearMoodleCache())],
+] as const) {
+  test(`after ${ending}, a file that waited has no saved password posted when the typed sign-in is refused`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    await duringTypedSignIn({ typed: { password: "wrong password" } },
+      { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+        const { page, settings, posts, openedPaths } = held;
+        await askAndWait(held, true);
+        await end(held);
+        await expect.poll(() => downloadsUnderWay(page)).toEqual([]);
+        const postsBefore = posts.length;
+        held.release();
+        await expect(settings.getByRole("alert")).toBeVisible();
+        // The school has one password post at a time, so it gets another typed one only after
+        // any renewal that the refusal started.
+        await signInToSchool(settings, { password: "another wrong password" });
+        await expect.poll(() => posts.at(-1)?.password).toBe("another wrong password");
+        expect(posts.slice(postsBefore))
+          .toEqual([{ studentId: fakeStudentId, password: "another wrong password", service: "courses" }]);
+        expect(await openedPaths()).toEqual([]);
+        expect(await savedDownloads(testInfo)).toEqual([]);
+      });
+  });
+}
+
 test("a file that waited says when the saved password is refused too, and downloads after a sign-in", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
