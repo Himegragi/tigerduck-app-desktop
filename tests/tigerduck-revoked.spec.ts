@@ -4,6 +4,8 @@ import { createServer, type RequestListener, type ServerResponse } from "node:ht
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
+import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
@@ -643,3 +645,57 @@ test("an unanswered revocation check is not sent again by the requests that foll
     expect(await studentId(page)).toBe(fakeStudentId);
   }, testInfo, options);
 });
+
+// The saved copies a course page shows before it reads Moodle again.
+const moodlePages = ["materials", "grades", "members", "forums", "news", "news-count", "summary", "assignments"] as const;
+
+/** Those of `moodlePages` the app has a saved copy of, for the course of `fakeMoodleCourse`. */
+const savedMoodlePages = (page: Page) => page.evaluate(async (names) => {
+  const held: string[] = [];
+  for (const name of names) {
+    const { data } = await window.tigerDuck.getSavedMoodlePage(name, "1142", "CS200001");
+    if (data !== undefined) held.push(name);
+  }
+  return held;
+}, moodlePages);
+
+for (const when of ["while the app runs", "at the next launch"] as const) {
+  test(`a session ended elsewhere takes every saved Moodle copy, ${when}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    test.slow(); // Up to two launches.
+    const { backend, options, later } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+    schoolHandler.respond = fakeMoodleCourse().respond;
+    backendHandler.respond = (request, response) => request.url === "/v4/calendar/semesters"
+      ? fakeTeachingTerm(request, response) : backend.respond(request, response);
+    const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+    const signedOut = async (page: Page) => {
+      await expect(await loginScreen(page)).toBeVisible();
+      await expect.poll(() => exists(moodle)).toBe(false);
+      expect(await savedFiles(desktopProfilePath(testInfo, "feature-cache", "personal"))).toEqual([]);
+      expect(await savedMoodlePages(page)).toEqual([]);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await signIn(desktop);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      // Announcements are read when their page is opened.
+      await page.getByRole("dialog").getByRole("button", { name: /Announcements/ }).click();
+      await expect.poll(() => savedMoodlePages(page), { timeout: 15_000 }).toEqual([...moodlePages]);
+      if (when === "at the next launch") {
+        // Everything but the account's own clear: the app quits with the sign-out still to finish.
+        await breakFile(desktop, "rm", "feature-cache/personal");
+        await breakFile(desktop, "rm", ".json");
+      }
+      backend.refresh = revoked;
+      await expireSession(desktop);
+      if (when === "while the app runs") await signedOut(page);
+      else await expect(await loginScreen(page)).toBeVisible();
+    }, testInfo, options);
+    if (when === "while the app runs") return;
+
+    expect(await exists(moodle)).toBe(true);
+    await withDesktop(async (desktop) => { await signedOut(await desktop.firstWindow()); }, testInfo, later);
+  });
+}
