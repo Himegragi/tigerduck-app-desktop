@@ -268,6 +268,48 @@ test("a page served in place of a file is neither kept nor opened, as on Mac", a
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
+test("an announcement attachment is held to the type its post lists", async ({
+  desktop, page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let answer = { type: "text/html", body: "<html>Please log in</html>" };
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      return response.writeHead(200, { "content-type": answer.type }).end(answer.body);
+    }
+    if (url.searchParams.get("wsfunction") === "mod_forum_get_forum_discussions") {
+      return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Bulletin", message: "See the notes",
+        attachments: [moodleFile("notes.pdf", "application/pdf")] }] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const openedPaths = await recordOpenedFiles(desktop);
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /Announcements.*1/ }).click();
+  await page.getByRole("button", { name: /^Bulletin/ }).click();
+  const article = page.getByRole("article");
+  const attachment = article.getByRole("button", { name: "notes.pdf", exact: true });
+
+  await attachment.click();
+  await expect(article.getByRole("alert")).toHaveText("Moodle returned a malformed response: text/html");
+  // Without a listed type this would pass, as anything but a page does.
+  answer = { type: "application/octet-stream", body: "other bytes" };
+  await attachment.click();
+  await expect(article.getByRole("alert")).toHaveText("Moodle returned a malformed response: application/octet-stream");
+  expect(await openedPaths()).toEqual([]);
+  expect(await savedDownloads(testInfo)).toEqual([]);
+
+  answer = { type: "application/pdf", body: "course bytes" };
+  await attachment.click();
+  await expect.poll(async () => (await openedPaths()).length).toBe(1);
+  expect(await readFile((await openedPaths())[0], "utf8")).toBe("course bytes");
+  await expect(article.getByRole("alert")).toHaveCount(0);
+});
+
 test("materials saved without a listed type still open their files", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
