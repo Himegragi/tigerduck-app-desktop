@@ -624,29 +624,35 @@ test("a file asked for while another student signs in is not downloaded", async 
 });
 
 // A sign-in that cannot save its TigerSync choice is undone without clearing the account's data, so
-// only the student check stands between a download under way and the next student.
-test("a file that waited is not opened for the student who signs in after its own is signed out", async ({
-  desktopOptions, schoolHandler, backendHandler,
-}, testInfo) => {
-  await duringTypedSignIn({}, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-    const { page, settings, school, openedPaths } = held;
-    const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
-    await askAndWait(held, true);
-    const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
-    await rm(preferences, { force: true });
-    await mkdir(preferences, { recursive: true });
-    school.holdingFiles = true;
-    held.release();
-    await expect.poll(() => school.heldFiles.length).toBe(1);
-    await expect.poll(studentId).toBeNull();
+// the download under way is not aborted: the sign-out alone has to end it.
+for (const [next, nextStudentId] of [
+  ["another student", otherStudentId],
+  ["the same student", fakeStudentId],
+] as const) {
+  test(`a file that waited is not opened after a sign-out, when ${next} signs in again`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    await duringTypedSignIn({}, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
+      const { page, settings, school, openedPaths } = held;
+      const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
+      await askAndWait(held, true);
+      const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
+      await rm(preferences, { force: true });
+      await mkdir(preferences, { recursive: true });
+      school.holdingFiles = true;
+      held.release();
+      await expect.poll(() => school.heldFiles.length).toBe(1);
+      await expect.poll(studentId).toBeNull();
 
-    await rm(preferences, { recursive: true });
-    await signInToSchool(settings, { studentId: otherStudentId });
-    await expect(await loginScreen(settings)).toHaveCount(0);
-    expect(await studentId()).toBe(otherStudentId);
-    school.holdingFiles = false;
-    school.heldFiles.shift()!();
-    await delay(1500);
-    expect(await openedPaths()).toEqual([]);
+      await rm(preferences, { recursive: true });
+      await signInToSchool(settings, { studentId: nextStudentId });
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      expect(await studentId()).toBe(nextStudentId);
+      school.holdingFiles = false;
+      school.heldFiles.shift()!();
+      await expect.poll(() => downloadsUnderWay(page)).toEqual([]);
+      await delay(1500);
+      expect(await openedPaths()).toEqual([]);
+    });
   });
-});
+}

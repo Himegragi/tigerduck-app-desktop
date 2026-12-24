@@ -971,6 +971,7 @@ export function registerDesktopIpc(
     const generation = moodleGeneration;
     const [semester, courseNo, url, source] = args;
     const session = school.getSession();
+    const signedInStill = school.watchSignOut();
     const courseKey = moodleCourseKey([semester, courseNo]);
     if (!session)
       throw new Error("Invalid material request");
@@ -984,8 +985,10 @@ export function registerDesktopIpc(
       : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
     const file = files?.find(item => item.url === url);
     if (!file) throw new Error("Unknown Moodle file");
-    // Like Mac's `SignIn.isCurrent`, the same student typing the password again changes nothing.
-    const current = () => school.getSession()?.studentId === session.studentId && generation === moodleGeneration;
+    // Like Mac's `SignIn.isCurrent`, a sign-out ends the request, and the same student typing the
+    // password again changes nothing.
+    const current = () => signedInStill() && school.getSession()?.studentId === session.studentId &&
+      generation === moodleGeneration;
     return { session, courseKey, id, file, current };
   }
   /** Answers with why a course file failed, for the failures Mac words; others stay errors. */
@@ -1023,7 +1026,7 @@ export function registerDesktopIpc(
           // An ended download starts no renewal, so the saved password is not posted for it.
           signal.throwIfAborted();
           const latest = school.getSession();
-          if (latest?.studentId !== session.studentId) break;
+          if (!latest || !current()) break;
           const next = !connection ? latest.connection ?? await school.renewSession(latest)
             : renew ? await school.renewMoodleSession(latest, connection) : connection;
           // A sign-in replaced the session meanwhile, so ask with the new one.
