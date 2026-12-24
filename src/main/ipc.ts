@@ -850,16 +850,19 @@ export function registerDesktopIpc(
     return tigerSync.request(args[0] !== true);
   });
   // Mac's AuthService.asksToSignInAgain: TigerSync is on, the student is signed in to the school and
-  // not signing in, yet the last registration found no TigerDuck session and there still is none.
+  // not signing in, the last registration found no TigerDuck session, there still is none, and the
+  // school calls the saved password wrong. Without a saved password, which Mac always has, nothing
+  // signs in again by itself, so the student is asked too.
   async function asksToSignInAgain(foundNoSession: boolean) {
     const session = school.getSession();
     if (!foundNoSession || !session || signingIn) return false;
     try {
-      const [{ value }, authorization] = await Promise.all([
+      const [{ value }, hasSession, signsInByItself] = await Promise.all([
         syncSettings.read(session.studentId, () => school.getSession() === session),
-        backend.getAuthorization(),
+        backend.isSignedIn(),
+        school.signsInByItself(session.studentId),
       ]);
-      return value.cloud_sync_enabled && authorization?.studentId !== session.studentId && school.getSession() === session;
+      return value.cloud_sync_enabled && !hasSession && !signsInByItself && school.getSession() === session;
     } catch {
       return false;
     }

@@ -4,6 +4,12 @@ import { LocalCache } from "../local-cache";
 import type { PasswordPostSnapshot } from "../transient-reads";
 import { SchoolRequestError, SchoolResponseError } from "./school-http";
 
+// Mac's HTMLParser.namesWrongPassword: the SSO's message for a wrong account or password.
+const wrongPasswordMessages = ["帳號或密碼輸入錯誤", "username or password is incorrect"];
+/** Whether a refusal says the password is wrong, not, say, that the account is held back. */
+const namesWrongPassword = (error: SchoolRequestError) => !(error instanceof SchoolResponseError) ||
+  wrongPasswordMessages.some((message) => error.reason?.toLowerCase().includes(message));
+
 // Mac's StoredPasswordLockoutBackoff: the school locks an account after repeated wrong passwords, so
 // after it refuses the saved one the app posts it again only after 10 seconds, 60 seconds, 5 minutes
 // and then every 6 hours.
@@ -15,6 +21,7 @@ interface Refusals {
   owner: string;
   count: number;
   refusedAt: number;
+  wrongPassword?: boolean;
 }
 
 function isRefusals(value: unknown): value is Refusals {
@@ -133,6 +140,11 @@ export class StoredPasswordPosts {
     return result;
   }
 
+  /** Whether the school's last counted refusal of this account's saved password called it wrong. */
+  async isWrongPassword(studentId: string) {
+    return (await this.read(accountCacheKey(studentId)))?.wrongPassword === true;
+  }
+
   /** Forgets every refusal, as a sign-out or an accepted typed password does. */
   async forget(): Promise<void> {
     this.generation += 1;
@@ -185,7 +197,9 @@ export class StoredPasswordPosts {
     } catch (error) {
       if (posted && generation === this.generation &&
           error instanceof SchoolRequestError && error.kind === "invalid-credentials") {
-        const refusal = { owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now() };
+        const refusal = {
+          owner, count: (refusals?.count ?? 0) + 1, refusedAt: Date.now(), wrongPassword: namesWrongPassword(error),
+        };
         await this.record(refusal);
       }
       throw error;
