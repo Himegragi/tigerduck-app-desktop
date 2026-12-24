@@ -38,7 +38,11 @@ export function isMembers(v: unknown): v is CourseMember[] {
     typeof item.isMe === "boolean" && row(item.role) && typeof item.role.shortName === "string" &&
     typeof item.role.name === "string" && typeof item.role.sortOrder === "number" &&
     (item.email === undefined || typeof item.email === "string") &&
-    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")));
+    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")) &&
+    (item.description === undefined || typeof item.description === "string") &&
+    (item.interests === undefined || Array.isArray(item.interests) && item.interests.every(name => typeof name === "string")) &&
+    (item.fields === undefined || Array.isArray(item.fields) && item.fields.every(field => row(field) &&
+      typeof field.name === "string" && typeof field.value === "string")));
 }
 export function isMemberProfile(v: unknown): v is MemberProfile {
   return row(v) && Array.isArray(v.courses) && v.courses.every(name => typeof name === "string") &&

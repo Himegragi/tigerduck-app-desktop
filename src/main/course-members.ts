@@ -1,5 +1,6 @@
 import { parseFragment } from "parse5";
 import type { CourseMember, MemberProfile } from "../shared/course-members";
+import { bodyParts } from "./course-announcements";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { textContent } from "./school/school-forms";
 
@@ -7,6 +8,20 @@ function groupNames(groups: unknown) {
   return Array.isArray(groups) ? groups.map(group => record(group).name)
     .filter((name): name is string => typeof name === "string")
     .map(name => textContent(parseFragment(name)).trim()).filter(Boolean) : [];
+}
+
+function plain(html: unknown) {
+  return typeof html === "string"
+    ? bodyParts(parseFragment(html)).map(part => part.text).join("").replace(/\s+/g, " ").trim() : "";
+}
+
+/** Like Mac: a tick or a date arrives as a number that means nothing as text, and so is left out. */
+function customFields(fields: unknown) {
+  return Array.isArray(fields) ? fields.flatMap(raw => {
+    const field = record(raw);
+    const name = plain(field.name), value = plain(field.value);
+    return name && value && field.type !== "checkbox" && field.type !== "datetime" ? [{ name, value }] : [];
+  }) : [];
 }
 
 function placement(shortName: string) {
@@ -36,13 +51,13 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
   const [site, enrolled] = await Promise.all([
     client.call("core_webservice_get_site_info"),
     client.call("core_enrol_get_enrolled_users", {
-      courseid: String(courseId), "options[0][name]": "userfields", "options[0][value]": "id,fullname,idnumber,email,groups,roles",
+      courseid: String(courseId), "options[0][name]": "userfields", "options[0][value]": "id,fullname,idnumber,email,groups,roles,description,interests,customfields",
     }),
   ]);
   const ownId = record(site).userid;
   if (!Number.isSafeInteger(ownId) || !Array.isArray(enrolled)) throw new AssignmentRequestError();
   const members = enrolled.map(raw => {
-    const { id, fullname, idnumber, email, groups, roles } = record(raw);
+    const { id, fullname, idnumber, email, groups, roles, description, interests, customfields } = record(raw);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || typeof fullname !== "string" ||
         (roles != null && !Array.isArray(roles))) throw new AssignmentRequestError();
     const assigned = (roles ?? []).map((value: unknown) => {
@@ -55,7 +70,10 @@ export async function fetchCourseMembers(client: AssignmentMoodleClient, courseI
     const person = moodlePersonName(fullname);
     const studentId = (typeof idnumber === "string" && idnumber.trim()) || person.studentId;
     return { id, role, isMe: id === ownId, name: person.name, studentId,
-      email: typeof email === "string" ? email.trim() : "", groups: groupNames(groups) };
+      email: typeof email === "string" ? email.trim() : "", groups: groupNames(groups),
+      description: plain(description),
+      interests: typeof interests === "string" ? interests.split(",").map(item => item.trim()).filter(Boolean) : [],
+      fields: customFields(customfields) };
   });
   return normalizeCourseMembers(members);
 }

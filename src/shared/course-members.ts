@@ -7,6 +7,10 @@ export interface CourseMember {
   /** Absent from a list saved before the list asked for them; empty when Moodle gave none. */
   email?: string;
   groups?: string[];
+  /** Absent from a list saved before the list asked for these three. */
+  description?: string;
+  interests?: string[];
+  fields?: { name: string; value: string }[];
 }
 
 export interface MemberProfile {

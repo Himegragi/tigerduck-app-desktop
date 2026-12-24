@@ -101,6 +101,8 @@
 .discussion-posts small { display: block; color: var(--muted); }
 .discussion-posts p { white-space: pre-wrap; }
 .discussion-posts .course-material-list div + div { border-top: 1px solid var(--border); }
+.member-interests { display: flex; flex-wrap: wrap; gap: 6px; }
+.member-interests span { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.85em; }
 .course-download-ring {
   width: 20px;
   height: 20px;
