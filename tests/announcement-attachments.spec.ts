@@ -91,6 +91,8 @@ for (const cleanup of ["clear", "sign-out"]) {
       const cache = settings.getByRole("region", { name: "Moodle materials" });
       await expect(cache.getByRole("status")).toHaveText(/^1(?:\.0)? MB$/);
       if (cleanup === "clear") {
+        // The open announcement is read again once the data is cleared, and a read that answers is saved anew.
+        schoolHandler.respond = request => request.socket.destroy();
         await cache.getByRole("button", { name: "Clear cache" }).click();
         await expect(cache.getByRole("status")).toHaveText(/^0 (?:B|bytes?)$/);
       } else {
