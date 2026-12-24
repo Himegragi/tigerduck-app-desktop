@@ -7,8 +7,19 @@ function failuresOf(snapshot: { source: object; failures: number } | undefined, 
   return snapshot?.source === source ? snapshot.failures : 0;
 }
 
+/** Like Mac's `MoodleRefreshTimer`, what was read within the interval is not read again. */
+export function isFresh(fetchedAt: number, interval = 300_000) {
+  const age = Date.now() - fetchedAt;
+  return age >= 0 && age < interval;
+}
+
 export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePageResult<T>>,
-  initial: boolean, visible: boolean, interval = 300_000, everyOpening = false) {
+  initial: boolean, visible: boolean, interval = 300_000, everyOpening = false,
+  saved?: () => Promise<Pick<MoodlePageResult<T>, "data" | "snapshotAt">>) {
+  const savedCopy = useRef(saved);
+  savedCopy.current = saved;
+  // A copy updated less often than the interval Mac trusts one for is still fresh that long.
+  const freshFor = Math.max(interval, 300_000);
   // `failures` counts the refreshes of `source` that ended in an error.
   // `fetchedAt` is when `data` was read from Moodle.
   const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number; fetchedAt?: number }>();
@@ -19,10 +30,22 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   const pending = useRef<Promise<void> | undefined>(undefined);
   const last = useRef(0);
   const generation = useRef(0);
-  const refresh = useCallback((signal?: AbortSignal) => {
+  const update = useCallback((opening: boolean, signal?: AbortSignal) => {
     const current = generation.current;
     async function load() {
+      let adopted: number | undefined;
       try {
+        // Like Mac's `MoodleFeed`, a page first opened shows a saved copy that is still fresh, and reads nothing.
+        if (opening) {
+          const copy = await savedCopy.current?.().catch(() => undefined);
+          if (current !== generation.current) return;
+          const fetchedAt = Date.parse(copy?.snapshotAt ?? "");
+          if (copy?.data !== undefined && isFresh(fetchedAt, freshFor)) {
+            setSnapshot({ source: read, data: copy.data, snapshotAt: copy.snapshotAt, failures: 0, fetchedAt });
+            adopted = fetchedAt;
+            return;
+          }
+        }
         const result = await read(!!signal);
         if (current !== generation.current || signal?.aborted) return;
         setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
@@ -40,7 +63,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         }
       } finally {
         if (current === generation.current) {
-          if (!signal?.aborted) last.current = Date.now();
+          if (!signal?.aborted) last.current = adopted ?? Date.now();
           pending.current = undefined;
           setLoading(undefined);
         }
@@ -48,20 +71,20 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     }
     if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
-  }, [read]);
+  }, [read, freshFor]);
+  const refresh = useCallback((signal?: AbortSignal) => update(false, signal), [update]);
   // Like Mac, nothing held, or a copy older than the page's interval, is read again on opening.
   const stale = useCallback(() => {
     const current = held.current;
-    const age = current?.source === read && current.data !== undefined ? Date.now() - (current.fetchedAt ?? NaN) : NaN;
-    return !(age >= 0 && age < interval);
+    return !(current?.source === read && current.data !== undefined && isFresh(current.fetchedAt ?? NaN, interval));
   }, [read, interval]);
   useEffect(() => {
     // A failed update leaves a copy that is still fresh as it is, unless every opening reads.
-    if (initial && (everyOpening || !held.current?.error || stale())) void refresh();
+    if (initial && (everyOpening || !held.current?.error || stale())) void update(held.current?.source !== read);
     // A read dropped on leaving the page no longer counts as running.
     else if (initial) setLoading(undefined);
     return () => { generation.current++; pending.current = undefined; };
-  }, [refresh, initial]);
+  }, [update, initial]);
   useMoodleAutoRefresh(visible, interval, last, refresh);
   const result = snapshot?.source === read ? snapshot : undefined;
   function updateData(update: (data: T) => T) {

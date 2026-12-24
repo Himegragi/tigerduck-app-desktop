@@ -386,9 +386,9 @@ const portalPage = `<div id="service"><div id="service-1"><a href="https://stuin
 const ssoLogin = "https://ssoam2.ntust.edu.tw/account/login?service=courses";
 
 /** The sign-in page the school answers a wrong password with. */
-function refusalPage(response: ServerResponse, status = 200, withForm = true) {
+function refusalPage(response: ServerResponse, status = 200, withForm = true, reason = "帳號或密碼錯誤") {
   response.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(
-    '<div class="validation-summary-errors">帳號或密碼錯誤</div>' +
+    `<div class="validation-summary-errors">${reason}</div>` +
     (withForm ? '<form id="loginForm" action="/account/login"><input name="Username"><input name="Password"></form>' : ""));
 }
 
@@ -754,7 +754,8 @@ function refusingCourse() {
         if (school.refuses === "every sign-in" ||
             (school.refuses && url.searchParams.get("service") === "moodle")) {
           request.resume();
-          return refusalPage(response);
+          // Mac quotes the school's reason only when it names the password as wrong.
+          return refusalPage(response, 200, true, "帳號或密碼輸入錯誤");
         }
       }
       return course.respond(request, response);
@@ -791,7 +792,7 @@ test("a Moodle page with nothing saved shows Mac's SSO message, and retrying dur
     school.passwordPosts = 0;
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
-    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼輸入錯誤"));
     await expect(panel.getByRole("button", { name: "重新登入", exact: true })).toHaveCount(0);
     await expect(panel.getByRole("progressbar")).toHaveCount(0);
     expect(school.passwordPosts).toBe(1);
@@ -837,7 +838,7 @@ test("the SSO message quotes the reason Moodle's own sign-in was refused with", 
     school.refuses = "Moodle's sign-in";
 
     await panel.getByRole("button", { name: /公告 1/ }).click();
-    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+    await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼輸入錯誤"));
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: inCourseTerm });
 });
 
@@ -968,7 +969,7 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
       { path: [/成績 1/], content: "Quiz 1" },
       { path: [/成員 1/], content: "Student 1" },
       { path: [/討論區 2/], content: "General 1" },
-      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1", refreshesOnOpen: true },
+      { path: [/討論區 2/, /Lab forum/], content: "Discussion 1" },
       { path: [/討論區 2/, /Lab forum/, /Discussion 1/], content: "Reply body 1", refreshesOnOpen: true },
       { path: [/公告 1/], content: "Bulletin 1", refreshesOnOpen: true },
     ];
@@ -1057,7 +1058,7 @@ test("a discussion list and a thread with nothing saved show the SSO message, as
     const message = panel.getByRole("alert");
     const retry = panel.getByRole("button", { name: "重試", exact: true });
     await panel.getByRole("button", { name: /General 1/ }).click();
-    await expect(message).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+    await expect(message).toHaveText(ssoRejectedWith("帳號或密碼輸入錯誤"));
     await expect(retry).toHaveCount(1);
     // Mac's warning sign is on a list with nothing saved, and not under a discussion's posts.
     const warningSign = panel.locator(".moodle-first-load-failure > svg");
@@ -1123,7 +1124,7 @@ for (const restart of [false, true]) {
       school.refuses = "Moodle's sign-in";
       posts.length = 0;
       await panel.getByRole("button", { name: /公告 1/ }).click();
-      await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼錯誤"));
+      await expect(panel.getByRole("alert")).toHaveText(ssoRejectedWith("帳號或密碼輸入錯誤"));
       expect(posts).toEqual(["moodle"]);
       await expectNextTryIn(desktop, 10 * second);
       await advanceMainClock(desktop, 4 * second);

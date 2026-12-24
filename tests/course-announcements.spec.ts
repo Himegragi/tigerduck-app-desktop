@@ -216,6 +216,9 @@ for (const fallback of [false, true]) test(
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       newerOverview = true;
+      // Old enough for the reopened course to read both again, as Mac does.
+      await page.clock.install();
+      await page.clock.fastForward(300_000);
       await page.getByRole("button", { name: /^Networks/ }).first().click();
     }
     const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });

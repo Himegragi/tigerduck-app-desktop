@@ -111,6 +111,7 @@ export const IPC_CHANNELS = {
   forgetPendingCourseFileOpen: "timetable:forget-pending-course-file-open",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
+  getSavedMoodlePage: "timetable:get-saved-moodle-page",
   getAnnouncementSummary: "timetable:get-announcement-summary",
   getCourseAnnouncements: "timetable:get-course-announcements",
   getCourseForums: "timetable:get-course-forums",
@@ -261,7 +262,10 @@ export interface DesktopApi {
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
-  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, forumId: number] |
+    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+  /** What a Moodle page last saved and when, without reading Moodle. Empty when nothing was saved. */
+  getSavedMoodlePage(page: SavedMoodlePage, ...ids: (string | number)[]): Promise<Pick<MoodlePageResult<unknown>, "data" | "snapshotAt">>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
@@ -306,6 +310,9 @@ export interface DesktopApi {
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
+
+export type SavedMoodlePage = "assignments" | "materials" | "grades" | "members" | "profiles" | "forums" |
+  "discussions" | "news" | "news-count" | "summary";
 
 export interface MoodlePageResult<T> {
   data?: T;

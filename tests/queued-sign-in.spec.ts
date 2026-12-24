@@ -845,6 +845,9 @@ for (const outcome of ["accepted", "refused"] as const) {
       await desktop.evaluate(({ shell }) => { shell.openPath = async path => { Reflect.set(shell, "handout", path); return ""; }; });
       const opened = () => desktop.evaluate(({ shell }) => !!Reflect.get(shell, "handout"));
       await expectHeld(campus);
+      // Old enough for the course to need reading again; a copy still fresh would show without it.
+      await page.clock.install();
+      await page.clock.fastForward(300_000);
       const { panel, files } = await openCourse(page);
       let answered = false;
       const download = page.evaluate(

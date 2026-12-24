@@ -242,7 +242,7 @@ for (const { read, path, content, interval } of [
   });
 }
 
-test("a saved copy that is still fresh is not read again on opening, however its update went", async ({
+test("a saved copy that is still fresh is not read again when the course is opened again", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const school = answeringSchool("core_course_get_contents");
@@ -255,14 +255,11 @@ test("a saved copy that is still fresh is not read again on opening, however its
   await expect(panel).toHaveCount(0);
   school.answer = "lost";
   await page.getByRole("button", { name: /^Networks/ }).first().click();
-  await expect.poll(() => school.failed).toBeGreaterThan(0);
-  // Long enough for the failed answer to reach the course.
-  await page.waitForTimeout(1000);
-  const before = school.failed;
   await files().click();
   await expect(panel).toContainText("Section 1");
+  // Long enough for a read to have reached the school.
   await page.waitForTimeout(1000);
-  expect(school.failed).toBe(before);
+  expect(school.failed).toBe(0);
   await expect(panel.locator(".moodle-refresh-note button")).toHaveCount(0);
 });
 
@@ -412,6 +409,8 @@ test("with a saved password that works, an expired course still has a way to sig
     // The course stops taking the tokens the school hands out, renewed ones too.
     refusing = true;
     await page.keyboard.press("Escape");
+    // Like Mac, only an out-of-date copy is read again, which is what finds the sign-in expired.
+    await page.clock.fastForward(300_000);
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await expect(panel.getByRole("alert")).toContainText("Session expired");
     const settings = await openSettings(desktop, page, "account");

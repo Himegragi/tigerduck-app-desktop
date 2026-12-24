@@ -6,6 +6,7 @@ import { app, clipboard, net, shell } from "electron";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
+import type { CourseMember } from "../shared/course-members";
 import type { ForumFileSource } from "../shared/course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
@@ -40,7 +41,7 @@ import { semesterCode, TeachingTerms } from "./calendar/teaching-terms";
 import type { DesktopWindows } from "./desktop-windows";
 import type { DeviceSettingsStore } from "./device-settings";
 import { BackendEndpointChange } from "./endpoint-change";
-import { LocalCache } from "./local-cache";
+import { LocalCache, type CacheSnapshot } from "./local-cache";
 import type { AppLocalization } from "./localization";
 import { readTestNetworkEndpoints, schoolSourceUrl } from "./network-endpoints";
 import { isNetworkUnavailable } from "./network-unavailable";
@@ -1147,6 +1148,9 @@ export function registerDesktopIpc(
     observationTime = Math.max(Date.now(), observationTime + 1);
     return new Date(observationTime).toISOString();
   }
+  /** The saved copy of each Moodle page, by the page's name. */
+  const savedPages = new Map<string, (studentId: string, args: unknown[]) => Promise<CacheSnapshot<unknown> | undefined>>();
+  savedPages.set("assignments", (studentId, args) => courseAssignmentCache(studentId, moodleCourseKey(args)).read());
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
     fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
     observation?: "list" | "overview") {
@@ -1159,20 +1163,28 @@ export function registerDesktopIpc(
       caches.set(path, cache);
       return cache;
     }
+    /** Which saved copy a request is for; refuses arguments that name none. */
+    function keyOf(args: unknown[]) {
+      const memberId = scope === "member" ? args[2] : undefined;
+      if (scope === "member" && (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0))
+        throw new Error("Invalid Moodle member request");
+      const forumId = args[0];
+      if (scope === "forum" && (args.length !== 1 || typeof forumId !== "number" || !Number.isSafeInteger(forumId) || forumId <= 0))
+        throw new Error("Invalid Moodle forum request");
+      return scope === "forum" ? String(forumId)
+        : moodleCourseKey(scope === "member" ? args.slice(0, 2) : args).toLowerCase() + (memberId ? "-" + memberId : "");
+    }
+    savedPages.set(name, (studentId, args) => cacheFor(studentId, keyOf(args)).read());
     async function read(args: unknown[]) {
       if (clearingMoodle) return { error: "unavailable" };
       const generation = moodleGeneration;
       const session = school.getSession();
       if (!session) return { error: "session-expired" };
       const discussion = scope === "forum";
+      const key = keyOf(args);
       const memberId = scope === "member" ? args[2] : undefined;
-      if (scope === "member" && (args.length !== 3 || typeof memberId !== "number" || !Number.isSafeInteger(memberId) || memberId <= 0))
-        throw new Error("Invalid Moodle member request");
       const courseArgs = scope === "member" ? args.slice(0, 2) : args;
       const forumId = args[0];
-      if (discussion && (args.length !== 1 || typeof forumId !== "number" || !Number.isSafeInteger(forumId) || forumId <= 0))
-        throw new Error("Invalid Moodle forum request");
-      const key = discussion ? String(forumId) : moodleCourseKey(courseArgs).toLowerCase() + (memberId ? "-" + memberId : "");
       const cache = cacheFor(session.studentId, key);
       const revision = revisions.get(cache);
       // A list observes the forum before loading its discussions. An overview
@@ -1286,7 +1298,25 @@ export function registerDesktopIpc(
     return school.getSession() === session ? { ...result, data } : { error: "session-expired" };
   });
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
-  moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
+  const forumsPage = cachedMoodlePage("forums", isForums, courseForums);
+  windows.handle(IPC_CHANNELS.getCourseForums, forumsPage.read);
+  windows.handle(IPC_CHANNELS.getSavedMoodlePage, async ([name, ...args]) => {
+    const saved = typeof name === "string" ? savedPages.get(name) : undefined;
+    if (!saved) throw new Error("Invalid saved Moodle page request");
+    const session = school.getSession();
+    if (!session || clearingMoodle) return {};
+    const generation = moodleGeneration;
+    const snapshot = await saved(session.studentId, args);
+    let data = snapshot?.data;
+    if (name === "materials" && data) {
+      const id = await moodleCourseId(args);
+      data = { sections: data, weeklyStart: id ? await assignments.weeklyStart(session, id) : undefined };
+    }
+    if (name === "assignments" && data) data = await assignments.withCurrentStatuses(session, data as CourseMoodleAssignment[]);
+    if (name === "members" && data) data = normalizeCourseMembers(data as CourseMember[]);
+    if (school.getSession() !== session || generation !== moodleGeneration || clearingMoodle) return {};
+    return { data, snapshotAt: snapshot?.lastUpdatedAt };
+  });
   const discussionsPage = cachedMoodlePage("discussions", isDiscussions, forumDiscussions, "forum");
   windows.handle(IPC_CHANNELS.getForumDiscussions, discussionsPage.read);
   const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum");
@@ -1294,11 +1324,16 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
-    if (!session || (args.length !== 1 && args.length !== 5) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+    if (!session || ![1, 4, 5].includes(args.length) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
       throw new Error("Invalid Moodle discussion request");
     const key = args.length === 5 ? moodleCourseKey(args.slice(1, 3)).toLowerCase() : undefined;
     const [, , , snapshotAt, live] = args;
     if (key && (typeof snapshotAt !== "string" || typeof live !== "boolean")) throw new Error("Invalid announcement snapshot");
+    // A thread names its course and forum, whose saved lists then show it as read.
+    const [, semester, courseNo, forumId] = args;
+    const thread = args.length === 4 ? { course: moodleCourseKey([semester, courseNo]).toLowerCase(), forumId } : undefined;
+    if (thread && (typeof forumId !== "number" || !Number.isSafeInteger(forumId) || forumId <= 0))
+      throw new Error("Invalid Moodle discussion request");
     const generation = moodleGeneration;
     const displayed = key ? await newsPage.cacheFor(session.studentId, key).read().catch(() => undefined) : undefined;
     const opened = displayed?.lastUpdatedAt === snapshotAt ? displayed?.data.find(row => row.id === id) : undefined;
@@ -1313,6 +1348,20 @@ export function registerDesktopIpc(
         continue;
       }
       const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
+      // Like Mac's `MoodleDiscussionPages.markRead`, the saved lists are marked without reading them again.
+      if (thread && current()) {
+        let stillUnread: boolean | undefined;
+        await discussionsPage.update(session.studentId, String(thread.forumId), rows => {
+          if (!current() || !rows?.some(row => row.id === id && row.unread)) return;
+          const updated = rows.map(row => row.id === id ? { ...row, unread: false } : row);
+          stillUnread = updated.some(row => row.unread);
+          return updated;
+        }, storedAt => storedAt);
+        if (stillUnread === false && current()) await forumsPage.update(session.studentId, thread.course, forums => {
+          if (!current() || !forums?.some(row => row.id === thread.forumId && row.unread)) return;
+          return forums.map(row => row.id === thread.forumId ? { ...row, unread: false } : row);
+        }, storedAt => storedAt);
+      }
       if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
       let summary: AnnouncementSummary | undefined;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
