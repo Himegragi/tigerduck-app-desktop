@@ -78,6 +78,8 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
       <p>{post.parts?.map((part, index) => part.url
         ? <a key={index} href={part.url} onClick={event => {
           event.preventDefault();
+          // Like Mac, following a link means a file still downloading is no longer the one waited for.
+          void window.tigerDuck.leaveCourseFilePage().catch(() => {});
           void window.tigerDuck.openBulletinLink(event.currentTarget.href).catch(() => {});
         }}>{part.text}</a> : part.text) ?? post.body}</p>
       {!!post.attachments?.length && <div className="course-material-list">

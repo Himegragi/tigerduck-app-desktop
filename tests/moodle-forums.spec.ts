@@ -1,6 +1,7 @@
 import { glob, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
+import type { RequestListener } from "node:http";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
@@ -331,4 +332,94 @@ test("threads saved before posts held dates and attachments still open", async (
     await expect(thread.getByText("Saved body")).toBeVisible();
     await expect(thread.getByRole("time")).toHaveCount(0);
   }, testInfo, options);
+});
+
+/** A thread with a link and a file on one post and a file on its reply. Each file is held until released. */
+async function openThreadWithFiles({ desktop, page, schoolHandler, backendHandler }: {
+  desktop: ElectronApplication; page: Page; schoolHandler: { respond: RequestListener }; backendHandler: { respond: RequestListener };
+}) {
+  const course = fakeMoodleCourse();
+  const held: ((status?: number) => void)[] = [];
+  const attachment = (filename: string) =>
+    [{ filename, mimetype: "application/pdf", fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/" + filename }];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      held.push((status = 200) => response.writeHead(status, { "content-type": "application/pdf" }).end("%PDF"));
+      return;
+    }
+    if (url.searchParams.get("wsfunction") === "mod_forum_get_discussion_posts") {
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Opening post", message: '<a href="https://example.edu/guide">the guide</a>',
+          attachments: attachment("rules.pdf") },
+        { id: 2, parentid: 1, subject: "Re", message: "Here is mine", attachments: attachment("answer.pdf") },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ ipcMain, shell }) => {
+    const seen = { opened: [] as string[], answered: 0 };
+    Reflect.set(globalThis, "threadFiles", seen);
+    shell.openExternal = async () => {};
+    shell.openPath = async path => { seen.opened.push(path.split(/[\\/]/).at(-1)!); return ""; };
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => Promise<unknown>>;
+    const open = handlers.get("timetable:open-course-file")!;
+    handlers.set("timetable:open-course-file", async (...args) => {
+      try { return await open(...args); } finally { seen.answered += 1; }
+    });
+  });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  const reopen = () => page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Discussion 1/ }).click();
+  await reopen();
+  const thread = page.getByRole("dialog", { name: "Discussion 1" });
+  await expect(thread.getByText("Here is mine")).toBeVisible();
+  const system = () => desktop.evaluate(() => Reflect.get(globalThis, "threadFiles") as { opened: string[]; answered: number });
+  return { thread, held, system, reopen };
+}
+
+test("following a link in a post during a download opens nothing afterwards, as on Mac", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, system } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await thread.getByRole("link", { name: "the guide" }).click();
+  held[0]();
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  expect((await system()).opened).toEqual([]);
+});
+
+test("of two posts' attachments only the one clicked last opens", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, system } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(() => held.length).toBe(2);
+  held[0]();
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  held[1]();
+  await expect.poll(async () => (await system()).answered).toBe(2);
+  expect((await system()).opened).toEqual(["answer.pdf"]);
+});
+
+test("a post attachment that failed to download still says so after the thread is left", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, reopen } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  held[0](500);
+  const failure = thread.getByRole("alert");
+  await expect(failure).toHaveText("Moodle returned an unexpected HTTP status: 500");
+  await thread.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await reopen();
+  await expect(failure).toHaveText("Moodle returned an unexpected HTTP status: 500");
 });
