@@ -515,23 +515,38 @@ async function askAndWait({ handout, panel, fileRequests }: SignInHeld, connecte
 for (const connected of [true, false]) {
   const state = connected ? "whose Moodle token ran out" : "with no school connection";
 
-  // Mac's row shows its progress from the click until the download ends.
+  // Mac's row shows its progress from the click until the download ends. The accepted sign-in redraws
+  // the main window, which closes the page, so a file that arrives after that is kept and not opened.
   test(`a file asked for ${state} during a typed sign-in shows its ring and downloads once after it`, async ({
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
     await duringTypedSignIn({ connected }, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-      const { page, settings, fileRequests, openedPaths } = held;
+      const { page, settings, panel, handout, school, fileRequests, openedPaths } = held;
       await askAndWait(held, connected);
       // Asked for again while it waits, it is still the one download.
       await page.evaluate(() => window.tigerDuck.openCourseFile("1142", "CS200001",
         "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf"));
       expect(await downloadsUnderWay(page)).toHaveLength(1);
 
+      // The school holds the file until the window has been redrawn.
+      school.holdingFiles = true;
       held.release();
       await expect(await loginScreen(settings)).toHaveCount(0);
-      await expect.poll(async () => (await openedPaths()).length).toBe(1);
+      await expect.poll(() => school.heldFiles.length).toBe(1);
+      await reopenMaterials(page);
+      await expect(ring(panel)).toBeVisible();
+      school.holdingFiles = false;
+      school.heldFiles.shift()!();
+      await expect(ring(panel)).toHaveCount(0);
       expect(await downloadsUnderWay(page)).toEqual([]);
-      expect(fileRequests()).toBe(connected ? 2 : 1);
+      expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
+      const requests = connected ? 2 : 1;
+      expect(fileRequests()).toBe(requests);
+      expect(await openedPaths()).toEqual([]);
+
+      await handout.click();
+      await expect.poll(async () => (await openedPaths()).length).toBe(1);
+      expect(fileRequests()).toBe(requests);
       expect(await readFile((await openedPaths())[0], "utf8")).toBe("course bytes");
     });
   });

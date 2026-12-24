@@ -204,6 +204,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     }
   }
   useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
+  // Mac opens a downloaded file only if its page is still on screen. A search and a folder stay on the
+  // materials page, as Mac lists a folder's files there.
+  useEffect(() => () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); }, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);

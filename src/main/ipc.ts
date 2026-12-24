@@ -1014,8 +1014,16 @@ export function registerDesktopIpc(
     const icon = await app.getFileIcon(path);
     if (current() && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
   }));
+  // Like Mac's `MoodleFileOpener.isOnScreen`, a finished download opens only while the page its file
+  // was asked on is still open. Counting the pages left keeps a return from bringing the opening back.
+  let courseFilePagesLeft = 0;
+  windows.handle(IPC_CHANNELS.leaveCourseFilePage, args => {
+    if (args.length) throw new Error("Invalid material request");
+    courseFilePagesLeft += 1;
+  });
   windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
+    const page = courseFilePagesLeft;
     return courseFileAnswer(async () => {
       const { session, courseKey, id, file, current } = await courseFileContext([semester, courseNo, urlArg, source]);
       if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
@@ -1039,7 +1047,7 @@ export function registerDesktopIpc(
           await signIn;
         }
         throw new MoodleFailureError({ kind: "missing-credentials" });
-      }, current);
+      }, current, () => page === courseFilePagesLeft);
     });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();

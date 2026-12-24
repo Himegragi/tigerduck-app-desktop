@@ -116,8 +116,9 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
+  /** Downloads the file, then opens or reveals it if the page it was asked on is still open. */
   async open(student: string, course: number, courseKey: string, file: MoodleFile,
-    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean) {
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, pageOpen: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
@@ -149,9 +150,9 @@ export class CourseDownloads {
       this.changed();
     }
     if (controller.signal.aborted) return;
-    if (!current()) return;
+    if (!current() || !pageOpen()) return;
     const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
-    if (!current()) return;
+    if (!current() || !pageOpen()) return;
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {
