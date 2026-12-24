@@ -11,6 +11,7 @@ import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["zh-TW"] });
@@ -669,3 +670,205 @@ test("signing out while a typed sign-in waits for the launch's automatic one pos
     expect(await schoolStudentId(page)).toBeNull();
   }, testInfo, options);
 });
+
+// Spec #11 story 18 while the launch's own sign-in is still under way, the main window already showing.
+for (const queued of [false, true]) {
+  test(`a TigerDuck session ended during the launch sign-in${queued ? ", with a typed one queued behind it," : ""} signs out at once`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    test.slow(); // Two launches.
+    let ended = false;
+    let refresh: (() => void) | undefined;
+    const tigerSync = fakeEmptyTigerSync({}, fakeTeachingTerm);
+    backendHandler.respond = (request, response) => {
+      if (!ended || request.url !== "/v4/auth/refresh") return tigerSync(request, response);
+      request.resume();
+      refresh = () => response.writeHead(401, { "content-type": "application/json" })
+        .end(JSON.stringify({ error: "session_revoked" }));
+    };
+    const campus = fakeCampus(fakeTimetable("Networks"));
+    schoolHandler.respond = campus.respond;
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    const session = desktopProfilePath(testInfo, "tigerduck-session.json");
+    await withDesktop(async (desktop) => {
+      await expect(await signInToSchool(await desktop.firstWindow())).toHaveCount(0);
+      await expect.poll(() => access(session).then(() => true, () => false)).toBe(true);
+    }, testInfo, options);
+    const personal = desktopProfilePath(testInfo, "feature-cache", "personal", "earlier.json");
+    await mkdir(desktopProfilePath(testInfo, "feature-cache", "personal"), { recursive: true });
+    await writeFile(personal, "{}");
+    campus.posts.length = 0;
+    campus.holding = true;
+    ended = true;
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expectHeld(campus);
+      await expect(page.getByRole("navigation")).toBeVisible();
+      const typed = queued ? typeIn(page) : undefined;
+      // The saved session has run out, so the launch refreshes it.
+      await expect.poll(() => !!refresh).toBe(true);
+      await delay(300);
+      refresh!();
+      await expect(await loginScreen(page)).toBeVisible({ timeout: 5 * second });
+      for (const file of ["school-credentials.json", "moodle-token.json", "tigerduck-session.json"]) {
+        await expect.poll(() => access(desktopProfilePath(testInfo, file)).then(() => "kept", () => "deleted")).toBe("deleted");
+      }
+      await expect.poll(() => access(personal).then(() => "kept", () => "deleted")).toBe("deleted");
+      if (typed) expect(await typed).toMatchObject({ ok: false, error: "busy" });
+
+      // The school's answer comes late, to a request the app has hung up on.
+      campus.holding = false;
+      campus.held.shift()!.answer();
+      await delay(500);
+      expect(await schoolStudentId(page)).toBeNull();
+      expect(campus.posts).toHaveLength(1);
+      await expect(await loginScreen(page)).toBeVisible();
+
+      ended = false;
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      expect(await schoolStudentId(page)).toBe(fakeStudentId);
+    }, testInfo, { ...options, mainClockStartsAt: Date.now() + 2 * hour });
+  });
+}
+
+test("the first TigerSync pass after a slow launch sign-in runs, and only it counts towards the backoff", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const server: { failure?: number } = {};
+  const tigerSync = fakeEmptyTigerSync(server, fakeTeachingTerm);
+  const synced: string[] = [];
+  backendHandler.respond = (request, response) => {
+    if (/^\/v4\/(sync|devices)/.test(request.url ?? "")) synced.push(request.url!);
+    tigerSync(request, response);
+  };
+  const campus = fakeCampus(fakeTimetable("Networks"));
+  schoolHandler.respond = campus.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const, mainClockStartsAt: startsAt };
+  await savePassword(testInfo, options);
+  campus.holding = true;
+  synced.length = 0;
+
+  await withDesktop(async (desktop) => {
+    await desktop.firstWindow();
+    await expectHeld(campus);
+    // The minutes the sign-in takes: no pass runs, so none has failed.
+    for (let minute = 0; minute < 3; minute++) await advanceMainClock(desktop, 60 * second);
+    await delay(300);
+    expect(synced).toEqual([]);
+    server.failure = 400;
+    campus.holding = false;
+    campus.held.shift()!.answer();
+    await expect.poll(() => synced.length).toBeGreaterThan(0);
+    // One failed pass doubles the minute once.
+    await expect.poll(() => mainClockWaits(desktop)).toContain(120 * second);
+    expect(await mainClockWaits(desktop)).not.toContain(240 * second);
+  }, testInfo, options);
+});
+
+test("no Sign in again shows while the launch signs in with a good saved password", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  backendHandler.respond = backendWithoutSignIn;
+  const campus = fakeCampus(fakeTimetable("Networks"));
+  schoolHandler.respond = campus.respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await savePassword(testInfo, options);
+  campus.holding = true;
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    const messages = await appMessages(page);
+    await expectHeld(campus);
+    await expect(page.getByRole("navigation")).toBeVisible();
+    const settings = await openSettings(desktop, page, "tigersync");
+    await expect(settings.getByText(messages.common_auto_sign_in_failed, { exact: true })).toHaveCount(0);
+    const offered = settings.getByRole("button", { name: messages.action_sign_in_again, exact: true });
+    await delay(1000);
+    await expect(offered).toHaveCount(0);
+    campus.holding = false;
+    campus.held.shift()!.answer();
+    await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.signInFailed)).toBe(true);
+    await expect(offered).toHaveCount(0);
+  }, testInfo, options);
+});
+
+/** A course with one file, in front of the fake course. */
+function courseWithFile() {
+  const course = fakeMoodleCourse({ language: "zh" });
+  const file = "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf";
+  const respond: RequestListener = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      request.resume();
+      return response.writeHead(200, { "content-type": "application/pdf" }).end("%PDF");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [{ id: 2, instance: 2, name: "Handout",
+        modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl: file }] }] }]));
+    }
+    return course.respond(request, response);
+  };
+  return { respond, file };
+}
+
+for (const outcome of ["accepted", "refused"] as const) {
+  test(`a course page and a download opened during the launch sign-in wait for it, ${outcome}, on one password post`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    test.slow(); // Two launches.
+    backendHandler.respond = backendWithoutSignIn;
+    const course = courseWithFile();
+    const campus = fakeCampus(course.respond);
+    schoolHandler.respond = campus.respond;
+    const options = { ...desktopOptions, testKeystore: "available" as const, mainClockStartsAt: startsAt };
+    const openCourse = async (page: Page) => {
+      const messages = await appMessages(page);
+      await page.getByRole("navigation").getByRole("button", { name: messages.feature_class_table, exact: true }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      return { panel: page.getByRole("dialog"), files: page.getByRole("button", { name: `${messages.course_detail_files_label} 1` }), messages };
+    };
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      await expect((await openCourse(page)).files).toBeVisible();
+    }, testInfo, options);
+    campus.posts.length = 0;
+    campus.holding = true;
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await desktop.evaluate(({ shell }) => { shell.openPath = async path => { Reflect.set(shell, "handout", path); return ""; }; });
+      const opened = () => desktop.evaluate(({ shell }) => !!Reflect.get(shell, "handout"));
+      await expectHeld(campus);
+      const { panel, files } = await openCourse(page);
+      let answered = false;
+      const download = page.evaluate(
+        (url) => window.tigerDuck.openCourseFile("1142", "CS200001", url), course.file);
+      void download.then(() => { answered = true; }, () => {});
+      await delay(1000);
+      expect(answered).toBe(false);
+      await expect(files).toHaveCount(0);
+      expect(campus.posts).toHaveLength(1);
+
+      campus.holding = false;
+      const post = campus.held.shift()!;
+      if (outcome === "accepted") {
+        post.answer();
+        expect(await download).toBeUndefined();
+        expect(await opened()).toBe(true);
+        await files.click();
+        await expect(panel.getByRole("button", { name: "Handout", exact: true })).toBeVisible();
+      } else {
+        post.refuse();
+        expect(await download).toMatchObject({ kind: "sign-in-rejected" });
+        expect(await opened()).toBe(false);
+      }
+      await delay(500);
+      expect(campus.posts).toHaveLength(1);
+      expect(await refusalCount(testInfo)).toBe(outcome === "accepted" ? 0 : 1);
+    }, testInfo, options);
+  });
+}

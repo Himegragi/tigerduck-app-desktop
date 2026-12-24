@@ -634,7 +634,6 @@ export function registerDesktopIpc(
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     const settled = Promise.withResolvers<void>();
-    typedSignIn = settled.promise;
     signInTigerSync = tigerSyncEnabled;
     let signedIn = false;
     try {
@@ -642,6 +641,8 @@ export function registerDesktopIpc(
       const stillWanted = school.watchSignOut();
       await restoringSchool.catch(() => {});
       if (!stillWanted() || signingOut || changingEndpoint) return { ok: false, error: "busy" } as const;
+      // Only now is it under way. One still waiting for the launch does not hold back a sign-out.
+      typedSignIn = settled.promise;
       calendar.cancel();
       tigerSync.cancel();
       const previous = school.getSession();
