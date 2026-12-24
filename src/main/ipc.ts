@@ -208,6 +208,8 @@ export function registerDesktopIpc(
   deviceSettings.choiceHandler = (key, value) => {
     if (key === "cloudSyncEnabled" && typeof value === "boolean") signInTigerSync = value;
   };
+  // Until the launch's automatic sign-in ends, TigerSync has no school connection to sync with.
+  let restoring = true;
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
@@ -222,7 +224,7 @@ export function registerDesktopIpc(
   const penPalDocumentSync = new PenPalDocumentSync(syncClient, penPalPreferences, imports,
     () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || writingSyncPreferences || changingEndpoint,
+    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || restoring || writingSyncPreferences || changingEndpoint,
     scheduleDisplaySync, penPalDocumentSync,
     async (pass) => { await penPals.refresh(pass.account); });
   // A display choice made here syncs at once, like the Mac app's `box.onChange`; queued while
@@ -235,16 +237,28 @@ export function registerDesktopIpc(
   const signOutCheck = new SignOutCheck(school, syncSettings, courseOverrides, courseSync,
     assignmentPersonalMarks, manualCourses, assignmentMarkSync, scheduleDisplay, penPalPreferences);
   registerSignOutCheckIpc(windows, signOutCheck);
-  const restoringSchool = school.restore(net.isOnline()).then(async (session) => {
-    if (session) {
-      // A restored sign-in adopts its display choices before anything publishes or uses the
-      // account, independent of the network; the sync pass retries on failure.
-      try {
-        await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
-      } catch (error) {
-        console.error("Unable to adopt the restored student's display choices", error);
-      }
+  // A restored sign-in adopts its display choices before anything publishes or uses the
+  // account, independent of the network; the sync pass retries on failure.
+  let adopted = false;
+  async function adoptRestoredChoices() {
+    const session = school.getSession();
+    if (!session || adopted) return;
+    adopted = true;
+    try {
+      await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
+    } catch (error) {
+      console.error("Unable to adopt the restored student's display choices", error);
     }
+  }
+  // Settles once the saved account, if any, can be shown: the automatic sign-in may still be running.
+  const accountKnown = Promise.withResolvers<void>();
+  const restoringSchool = school.restore(net.isOnline(), async () => {
+    await adoptRestoredChoices();
+    accountKnown.resolve();
+  }).then(adoptRestoredChoices).finally(() => {
+    restoring = false;
+    accountKnown.resolve();
+  }).then(() => {
     void tigerSync.request();
   });
   const endpointChange = new BackendEndpointChange(backendEndpoint, signOutCheck, {
@@ -638,7 +652,7 @@ export function registerDesktopIpc(
   });
   windows.handle(IPC_CHANNELS.getSchoolStudentId, async (args) => {
     if (args.length !== 0) throw new Error("Invalid school login status request");
-    await restoringSchool;
+    await accountKnown.promise;
     return school.getSession()?.studentId ?? null;
   });
   windows.handle(IPC_CHANNELS.getCachedScoreHistory, (args) => {

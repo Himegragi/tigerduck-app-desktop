@@ -545,6 +545,55 @@ test("a second screen joins the retry under way while a typed sign-in waits behi
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
 
+// Like MacRootView.swift:9-12, a saved sign-in shows the main window at once, and only a student without
+// one gets the sign-in screen. The automatic sign-in's failure leaves that window in place
+// (AuthService.swift:105-110, SchoolAccountSignIn.swift:73-95).
+for (const outcome of ["accepted", "refused"]) {
+  test(`launch shows the main window and saved data while the automatic sign-in runs, and keeps it when ${outcome}`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = backendWithoutSignIn;
+    const campus = fakeCampus(fakeTimetable("Networks", { language: "zh" }));
+    schoolHandler.respond = campus.respond;
+    const options = { ...desktopOptions, testKeystore: "available" as const };
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      expect(await page.evaluate(() => window.tigerDuck.refreshTimetable())).toMatchObject({ status: "updated" });
+    }, testInfo, options);
+    campus.posts.length = 0;
+    campus.holding = true;
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      const messages = await appMessages(page);
+      await expectHeld(campus);
+      await expect(page.getByRole("navigation")).toBeVisible({ timeout: 5 * second });
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await page.getByRole("navigation").getByRole("button", { name: messages.feature_class_table, exact: true }).click();
+      await expect(page.getByRole("button", { name: /^Networks/ }).first()).toBeVisible();
+
+      // A refresh asked for meanwhile waits for that sign-in rather than asking the student to sign in.
+      let answered = false;
+      const refreshed = page.evaluate(() => window.tigerDuck.refreshTimetable());
+      void refreshed.then(() => { answered = true; }, () => {});
+      await delay(500);
+      expect(answered).toBe(false);
+      expect(campus.posts).toHaveLength(1);
+
+      campus.holding = false;
+      const post = campus.held.shift()!;
+      if (outcome === "accepted") post.answer();
+      else post.refuse();
+      expect(await refreshed).toMatchObject({ status: outcome === "accepted" ? "updated" : "sign-in-failed" });
+      expect(campus.posts).toHaveLength(1);
+      await expect(page.getByRole("navigation")).toBeVisible();
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Networks/ }).first()).toBeVisible();
+    }, testInfo, options);
+  });
+}
+
 // Until the launch's own sign-in is over no window shows the sign-in screen, so these ask for the
 // sign-in the way that screen does.
 for (const studentId of [fakeStudentId, otherStudentId]) {

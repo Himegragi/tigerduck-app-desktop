@@ -244,6 +244,8 @@ export class SchoolLogin {
   // Aborted at sign-out, which ends the departing account's requests. Like Mac, the school is not
   // waited for, so the next student's password can go out at once.
   private departure = new AbortController();
+  // The launch's automatic sign-in of the account already published, which reads wait for.
+  private launching?: { session: SchoolSession; done: Promise<unknown> };
   private readonly signedInAgainListeners = new Set<() => void>();
 
   constructor(profile: string, private readonly testOrigin: string | undefined, private readonly transientReads: TransientReads) {
@@ -403,7 +405,11 @@ export class SchoolLogin {
     return this.connect({ studentId: studentId.trim().toUpperCase(), password }, true);
   }
 
-  async restore(online: boolean): Promise<SchoolSession | undefined> {
+  /**
+   * Publishes the saved account and then signs it in. Like Mac, a saved sign-in shows the app at once:
+   * `published` runs while the automatic sign-in is still under way, with no school connection yet.
+   */
+  async restore(online: boolean, published?: () => Promise<void>): Promise<SchoolSession | undefined> {
     const generation = this.sessionGeneration;
     if (!online) {
       const account = await this.rememberedAccount.read();
@@ -412,14 +418,14 @@ export class SchoolLogin {
     }
     const saved = await this.credentials.read();
     if (!saved || generation !== this.sessionGeneration || this.session) return undefined;
-    const result = await this.connect(saved, false);
-    if (generation !== this.sessionGeneration) return undefined;
     // Like Mac, a saved account stays signed in when the school connection fails. The
     // student's caches remain available and a later refresh can renew the connection.
-    if (!result.ok && result.error !== "busy" && !this.session) {
-      this.session = { studentId: saved.studentId };
-    }
-    return this.session;
+    const session = this.session = { studentId: saved.studentId };
+    const done = this.connect(saved, false).finally(() => { this.launching = undefined; });
+    this.launching = { session, done };
+    await published?.();
+    await done;
+    return generation === this.sessionGeneration ? this.session : undefined;
   }
 
   renewSession(session: SchoolSession, expired = session.connection): Promise<SchoolConnection | undefined> {
@@ -476,6 +482,7 @@ export class SchoolLogin {
     // A Moodle-only replacement can leave the very same school cookies expired.
     if (session.connection?.courseSelection !== expired?.courseSelection) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
+    if (this.launching?.session === session) return this.launching.done.then(() => this.renew(session, expired, send));
     if (this.connecting) return Promise.resolve(undefined);
 
     const result = this.reconnect(session, send).finally(() => {
@@ -623,8 +630,13 @@ export class SchoolLogin {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       this.portalSignIn = undefined;
       this.moodleRenewalFailure = undefined;
-      this.session = { studentId, connection };
-      this.endReads();
+      // The launch's sign-in completes the session it published, so what was read for it still counts.
+      if (!remember && this.session?.studentId === studentId) {
+        this.session.connection = connection;
+      } else {
+        this.session = { studentId, connection };
+        this.endReads();
+      }
       return { ok: true, studentId, passwordSaved };
     } catch (error) {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
