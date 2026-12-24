@@ -706,6 +706,8 @@ for (const queued of [false, true]) {
       await expectHeld(campus);
       await expect(page.getByRole("navigation")).toBeVisible();
       const typed = queued ? typeIn(page) : undefined;
+      // A failed assertion below closes the window under it.
+      void typed?.catch(() => {});
       // The saved session has run out, so the launch refreshes it.
       await expect.poll(() => !!refresh).toBe(true);
       await delay(300);
