@@ -352,7 +352,10 @@ test("asking to sign in again during a download keeps the file and opens nothing
 
   school.state.expired = true;
   await page.keyboard.press("Control+r");
-  await materials(page).getByRole("button", { name: "Sign in again", exact: true }).click();
+  // As on Mac, saved content keeps no notice of its own, so the way to sign in is on the course.
+  await expect(materials(page).locator(".moodle-refresh-note button")).toBeVisible();
+  await back(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Sign in again", exact: true }).click();
   await expect(await loginScreen(page)).toBeVisible();
   school.release();
   await expect.poll(async () => (await system()).answered).toBe(1);

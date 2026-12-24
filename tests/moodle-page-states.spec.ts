@@ -5,7 +5,8 @@ import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin } from "./fixtures/school-login";
-import { signInToSchool } from "./fixtures/sign-in";
+import { openSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -390,3 +391,40 @@ for (const { sign, keystore, message } of [
     }, testInfo, { ...desktopOptions, testKeystore: keystore, mainClockStartsAt: Date.now() });
   });
 }
+
+// Settings offers no "Sign in again" while a saved password can sign in by itself, so the course keeps
+// its own way back for a school that goes on refusing the token a renewal brings.
+test("with a saved password that works, an expired course still has a way to sign in again", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const { respond } = fakeMoodleCourse();
+  let refusing = false;
+  schoolHandler.respond = (request, response) =>
+    refusing && request.url?.includes("wsfunction=core_course_get_contents")
+      ? response.end(JSON.stringify({ errorcode: "invalidtoken" })) : respond(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Materials 1/ }).click();
+    await expect(panel).toContainText("Section 1");
+    await page.keyboard.press("Escape");
+    // The course stops taking the tokens the school hands out, renewed ones too.
+    refusing = true;
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await expect(panel.getByRole("alert")).toContainText("Session expired");
+    const settings = await openSettings(desktop, page, "account");
+    await expect(settings.getByRole("button", { name: "Sign in again" })).toHaveCount(0);
+    await settings.close();
+    await panel.getByRole("button", { name: "Sign in again" }).click();
+    await expect(await loginScreen(page)).toBeVisible();
+    refusing = false;
+    await signInToSchool(page);
+    await expect(await loginScreen(page)).toHaveCount(0);
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await panel.getByRole("button", { name: /Materials 1/ }).click();
+    await expect(panel).toContainText("Section 1");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});

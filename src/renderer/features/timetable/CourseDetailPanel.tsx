@@ -258,8 +258,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   }
   const expiredNotice = <p role="alert">
     {messages.error_session_expired}{" "}
-    {/* The sign-in screen covers the panel, which stays mounted, so no file may open over it. */}
-    <button type="button" onClick={() => { forgetPendingOpen(); onLogin(); }}>{messages.action_sign_in_again}</button>
+    {/* The panel is modal and would take the first click on the sign-in screen, so it closes. Closing it
+        also means no file opens over that screen. */}
+    <button type="button" onClick={() => { onClose(); onLogin(); }}>{messages.action_sign_in_again}</button>
   </p>;
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
