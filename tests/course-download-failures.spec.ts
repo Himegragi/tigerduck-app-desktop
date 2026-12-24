@@ -541,18 +541,19 @@ for (const connected of [true, false]) {
         "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf"));
       expect(await downloadsUnderWay(page)).toHaveLength(1);
 
-      // The school holds the file until the window has been redrawn.
+      // The school holds the file until the redraw has closed the page. The page is opened again only
+      // after the download has ended: opening it would itself tell that an earlier page was left.
       school.holdingFiles = true;
       held.release();
       await expect(await loginScreen(settings)).toHaveCount(0);
       await expect.poll(() => school.heldFiles.length).toBe(1);
-      await reopenMaterials(page);
-      await expect(ring(panel)).toBeVisible();
+      await expect(panel).toHaveCount(0);
       school.holdingFiles = false;
       school.heldFiles.shift()!();
-      await expect(ring(panel)).toHaveCount(0);
-      expect(await downloadsUnderWay(page)).toEqual([]);
+      await expect.poll(() => downloadsUnderWay(page)).toEqual([]);
       expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
+      await reopenMaterials(page);
+      await expect(ring(panel)).toHaveCount(0);
       const requests = connected ? 2 : 1;
       expect(fileRequests()).toBe(requests);
       expect(await openedPaths()).toEqual([]);
