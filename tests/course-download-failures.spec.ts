@@ -84,8 +84,10 @@ test("a failed download says what went wrong, as Mac does", async ({
   await handout.click();
   await expect(panel.getByRole("alert")).toHaveText("This file can't be shown here.");
 
-  await desktop.evaluate(({ shell }) => { shell.openPath = async () => ""; });
+  const lateOpen = await recordOpenedFiles(desktop);
   await handout.click();
+  // The click alone clears the message, so wait for the file to reach the system before going on.
+  await expect.poll(async () => (await lateOpen()).length).toBe(1);
   await expect(panel.getByRole("alert")).toHaveCount(0);
 
   // The download finishes, and the disk then refuses to give the file back.
