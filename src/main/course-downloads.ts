@@ -143,11 +143,16 @@ export class CourseDownloads {
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
     aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => retryingAccessError(() => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
-      if (progress.percent === percent) return;
-      progress.percent = percent;
-      this.changed();
-    }));
+    const transfer = (renew: boolean) => {
+      // The one more try after an access error asks with the same token, so it renews none.
+      let asked: Promise<string> | undefined;
+      const same = () => asked ??= Promise.race([token(renew, controller.signal), aborted]);
+      return retryingAccessError(() => this.ensureFile(folder, path, source, file.mimetype, same, controller.signal, current, percent => {
+        if (progress.percent === percent) return;
+        progress.percent = percent;
+        this.changed();
+      }));
+    };
     const operation = transfer(false).catch(error => {
       if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
       throw error;
