@@ -61,8 +61,6 @@ test("a failed download says what went wrong, as Mac does", async ({
       "The Moodle webservice is currently unavailable."],
     ["other Moodle error", response => { json(response, 404, moodleError("filenotfound")); },
       "Moodle returned a malformed response: filenotfound"],
-    ["token refused twice", response => { json(response, 200, moodleError("invalidtoken")); },
-      "Moodle token is no longer valid; reauthorization required."],
   ];
   for (const [name, respond, message] of cases) {
     file = respond;
@@ -139,6 +137,42 @@ test("a Moodle page that cannot be saved says nothing of the computer's files", 
   await expect(page.getByRole("dialog", { name: "Discussion 1" }).getByRole("alert"))
     .toHaveText("Invalid server response");
 });
+
+// Mac asks for a new token with the saved password (MoodleTokenService.swift:154-155), and says when there is
+// none. Whether this computer can save one differs between systems, so each case states it.
+for (const { testKeystore, state, message } of [
+  { testKeystore: "available", state: "a saved password", message: "Moodle token is no longer valid; reauthorization required." },
+  { testKeystore: "unavailable", state: "no saved password",
+    message: "No saved NTUST credentials found; cannot refresh the Moodle token." },
+] as const) {
+  test(`a download whose token Moodle keeps refusing says so with ${state}`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const course = fakeMoodleCourse();
+    let fileRequests = 0;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+        fileRequests += 1;
+        return response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
+      }
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+        return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+      }
+      return course.respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      const panel = await openMaterials(page);
+      await panel.getByRole("button", { name: "notes.pdf", exact: true }).click();
+      await expect(panel.getByRole("alert")).toHaveText(message);
+      expect(fileRequests).toBe(testKeystore === "available" ? 2 : 1);
+    }, testInfo, { ...desktopOptions, testKeystore });
+  });
+}
 
 test("a download whose sign-in the school refuses says so", async ({
   desktopOptions, schoolHandler, backendHandler,
