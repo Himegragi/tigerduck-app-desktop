@@ -534,7 +534,8 @@ for (const connected of [true, false]) {
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
     await duringTypedSignIn({ connected }, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-      const { page, settings, panel, handout, school, fileRequests, openedPaths } = held;
+      const { desktop, page, settings, panel, handout, school, fileRequests, openedPaths } = held;
+      const answered = await countFileAnswers(desktop);
       await askAndWait(held, connected);
       // Asked for again while it waits, it is still the one download.
       await page.evaluate(() => window.tigerDuck.openCourseFile("1142", "CS200001",
@@ -550,7 +551,9 @@ for (const connected of [true, false]) {
       await expect(panel).toHaveCount(0);
       school.holdingFiles = false;
       school.heldFiles.shift()!();
-      await expect.poll(() => downloadsUnderWay(page)).toEqual([]);
+      // The click is answered, after the repeated request, only once it is settled whether to open the file.
+      await expect.poll(answered).toBe(2);
+      expect(await downloadsUnderWay(page)).toEqual([]);
       expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
       await reopenMaterials(page);
       await expect(ring(panel)).toHaveCount(0);

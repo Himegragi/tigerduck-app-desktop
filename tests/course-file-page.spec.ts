@@ -95,15 +95,17 @@ async function closePanel(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
+const reopenPanel = async (page: Page) => {
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await materialsEntry(page).click();
+};
+
 const cases = [
   {
     leaving: "closing the panel", file: "setup.sh", button: "Script",
     open: async (page: Page) => { await materialsEntry(page).click(); },
     leave: closePanel,
-    again: async (page: Page) => {
-      await page.getByRole("button", { name: /^Networks/ }).first().click();
-      await materialsEntry(page).click();
-    },
+    again: reopenPanel,
   },
   {
     leaving: "going back from the materials page", file: "notes.pdf", button: "Handout",
@@ -155,30 +157,36 @@ for (const { leaving, file, button, open, leave, again } of cases) {
   });
 }
 
-// Mac's page is made anew, so coming back to it does not bring the opening back.
-test("coming back before the download ends shows its ring and opens nothing", async ({
-  desktop, page, schoolHandler, backendHandler,
-}, testInfo) => {
-  const school = fakeFileSchool();
-  schoolHandler.respond = school.respond;
-  backendHandler.respond = fakeTeachingTerm;
-  const system = await recordSystem(desktop);
-  await openCourse(page);
-  await materialsEntry(page).click();
-  await materials(page).getByRole("button", { name: "Handout", exact: true }).click();
-  await expect.poll(() => school.held.length).toBe(1);
+// Mac's page is made anew, so coming back to it does not bring the opening back. A panel opened anew has
+// to ask which downloads are under way, while one that stayed open has been told.
+for (const { way, leave, again } of [
+  { way: "to the page", leave: back, again: async (page: Page) => { await materialsEntry(page).click(); } },
+  { way: "to a closed panel", leave: closePanel, again: reopenPanel },
+]) {
+  test(`coming back ${way} before the download ends shows its ring and opens nothing`, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const school = fakeFileSchool();
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const system = await recordSystem(desktop);
+    await openCourse(page);
+    await materialsEntry(page).click();
+    await materials(page).getByRole("button", { name: "Handout", exact: true }).click();
+    await expect.poll(() => school.held.length).toBe(1);
 
-  await back(page);
-  await materialsEntry(page).click();
-  // The row still shows the download, so another click would cancel it.
-  await expect(materials(page).getByRole("progressbar", { name: "Handout" })).toBeVisible();
-  await expect(materials(page).getByRole("button", { name: "Cancel Handout", exact: true })).toBeVisible();
-  school.release();
-  await expect.poll(async () => (await system()).answered).toBe(1);
-  expect(school.requests).toEqual(["notes.pdf"]);
-  expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
-  expect(await system()).toMatchObject({ opened: [], shown: [] });
-});
+    await leave(page);
+    await again(page);
+    // The row still shows the download, so another click would cancel it.
+    await expect(materials(page).getByRole("progressbar", { name: "Handout" })).toBeVisible();
+    await expect(materials(page).getByRole("button", { name: "Cancel Handout", exact: true })).toBeVisible();
+    school.release();
+    await expect.poll(async () => (await system()).answered).toBe(1);
+    expect(school.requests).toEqual(["notes.pdf"]);
+    expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
+    expect(await system()).toMatchObject({ opened: [], shown: [] });
+  });
+}
 
 // The page is what counts, not the button that was clicked. Mac lists a folder's files on the
 // materials page itself (MoodleMaterialsView.swift:215-217), so desktop's folder page is that page.
