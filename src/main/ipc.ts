@@ -48,7 +48,7 @@ import { informationSystemLinkUrl, openingInformationSystemLink } from "./school
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
-import { moodleOrigin, SchoolRequestError } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError, SchoolSignInErrorPage } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -1035,7 +1035,11 @@ export function registerDesktopIpc(
           signal.throwIfAborted();
           const latest = school.getSession();
           if (!latest || !current()) break;
-          const next = !connection ? latest.connection ?? await school.renewSession(latest)
+          // Mac renews only the Moodle token for a download, where an error page is a sign-in not accepted.
+          const next = !connection ? latest.connection ?? await school.renewSession(latest).catch((error: unknown) => {
+              if (error instanceof SchoolSignInErrorPage) throw new MoodleFailureError({ kind: "sign-in-not-accepted" });
+              throw error;
+            })
             : renew ? await school.renewMoodleSession(latest, connection) : connection;
           // A sign-in replaced the session meanwhile, so ask with the new one.
           if (school.getSession() !== latest) continue;

@@ -30,7 +30,13 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
     void request.then(result => { if (result) setFailure(result); }, () => setFailure(null));
   const dragged = useRef(false);
   const courseKey = semester.replaceAll(" ", "").toUpperCase() + courseNo;
-  const transfer = downloads.find(d => d.url === url && d.courseKey === courseKey);
+  const found = downloads.find(d => d.url === url && d.courseKey === courseKey);
+  // A failed download is kept by the app, so it shows again when the page is opened anew.
+  const transfer = found?.failure === undefined ? found : undefined;
+  const shown = found?.failure !== undefined ? found.failure : failure;
+  // A kept failure the app drops, as on a cache clear, takes this button's own answer with it.
+  const kept = found?.failure !== undefined;
+  useEffect(() => kept ? () => setFailure(undefined) : undefined, [kept]);
   return <>
     <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} draggable={source === "materials" && !transfer}
       onPointerDown={() => { dragged.current = false; }}
@@ -48,7 +54,7 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
       <circle className="track" cx="10" cy="10" r="8" />
       <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${transfer.percent ?? 25} 100`} />
     </svg>}</button>
-    {failure !== undefined && <span role="alert">
-      {failure ? moodleFailureMessage(messages, failure) : messages.error_invalid_server_response}</span>}
+    {shown !== undefined && <span role="alert">
+      {shown ? moodleFailureMessage(messages, shown) : messages.error_invalid_server_response}</span>}
   </>;
 }

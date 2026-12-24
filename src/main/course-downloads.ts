@@ -7,7 +7,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
-import { MoodleFailureError, moodleCodeFailure } from "./moodle/failure";
+import { MoodleFailureError, moodleCodeFailure, moodleFailureDetail } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
@@ -78,17 +78,23 @@ export class CourseDownloads {
     student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
     stillWanted: () => boolean;
   }>();
+  // Like Mac's `MoodleFileDownloads`, a failed download is remembered with its file, not with its page,
+  // until the file is asked for again or downloads are cancelled by a sign-out or a cache clear.
+  private failures = new Map<string, { student: string; progress: CourseDownloadProgress }>();
 
   constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
     this.directory = caches.registerDirectory("moodle-downloads", async () => {
       const transfers = [...this.pending.values()];
       for (const transfer of transfers) transfer.controller.abort();
       await Promise.allSettled(transfers.map(t => t.operation));
+      this.failures.clear();
+      this.changed();
     });
   }
 
   progress(student?: string) {
-    return [...this.pending.values()].filter(t => t.student === student).map(t => t.progress);
+    return [...this.pending.values(), ...this.failures.values()]
+      .filter(t => t.student === student).map(t => t.progress);
   }
 
   cancel(student: string, courseKey: string, url: string) {
@@ -146,12 +152,18 @@ export class CourseDownloads {
       throw error;
     });
     const entry = { student, progress, controller, operation, stillWanted };
+    this.failures.delete(key);
     this.pending.set(key, entry);
     this.changed();
     try {
       await operation;
     } catch (error) {
-      if (!controller.signal.aborted) throw wordDiskError(error);
+      if (!controller.signal.aborted) {
+        const failed = wordDiskError(error);
+        if (current()) this.failures.set(key, { student,
+          progress: { courseKey, url, percent: null, failure: moodleFailureDetail(failed) ?? null } });
+        throw failed;
+      }
     } finally {
       this.pending.delete(key);
       this.changed();
