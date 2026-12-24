@@ -283,19 +283,26 @@ test("a copy out of date shows at once while it is read again, as Mac does", asy
   await expect(panel.locator(".moodle-refresh-note button")).toBeVisible();
 });
 
-test("a thread marked read while its list is read again stays read when that read lands", async ({
-  page, schoolHandler, backendHandler,
-}) => {
+/** Whether the saved copy of the Lab forum's list has its one discussion as unread. */
+const savedUnread = (page: Page) => page.evaluate(async () => {
+  const { data } = await window.tigerDuck.getSavedMoodlePage("discussions", 2);
+  return (data as import("../src/shared/course-forums").ForumDiscussion[] | undefined)?.[0].unread;
+});
+
+/** A course whose discussion lists can be held, and keep calling their thread unread. */
+function unreadForumSchool() {
   const course = fakeMoodleCourse();
-  const school = holdingSchool({ state: course.state, respond: (request, response) => {
+  return holdingSchool({ state: course.state, respond: (request, response) => {
     const asked = new URL(request.url ?? "/", "http://localhost").searchParams.get("wsfunction");
     // Moodle answers as it did before the thread was viewed.
     if (asked === "mod_forum_get_forum_discussions") return response.end(JSON.stringify({ discussions: [
       { discussion: 9, name: `Discussion ${course.state.revision}`, message: "Body", numunread: 1 }] }));
     return course.respond(request, response);
   } }, /mod_forum_get_forum/);
-  schoolHandler.respond = school.respond;
-  backendHandler.respond = fakeTeachingTerm;
+}
+
+/** Opens the Lab forum, then closes the course and opens it again with its copies out of date and reads held. */
+async function reopenForumHeld(page: Page, school: ReturnType<typeof holdingSchool>) {
   const panel = await openCourse(page);
   const discussion = panel.getByRole("button", { name: /Discussion/ });
   const open = async () => {
@@ -311,12 +318,63 @@ test("a thread marked read while its list is read again stays read when that rea
   await courseEntry(page).click();
   await open();
   await expect(discussion).toContainText("Unread");
+  await expect.poll(() => school.held.length).toBeGreaterThan(0);
+  return { panel, discussion };
+}
+
+test("a thread marked read while its list is read again stays read when that read lands", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = unreadForumSchool();
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const { panel, discussion } = await reopenForumHeld(page, school);
   await discussion.click();
   await expect(panel).toContainText("Reply body");
+  // The read held since before the view lands only once the saved list shows the mark.
+  await expect.poll(() => savedUnread(page)).toBe(false);
   school.release();
   await page.waitForTimeout(1000);
+  expect(await savedUnread(page)).toBe(false);
+  // The list is still out of date, so going back to it reads it again; what shows meanwhile keeps the mark.
+  school.holding = true;
   await back(page);
+  await expect.poll(() => school.held.length).toBeGreaterThan(0);
   await expect(discussion).not.toContainText("Unread");
+  school.release();
+});
+
+test("a list read that lands as the mark is being saved does not take the mark back", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const school = unreadForumSchool();
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const { panel, discussion } = await reopenForumHeld(page, school);
+  // The disk is slow to give the mark the list it changes, so the held read lands in between.
+  await desktop.evaluate(() => {
+    const files = process.getBuiltinModule("node:fs/promises") as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const original = files.readFile;
+    const disk = Promise.withResolvers<void>();
+    let slowed = false;
+    Reflect.set(globalThis, "answerDisk", disk.resolve);
+    files.readFile = async (...args) => {
+      const path = String(args[0]).replaceAll("\\", "/");
+      if (slowed || !path.endsWith("/discussions/2.json")) return original(...args);
+      slowed = true;
+      Reflect.set(globalThis, "markWaits", true);
+      await disk.promise;
+      return original(...args);
+    };
+  });
+  await discussion.click();
+  await expect(panel).toContainText("Reply body");
+  await expect.poll(() => desktop.evaluate(() => Reflect.get(globalThis, "markWaits"))).toBe(true);
+  school.release();
+  await page.waitForTimeout(1000);
+  await desktop.evaluate(() => (Reflect.get(globalThis, "answerDisk") as () => void)());
+  await page.waitForTimeout(1000);
+  expect(await savedUnread(page)).toBe(false);
 });
 
 async function closeCourseFromForum(page: Page) {

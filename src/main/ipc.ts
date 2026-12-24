@@ -1251,7 +1251,10 @@ export function registerDesktopIpc(
                   generation !== moodleGeneration) return { error: "unavailable" };
               return { data, snapshotAt };
             }
-            await cache.write(data);
+            // Asked again as it is written: a change the student made meanwhile may still be on its way to disk,
+            // and, like Mac's `MoodleFeed`, this read then loses to it.
+            await cache.write(data, () => revision === revisions.get(cache));
+            if (revision !== revisions.get(cache)) return { error: "unavailable" };
             return school.getSession() === session ? { data } : { error: "session-expired" };
           } catch (error) {
             if (attempt || assignmentError(error) !== "session-expired") throw error;
