@@ -51,7 +51,8 @@ function fakeCampus(school: RequestListener) {
       if (request.method !== "POST" || url.pathname !== "/account/login") return school(request, response);
       open += 1;
       campus.mostAtOnce = Math.max(campus.mostAtOnce, open);
-      response.once("finish", () => { open -= 1; });
+      // A post the app aborts is open no longer either.
+      response.once("close", () => { open -= 1; });
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = Buffer.concat(chunks);
@@ -297,6 +298,53 @@ test("a typed sign-in the school refuses after waiting is not counted, and the r
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
 });
 
+// Like Mac's sign-out, which cancels the departing account's requests (AccountSession.swift:101,
+// NTUSTSessionManager.swift:183), so the school never has to answer for the student who left.
+for (const way of ["a typed sign-in", "a renewal of the school session"]) {
+  test(`signing out aborts the password request of ${way}, and the next student signs in at once`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    backendHandler.respond = backendWithoutSignIn;
+    const campus = fakeCampus(fakeTimetable("Networks", { studentIds: [fakeStudentId, otherStudentId] }));
+    let aborted = 0;
+    schoolHandler.respond = (request, response) => {
+      if (request.method === "POST") response.once("close", () => { if (!response.writableFinished) aborted += 1; });
+      campus.respond(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      let departing: Promise<unknown> | undefined;
+      if (way === "a typed sign-in") {
+        campus.holding = true;
+        departing = typeIn(page);
+      } else {
+        await expect(await signInToSchool(page)).toHaveCount(0);
+        // The class table's own first refresh is over, so the next one is a new read.
+        await page.evaluate(() => window.tigerDuck.refreshTimetable());
+        campus.holding = true;
+        campus.classTableExpired = true;
+        refreshTimetable(page);
+      }
+      await expectHeld(campus);
+      const late = campus.held.shift()!;
+
+      await page.evaluate(() => window.tigerDuck.signOut());
+      await expect.poll(() => aborted, { timeout: 5 * second }).toBe(1);
+      if (departing) expect(await departing).toEqual({ ok: false, error: "busy" });
+      campus.holding = false;
+      campus.classTableExpired = false;
+      expect(await typeIn(page, otherStudentId)).toMatchObject({ ok: true, studentId: otherStudentId });
+
+      // The school's late refusal reaches nobody: it signs nobody in or out, and counts against no one.
+      late.refuse();
+      await delay(500);
+      expect(await schoolStudentId(page)).toBe(otherStudentId);
+      expect(await refusalCount(testInfo)).toBe(0);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
+
 test("signing out while a typed sign-in waits posts no password, and leaves the typed one on screen", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -327,7 +375,8 @@ test("signing out while a typed sign-in waits posts no password, and leaves the 
   }, testInfo, { ...desktopOptions, testKeystore: "available", mainClockStartsAt: startsAt });
 });
 
-test("a typed sign-in as another student waits, and nothing more goes out with the earlier password", async ({
+// Signing in as another student signs the earlier one out first, which aborts their request.
+test("a typed sign-in as another student does not wait, and nothing more goes out with the earlier password", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   backendHandler.respond = backendWithoutSignIn;
@@ -346,12 +395,8 @@ test("a typed sign-in as another student waits, and nothing more goes out with t
     await delay(500);
     const posts = campus.posts.length;
 
-    await signInToSchool(screen.settings, { studentId: otherStudentId });
-    await expectQueued(screen);
-    await delay(500);
-    expect(campus.posts).toHaveLength(posts);
     campus.holding = false;
-    campus.held.shift()!.answer();
+    await signInToSchool(screen.settings, { studentId: otherStudentId });
 
     await expect(screen.login).toHaveCount(0);
     await delay(500);

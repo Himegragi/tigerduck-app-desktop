@@ -241,6 +241,9 @@ export class SchoolLogin {
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private moodleRenewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
+  // Aborted at sign-out, which ends the departing account's requests. Like Mac, the school is not
+  // waited for, so the next student's password can go out at once.
+  private departure = new AbortController();
   private readonly signedInAgainListeners = new Set<() => void>();
 
   constructor(profile: string, private readonly testOrigin: string | undefined, private readonly transientReads: TransientReads) {
@@ -381,6 +384,8 @@ export class SchoolLogin {
 
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
+    this.departure.abort(new SchoolSessionExpired());
+    this.departure = new AbortController();
     this.session = undefined;
     this.endReads();
     this.portalSignIn = undefined;
@@ -520,7 +525,7 @@ export class SchoolLogin {
       if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
     };
     if (renewing && !cachedToken) posting.checkWait();
-    const courseSelection = new SchoolHttp(this.testOrigin);
+    const courseSelection = new SchoolHttp(this.testOrigin, undefined, this.departure.signal);
     await signInToService(courseSelection, credentials, posting, undefined, checkSession);
     checkSession();
     await posting.schoolAccepted();
@@ -547,7 +552,7 @@ export class SchoolLogin {
     };
     checkSession();
     try {
-      const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), credentials, posting, checkSession);
+      const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin, this.departure.signal), credentials, posting, checkSession);
       if (renewing && this.session === renewing) this.moodleRenewalFailure = undefined;
       return moodleToken;
     } catch (error) {

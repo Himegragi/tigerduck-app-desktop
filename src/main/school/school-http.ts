@@ -109,6 +109,8 @@ export class SchoolHttp {
   constructor(
     private readonly testOrigin: string | undefined,
     private readonly userAgent = schoolUserAgent,
+    /** Aborts whatever these requests are still waiting for, once the account signs out. */
+    private readonly departed?: AbortSignal,
   ) {}
 
   async visit(start: URL, form?: FormPost, { enterSso, checkSession }: VisitOptions = {}): Promise<SchoolPage> {
@@ -280,9 +282,10 @@ export class SchoolHttp {
         headers,
         body: form?.fields,
         redirect: "manual",
-        signal,
+        signal: this.departed ? AbortSignal.any([signal, this.departed]) : signal,
       }, this.testOrigin);
     } catch (cause) {
+      this.departed?.throwIfAborted();
       throw new SchoolRequestError("unreachable", { cause });
     }
     for (const header of response.headers.getSetCookie()) {
@@ -310,6 +313,6 @@ export class SchoolHttp {
   }
 }
 
-export function moodleHttp(testOrigin: string | undefined) {
-  return new SchoolHttp(testOrigin, moodleUserAgent);
+export function moodleHttp(testOrigin: string | undefined, departed?: AbortSignal) {
+  return new SchoolHttp(testOrigin, moodleUserAgent, departed);
 }
