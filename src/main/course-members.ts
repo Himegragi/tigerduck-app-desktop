@@ -1,7 +1,7 @@
 import { parseFragment } from "parse5";
 import type { CourseMember, MemberProfile } from "../shared/course-members";
 import { bodyParts } from "./course-announcements";
-import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
 import { textContent } from "./school/school-forms";
 
 function groupNames(groups: unknown) {
@@ -115,6 +115,11 @@ export async function fetchMemberProfile(client: AssignmentMoodleClient, courseI
       .map(course => course.fullname as string);
   };
   const [common, picture] = await Promise.all([courses(), client.memberPicture(member.profileimageurl)
-    .catch(async () => (await previous())?.picture)]);
+    .catch(async error => {
+      // An expired token is renewed and the profile read again. Only a token that other reads turn down
+      // too counts, so that one bad picture starts no sign-in.
+      if (assignmentError(error) === "session-expired") await client.call("core_webservice_get_site_info");
+      return (await previous())?.picture;
+    })]);
   return { groups, picture, courses: common, email: typeof member.email === "string" ? member.email : "" };
 }
