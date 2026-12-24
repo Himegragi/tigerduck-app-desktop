@@ -62,9 +62,15 @@ test("a failed download says what went wrong, as Mac does", async ({
     ["other Moodle error", response => { json(response, 404, moodleError("filenotfound")); },
       "Moodle returned a malformed response: filenotfound"],
   ];
+  let asked = 0;
   for (const [name, respond, message] of cases) {
-    file = respond;
+    file = response => { asked += 1; respond(response); };
+    const before = asked;
     await handout.click();
+    // Two cases are worded alike, so the message alone does not tell that this download has ended. A click
+    // while it is still under way would cancel it.
+    await expect.poll(async () => asked > before && (await page.evaluate(() => window.tigerDuck.getCourseDownloads()))
+      .some(download => download.failure !== undefined), name).toBe(true);
     await expect(panel.getByRole("alert"), name).toHaveText(message);
   }
 
