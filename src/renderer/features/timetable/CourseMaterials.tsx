@@ -23,7 +23,6 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
   const needle = fold(query.trim());
   const matches = (text: string) => fold(text).includes(needle);
-  /** Like Mac, doing something else on the page drops the opening of a file still downloading. */
   function row(item: CourseMaterial, label: string, content: ReactNode, key: number, fileUrl?: string) {
     const module = item.module ?? (item.folderFiles ? "folder" : item.url ? "url" : "resource");
     return <MoodleRow key={key} label={label} semester={semester} courseNo={courseNo} source="materials" fileUrl={fileUrl}

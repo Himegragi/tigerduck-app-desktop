@@ -16,7 +16,6 @@ export function MoodleRow({ as: Row = "li", label, semester, courseNo, source, f
   const { messages } = useLocalization();
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState<{ downloaded?: boolean; position: ContextMenuPosition; container?: HTMLElement }>();
-  /** Like Mac, using the menu means a file still downloading is no longer the one waited for. */
   return <>
     <Row tabIndex={0} aria-haspopup="menu" onContextMenu={event => {
       event.preventDefault();
