@@ -318,6 +318,8 @@ for (const way of ["a typed sign-in", "a renewal of the school session"]) {
       if (way === "a typed sign-in") {
         campus.holding = true;
         departing = typeIn(page);
+        // A failed check below closes the app under this request; that must not hide the check.
+        departing.catch(() => {});
       } else {
         await expect(await signInToSchool(page)).toHaveCount(0);
         // The class table's own first refresh is over, so the next one is a new read.
