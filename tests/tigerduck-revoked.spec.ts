@@ -507,7 +507,7 @@ test("a typed sign-in that replaces the ended session settles the pending sign-o
 
 for (const [whose, record] of [
   ["another student", { studentId: otherStudentId }],
-  ["another backend", { studentId: fakeStudentId, backend: "http://127.0.0.1:1" }],
+  ["another backend", { studentId: fakeStudentId, backend: "http://127.0.0.1:1/" }],
 ] as const) {
   test(`a pending sign-out recorded for ${whose} signs nobody out`, async ({
     desktopOptions, backendHandler, schoolHandler,
@@ -516,7 +516,8 @@ for (const [whose, record] of [
     const { options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
     await withDesktop(async (desktop) => { await signIn(desktop); }, testInfo, options);
     await writeFile(desktopProfilePath(testInfo, recordFile), JSON.stringify({
-      data: { backend: options.testEndpoints?.backend, ...record }, lastUpdatedAt: new Date().toISOString(),
+      // A backend root ends in "/".
+      data: { backend: `${options.testEndpoints?.backend}/`, ...record }, lastUpdatedAt: new Date().toISOString(),
     }));
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
