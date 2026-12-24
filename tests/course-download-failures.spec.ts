@@ -185,6 +185,19 @@ async function recordOpenedFiles(desktop: ElectronApplication) {
   return () => desktop.evaluate(() => (globalThis as unknown as { openedPaths: string[] }).openedPaths);
 }
 
+/** How many requests to open a file the app has finished with from now on. */
+async function countFileAnswers(desktop: ElectronApplication) {
+  await desktop.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => Promise<unknown>>;
+    const open = handlers.get("timetable:open-course-file")!;
+    Reflect.set(ipcMain, "fileAnswers", 0);
+    handlers.set("timetable:open-course-file", async (...args) => {
+      try { await open(...args); } finally { Reflect.set(ipcMain, "fileAnswers", Reflect.get(ipcMain, "fileAnswers") + 1); }
+    });
+  });
+  return () => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "fileAnswers") as number);
+}
+
 async function savedDownloads(testInfo: TestInfo) {
   const saved: string[] = [];
   const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle-downloads");
@@ -708,16 +721,17 @@ test("a file asked for while another student signs in is not downloaded", async 
 });
 
 // A sign-in that cannot save its TigerSync choice is undone without clearing the account's data, so
-// the download under way is not aborted: the sign-out alone has to end it.
+// the download under way is not aborted: the sign-out alone has to keep the file from being saved.
 for (const [next, nextStudentId] of [
   ["another student", otherStudentId],
   ["the same student", fakeStudentId],
 ] as const) {
-  test(`a file that waited is not opened after a sign-out, when ${next} signs in again`, async ({
+  test(`a file that waited is neither saved nor opened after a sign-out, when ${next} signs in again`, async ({
     desktopOptions, schoolHandler, backendHandler,
   }, testInfo) => {
     await duringTypedSignIn({}, { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-      const { page, settings, school, openedPaths } = held;
+      const { desktop, page, settings, school, openedPaths } = held;
+      const answered = await countFileAnswers(desktop);
       const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
       await askAndWait(held, true);
       const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
@@ -734,8 +748,9 @@ for (const [next, nextStudentId] of [
       expect(await studentId()).toBe(nextStudentId);
       school.holdingFiles = false;
       school.heldFiles.shift()!();
-      await expect.poll(() => downloadsUnderWay(page)).toEqual([]);
-      await delay(1500);
+      await expect.poll(answered).toBe(1);
+      // Neither the file nor the part of it that had arrived.
+      expect(await savedDownloads(testInfo)).toEqual([]);
       expect(await openedPaths()).toEqual([]);
     });
   });

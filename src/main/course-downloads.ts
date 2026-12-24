@@ -130,7 +130,7 @@ export class CourseDownloads {
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
     aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
@@ -164,7 +164,7 @@ export class CourseDownloads {
   }
 
   private async ensureFile(folder: string, path: string, source: URL, listedType: string | undefined,
-    token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
+    token: () => Promise<string>, signal: AbortSignal, current: () => boolean, update: (percent: number) => void) {
     if (await this.completed(path)) return;
     source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
     source.searchParams.delete("token");
@@ -225,6 +225,8 @@ export class CourseDownloads {
       if (listed && listed !== "document/unknown" ? served !== listed : served === "text/html")
         throw new MoodleFailureError({ kind: "malformed", detail: served ?? "" });
       signal.throwIfAborted();
+      // Not every sign-out ends the downloads, and nothing is saved for a session that has ended.
+      if (!current()) return;
       await rename(partial, path);
     } finally { await rm(partial, { force: true }); }
   }
