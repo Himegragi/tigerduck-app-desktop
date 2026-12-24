@@ -4,6 +4,7 @@ import { useLocalization } from "../../localization";
 import { currentMaterialSection } from "./current-material-section";
 import { CourseFileButton } from "./CourseFileButton";
 import { MoodleRow } from "./MoodleRow";
+import { forgetPendingOpen } from "./forget-pending-open";
 
 export function CourseMaterials({ sections, weeklyStart, folder, downloads, semester, courseNo, openFolder }: CourseMaterialsPage & {
   downloads: CourseDownloadProgress[]; semester: string; courseNo: string; folder?: CourseMaterial; openFolder: (id: number) => void;
@@ -23,7 +24,6 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   const needle = fold(query.trim());
   const matches = (text: string) => fold(text).includes(needle);
   /** Like Mac, doing something else on the page drops the opening of a file still downloading. */
-  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   function row(item: CourseMaterial, label: string, content: ReactNode, key: number, fileUrl?: string) {
     const module = item.module ?? (item.folderFiles ? "folder" : item.url ? "url" : "resource");
     return <MoodleRow key={key} label={label} semester={semester} courseNo={courseNo} source="materials" fileUrl={fileUrl}

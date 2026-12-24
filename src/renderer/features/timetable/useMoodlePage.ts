@@ -21,11 +21,14 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   // A copy updated less often than the interval Mac trusts one for is still fresh that long.
   const freshFor = Math.max(interval, 300_000);
   // `failures` counts the refreshes of `source` that ended in an error.
-  // `fetchedAt` is when `data` was read from Moodle. `unread` marks a saved copy no read has answered for.
+  // `fetchedAt` is when `data` was read from Moodle. `awaitingRead` marks data no read has answered for since
+  // it was shown: a saved copy, or for a page read on every opening, what an earlier opening left.
   const [snapshot, setSnapshot] = useState<MoodlePageResult<T> &
-    { source: typeof read; failures: number; fetchedAt?: number; unread?: boolean }>();
+    { source: typeof read; failures: number; fetchedAt?: number; awaitingRead?: boolean }>();
   const held = useRef(snapshot);
   held.current = snapshot;
+  const currentRead = useRef(read);
+  currentRead.current = read;
   // The source an update is running for, whoever asked for it.
   const [loading, setLoading] = useState<typeof read>();
   const pending = useRef<Promise<void> | undefined>(undefined);
@@ -44,7 +47,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
           if (copy?.data !== undefined) {
             const fetchedAt = Date.parse(copy.snapshotAt ?? "");
             setSnapshot({ source: read, data: copy.data, snapshotAt: copy.snapshotAt, failures: 0, fetchedAt,
-              unread: true });
+              awaitingRead: true });
             if (!everyOpening && isFresh(fetchedAt, freshFor)) {
               adopted = fetchedAt;
               return;
@@ -59,7 +62,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
           // A failed update answers with the saved copy and the time it was saved.
           fetchedAt: !result.error ? Date.now() : result.data !== undefined && result.snapshotAt ? Date.parse(result.snapshotAt)
             : previous?.source === read ? previous.fetchedAt : undefined,
-          unread: !!result.error && previous?.source === read && previous.unread,
+          awaitingRead: !!result.error && previous?.source === read && previous.awaitingRead,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
@@ -88,7 +91,11 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     if (initial && (everyOpening || stale())) void update(held.current?.source !== read);
     // A read dropped on leaving the page no longer counts as running.
     else if (initial) setLoading(undefined);
-    return () => { generation.current++; pending.current = undefined; };
+    return () => {
+      generation.current++;
+      pending.current = undefined;
+      if (initial && everyOpening) setSnapshot(left => left && { ...left, awaitingRead: true });
+    };
   }, [update, initial]);
   // Clearing the saved data takes what is shown from it too.
   useEffect(() => window.tigerDuck.onMoodleCacheCleared(() => {
@@ -109,14 +116,18 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   function updateData(change: (data: T) => T) {
     const previous = held.current?.source === read ? held.current : undefined;
     const data = previous?.data === undefined ? undefined : change(previous.data);
-    if (data !== undefined && data === previous!.data) return data;
-    generation.current++;
-    pending.current = undefined;
-    setLoading(undefined);
+    // Nothing held is nothing to change, so a read still running must land.
+    if (data === undefined || data === previous!.data) return data;
+    // A change answered after the page moved to another source leaves that source's read alone.
+    if (currentRead.current === read) {
+      generation.current++;
+      pending.current = undefined;
+      setLoading(undefined);
+    }
     setSnapshot(current => current?.source === read && current.data !== undefined
       ? { ...current, data: change(current.data) } : current);
     return data;
   }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
-    savedOnly: !!result?.unread, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
+    awaitingRead: !!result?.awaitingRead, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
 }

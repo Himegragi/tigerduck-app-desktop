@@ -68,7 +68,6 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
     if (siblings) siblings.push(post);
     else replies.set(parent, [post]);
   }
-  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   // Like Mac (MoodleDiscussionView.swift:204), only the post that opened the thread shows its subject.
   const opening = replies.get(null)?.[0];
   function list(parent: number | null): React.ReactNode {
@@ -79,7 +78,7 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
       {post === opening && <strong>{post.subject}</strong>}
       {post.author && <small>{post.author}</small>}
       {!!post.created && <small><time dateTime={new Date(post.created).toISOString()}>{postDate(post.created)}</time></small>}
-      <p>{post.parts ? <LinkedText parts={post.parts} forgetPendingOpen={forgetPendingOpen} /> : post.body}</p>
+      <p>{post.parts ? <LinkedText parts={post.parts} /> : post.body}</p>
       {!!post.attachments?.length && <div className="course-material-list">
         {post.attachments.map(file => <AttachmentRow key={file.url} as="div" file={file} discussionId={source.discussionId}
           downloads={downloads} semester={semester} courseNo={courseNo} source={source} />)}

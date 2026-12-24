@@ -17,6 +17,7 @@ import type { MoodlePageResult, SavedMoodlePage } from "../../../shared/desktop-
 import { CourseMaterials } from "./CourseMaterials";
 import { useCourseDownloads } from "./CourseFileButton";
 import { LinkedText } from "./LinkedText";
+import { forgetPendingOpen } from "./forget-pending-open";
 import { AttachmentRow } from "./MoodleRow";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
@@ -50,6 +51,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [forum, setForum] = useState<CourseForum>();
   const [discussion, setDiscussion] = useState<ForumDiscussion>();
   const discussionOrigin = useRef<HTMLButtonElement>(null);
+  const openRow = useRef(discussion);
+  openRow.current = discussion;
+  // The row the saved data was cleared under: what it holds of the thread is from before the clear.
+  const [clearedRow, setClearedRow] = useState<ForumDiscussion>();
   const summaryDetails = useRef<HTMLDetailsElement>(null);
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
@@ -59,6 +64,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const restoring = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => api.onMoodleCacheCleared(() => {
     setCached([]);
+    setClearedRow(openRow.current);
     restoring.current = refreshAssignments().catch(() => {});
   }), [api]);
   const reads = useMemo(() => {
@@ -120,7 +126,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     if (!showsMoodle) return;
     let active = true;
     async function load() {
-      const items = await api.getCachedCourseMoodleAssignments(semester, courseNo);
+      // A saved copy that cannot be read must not stop the refresh.
+      const items = await api.getCachedCourseMoodleAssignments(semester, courseNo).catch(() => []);
       if (!active) return;
       setCached(items);
       // What the course saved shows without waiting for Moodle.
@@ -128,8 +135,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (!active) return;
       if (known) { setAvailable(true); setReady(true); }
       // A course opened again soon after its assignments were read does not read them all again.
-      const copy = await saved.assignments();
-      const result = known && isFresh(Date.parse(copy.snapshotAt ?? "")) ? {} : await refreshAssignments();
+      const copy = await saved.assignments().catch(() => undefined);
+      const result = known && isFresh(Date.parse(copy?.snapshotAt ?? "")) ? {} : await refreshAssignments();
       if (!active) return;
       const found = await api.hasMoodleCourse(semester, courseNo);
       if (!active) return;
@@ -186,8 +193,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       Pick<MoodlePageResult<ForumPost[]>, "data" | "snapshotAt"> : {}, [api, discussion]);
   // Mac reads a thread on every opening, as the list may not know of a reply yet.
   const posts = useMoodlePage(readPosts, page === "posts", page === "posts", 300_000, true, savedPosts);
-  // Only a thread Moodle has answered for is viewed, not the saved copy shown while it is asked.
-  const viewedDiscussion = page === "posts" && !posts.error && !posts.savedOnly && posts.data?.length
+  // Only a thread Moodle has answered for on this opening is viewed, not what is shown while it is asked.
+  const viewedDiscussion = page === "posts" && !posts.error && !posts.awaitingRead && posts.data?.length
     ? discussion?.id : undefined;
   useEffect(() => {
     if (!viewedDiscussion) return;
@@ -226,9 +233,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const refused = refreshError === "sign-in-failed";
   const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
-  const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
+  const openingPost = discussion && discussion !== clearedRow && [{ id: discussion.id, parentId: null, subject: discussion.title,
     author: discussion.author ?? "", body: discussion.preview, parts: discussion.parts, created: discussion.created,
     attachments: discussion.attachments }];
+  const threadPosts = posts.data?.length ? posts.data : openingPost;
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -282,7 +290,6 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   // Mac opens a downloaded file only if its page is still on screen. A search and a folder stay on the
   // materials page, as Mac lists a folder's files there.
-  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   useEffect(() => forgetPendingOpen, [page]);
   useEffect(() => {
     dialog.current?.showModal();
@@ -308,7 +315,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   function firstLoad() {
     if (!missing || !current) return null;
     // Under a thread's opening post Mac shows progress only while there are replies to wait for.
-    const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
+    const progress = page === "posts" && openingPost && !discussion?.replies ? null : <progress aria-label={title} />;
     if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
     const message = current.failure ? moodleFailureMessage(messages, current.failure)
       : offline ? messages.error_network_unavailable : messages.error_invalid_server_response;
@@ -391,7 +398,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           {announcement.author && <p>{announcement.author}</p>}
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
           <p>{announcement.parts
-            ? <LinkedText parts={announcement.parts} forgetPendingOpen={forgetPendingOpen} /> : announcement.body}</p>
+            ? <LinkedText parts={announcement.parts} /> : announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">
             {announcement.attachments.map(file => <AttachmentRow key={file.url} file={file} discussionId={announcement.id}
               downloads={downloads} semester={semester} courseNo={courseNo} source="news" />)}
@@ -406,9 +413,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
           failed={refreshError === "session-expired" && discussions.data === undefined} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
-        {page === "posts" && forum && discussion && openingPost && <>
-          <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} downloads={downloads} semester={semester}
-            courseNo={courseNo} source={{ forumId: forum.id, discussionId: discussion.id }} />
+        {page === "posts" && forum && discussion && <>
+          {threadPosts && <DiscussionPosts posts={threadPosts} downloads={downloads} semester={semester}
+            courseNo={courseNo} source={{ forumId: forum.id, discussionId: discussion.id }} />}
           {firstLoad()}
         </>}
       </> : <>

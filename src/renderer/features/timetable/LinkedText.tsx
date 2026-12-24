@@ -1,9 +1,8 @@
 import type { ForumPost } from "../../../shared/course-forums";
+import { forgetPendingOpen } from "./forget-pending-open";
 
 /** Moodle text with its links, as an announcement and a post both show it. */
-export function LinkedText({ parts, forgetPendingOpen }: {
-  parts: NonNullable<ForumPost["parts"]>; forgetPendingOpen: () => void;
-}) {
+export function LinkedText({ parts }: { parts: NonNullable<ForumPost["parts"]> }) {
   return parts.map((part, index) => part.url
     ? <a key={index} href={part.url} onClick={event => {
       event.preventDefault();

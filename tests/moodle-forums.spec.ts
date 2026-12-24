@@ -368,6 +368,58 @@ test("threads saved before posts held dates and attachments still open", async (
   }, testInfo, options);
 });
 
+test("replies and discussions saved with student IDs show the names alone", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeMoodleCourse().respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  const openForum = async (page: Page) => {
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /^Forums/ }).click();
+    await page.getByRole("button", { name: /Lab forum/ }).click();
+    return page.getByRole("dialog");
+  };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    const panel = await openForum(page);
+    await panel.getByRole("button", { name: /Discussion 1/ }).click();
+    await expect(panel.getByText("Reply body 1")).toBeVisible();
+  }, testInfo, options);
+
+  // As a release that kept Moodle's full name saved them.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let account = "";
+  for await (const saved of glob("*/posts/9.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
+  const lastUpdatedAt = new Date().toISOString();
+  await writeFile(join(account, "posts", "9.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 1, parentId: null, subject: "Saved post", author: "B11015001@Root Writer", body: "Saved body" },
+  ] }));
+  await writeFile(join(account, "discussions", "2.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 9, title: "Discussion 1", preview: "Saved preview", author: "B11015002@List Writer", pinned: false,
+      unread: false, replies: 0 },
+    // No replies are saved for this one, so the list's own copy stands for the thread.
+    { id: 10, title: "Discussion 2", preview: "Listed only", author: "B11015003@List Only", pinned: false,
+      unread: false, replies: 0 },
+  ] }));
+
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openForum(page);
+    await panel.getByRole("button", { name: /Discussion 2/ }).click();
+    await expect(panel).toContainText("List Only");
+    await expect(panel).not.toContainText("B11015003");
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: /Discussion 1/ }).click();
+    await expect(panel.getByText("Saved body")).toBeVisible();
+    await expect(panel).toContainText("Root Writer");
+    await expect(panel).not.toContainText("B11015001");
+  }, testInfo, options);
+});
+
 /** A thread with a link and a file on one post and a file on its reply. Each file is held until released. */
 async function openThreadWithFiles({ desktop, page, schoolHandler, backendHandler }: {
   desktop: ElectronApplication; page: Page; schoolHandler: { respond: RequestListener }; backendHandler: { respond: RequestListener };

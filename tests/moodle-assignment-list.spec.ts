@@ -315,3 +315,24 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   await entry.click();
   await expect(list.getByRole("button", { name: /Reopened report/ })).toBeVisible();
 });
+
+test("a saved assignment copy that cannot be read does not keep the course's Moodle pages away", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) =>
+    request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await desktop.evaluate(() => {
+    const files = process.getBuiltinModule("node:fs/promises") as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const readFile = files.readFile;
+    files.readFile = (...args) => String(args[0]).replaceAll("\\", "/").endsWith("/assignments/1142cs200001.json")
+      ? Promise.reject(Object.assign(new Error("fixture file failure"), { code: "EPERM" })) : readFile(...args);
+  });
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const course = page.getByRole("dialog", { name: "Networks" });
+  await expect(course.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" })).toBeVisible();
+});

@@ -4,6 +4,7 @@ import type { CourseDownloadProgress, MoodleFile } from "../../../shared/course-
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import { useLocalization } from "../../localization";
 import { CourseFileButton } from "./CourseFileButton";
+import { forgetPendingOpen } from "./forget-pending-open";
 
 type FileSource = "materials" | "news" | ForumFileSource;
 
@@ -16,7 +17,6 @@ export function MoodleRow({ as: Row = "li", label, semester, courseNo, source, f
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState<{ downloaded?: boolean; position: ContextMenuPosition; container?: HTMLElement }>();
   /** Like Mac, using the menu means a file still downloading is no longer the one waited for. */
-  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   return <>
     <Row tabIndex={0} aria-haspopup="menu" onContextMenu={event => {
       event.preventDefault();

@@ -93,8 +93,10 @@ export async function markDiscussionViewed(client: AssignmentMoodleClient, discu
   if (result.status !== true) throw new AssignmentRequestError();
 }
 
-/** Discussions or posts as saved by any version, linked as they are read now. */
-export function savedMessages<T extends { parts?: { text: string; url?: string }[]; attachments?: MoodleFile[] }>(rows: T[]) {
-  return rows.map(row => ({ ...row, ...row.parts && { parts: savedLinks(row.parts) },
+/** Discussions or posts as saved by any version, named and linked as they are read now. */
+export function savedMessages<T extends { author?: string; parts?: { text: string; url?: string }[];
+  attachments?: MoodleFile[] }>(rows: T[]) {
+  return rows.map(row => ({ ...row, ...row.author && { author: moodlePersonName(row.author).name },
+    ...row.parts && { parts: savedLinks(row.parts) },
     ...row.attachments && { attachments: savedFiles(row.attachments) } }));
 }
