@@ -1,4 +1,4 @@
-import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { AssignmentMoodleClient, AssignmentRequestError, record, retryingAccessError } from "./assignments/assignment-http";
 import { shell } from "electron";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
@@ -55,6 +55,7 @@ async function refusedDownload(response: Response) {
   if (typeof errorcode !== "string") return status;
   // An expired token is renewed and the download tried once more.
   if (errorcode === "invalidtoken") return new AssignmentRequestError("session-expired", false, { errorcode });
+  if (errorcode === "accessexception") return new AssignmentRequestError("unavailable", false, { errorcode });
   return new MoodleFailureError(moodleCodeFailure(errorcode));
 }
 
@@ -142,11 +143,11 @@ export class CourseDownloads {
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
     aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
+    const transfer = (renew: boolean) => retryingAccessError(() => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
-    });
+    }));
     const operation = transfer(false).catch(error => {
       if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
       throw error;

@@ -130,6 +130,8 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
       offline = false;
       unread = 1;
       await entry.click();
+      // As on Mac, a list still fresh is not read again on opening, whatever its last update did.
+      await page.keyboard.press("Control+r");
       await expect(lab.getByLabel("Unread")).toBeVisible();
       await lab.click();
     }

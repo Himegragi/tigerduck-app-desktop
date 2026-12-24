@@ -11,7 +11,7 @@ test.use({
     withDesktop(use, info, { ...desktopOptions, testKeystore: "available" }),
 });
 
-for (const scenario of ["ordinary path", "declared attachment", "error reply", "expired token", "compact expired token", "compact attachment", "validation unavailable"]) {
+for (const scenario of ["ordinary path", "declared attachment", "access error once", "access error twice", "expired token", "compact expired token", "compact attachment", "validation unavailable"]) {
   test("protected Moodle file handles " + scenario, async ({ desktop, page, schoolHandler, backendHandler }) => {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
     let validToken = "fixture-webservice-token";
@@ -42,7 +42,8 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
           moodle = fakeAssignmentSchool({ webserviceToken: validToken });
           if (scenario === "compact expired token") return response.end(compact);
         }
-        if (requests === 1 && (scenario === "expired token" || scenario === "error reply"))
+        if (requests === 1 && scenario === "expired token" || scenario === "access error once" && requests === 1 ||
+            scenario === "access error twice" && requests <= 2)
           return response.end(JSON.stringify({ ...error, errorcode: scenario === "expired token" ? "invalidtoken" : "accessexception" }));
         if (scenario === "declared attachment") response.setHeader("Content-Disposition", 'attachment; filename="data.json"');
         return response.end(payload);
@@ -65,7 +66,7 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
     const file = page.getByRole("button", { name: "Dataset" });
     const opened = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "dataset") as string | undefined);
     await file.click();
-    if (scenario === "error reply" || scenario === "validation unavailable") {
+    if (scenario === "access error twice" || scenario === "validation unavailable") {
       await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
       expect(await opened()).toBeUndefined();
       await file.click();
@@ -73,6 +74,8 @@ for (const scenario of ["ordinary path", "declared attachment", "error reply", "
     await expect.poll(opened).toBeTruthy();
     expect(await readFile((await opened())!, "utf8")).toBe(payload);
     expect(logins - before).toBe(expired ? 1 : 0);
-    expect(requests).toBe(expired || scenario === "error reply" || scenario === "validation unavailable" ? 2 : 1);
+    // Like Mac, an access error gets one more try by itself; a second one is told to the student.
+    expect(requests).toBe(scenario === "access error twice" ? 3
+      : expired || scenario === "access error once" || scenario === "validation unavailable" ? 2 : 1);
   });
 }

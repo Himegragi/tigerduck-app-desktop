@@ -8,9 +8,12 @@ function failuresOf(snapshot: { source: object; failures: number } | undefined, 
 }
 
 export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePageResult<T>>,
-  initial: boolean, visible: boolean, interval = 300_000) {
+  initial: boolean, visible: boolean, interval = 300_000, everyOpening = false) {
   // `failures` counts the refreshes of `source` that ended in an error.
-  const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number }>();
+  // `fetchedAt` is when `data` was read from Moodle.
+  const [snapshot, setSnapshot] = useState<MoodlePageResult<T> & { source: typeof read; failures: number; fetchedAt?: number }>();
+  const held = useRef(snapshot);
+  held.current = snapshot;
   // The source an update is running for, whoever asked for it.
   const [loading, setLoading] = useState<typeof read>();
   const pending = useRef<Promise<void> | undefined>(undefined);
@@ -25,6 +28,9 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
         setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
           failures: failuresOf(previous, read) + (result.error ? 1 : 0),
           snapshotAt: result.data !== undefined ? result.snapshotAt : previous?.source === read ? previous.snapshotAt : undefined,
+          // A failed update answers with the saved copy and the time it was saved.
+          fetchedAt: !result.error ? Date.now() : result.data !== undefined && result.snapshotAt ? Date.parse(result.snapshotAt)
+            : previous?.source === read ? previous.fetchedAt : undefined,
           data: result.data !== undefined ? result.data : previous?.source === read ? previous.data : undefined }));
       } catch {
         if (current === generation.current && !signal?.aborted) {
@@ -43,8 +49,17 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
   }, [read]);
+  // Like Mac, nothing held, or a copy older than the page's interval, is read again on opening.
+  const stale = useCallback(() => {
+    const current = held.current;
+    const age = current?.source === read && current.data !== undefined ? Date.now() - (current.fetchedAt ?? NaN) : NaN;
+    return !(age >= 0 && age < interval);
+  }, [read, interval]);
   useEffect(() => {
-    if (initial) void refresh();
+    // A failed update leaves a copy that is still fresh as it is, unless every opening reads.
+    if (initial && (everyOpening || !held.current?.error || stale())) void refresh();
+    // A read dropped on leaving the page no longer counts as running.
+    else if (initial) setLoading(undefined);
     return () => { generation.current++; pending.current = undefined; };
   }, [refresh, initial]);
   useMoodleAutoRefresh(visible, interval, last, refresh);
@@ -57,5 +72,5 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
       ? { ...previous, data: update(previous.data) } : previous);
   }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
-    failures: result?.failures ?? 0, refreshing: loading === read, refresh, updateData };
+    failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
 }
