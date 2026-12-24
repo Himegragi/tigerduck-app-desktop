@@ -90,7 +90,9 @@ test("course files count visible materials and preserve the school's section and
   await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(folder.getByRole("alert")).toContainText("Session expired");
+  // As on Mac, an expired sign-in over saved files is only noted.
+  await expect(folder.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
+  await expect(folder.getByRole("alert")).toHaveCount(0);
   await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
   await page.keyboard.press("Escape");
   await expect(examples).toBeFocused();
@@ -121,12 +123,16 @@ test("course files count visible materials and preserve the school's section and
   await expect(updated).toBeVisible();
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toContainText("Session expired");
-  await expect(files.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(files.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
+  await expect(files.getByRole("alert")).toHaveCount(0);
   await expect(updated).toBeVisible();
+  // The course itself keeps the way to sign in again.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: /Materials 4/ }).click();
   failure = undefined;
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toHaveCount(0);
+  await expect(files.locator(".moodle-refresh-note button")).toHaveCount(0);
   await files.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();
