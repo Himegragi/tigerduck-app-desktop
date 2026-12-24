@@ -187,10 +187,15 @@ export class TigerSyncClient {
       }
       const error = await serverError(response);
       checkSyncAccount(account);
-      if (response.status !== 401 || error.code !== "invalid_access_token" || attempt !== 0) throw error;
-      await this.backend.refreshAuthorization(authorization.accessToken, account);
+      const revoked = error.code === "session_revoked";
+      if (response.status !== 401 || (!revoked && error.code !== "invalid_access_token") || attempt !== 0) throw error;
+      const rejected = authorization.accessToken;
+      if (revoked) await this.backend.confirmRevocation(rejected);
+      else await this.backend.refreshAuthorization(rejected, account);
       checkSyncAccount(account);
       authorization = await this.backend.getAuthorization();
+      // Only a new token is worth sending again after a revoked answer.
+      if (revoked && (!authorization || authorization.accessToken === rejected)) throw error;
     }
     throw new Error("TigerDuck authorization unavailable");
   }

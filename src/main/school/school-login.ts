@@ -373,6 +373,12 @@ export class SchoolLogin {
     return data;
   }
 
+  /** Whether a password is saved that the school has not called wrong. */
+  async signsInByItself(studentId: string) {
+    const saved = await this.credentials.read();
+    return saved?.studentId === studentId && !await this.posts.isWrongPassword(studentId);
+  }
+
   /** Returns a check that holds until the next sign-out. */
   watchSignOut() {
     const generation = this.sessionGeneration;

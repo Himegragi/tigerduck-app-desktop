@@ -1,0 +1,122 @@
+import type { RequestListener } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
+import { withDesktop } from "./fixtures/electron";
+import { advanceMainClock } from "./fixtures/main-clock";
+import { expect, test } from "./fixtures/network";
+import { fakeSchoolLogin } from "./fixtures/school-login";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+
+// The next try the app makes by itself, and a sync without a TigerDuck session, as on Mac.
+
+test.use({ systemLanguages: ["en-US"] });
+
+const startsAt = Date.parse("2027-03-01T09:00:00+08:00");
+const second = 1000;
+const minute = 60 * second;
+
+function fakeBackend() {
+  const state: { failure?: number } = {};
+  const tigerSync = fakeEmptyTigerSync(state);
+  const backend = {
+    state,
+    refusesLogin: false,
+    logins: 0,
+    syncRequests: 0,
+    respond: ((request, response) => {
+      if (request.url === "/v4/auth/login") {
+        backend.logins += 1;
+        if (backend.refusesLogin) {
+          request.resume();
+          return response.writeHead(503, { "content-type": "application/json" }).end("{}");
+        }
+      } else if (request.url?.startsWith("/v4/sync") || request.url?.startsWith("/v4/devices")) {
+        backend.syncRequests += 1;
+      }
+      return tigerSync(request, response);
+    }) as RequestListener,
+  };
+  return backend;
+}
+
+test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and a success resets that", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  backendHandler.respond = backend.respond;
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await expect.poll(async () => (await state()).state).toBe("ok");
+
+    /** Requests the app made by itself once `time` had passed. */
+    const triedAfter = async (time: number) => {
+      const before = backend.syncRequests;
+      await advanceMainClock(desktop, time);
+      await delay(700);
+      return backend.syncRequests > before;
+    };
+    const settled = () => expect.poll(async () => (await state()).syncing).toBe(false);
+
+    backend.state.failure = 400;
+    expect(await triedAfter(minute)).toBe(true);
+    await expect.poll(async () => (await state()).state).toBe("failed");
+    for (const wait of [2 * minute, 4 * minute, 5 * minute, 5 * minute]) {
+      await settled();
+      expect(await triedAfter(wait - 10 * second)).toBe(false);
+      expect(await triedAfter(10 * second)).toBe(true);
+    }
+
+    // A try asked for by the student does not wait, and its success brings back the usual interval.
+    await settled();
+    backend.state.failure = undefined;
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await expect.poll(async () => (await state()).state).toBe("ok");
+    expect(await triedAfter(minute)).toBe(true);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
+test("a school connection without a TigerDuck session skips the sync instead of failing it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  backend.refusesLogin = true;
+  backendHandler.respond = backend.respond;
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect.poll(async () => (await page.evaluate(() => window.tigerDuck.getSyncStatus())).device.signInFailed)
+      .toBe(true);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect((await page.evaluate(() => window.tigerDuck.getSyncStatus())).services.tigerSync.state).toBe("unknown");
+    expect(backend.syncRequests).toBe(0);
+  }, testInfo, desktopOptions);
+});
+
+test("a refused TigerDuck sign-in is not tried again by itself for five minutes", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  backend.refusesLogin = true;
+  backendHandler.respond = backend.respond;
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const pass = async (time: number) => {
+      await advanceMainClock(desktop, time);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      await delay(300);
+      return backend.logins;
+    };
+    await expect.poll(() => backend.logins).toBe(1);
+    expect(await pass(4 * minute)).toBe(1);
+    expect(await pass(minute)).toBe(2);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});

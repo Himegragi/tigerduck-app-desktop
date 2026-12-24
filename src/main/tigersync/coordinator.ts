@@ -21,6 +21,10 @@ import {
 } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
 
+const syncInterval = 60_000;
+// Mac's RevisionPollSchedule.failureCap: each failed pass doubles the wait, up to five minutes.
+const failureCap = 5 * 60_000;
+
 /**
  * Settles a failed settings step of a pass (the device preferences write or a settings
  * document): an explicit server reply (HTTP refusal), an undecodable reply, or a local
@@ -49,6 +53,8 @@ export class TigerSyncCoordinator {
    */
   private owedApplyReport?: { session: SchoolSession; readAnswer: boolean; rosterUploadPending: boolean };
   private stopped = false;
+  private failedPasses = 0;
+  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly windows: DesktopWindows,
@@ -66,13 +72,29 @@ export class TigerSyncCoordinator {
     /** Read-only pen pal passes (#216); runs inside this pass's coalescing, never beside it. */
     private readonly penPals?: (pass: SyncPass, preferences: TigerSyncPreferences) => Promise<void>,
   ) {
-    const timer = setInterval(() => void this.request(false), 60_000);
-    timer.unref();
+    this.schedule();
     windows.onAllClosed(() => {
       this.stopped = true;
-      clearInterval(timer);
+      clearTimeout(this.timer);
       this.clear();
     });
+  }
+
+  /** Sets the next try the app makes by itself; a `request` from elsewhere never waits for it. */
+  private schedule() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.schedule();
+      void this.request(false);
+    }, net.isOnline() ? Math.min(failureCap, syncInterval * 2 ** this.failedPasses) : syncInterval);
+    this.timer.unref();
+  }
+
+  /** A failure puts the next try further off, and a success brings the usual interval back. */
+  private settle(failed: boolean) {
+    if (!failed && !this.failedPasses) return;
+    this.failedPasses = failed ? this.failedPasses + 1 : 0;
+    if (!this.stopped) this.schedule();
   }
 
   cancel() {
@@ -92,6 +114,7 @@ export class TigerSyncCoordinator {
     this.reported = undefined;
     this.lastApplyReport = undefined;
     this.owedApplyReport = undefined;
+    this.settle(false);
   }
 
   /**
@@ -164,6 +187,8 @@ export class TigerSyncCoordinator {
     // says nothing about the server.
     const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
       if (!failures || !account.isCurrent()) return null;
+      // Like Mac, an offline try is not a failed one.
+      if (!failures.length || net.isOnline()) this.settle(failures.length > 0);
       if (!failures.length) return { ok: true };
       return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
     }).finally(() => {
@@ -186,12 +211,11 @@ export class TigerSyncCoordinator {
       const { value: preferences, reenabled } = await this.settings.read(session.studentId, account.isCurrent);
       checkSyncAccount(account);
       await this.resumeBackend(session, account);
-      const signedIn = !!session.connection || await this.backend.isSignedIn();
+      const signedIn = await this.backend.isSignedIn();
       checkSyncAccount(account);
       if (!signedIn) {
-        // Like Mac, the sync is skipped without a TigerDuck session, and the registration that found
-        // none has the settings ask to sign in again. With a school connection the pass goes on and
-        // reports what fails.
+        // Like Mac, the sync is skipped without a TigerDuck session, school connection or not, and
+        // the registration that found none is what the settings report.
         this.reported = undefined;
         this.status.registrationFailed(undefined, true);
         return undefined;

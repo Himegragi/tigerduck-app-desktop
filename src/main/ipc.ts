@@ -204,6 +204,7 @@ export function registerDesktopIpc(
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
+  let typedSignIn: Promise<void> = Promise.resolve();
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
@@ -342,6 +343,18 @@ export function registerDesktopIpc(
     void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
     return signingOut;
   }
+
+  // Spec #11 story 18, not Mac: a session ended elsewhere signs this computer out.
+  async function endRevokedSession(studentId: string) {
+    // A sign-in under way may replace the ended session, or the account it belonged to.
+    await typedSignIn;
+    const current = school.getSession()?.studentId;
+    if (!backend.isRevoked(studentId) || (current !== undefined && current !== studentId)) return;
+    await signOut();
+  }
+  backend.onSessionRevoked((studentId) => {
+    void endRevokedSession(studentId).catch((error: unknown) => console.error("Unable to end the revoked session", error));
+  });
 
   windows.handle(IPC_CHANNELS.getAppVersion, (args) => {
     if (args.length !== 0) throw new Error("Invalid app version request");
@@ -585,6 +598,8 @@ export function registerDesktopIpc(
     }
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
+    const settled = Promise.withResolvers<void>();
+    typedSignIn = settled.promise;
     let signedIn = false;
     try {
       // The launch's automatic sign-in goes first. Only then is it known whose account this replaces.
@@ -611,6 +626,7 @@ export function registerDesktopIpc(
       return login;
     } finally {
       signingIn = false;
+      settled.resolve();
       // Like Mac, a sign-in registers the device with TigerSync straight away.
       if (signedIn) void tigerSync.request();
     }
@@ -835,16 +851,19 @@ export function registerDesktopIpc(
     return tigerSync.request(args[0] !== true);
   });
   // Mac's AuthService.asksToSignInAgain: TigerSync is on, the student is signed in to the school and
-  // not signing in, yet the last registration found no TigerDuck session and there still is none.
+  // not signing in, the last registration found no TigerDuck session, there still is none, and the
+  // school calls the saved password wrong. Without a saved password, which Mac always has, nothing
+  // signs in again by itself, so the student is asked too.
   async function asksToSignInAgain(foundNoSession: boolean) {
     const session = school.getSession();
     if (!foundNoSession || !session || signingIn) return false;
     try {
-      const [{ value }, authorization] = await Promise.all([
+      const [{ value }, hasSession, signsInByItself] = await Promise.all([
         syncSettings.read(session.studentId, () => school.getSession() === session),
-        backend.getAuthorization(),
+        backend.isSignedIn(),
+        school.signsInByItself(session.studentId),
       ]);
-      return value.cloud_sync_enabled && authorization?.studentId !== session.studentId && school.getSession() === session;
+      return value.cloud_sync_enabled && !hasSession && !signsInByItself && school.getSession() === session;
     } catch {
       return false;
     }

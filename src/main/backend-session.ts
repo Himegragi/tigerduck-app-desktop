@@ -8,7 +8,20 @@ import { SecureStore } from "./secure-store";
 const deviceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const maxRefreshSends = 2;
 const refreshRetryDelay = 60_000;
+// Mac's BackendSignIn.loginLimitPause: how long a refused or unanswered sign-in holds back the next automatic one.
+const signInPause = 5 * 60_000;
+// Failures that happen before a connection exists, so the server never saw the request.
+const undeliveredCodes = new Set([
+  "EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "EHOSTDOWN", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
 const maxTimerDelay = 2_147_483_647;
+
+function wasNeverSent(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ("code" in error && typeof error.code === "string" && undeliveredCodes.has(error.code)) return true;
+  return wasNeverSent(error.cause);
+}
 
 interface MoodleSignIn {
   studentId: string;
@@ -70,6 +83,7 @@ export class BackendSession {
   private pending: Promise<void>;
   private lastExchangeFailure?: { studentId: string; at: number };
   private revokedStudent?: string;
+  private revocationListener?: (studentId: string) => void;
   private refreshTimer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -81,6 +95,16 @@ export class BackendSession {
       (value): value is string => typeof value === "string" && deviceIdPattern.test(value));
     this.storage = new SecureStore(join(profile, "tigerduck-session.json"), isSession);
     this.pending = this.restore();
+  }
+
+  /** Hears that the backend in use ended this computer's session for `studentId`. */
+  onSessionRevoked(listener: (studentId: string) => void) {
+    this.revocationListener = listener;
+  }
+
+  /** Whether that ending still stands: a later sign-in replaces it. */
+  isRevoked(studentId: string) {
+    return this.revokedStudent === studentId;
   }
 
   signIn(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
@@ -100,7 +124,9 @@ export class BackendSession {
         return Promise.resolve(undefined);
       }
       if (lastExchangeFailure?.studentId === credentials.studentId &&
-          Date.now() - lastExchangeFailure.at < refreshRetryDelay) return Promise.resolve(undefined);
+          Date.now() - lastExchangeFailure.at >= 0 && Date.now() - lastExchangeFailure.at < signInPause) {
+        return Promise.resolve(undefined);
+      }
       return this.exchange(credentials, isCurrent);
     });
   }
@@ -136,6 +162,21 @@ export class BackendSession {
       const session = this.session;
       if (account.isCurrent() && session?.studentId === account.studentId &&
           session.accessToken === rejectedToken && session.refreshSends < maxRefreshSends) {
+        await this.refresh(session);
+      }
+    });
+  }
+
+  /**
+   * An ordinary request was answered `session_revoked`. The backend says that of an access token
+   * whose refresh token merely rotated too, so only the refresh's answer ends the session.
+   */
+  confirmRevocation(rejectedToken: string) {
+    return this.enqueue(async () => {
+      const session = this.session;
+      // An unanswered send leaves the last one for the expiry, so failing requests cannot use both up.
+      if (session?.accessToken === rejectedToken && session.backend === this.http.currentRoot() &&
+          session.refreshSends === 0) {
         await this.refresh(session);
       }
     });
@@ -260,18 +301,33 @@ export class BackendSession {
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
         this.session = { ...session, ...tokens };
         if (await this.storage.write(this.session).catch(() => false)) this.hasStoredSession = true;
+        else if (this.hasStoredSession) {
+          // The saved token is now a used one. A restart that presented it would be answered like a
+          // revoked session, so it is deleted; the next launch signs in afresh instead.
+          await this.storage.clear().catch(() => {});
+          this.hasStoredSession = false;
+        }
         this.scheduleRefresh(this.session);
         return;
       }
       if (response.status === 401) {
         const error = await response.json().catch(() => undefined);
-        if (error?.error === "session_revoked") this.revokedStudent = session.studentId;
+        // Of the refusals, only this one says the session was ended. The backend also gives it for a
+        // refresh token used again after its successor, which cannot be told apart from here.
+        const revoked = error?.error === "session_revoked" && session.backend === this.http.currentRoot();
+        if (revoked) this.revokedStudent = session.studentId;
         await this.clearSession();
+        if (revoked) this.revocationListener?.(session.studentId);
         return;
       }
       await response.body?.cancel();
-    } catch {
-      // A later request may recover a rotated pair whose response was lost.
+    } catch (error) {
+      // A later request may recover a rotated pair whose response was lost. A request that never
+      // left cannot have rotated anything, so an unreachable backend does not use the sends up.
+      if (wasNeverSent(error)) {
+        session.refreshSends -= 1;
+        await this.storage.write(session).catch(() => false);
+      }
     }
     this.scheduleRefresh(session, refreshRetryDelay);
   }
