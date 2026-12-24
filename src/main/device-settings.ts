@@ -33,6 +33,9 @@ export class DeviceSettingsStore {
    */
   scheduleChangeHandler?: (key: ScheduleDisplaySettingKey, value: boolean) => Promise<void>;
 
+  /** Hears each setting a window chooses, even one that leaves the stored value as it was. */
+  choiceHandler?: (key: unknown, value: unknown) => void;
+
   private constructor(
     private readonly file: LocalCache<StoredSettings>,
     private current: DeviceSettingsSnapshot,
@@ -104,6 +107,7 @@ export function registerDeviceSettingsIpc(windows: DesktopWindows, settings: Dev
   });
   windows.handle(IPC_CHANNELS.setDeviceSetting, (args) => {
     if (args.length !== 2) throw new Error("Invalid device setting request");
+    settings.choiceHandler?.(args[0], args[1]);
     return settings.set(args[0], args[1]);
   });
   settings.onChanged((current) => windows.broadcast(IPC_CHANNELS.deviceSettingsChanged, current));

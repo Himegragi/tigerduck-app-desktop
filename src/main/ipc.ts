@@ -203,6 +203,11 @@ export function registerDesktopIpc(
   const assignmentMarkSync = new AssignmentMarkSync(syncClient, assignments, assignmentPersonalMarks);
   let signingOut: Promise<void> | undefined;
   let signingIn = false;
+  // The TigerSync switch's latest position on the sign-in under way, as Mac's writes the setting itself.
+  let signInTigerSync = false;
+  deviceSettings.choiceHandler = (key, value) => {
+    if (key === "cloudSyncEnabled" && typeof value === "boolean") signInTigerSync = value;
+  };
   let changingEndpoint = false;
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
@@ -294,9 +299,7 @@ export function registerDesktopIpc(
 
   // Signs in to the school, applies the sign-in screen's TigerSync choice and signs in to the
   // backend. Every window hears of a successful sign-in.
-  async function signInAs(
-    studentId: string, password: string, tigerSyncEnabled: boolean, previous: SchoolSession | undefined,
-  ): Promise<SchoolLoginResult> {
+  async function signInAs(studentId: string, password: string, previous: SchoolSession | undefined): Promise<SchoolLoginResult> {
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
@@ -316,17 +319,35 @@ export function registerDesktopIpc(
     syncStatus.reset();
     // Like MacLoginView's switch, the choice holds for this sign-in before anything syncs. A choice
     // that cannot be saved must not leave TigerSync running on its default, so the sign-in is undone.
-    try {
-      await syncSettings.change(session.studentId, { cloud_sync_enabled: tigerSyncEnabled }, () => school.getSession() === session);
-    } catch {
+    let applied: boolean | undefined;
+    const applyTigerSyncChoice = async () => {
+      while (applied !== signInTigerSync) {
+        const enabled = signInTigerSync;
+        await syncSettings.change(session.studentId, { cloud_sync_enabled: enabled }, () => school.getSession() === session);
+        applied = enabled;
+      }
+    };
+    const undo = async () => {
       if (school.getSession() === session) await school.signOut().catch(() => {});
       return { ok: false, error: "school-unavailable" } as const;
+    };
+    try {
+      await applyTigerSyncChoice();
+    } catch {
+      return undo();
     }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
     const backendError = await backend.signIn(
       { studentId: session.studentId, moodleToken: session.connection.moodleToken },
       () => school.getSession() === session,
     );
+    if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+    // The switch may have moved while TigerDuck was answering.
+    try {
+      await applyTigerSyncChoice();
+    } catch {
+      return undo();
+    }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
     const login = backendError ? { ...result, backendError } : result;
     windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
@@ -584,6 +605,7 @@ export function registerDesktopIpc(
     }
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
+    signInTigerSync = tigerSyncEnabled;
     let signedIn = false;
     try {
       // The launch's automatic sign-in goes first. Only then is it known whose account this replaces.
@@ -604,7 +626,7 @@ export function registerDesktopIpc(
           return { ok: false, error: "school-unavailable" } as const;
         }
       }
-      const login = await signInAs(studentId, password, tigerSyncEnabled, previous);
+      const login = await signInAs(studentId, password, previous);
       if (replacing && !login.ok) windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       signedIn = login.ok;
       return login;
