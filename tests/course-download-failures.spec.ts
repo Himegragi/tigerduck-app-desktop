@@ -10,7 +10,7 @@ import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
-import { openSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -793,3 +793,114 @@ for (const [next, nextStudentId] of [
     });
   });
 }
+
+// Mac keeps a failed download's message with the file, not with the page (MoodleFileDownloads.swift:35, 63),
+// until the file is asked for again (74) or downloads are cancelled by a sign-out or a cache clear (95-99).
+test("a failed download's message stays until the file is asked for again or the data is cleared", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let failing = true;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      return failing ? response.writeHead(500).end() : response.writeHead(200, { "content-type": "application/pdf" }).end("bytes");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    await recordOpenedFiles(desktop);
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    let panel = await openMaterials(page);
+    const message = "Moodle returned an unexpected HTTP status: 500";
+    const file = () => panel.getByRole("button", { name: "notes.pdf", exact: true });
+    const fail = async () => {
+      failing = true;
+      await file().click();
+      await expect(panel.getByRole("alert")).toHaveText(message);
+    };
+    const closePanel = async () => {
+      await panel.getByRole("button", { name: "Back", exact: true }).click();
+      await page.mouse.click(5, 5);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    };
+
+    await fail();
+    await panel.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: /^Materials \d+$/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText(message);
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(panel.getByRole("alert")).toHaveText(message);
+
+    failing = false;
+    await file().click();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+
+    // Clearing the data takes the saved copy too, so the next request reaches the school again.
+    await page.evaluate(() => window.tigerDuck.clearMoodleCache());
+    await closePanel();
+    panel = await openMaterials(page);
+    await fail();
+    await page.evaluate(() => window.tigerDuck.clearMoodleCache());
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+
+    await fail();
+    await closePanel();
+    await signOutInSettings(desktop, page);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+// Mac's download renews only the Moodle token, and a sign-in page that comes back without naming a wrong
+// password is its `signInNotAccepted` (MoodleTokenHarvest.swift:219-223, MoodleWebserviceError.swift:47-48).
+test("a download whose sign-in gets an error page without details says the automatic sign-in failed", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  test.slow();
+  const course = fakeMoodleCourse();
+  let errorPage = false;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+    }
+    if (errorPage && request.method === "POST" && url.pathname === "/account/login") {
+      request.resume();
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end('<div class="validation-summary-errors">Something went wrong</div>');
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect((await openMaterials(page)).getByRole("button", { name: "notes.pdf", exact: true })).toBeVisible();
+  }, testInfo, options);
+  // The next launch's own sign-in gets the error page, which leaves no school connection.
+  errorPage = true;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openMaterials(page);
+    await panel.getByRole("button", { name: "notes.pdf", exact: true }).click();
+    await expect(panel.getByRole("alert").filter({ hasText: "sign-in failed" })).toHaveText("Auto sign-in failed");
+  }, testInfo, options);
+});

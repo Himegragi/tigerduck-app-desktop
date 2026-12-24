@@ -49,7 +49,7 @@ import { informationSystemLinkUrl, openingInformationSystemLink } from "./school
 import { SchoolInformationSystem } from "./school/information-system-cache";
 import { pinSchoolCertificates } from "./school/school-fetch";
 import { isSavedScoreHistory, SchoolScoreHistory } from "./school/score-history";
-import { moodleOrigin, SchoolRequestError } from "./school/school-http";
+import { moodleOrigin, SchoolRequestError, SchoolSignInErrorPage } from "./school/school-http";
 import { courseSummary } from "./moodle/course-summary";
 import { pinDocumentPath, productionPinDocumentUrl, SchoolTlsPins } from "./school/school-tls-pins";
 import { SchoolLogin, type SchoolSession } from "./school/school-login";
@@ -1026,16 +1026,16 @@ export function registerDesktopIpc(
     const icon = await app.getFileIcon(path);
     if (current() && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
   }));
-  // Like Mac's `MoodleFileOpener.isOnScreen`, a finished download opens only while the page its file
-  // was asked on is still open. Counting the pages left keeps a return from bringing the opening back.
-  let courseFilePagesLeft = 0;
+  // Like Mac's `MoodleFileOpener`, a finished download opens only if its page is still open and it is
+  // still the last thing asked for there. Counting keeps a return from bringing the opening back.
+  let courseFileActions = 0;
   windows.handle(IPC_CHANNELS.leaveCourseFilePage, args => {
     if (args.length) throw new Error("Invalid material request");
-    courseFilePagesLeft += 1;
+    courseFileActions += 1;
   });
   windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
-    const page = courseFilePagesLeft;
+    const action = ++courseFileActions;
     return courseFileAnswer(async () => {
       const { session, courseKey, id, file, current } = await courseFileContext([semester, courseNo, urlArg, source]);
       if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
@@ -1047,7 +1047,11 @@ export function registerDesktopIpc(
           signal.throwIfAborted();
           const latest = school.getSession();
           if (!latest || !current()) break;
-          const next = !connection ? latest.connection ?? await school.renewSession(latest)
+          // Mac renews only the Moodle token for a download, where an error page is a sign-in not accepted.
+          const next = !connection ? latest.connection ?? await school.renewSession(latest).catch((error: unknown) => {
+              if (error instanceof SchoolSignInErrorPage) throw new MoodleFailureError({ kind: "sign-in-not-accepted" });
+              throw error;
+            })
             : renew ? await school.renewMoodleSession(latest, connection) : connection;
           // A sign-in replaced the session meanwhile, so ask with the new one.
           if (school.getSession() !== latest) continue;
@@ -1059,7 +1063,7 @@ export function registerDesktopIpc(
           await signIn;
         }
         throw new MoodleFailureError({ kind: "missing-credentials" });
-      }, current, () => page === courseFilePagesLeft);
+      }, current, () => action === courseFileActions);
     });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();

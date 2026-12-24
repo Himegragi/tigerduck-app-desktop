@@ -7,7 +7,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
-import { MoodleFailureError, moodleCodeFailure } from "./moodle/failure";
+import { MoodleFailureError, moodleCodeFailure, moodleFailureDetail } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
@@ -76,18 +76,25 @@ export class CourseDownloads {
   private directory: string;
   private pending = new Map<string, {
     student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
+    stillWanted: () => boolean;
   }>();
+  // Like Mac's `MoodleFileDownloads`, a failed download is remembered with its file, not with its page,
+  // until the file is asked for again or downloads are cancelled by a sign-out or a cache clear.
+  private failures = new Map<string, { student: string; progress: CourseDownloadProgress }>();
 
   constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
     this.directory = caches.registerDirectory("moodle-downloads", async () => {
       const transfers = [...this.pending.values()];
       for (const transfer of transfers) transfer.controller.abort();
       await Promise.allSettled(transfers.map(t => t.operation));
+      this.failures.clear();
+      this.changed();
     });
   }
 
   progress(student?: string) {
-    return [...this.pending.values()].filter(t => t.student === student).map(t => t.progress);
+    return [...this.pending.values(), ...this.failures.values()]
+      .filter(t => t.student === student).map(t => t.progress);
   }
 
   cancel(student: string, courseKey: string, url: string) {
@@ -116,14 +123,19 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  /** Downloads the file, then opens or reveals it if the page it was asked on is still open. */
+  /** Downloads the file, then opens or reveals it if the student still waits for it. */
   async open(student: string, course: number, courseKey: string, file: MoodleFile,
-    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, pageOpen: () => boolean) {
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, stillWanted: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
     const key = JSON.stringify([student, courseKey, url]);
-    if (this.pending.has(key)) return;
+    const underWay = this.pending.get(key);
+    if (underWay) {
+      // Asked for again, as by a double click, it is still the file to open.
+      underWay.stillWanted = stillWanted;
+      return;
+    }
     const controller = new AbortController();
     // A token can wait for a sign-in. A cancel, a sign-out or a cache clear ends the download without
     // waiting for it, as the sign-in may itself be waiting for the sign-out.
@@ -139,20 +151,27 @@ export class CourseDownloads {
       if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
       throw error;
     });
-    this.pending.set(key, { student, progress, controller, operation });
+    const entry = { student, progress, controller, operation, stillWanted };
+    this.failures.delete(key);
+    this.pending.set(key, entry);
     this.changed();
     try {
       await operation;
     } catch (error) {
-      if (!controller.signal.aborted) throw wordDiskError(error);
+      if (!controller.signal.aborted) {
+        const failed = wordDiskError(error);
+        if (current()) this.failures.set(key, { student,
+          progress: { courseKey, url, percent: null, failure: moodleFailureDetail(failed) ?? null } });
+        throw failed;
+      }
     } finally {
       this.pending.delete(key);
       this.changed();
     }
     if (controller.signal.aborted) return;
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {

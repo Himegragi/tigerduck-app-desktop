@@ -207,7 +207,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   // Mac opens a downloaded file only if its page is still on screen. A search and a folder stay on the
   // materials page, as Mac lists a folder's files there.
-  useEffect(() => () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); }, [page]);
+  const forgetPendingOpen = () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); };
+  useEffect(() => forgetPendingOpen, [page]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -255,7 +256,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   }
   const expiredNotice = <p role="alert">
     {messages.error_session_expired}{" "}
-    <button type="button" onClick={onLogin}>{messages.action_sign_in_again}</button>
+    {/* The sign-in screen covers the panel, which stays mounted, so no file may open over it. */}
+    <button type="button" onClick={() => { forgetPendingOpen(); onLogin(); }}>{messages.action_sign_in_again}</button>
   </p>;
   return (
     <dialog ref={dialog} closedby="any" onClose={onClose} onKeyDown={event => {
@@ -315,6 +317,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           <p>{announcement.parts?.map((part, index) => part.url
             ? <a key={index} href={part.url} onClick={event => {
               event.preventDefault();
+              forgetPendingOpen();
               void api.openBulletinLink(event.currentTarget.href).catch(() => {});
             }}>{part.text}</a> : part.text) ?? announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">

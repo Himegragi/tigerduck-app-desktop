@@ -6,7 +6,7 @@ import { SecureStore } from "../secure-store";
 import type { TransientReads } from "../transient-reads";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolSignInErrorPage, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { type PasswordPosting, StoredPasswordPosts } from "./stored-password-posts";
 import { parseScoreHistory } from "./transcript";
 
@@ -133,7 +133,7 @@ async function signInToService(
     // An error page without the sign-in form is an invalid answer to an automatic post,
     // even if a previous SSO session still has valid cookies.
     if (!posting.interactive && posted && page.url.origin === ssoOrigin && hasLoginError) {
-      throw new SchoolResponseError("invalid-response");
+      throw new SchoolSignInErrorPage();
     }
     if (service && page.url.origin === service.origin && !login) {
       // Like Mac, a service page means signed in only while the SSO session lasts; the portal

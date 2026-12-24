@@ -1,7 +1,11 @@
+import type { MoodleFailure } from "./moodle-failure";
+
 export interface CourseDownloadProgress {
   courseKey: string;
   url: string;
   percent: number | null;
+  /** Set once the download has failed; `null` is a failure with no wording of its own. */
+  failure?: MoodleFailure | null;
 }
 
 export interface MoodleFile {

@@ -50,6 +50,13 @@ export class SchoolResponseError extends SchoolRequestError {
   }
 }
 
+/** An automatic sign-in post answered by the school's error page, with no sign-in form to try again. */
+export class SchoolSignInErrorPage extends SchoolResponseError {
+  constructor() {
+    super("invalid-response");
+  }
+}
+
 /** The school refused the password, or the app is waiting before posting it again. */
 export function isRefusedSignIn(error: unknown): error is SchoolResponseError {
   return error instanceof SchoolResponseError && error.failure === "sign-in-failed";

@@ -275,7 +275,7 @@ export interface DesktopApi {
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
   openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./moodle-failure").MoodleFailure | undefined>;
-  /** The page with course files was left, so a download asked from it keeps its copy without opening it. */
+  /** The student left the page with course files or did something else on it, so a download asked from it keeps its copy without opening it. */
   leaveCourseFilePage(): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
