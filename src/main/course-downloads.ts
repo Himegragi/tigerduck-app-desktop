@@ -76,6 +76,7 @@ export class CourseDownloads {
   private directory: string;
   private pending = new Map<string, {
     student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
+    stillWanted: () => boolean;
   }>();
 
   constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
@@ -116,14 +117,19 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  /** Downloads the file, then opens or reveals it if the page it was asked on is still open. */
+  /** Downloads the file, then opens or reveals it if the student still waits for it. */
   async open(student: string, course: number, courseKey: string, file: MoodleFile,
-    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, pageOpen: () => boolean) {
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, stillWanted: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
     const key = JSON.stringify([student, courseKey, url]);
-    if (this.pending.has(key)) return;
+    const underWay = this.pending.get(key);
+    if (underWay) {
+      // Asked for again, as by a double click, it is still the file to open.
+      underWay.stillWanted = stillWanted;
+      return;
+    }
     const controller = new AbortController();
     // A token can wait for a sign-in. A cancel, a sign-out or a cache clear ends the download without
     // waiting for it, as the sign-in may itself be waiting for the sign-out.
@@ -139,7 +145,8 @@ export class CourseDownloads {
       if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
       throw error;
     });
-    this.pending.set(key, { student, progress, controller, operation });
+    const entry = { student, progress, controller, operation, stillWanted };
+    this.pending.set(key, entry);
     this.changed();
     try {
       await operation;
@@ -150,9 +157,9 @@ export class CourseDownloads {
       this.changed();
     }
     if (controller.signal.aborted) return;
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {

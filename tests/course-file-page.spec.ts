@@ -5,7 +5,7 @@ import { desktopProfilePath } from "./fixtures/electron";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -21,6 +21,7 @@ function fakeFileSchool() {
   const course = fakeMoodleCourse();
   const requests: string[] = [];
   const held: (() => void)[] = [];
+  const state = { expired: false };
   const respond: RequestListener = (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
@@ -30,19 +31,21 @@ function fakeFileSchool() {
     }
     const operation = url.searchParams.get("wsfunction");
     if (operation === "core_course_get_contents") {
+      if (state.expired) return response.end(JSON.stringify({ errorcode: "invalidtoken" }));
       return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
         { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [moodleFile("notes.pdf")] },
         { id: 3, instance: 3, name: "Script", modname: "resource", contents: [moodleFile("setup.sh")] },
         { id: 4, instance: 4, name: "Examples", modname: "folder", contents: [moodleFile("example.txt")] },
+        { id: 5, instance: 5, name: "Reading", modname: "url", contents: [{ type: "url", fileurl: "https://example.edu/" }] },
       ] }]));
     }
     if (operation === "mod_forum_get_forum_discussions") {
-      return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Bulletin", message: "See the notes",
+      return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Bulletin", message: 'See the <a href="https://example.edu/notes">notes online</a>',
         attachments: [moodleFile("notes.pdf")] }] }));
     }
     return course.respond(request, response);
   };
-  return { respond, requests, release: () => held.shift()!(), held };
+  return { respond, requests, release: () => held.shift()!(), held, state };
 }
 
 /** Records what the app asks the system to open or to show in its folder, and each file request it answers. */
@@ -227,3 +230,132 @@ for (const { change, file, button, before, hide } of samePage) {
     expect(await system()).toMatchObject({ opened: [file], shown: [] });
   });
 }
+
+// Mac opens only what was asked for last (MoodleFileOpener.swift:86-91); every file still downloads.
+for (const [order, first] of [["the earlier file first", 0], ["the later file first", 1]] as const) {
+  test(`two files asked for, ${order} to arrive, open only the one clicked last`, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const school = fakeFileSchool();
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const system = await recordSystem(desktop);
+    await openCourse(page);
+    await materialsEntry(page).click();
+    await materials(page).getByRole("button", { name: "Handout", exact: true }).click();
+    await expect.poll(() => school.held.length).toBe(1);
+    await materials(page).getByRole("button", { name: "Script", exact: true }).click();
+    await expect.poll(() => school.held.length).toBe(2);
+
+    school.held.splice(first, 1)[0]();
+    await expect.poll(async () => (await system()).answered).toBe(1);
+    school.release();
+    await expect.poll(async () => (await system()).answered).toBe(2);
+    expect((await savedDownloads(testInfo)).sort()).toEqual(["notes.pdf", "setup.sh"]);
+    expect(await system()).toMatchObject({ opened: [], shown: ["setup.sh"] });
+  });
+}
+
+test("a file asked for again before its download shows still opens", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const school = fakeFileSchool();
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const system = await recordSystem(desktop);
+  await openCourse(page);
+  await materialsEntry(page).click();
+  await materials(page).getByRole("button", { name: "Handout", exact: true }).click();
+  await expect.poll(() => school.held.length).toBe(1);
+  // A double click reaches the app before the row has turned into a cancel button.
+  await page.evaluate(() => { void window.tigerDuck.openCourseFile("1142", "CS200001",
+    "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf"); });
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  school.release();
+  await expect.poll(async () => (await system()).answered).toBe(2);
+  expect(await system()).toMatchObject({ opened: ["notes.pdf"], shown: [] });
+});
+
+// Mac drops the pending open when the student does something else on the page (MoodleMaterialsView.swift:64,
+// 143, 156-163, 167; MoodleAnnouncementView.swift:48). Desktop's "Show in folder" stands in for Mac's share.
+const elsewhere = [
+  {
+    action: "following a link", open: async (page: Page) => { await materialsEntry(page).click(); },
+    file: "Handout",
+    act: async (page: Page) => { await materials(page).getByRole("button", { name: "Reading", exact: true }).click(); },
+  },
+  {
+    action: "opening a row in Moodle", open: async (page: Page) => { await materialsEntry(page).click(); },
+    file: "Handout",
+    act: async (page: Page) => {
+      await materials(page).getByText("Reading", { exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Open in Moodle" }).click();
+    },
+  },
+  {
+    action: "showing another file in its folder", open: async (page: Page) => { await materialsEntry(page).click(); },
+    file: "Handout",
+    before: async (page: Page) => { await materials(page).getByRole("button", { name: "Script", exact: true }).click(); },
+    act: async (page: Page) => {
+      await materials(page).getByRole("button", { name: "Script", exact: true }).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Show in folder" }).click();
+    },
+  },
+  {
+    action: "following a link in an announcement", open: openAnnouncement, file: "notes.pdf",
+    act: async (page: Page) => { await page.getByRole("link", { name: "notes online" }).click(); },
+  },
+];
+
+for (const { action, open, file, before, act } of elsewhere) {
+  test(`${action} during a download keeps the file and opens nothing`, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const school = fakeFileSchool();
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const system = await recordSystem(desktop);
+    await desktop.evaluate(({ shell }) => { shell.openExternal = async () => {}; });
+    await openCourse(page);
+    await open(page);
+    let asked = 0;
+    if (before) {
+      await before(page);
+      await expect.poll(() => school.held.length).toBe(1);
+      school.release();
+      await expect.poll(async () => (await system()).answered).toBe(++asked);
+    }
+    await page.getByRole("dialog").getByRole("button", { name: file, exact: true }).click();
+    await expect.poll(() => school.held.length).toBe(1);
+    const { opened, shown } = await system();
+
+    await act(page);
+    if (before) await expect.poll(async () => (await system()).shown.length).toBe(shown.length + 1);
+    school.release();
+    await expect.poll(async () => (await system()).answered).toBe(asked + 1);
+    expect(await savedDownloads(testInfo)).toContain("notes.pdf");
+    expect((await system()).opened).toEqual(opened);
+  });
+}
+
+test("asking to sign in again during a download keeps the file and opens nothing over the sign-in screen", async ({
+  desktop, page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const school = fakeFileSchool();
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const system = await recordSystem(desktop);
+  await openCourse(page);
+  await materialsEntry(page).click();
+  await materials(page).getByRole("button", { name: "Handout", exact: true }).click();
+  await expect.poll(() => school.held.length).toBe(1);
+
+  school.state.expired = true;
+  await page.keyboard.press("Control+r");
+  await materials(page).getByRole("button", { name: "Sign in again", exact: true }).click();
+  await expect(await loginScreen(page)).toBeVisible();
+  school.release();
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
+  expect(await system()).toMatchObject({ opened: [], shown: [] });
+});

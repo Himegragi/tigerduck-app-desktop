@@ -25,6 +25,8 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
   const needle = fold(query.trim());
   const matches = (text: string) => fold(text).includes(needle);
+  /** Like Mac, doing something else on the page drops the opening of a file still downloading. */
+  const forgetPendingOpen = () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); };
   function row(item: CourseMaterial, label: string, content: ReactNode, key: number, fileUrl?: string) {
     function showMenu(event: MouseEvent<HTMLLIElement>) {
       event.preventDefault();
@@ -59,7 +61,7 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
       if (!all && !(file && matches(file.name))) return [];
       const link = item.url;
       return [row(item, item.name, link ? <button type="button"
-        onClick={() => void window.tigerDuck.openCourseWebsite(link).catch(() => setFailed(true))}>{item.name}</button>
+        onClick={() => { forgetPendingOpen(); void window.tigerDuck.openCourseWebsite(link).catch(() => setFailed(true)); }}>{item.name}</button>
         : fileButton(item.name, file?.url), item.id, file?.url)];
     });
     return rows.length ? [<section key={section.id} ref={section.id === current ? target : undefined}>
@@ -75,9 +77,11 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
       {visible}
     </>}
     {menu && <ContextMenu label={menu.label} container={menu.container} position={menu.position}
-      onClose={() => setMenu(undefined)} entries={[{ label: messages.action_open_in_moodle, onSelect: () =>
-        void window.tigerDuck.openCourseMaterial(menu.item.module ?? (menu.item.folderFiles ? "folder" : menu.item.url ? "url" : "resource"), menu.item.id).catch(() => setFailed(true)),
-      }, ...(menu.downloadedUrl ? [{ label: messages.desktop_show_in_folder, onSelect: async () => {
+      onClose={() => setMenu(undefined)} entries={[{ label: messages.action_open_in_moodle, onSelect: () => {
+        forgetPendingOpen();
+        void window.tigerDuck.openCourseMaterial(menu.item.module ?? (menu.item.folderFiles ? "folder" : menu.item.url ? "url" : "resource"), menu.item.id).catch(() => setFailed(true));
+      } }, ...(menu.downloadedUrl ? [{ label: messages.desktop_show_in_folder, onSelect: async () => {
+        forgetPendingOpen();
         try {
           if (!await window.tigerDuck.downloadedCourseFile("reveal", semester, courseNo, menu.downloadedUrl!)) setFailed(true);
         } catch { setFailed(true); }
