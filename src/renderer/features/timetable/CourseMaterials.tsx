@@ -26,7 +26,7 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   const needle = fold(query.trim());
   const matches = (text: string) => fold(text).includes(needle);
   /** Like Mac, doing something else on the page drops the opening of a file still downloading. */
-  const forgetPendingOpen = () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); };
+  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   function row(item: CourseMaterial, label: string, content: ReactNode, key: number, fileUrl?: string) {
     function showMenu(event: MouseEvent<HTMLLIElement>) {
       event.preventDefault();

@@ -108,7 +108,7 @@ export const IPC_CHANNELS = {
   downloadedCourseFile: "timetable:downloaded-course-file",
   dragCourseFile: "timetable:drag-course-file",
   openCourseFile: "timetable:open-course-file",
-  leaveCourseFilePage: "timetable:leave-course-file-page",
+  forgetPendingCourseFileOpen: "timetable:forget-pending-course-file-open",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
   getAnnouncementSummary: "timetable:get-announcement-summary",
@@ -276,7 +276,7 @@ export interface DesktopApi {
   openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   /** The student left the page with course files or did something else on it, so a download asked from it keeps its copy without opening it. */
-  leaveCourseFilePage(): Promise<void>;
+  forgetPendingCourseFileOpen(): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
   openMoodleActivity(activity: MoodleActivity): Promise<void>;

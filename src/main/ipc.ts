@@ -1091,7 +1091,7 @@ export function registerDesktopIpc(
   // Like Mac's `MoodleFileOpener`, a finished download opens only if its page is still open and it is
   // still the last thing asked for there. Counting keeps a return from bringing the opening back.
   let courseFileActions = 0;
-  windows.handle(IPC_CHANNELS.leaveCourseFilePage, args => {
+  windows.handle(IPC_CHANNELS.forgetPendingCourseFileOpen, args => {
     if (args.length) throw new Error("Invalid material request");
     courseFileActions += 1;
   });

@@ -11,6 +11,7 @@ import { MoodleMemberList } from "./MoodleMemberList";
 import { useMoodlePage } from "./useMoodlePage";
 import { CourseMaterials } from "./CourseMaterials";
 import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
+import { LinkedText } from "./LinkedText";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -208,7 +209,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   useEffect(() => { if (page) back.current?.focus({ preventScroll: page === "materials" }); }, [page]);
   // Mac opens a downloaded file only if its page is still on screen. A search and a folder stay on the
   // materials page, as Mac lists a folder's files there.
-  const forgetPendingOpen = () => { void window.tigerDuck.leaveCourseFilePage().catch(() => {}); };
+  const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   useEffect(() => forgetPendingOpen, [page]);
   useEffect(() => {
     dialog.current?.showModal();
@@ -316,12 +317,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "article" && announcement && <article className="course-announcement">
           <p>{announcement.author}</p>
           {announcement.created !== null && <time>{new Date(announcement.created).toLocaleString(locale)}</time>}
-          <p>{announcement.parts?.map((part, index) => part.url
-            ? <a key={index} href={part.url} onClick={event => {
-              event.preventDefault();
-              forgetPendingOpen();
-              void api.openBulletinLink(event.currentTarget.href).catch(() => {});
-            }}>{part.text}</a> : part.text) ?? announcement.body}</p>
+          <p>{announcement.parts
+            ? <LinkedText parts={announcement.parts} forgetPendingOpen={forgetPendingOpen} /> : announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">
             {announcement.attachments.map(file => <li key={file.url}><CourseFileButton downloads={downloads} semester={semester}
               courseNo={courseNo} source="news" url={file.url} label={file.name} /></li>)}
