@@ -35,9 +35,6 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
   // A failed download is kept by the app, so it shows again when the page is opened anew.
   const transfer = found?.failure === undefined ? found : undefined;
   const shown = found?.failure !== undefined ? found.failure : failure;
-  // A kept failure the app drops, as on a cache clear, takes this button's own answer with it.
-  const kept = found?.failure !== undefined;
-  useEffect(() => kept ? () => setFailure(undefined) : undefined, [kept]);
   return <>
     <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} draggable={source === "materials" && !transfer}
       onPointerDown={() => { dragged.current = false; }}

@@ -865,7 +865,9 @@ for (const outcome of ["accepted", "refused"] as const) {
         await expect(panel.getByRole("button", { name: "Handout", exact: true })).toBeVisible();
       } else {
         post.refuse();
-        expect(await download).toMatchObject({ kind: "sign-in-rejected" });
+        expect(await download).toBeUndefined();
+        expect(await page.evaluate(() => window.tigerDuck.getCourseDownloads()))
+          .toMatchObject([{ failure: { kind: "sign-in-rejected" } }]);
         expect(await opened()).toBe(false);
       }
       await delay(500);

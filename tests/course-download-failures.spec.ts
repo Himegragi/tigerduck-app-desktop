@@ -116,6 +116,40 @@ test("a failed download says what went wrong, as Mac does", async ({
   await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
+test("a download that fails again at once says why, not nothing", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  let status = 500;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      request.resume();
+      return response.writeHead(status, { "content-type": "application/pdf" }).end("course bytes");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+        { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
+      ] }]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => { shell.openPath = async () => "refused"; });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 1" }).click();
+  const panel = page.getByRole("dialog", { name: "Materials" });
+  const handout = panel.getByRole("button", { name: "Handout", exact: true });
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("Moodle returned an unexpected HTTP status: 500");
+  // The file now arrives at once and the system cannot open it, so both answers reach the page together.
+  status = 200;
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("This file can't be shown here.");
+});
+
 test("a Moodle page that cannot be saved says nothing of the computer's files", async ({
   page, schoolHandler, backendHandler,
 }, testInfo) => {

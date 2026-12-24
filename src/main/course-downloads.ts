@@ -166,9 +166,12 @@ export class CourseDownloads {
     } catch (error) {
       if (!controller.signal.aborted) {
         const failed = wordDiskError(error);
-        if (current()) this.failures.set(key, { student,
+        if (!current()) throw failed;
+        // Kept, it reaches every page with the progress. The request answers with nothing, as an answer
+        // of its own would race that progress.
+        this.failures.set(key, { student,
           progress: { courseKey, url, percent: null, failure: moodleFailureDetail(failed) ?? null } });
-        throw failed;
+        return;
       }
     } finally {
       this.pending.delete(key);
