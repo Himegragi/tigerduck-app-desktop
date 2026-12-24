@@ -58,6 +58,20 @@ async function refusedDownload(response: Response) {
   return new MoodleFailureError(moodleCodeFailure(errorcode));
 }
 
+/** A failed system call around a download is the disk. Its own words name a path on this computer. */
+function wordDiskError(error: unknown) {
+  return error instanceof Error && "syscall" in error
+    ? new MoodleFailureError({ kind: "download-not-saved" }) : error;
+}
+
+/** The first bytes of a file, which tell what it is. */
+async function signatureOf(path: string) {
+  const handle = await open(path, "r");
+  const prefix = Buffer.alloc(4);
+  try { await handle.read(prefix, 0, 4, 0); } finally { await handle.close(); }
+  return prefix.toString("latin1");
+}
+
 export class CourseDownloads {
   private directory: string;
   private pending = new Map<string, {
@@ -129,20 +143,15 @@ export class CourseDownloads {
     try {
       await operation;
     } catch (error) {
-      // Only the disk fails with a system call here. The error's own words name a path on this computer.
-      if (!controller.signal.aborted) throw error instanceof Error && "syscall" in error
-        ? new MoodleFailureError({ kind: "download-not-saved" }) : error;
+      if (!controller.signal.aborted) throw wordDiskError(error);
     } finally {
       this.pending.delete(key);
       this.changed();
     }
     if (controller.signal.aborted) return;
     if (!current()) return;
-    const handle = await open(path, "r");
-    const prefix = Buffer.alloc(4);
-    try { await handle.read(prefix, 0, 4, 0); } finally { await handle.close(); }
+    const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
     if (!current()) return;
-    const signature = prefix.toString("latin1");
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {

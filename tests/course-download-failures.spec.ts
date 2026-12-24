@@ -89,6 +89,33 @@ test("a failed download says what went wrong, as Mac does", async ({
   await desktop.evaluate(({ shell }) => { shell.openPath = async () => ""; });
   await handout.click();
   await expect(panel.getByRole("alert")).toHaveCount(0);
+
+  // The download finishes, and the disk then refuses to give the file back.
+  await rm(downloads, { recursive: true, force: true });
+  const openedPaths = await recordOpenedFiles(desktop);
+  const readingBackFails = (details: { code: string; syscall?: string }) => desktop.evaluate((_, details) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const open = fs.open;
+    fs.open = async (path, flags, mode) => {
+      if (flags !== "r" || !String(path).endsWith("notes.pdf")) return open(path, flags, mode);
+      fs.open = open;
+      throw Object.assign(new Error(details.code + ": refused, open '" + String(path) + "'"), details);
+    };
+  }, details);
+  await readingBackFails({ code: "EPERM", syscall: "open" });
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("Download failed");
+  expect(await savedDownloads(testInfo)).toEqual(["notes.pdf"]);
+  expect(await openedPaths()).toEqual([]);
+
+  // Any other error is not a disk that failed.
+  await readingBackFails({ code: "ERR_INVALID_STATE" });
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("Invalid server response");
+
+  await handout.click();
+  await expect.poll(async () => (await openedPaths()).length).toBe(1);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
 });
 
 test("a Moodle page that cannot be saved says nothing of the computer's files", async ({
