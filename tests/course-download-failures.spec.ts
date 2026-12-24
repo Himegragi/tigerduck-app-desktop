@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
-import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -525,7 +525,13 @@ async function duringTypedSignIn(
     const handout = panel.getByRole("button", { name: "Handout", exact: true });
     await expect(handout).toBeVisible();
     const settings = await openSettings(desktop, page, "tigersync");
+    // Like Mac, the settings offer this only when no saved password can sign in by itself, so the
+    // saved one is moved aside until the sign-in screen is open.
+    const saved = desktopProfilePath(testInfo, "school-credentials.json");
+    await rename(saved, `${saved}.aside`);
     await settings.getByRole("button", { name: "Sign in again", exact: true }).click();
+    await expect(await loginScreen(settings)).toBeVisible();
+    await rename(`${saved}.aside`, saved);
     school.refuses = false;
     school.holding = true;
     await signInToSchool(settings, typed);

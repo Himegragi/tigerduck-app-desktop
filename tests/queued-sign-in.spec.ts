@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener } from "node:http";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -108,14 +108,23 @@ const refusalCount = async (testInfo: TestInfo) => {
   return saved ? (JSON.parse(saved) as { data: { count: number } }).data.count : 0;
 };
 
-/** Signs in, then opens the sign-in screen from the settings window's "sign in again". */
-async function openSignInAgain(desktop: ElectronApplication) {
+/**
+ * Signs in, then opens the sign-in screen from the settings window's "sign in again". Like Mac, the
+ * settings offer it only when no saved password can sign in by itself, so the saved one is moved
+ * aside until the screen is open.
+ */
+async function openSignInAgain(desktop: ElectronApplication, testInfo: TestInfo) {
   const page = await desktop.firstWindow();
   await expect(await signInToSchool(page)).toHaveCount(0);
   const settings = await openSettings(desktop, page, "tigersync");
   const messages = await appMessages(settings);
+  const saved = desktopProfilePath(testInfo, "school-credentials.json");
+  await rename(saved, `${saved}.aside`);
   await settings.getByRole("button", { name: messages.action_sign_in_again, exact: true }).click();
-  return { page, settings, login: await loginScreen(settings), messages };
+  const login = await loginScreen(settings);
+  await expect(login).toBeVisible();
+  await rename(`${saved}.aside`, saved);
+  return { page, settings, login, messages };
 }
 
 /** The screen while its sign-in waits: progress on the button, and the typed password still there. */
@@ -182,7 +191,7 @@ for (const { way, start, end } of automaticSignIns) {
     schoolHandler.respond = campus.respond;
 
     await withDesktop(async (desktop) => {
-      const screen = await openSignInAgain(desktop);
+      const screen = await openSignInAgain(desktop, testInfo);
       campus.holding = true;
       await start(desktop, campus, course);
       await expectHeld(campus);
@@ -222,7 +231,7 @@ test("the sign-in screen shows a queued sign-in as signing in until it has its o
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const { page, settings, login, messages } = await openSignInAgain(desktop);
+    const { page, settings, login, messages } = await openSignInAgain(desktop, testInfo);
     const id = login.getByLabel(messages.sign_in_student_id, { exact: true });
     const password = login.getByLabel(messages.sign_in_password, { exact: true });
     const tigerSync = login.getByRole("switch", { name: messages.settings_sync_toggle_label });
@@ -274,7 +283,7 @@ test("a typed sign-in the school refuses after waiting is not counted, and the r
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const screen = await openSignInAgain(desktop);
+    const screen = await openSignInAgain(desktop, testInfo);
     campus.holding = true;
     await startRetry(desktop, campus);
 
@@ -304,7 +313,7 @@ test("signing out while a typed sign-in waits posts no password, and leaves the 
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const screen = await openSignInAgain(desktop);
+    const screen = await openSignInAgain(desktop, testInfo);
     campus.holding = true;
     campus.classTableExpired = true;
     refreshTimetable(screen.page);
@@ -334,7 +343,7 @@ test("a typed sign-in as another student waits, and nothing more goes out with t
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const screen = await openSignInAgain(desktop);
+    const screen = await openSignInAgain(desktop, testInfo);
     campus.holding = true;
     campus.classTableExpired = true;
     refreshTimetable(screen.page);
@@ -371,7 +380,7 @@ test("a typed sign-in goes ahead of the automatic ones still queued, which go on
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const screen = await openSignInAgain(desktop);
+    const screen = await openSignInAgain(desktop, testInfo);
     campus.holding = true;
     campus.classTableExpired = true;
     refreshTimetable(screen.page);
@@ -404,7 +413,7 @@ test("an automatic sign-in waits for a typed one, and posts nothing once it is a
   schoolHandler.respond = campus.respond;
 
   await withDesktop(async (desktop) => {
-    const screen = await openSignInAgain(desktop);
+    const screen = await openSignInAgain(desktop, testInfo);
     campus.holding = true;
     await signInToSchool(screen.settings);
     await expectHeld(campus);
