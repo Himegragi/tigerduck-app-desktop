@@ -100,6 +100,7 @@
 .discussion-posts li { border-inline-start: 2px solid var(--border); padding: 0.5rem; overflow-wrap: anywhere; }
 .discussion-posts small { display: block; color: var(--muted); }
 .discussion-posts p { white-space: pre-wrap; }
+.discussion-posts .course-material-list div + div { border-top: 1px solid var(--border); }
 .course-download-ring {
   width: 20px;
   height: 20px;

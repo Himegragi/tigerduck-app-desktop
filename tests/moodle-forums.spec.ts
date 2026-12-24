@@ -1,3 +1,7 @@
+import { glob, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
@@ -206,4 +210,125 @@ test("a thread that cannot load still shows the post that opened it, as Mac does
     release!();
     await expect(waiting.getByText("Reply body 1")).toBeVisible();
   }
+});
+
+test("every post shows its date, links and attachments, and they open with the school token, as on Mac", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  const file = (name: string) => `https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/mod_forum/attachment/${name}`;
+  // Noon UTC is 20:00 in Taipei.
+  const thisYear = new Date().getUTCFullYear();
+  const opened = Date.UTC(thisYear, 0, 2, 12) / 1000;
+  const answered = Date.UTC(2020, 11, 31, 17, 5) / 1000;
+  const tokens: string[] = [];
+  let postsLost = true;
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      tokens.push(new URLSearchParams(Buffer.concat(chunks).toString()).get("token") ?? "");
+      return response.writeHead(200, { "content-type": "application/pdf" }).end("%PDF " + url.pathname.split("/").pop());
+    }
+    const operation = url.searchParams.get("wsfunction");
+    if (operation === "mod_forum_get_forum_discussions") {
+      return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Lab rules", userfullname: "Professor Lin",
+        message: "<p>Bring a notebook.</p>", created: opened, numreplies: 1,
+        attachments: [{ filename: "rules.pdf", fileurl: file("rules.pdf") + "?token=listed", mimetype: "application/pdf" }] }] }));
+    }
+    if (operation === "mod_forum_get_discussion_posts") {
+      if (postsLost) return response.destroy();
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Lab rules", timecreated: opened, message: '<p>Read <a href="' + file("guide.pdf") + '?token=in-body">the guide</a></p>' +
+          '<script>window.injected = 1</script><img src="' + file("wiring%20plan.png") + '?token=in-body" onerror="window.injected = 1">',
+          attachments: [{ filename: "rules.pdf", url: file("rules.pdf"), mimetype: "application/pdf" }] },
+        { id: 2, parentid: 1, subject: "Re", timecreated: answered, message: "Here is mine",
+          attachments: [{ filename: "answer.pdf", fileurl: file("answer.pdf"), mimetype: "application/pdf" }] },
+        { id: 3, parentid: 1, subject: "Gone", message: "This post was removed", isdeleted: true,
+          attachments: [{ filename: "removed.pdf", url: file("removed.pdf") }] },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpened", opened);
+    shell.openExternal = async url => { opened.push(url); };
+    shell.openPath = async path => { opened.push(path); return ""; };
+  });
+  const openedSoFar = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpened") as string[]);
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  await page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Lab rules/ }).click();
+  const thread = page.getByRole("dialog", { name: "Lab rules" });
+
+  // The opening post is there before its replies are, with its own date and attachment.
+  await expect(thread.getByRole("alert")).toBeVisible();
+  await expect(thread.getByRole("time")).toHaveText("01/02 20:00");
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(openedSoFar).toEqual([expect.stringMatching(/rules\.pdf$/)]);
+
+  postsLost = false;
+  await thread.getByRole("button", { name: "Retry" }).click();
+  await expect(thread.getByText("Here is mine")).toBeVisible();
+  await expect(thread.getByRole("time")).toHaveText(["01/02 20:00", "2021/01/01 01:05"]);
+  await expect(thread.getByRole("button", { name: "removed.pdf" })).toHaveCount(0);
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(openedSoFar).toHaveLength(2);
+  expect(await readFile((await openedSoFar())[1], "utf8")).toBe("%PDF answer.pdf");
+  expect(tokens).toEqual(["fixture-webservice-token", "fixture-webservice-token"]);
+
+  await thread.getByRole("link", { name: "the guide" }).click();
+  await thread.getByRole("link", { name: "wiring plan.png" }).click();
+  const site = "https://moodle2.ntust.edu.tw/pluginfile.php/14/mod_forum/attachment/";
+  await expect.poll(async () => (await openedSoFar()).slice(2)).toEqual([site + "guide.pdf", site + "wiring%20plan.png"]);
+  expect(await page.evaluate(() => Reflect.get(window, "injected"))).toBeUndefined();
+  // Neither the thread the renderer gets nor what it draws holds a token.
+  const posts = await page.evaluate(() => window.tigerDuck.getDiscussionPosts(9));
+  expect(JSON.stringify(posts) + await page.content()).not.toMatch(/token=|fixture-webservice-token/);
+});
+
+test("threads saved before posts held dates and attachments still open", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeMoodleCourse().respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  const openThread = async (page: Page) => {
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /^Forums/ }).click();
+    await page.getByRole("button", { name: /Lab forum/ }).click();
+    await page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Discussion 1/ }).click();
+    return page.getByRole("dialog", { name: "Discussion 1" });
+  };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await expect((await openThread(page)).getByText("Reply body 1")).toBeVisible();
+  }, testInfo, options);
+
+  // As the release before this one saved them.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let account = "";
+  for await (const saved of glob("*/posts/9.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
+  const lastUpdatedAt = new Date().toISOString();
+  await writeFile(join(account, "posts", "9.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 1, parentId: null, subject: "Saved post", author: "Professor Lin", body: "Saved body" },
+  ] }));
+  await writeFile(join(account, "discussions", "2.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 9, title: "Discussion 1", preview: "Saved preview", pinned: false, unread: false, replies: 0 },
+  ] }));
+
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const thread = await openThread(await desktop.firstWindow());
+    await expect(thread.getByText("Saved body")).toBeVisible();
+    await expect(thread.getByRole("time")).toHaveCount(0);
+  }, testInfo, options);
 });

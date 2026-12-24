@@ -1,3 +1,4 @@
+import type { ForumFileSource } from "../../../shared/course-forums";
 import type { CourseDownloadProgress } from "../../../shared/course-materials";
 import type { MoodleFailure } from "../../../shared/moodle-failure";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +22,7 @@ export function useCourseDownloads() {
 }
 
 export function CourseFileButton({ downloads, semester, courseNo, url, label, source }: {
-  downloads: CourseDownloadProgress[]; semester: string; courseNo: string; url: string; label: string; source: "materials" | "news";
+  downloads: CourseDownloadProgress[]; semester: string; courseNo: string; url: string; label: string; source: "materials" | "news" | ForumFileSource;
 }) {
   const { messages } = useLocalization();
   // `null` is a failure with no wording of its own.

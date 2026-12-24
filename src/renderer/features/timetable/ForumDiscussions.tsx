@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import type { RefObject } from "react";
-import type { ForumDiscussion, ForumPost } from "../../../shared/course-forums";
+import type { ForumDiscussion, ForumFileSource, ForumPost } from "../../../shared/course-forums";
+import type { CourseDownloadProgress } from "../../../shared/course-materials";
+import { CourseFileButton } from "./CourseFileButton";
 import { useLocalization } from "../../localization";
 
 export function ForumDiscussions({ rows, failed, retry, open, selected, origin }: {
@@ -45,7 +47,18 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
   </>;
 }
 
-export function DiscussionPosts({ posts }: { posts: ForumPost[] }) {
+/** As Mac dates a post: in Taipei, with the year only when it is not this one. */
+const taipei = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function postDate(created: number) {
+  const parts = (time: number) => Object.fromEntries(taipei.formatToParts(time).map(part => [part.type, part.value]));
+  const { year, month, day, hour, minute } = parts(created);
+  return `${year === parts(Date.now()).year ? "" : year + "/"}${month}/${day} ${hour}:${minute}`;
+}
+
+export function DiscussionPosts({ posts, downloads, semester, courseNo, source }: {
+  posts: ForumPost[]; downloads: CourseDownloadProgress[]; semester: string; courseNo: string; source: ForumFileSource;
+}) {
   const ids = new Set(posts.map(post => post.id));
   const replies = new Map<number | null, ForumPost[]>();
   for (const post of posts) {
@@ -61,7 +74,16 @@ export function DiscussionPosts({ posts }: { posts: ForumPost[] }) {
     return children && <ul>{children.map(post => <li key={post.id}>
       <strong>{post.subject}</strong>
       {post.author && <small>{post.author}</small>}
-      <p>{post.body}</p>
+      {!!post.created && <small><time dateTime={new Date(post.created).toISOString()}>{postDate(post.created)}</time></small>}
+      <p>{post.parts?.map((part, index) => part.url
+        ? <a key={index} href={part.url} onClick={event => {
+          event.preventDefault();
+          void window.tigerDuck.openBulletinLink(event.currentTarget.href).catch(() => {});
+        }}>{part.text}</a> : part.text) ?? post.body}</p>
+      {!!post.attachments?.length && <div className="course-material-list">
+        {post.attachments.map(file => <div key={file.url}><CourseFileButton downloads={downloads} semester={semester}
+          courseNo={courseNo} source={source} url={file.url} label={file.name} /></div>)}
+      </div>}
       {list(post.id)}
     </li>)}</ul>;
   }

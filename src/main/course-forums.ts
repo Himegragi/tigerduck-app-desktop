@@ -1,12 +1,55 @@
-import { parseFragment } from "parse5";
+import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { CourseForum, ForumDiscussion, ForumPost } from "../shared/course-forums";
 import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { bodyParts } from "./course-announcements";
+import { moodleFile } from "./course-materials";
 import { moodlePersonName } from "./course-members";
+import { moodleOrigin } from "./school/school-http";
 import { textContent } from "./school/school-forms";
 
 function plain(value: unknown) {
   return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";
 }
+
+/** Like Mac's links: a message's images are links too, and none keeps a token or asks for one. */
+function postLink(element: DefaultTreeAdapterTypes.Element) {
+  const image = element.tagName === "img";
+  if (!image && element.tagName !== "a") return;
+  const value = (name: string) => element.attrs.find(attribute => attribute.name === name)?.value;
+  const written = value(image ? "src" : "href");
+  const url = written ? URL.parse(written, moodleOrigin) : null;
+  if (!url) return;
+  if (url.origin === moodleOrigin) {
+    url.pathname = url.pathname.replace(/^\/webservice\/pluginfile\.php\//, "/pluginfile.php/");
+    url.searchParams.delete("token");
+    url.searchParams.delete("wstoken");
+  }
+  const href = bulletinLinkUrl(url.href);
+  if (!href) return;
+  if (!image) return { url: href };
+  const name = url.pathname.split("/").pop()!;
+  let decoded = name;
+  try { decoded = decodeURIComponent(name); } catch { /* shown as written */ }
+  return { text: value("alt")?.trim() || decoded || href, url: href };
+}
+
+function message(value: unknown) {
+  const parts = typeof value === "string" ? bodyParts(parseFragment(value), postLink) : [];
+  // The breaks after the last paragraph would show as empty lines.
+  while (parts.length && !parts[parts.length - 1].url && !parts[parts.length - 1].text.trim()) parts.pop();
+  const last = parts[parts.length - 1];
+  if (last && !last.url) parts[parts.length - 1] = { text: last.text.trimEnd() };
+  return parts;
+}
+
+const time = (seconds: unknown) => typeof seconds === "number" && seconds > 0 ? seconds * 1000 : null;
+
+const attached = (files: unknown) => Array.isArray(files) ? files.flatMap(value => {
+  const file = record(value);
+  // Moodle's file exporter names the link `url`; `external_files` names it `fileurl`.
+  return moodleFile({ ...file, fileurl: file.url ?? file.fileurl });
+}) : [];
 
 export async function courseForums(client: AssignmentMoodleClient, courseId: number): Promise<CourseForum[]> {
   const rows = await client.call("mod_forum_get_forums_by_courses", { "courseids[0]": String(courseId) });
@@ -28,7 +71,8 @@ export async function forumDiscussions(client: AssignmentMoodleClient, forumId: 
     const row = record(item);
     if (typeof row.discussion !== "number") throw new AssignmentRequestError();
     return { id: row.discussion, title: plain(row.name), preview: plain(row.message), author: moodlePersonName(plain(row.userfullname)).name,
-      pinned: row.pinned === true, unread: Number(row.numunread) > 0, replies: Number(row.numreplies) || 0 };
+      pinned: row.pinned === true, unread: Number(row.numunread) > 0, replies: Number(row.numreplies) || 0,
+      parts: message(row.message), created: time(row.created), attachments: attached(row.attachments) };
   });
 }
 
@@ -46,6 +90,9 @@ export async function discussionPosts(client: AssignmentMoodleClient, discussion
       subject: plain(post.subject),
       author: post.author ? plain(record(post.author).fullname) : "",
       body: plain(post.message),
+      created: time(post.timecreated),
+      // A deleted post says only that it was.
+      ...post.isdeleted !== true && { parts: message(post.message), attachments: attached(post.attachments) },
     };
   });
 }
