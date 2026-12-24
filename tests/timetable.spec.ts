@@ -486,6 +486,9 @@ for (const { name, service, path, courseNo } of [
     schoolHandler.respond = school;
     await signIn(page);
     await expect(page.getByRole("table", { name: "Class table" }).getByText("Current").first()).toBeVisible();
+    // The page draws its saved copy while its own refresh is still under way, and a later refresh
+    // joins that one, with the answers it already has. Asking now returns once that one has ended.
+    expect(await page.evaluate(() => window.tigerDuck.refreshTimetable())).toMatchObject({ status: "updated" });
 
     const visits: string[] = [];
     schoolHandler.respond = (request, response) => {
