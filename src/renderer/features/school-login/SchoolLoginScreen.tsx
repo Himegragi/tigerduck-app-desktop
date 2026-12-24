@@ -44,13 +44,15 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
   useEffect(() => {
     latestTigerSync.current = tigerSyncEnabled;
   }, [tigerSyncEnabled]);
-  // Like MacLoginView, no switch for a student who is already signed in.
+  // Like MacLoginView, no switch while a student is signed in.
   const signingInAgain = initialStudentId !== undefined;
   useScreenCaptureProtection();
 
+  // Only as the screen appears: a sign-out during a sign-in must not move the focus.
+  const startsAtPassword = useRef(!!initialStudentId);
   useEffect(() => {
-    (initialStudentId ? password.current : studentId.current)?.focus();
-  }, [initialStudentId]);
+    (startsAtPassword.current ? password.current : studentId.current)?.focus();
+  }, []);
 
   useEffect(() => {
     if (!onBack || pending || changingTo) return;

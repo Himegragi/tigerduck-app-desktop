@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -210,6 +210,83 @@ for (const next of ["the same student", "another student"] as const) {
       if (await confirm.isVisible()) await confirm.getByRole("button", { name: "Change", exact: true }).click();
       await expect(again).toHaveCount(0);
       expect((await preferences(page)).cloud_sync_enabled).toBe(next === "the same student");
+    }, testInfo, {
+      systemLanguages: ["en-US"],
+      testEndpoints: { school: schoolOrigin, backend: backendOrigin },
+      testKeystore: "unavailable",
+    });
+  });
+}
+
+// Signing in as another student signs the first one out before the new password is posted
+// (SchoolAccountSignIn.login), which turns TigerSync off (SignOutPlan.swift, clearMemoryState). With no
+// stored account left, MacLoginView draws the switch again while that sign-in is still under way.
+for (const outcome of ["left alone", "turned on", "refused"] as const) {
+  test(`another student's sign-in shows the TigerSync switch once the first is signed out: ${outcome}`, async ({
+    backendOrigin, backendHandler, schoolHandler, schoolOrigin,
+  }, testInfo) => {
+    const other = "OTHER-STUDENT";
+    const typed = outcome === "refused" ? "mistyped" : fakePassword;
+    backendHandler.respond = recordTigerSync([]);
+    let school = fakeTimetable("Software Engineering");
+    let holding = false;
+    const held: (() => void)[] = [];
+    schoolHandler.respond = (request, response) => {
+      if (holding && request.method === "POST" && request.url?.startsWith("/account/login")) {
+        held.push(() => school(request, response));
+      } else school(request, response);
+    };
+
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      // The first student leaves TigerSync on, which the sign-out has to beat.
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      await expect(page.getByRole("table", { name: "Class table" })).toBeVisible();
+      school = fakeTimetable("Software Engineering", {
+        selectionCookie: "selection=renewed", studentIds: [fakeStudentId, other],
+      });
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await page.getByRole("alert").filter({ hasText: "Session expired" })
+        .getByRole("button", { name: "Sign in again", exact: true }).click();
+      const login = await loginScreen(page);
+      const toggle = login.getByRole("switch", { name: "Enable TigerSync", exact: true });
+      const studentId = login.getByLabel("Student ID", { exact: true });
+      const password = login.getByLabel("Password", { exact: true });
+      await expect(toggle).toHaveCount(0);
+
+      holding = true;
+      await signInToSchool(page, { studentId: other, password: typed });
+      const confirm = page.getByRole("alertdialog");
+      await expect.poll(async () => held.length > 0 || await confirm.isVisible()).toBe(true);
+      if (await confirm.isVisible()) await confirm.getByRole("button", { name: "Change", exact: true }).click();
+      await expect.poll(() => held.length).toBe(1);
+
+      // The first student is gone, the new password unanswered.
+      await expect(toggle).not.toBeChecked();
+      await expect(toggle).toHaveAccessibleDescription(/^TigerSync lets you sync/);
+      await expect(login.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+      await expect(studentId).toHaveValue(other);
+      await expect(password).toHaveValue(typed);
+      // The screen is not drawn anew, which would move the focus to the student ID.
+      await expect(studentId).not.toBeFocused();
+      if (outcome === "turned on") await toggle.check();
+
+      holding = false;
+      held.shift()!();
+      if (outcome === "refused") {
+        await expect(login.getByRole("alert")).toBeVisible();
+        await expect(toggle).not.toBeChecked();
+        await expect(studentId).toHaveValue(other);
+        await expect(password).toHaveValue(typed);
+        expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+      } else {
+        await expect(login).toHaveCount(0);
+        expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(other);
+        expect(await page.evaluate(() => window.tigerDuck.getTigerSyncPreferences()))
+          .toMatchObject({ cloud_sync_enabled: outcome === "turned on" });
+      }
     }, testInfo, {
       systemLanguages: ["en-US"],
       testEndpoints: { school: schoolOrigin, backend: backendOrigin },
