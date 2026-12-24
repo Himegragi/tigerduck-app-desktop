@@ -277,6 +277,11 @@ export class SchoolLogin {
     return (await this.credentials.read())?.studentId ?? (await this.rememberedAccount.read())?.data;
   }
 
+  /** When the sign-in saved on this computer was saved, which tells one saved sign-in from the next. */
+  savedSignInAt(): Promise<string | undefined> {
+    return this.credentials.savedAt();
+  }
+
   getSession(): SchoolSession | undefined {
     return this.session;
   }

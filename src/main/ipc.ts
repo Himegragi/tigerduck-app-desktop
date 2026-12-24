@@ -126,7 +126,7 @@ export function registerDesktopIpc(
     new CalendarClient(backendHttp, () => backendEndpoint.defaultRoot(), transientReads, endpoints.school),
     school,
   );
-  const backend = new BackendSession(userData, app.getVersion(), backendHttp);
+  const backend = new BackendSession(userData, app.getVersion(), backendHttp, () => school.savedSignInAt());
   registerHomeGreeting(windows, backendHttp, backend, backendEndpoint);
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const imports = new ImportedTimetables(school, endpoints.school,

@@ -42,14 +42,21 @@ interface Session extends TokenPair {
   backend: string;
 }
 
-/** A session ended elsewhere whose sign-out has not finished. It names no password or token. */
-interface PendingSignOut {
+/** Whose session a note on disk is about. */
+interface SessionOwner {
   studentId: string;
   backend: string;
 }
 
+/** A session ended elsewhere whose sign-out has not finished. It names no password or token. */
+interface PendingSignOut extends SessionOwner {
+  expiresAt?: number;
+  /** When the school sign-in in place then was saved, `null` if none was. */
+  signIn?: string | null;
+}
+
 /** A saved session whose refresh token is used up, when its file could be neither replaced nor deleted. */
-interface SpentSession extends PendingSignOut {
+interface SpentSession extends SessionOwner {
   expiresAt: number;
 }
 
@@ -113,6 +120,7 @@ export class BackendSession {
     profile: string,
     private readonly appVersion: string,
     private readonly http: BackendHttp,
+    private readonly savedSignInAt: () => Promise<string | undefined>,
   ) {
     this.installId = new LocalCache(join(profile, "client-device-id.json"),
       (value): value is string => typeof value === "string" && deviceIdPattern.test(value));
@@ -135,7 +143,18 @@ export class BackendSession {
   /** The student of the backend in use whose revoked session still waits to be signed out. */
   async pendingSignOut(): Promise<string | undefined> {
     const record = (await this.revocation.read().catch(() => undefined))?.data;
-    return record?.backend === this.http.currentRoot() ? record.studentId : undefined;
+    if (record?.backend !== this.http.currentRoot() || !await this.stillStands(record)) return undefined;
+    return record.studentId;
+  }
+
+  /**
+   * A school sign-in saved since the ending was recorded replaces it, even when TigerDuck has not
+   * answered that sign-in yet or the record cannot be removed.
+   */
+  private async stillStands({ signIn }: PendingSignOut) {
+    if (signIn === undefined) return true;
+    const current = await this.savedSignInAt().catch(() => undefined);
+    return current === undefined || current === signIn;
   }
 
   settlePendingSignOut(): Promise<void> {
@@ -256,7 +275,13 @@ export class BackendSession {
     clearTimeout(this.refreshTimer);
     await this.storage.clear();
     this.hasStoredSession = false;
+    await this.forgetSpent();
     return session;
+  }
+
+  /** Only once the used token is gone from the session file, as the note is what stops its reuse. */
+  private forgetSpent() {
+    return this.spent.clear().catch((error: unknown) => console.error("Unable to remove the spent session note", error));
   }
 
   private async restore() {
@@ -266,7 +291,7 @@ export class BackendSession {
     const session = { ...stored, backend: stored.backend ?? this.http.currentRoot() };
     // Its token must not be presented again: the backend ended the session, or has seen the token.
     if (await this.isDead(session)) {
-      await this.storage.clear().catch(() => {});
+      await this.storage.clear().then(() => this.forgetSpent(), () => {});
       return;
     }
     this.session = session;
@@ -275,11 +300,16 @@ export class BackendSession {
   }
 
   private async isDead({ studentId, backend, expiresAt }: Session) {
-    const [revoked, spent] = await Promise.all([this.revocation, this.spent].map(
-      async (record) => (await record.read().catch(() => undefined))?.data,
-    )) as [PendingSignOut | undefined, SpentSession | undefined];
-    return (revoked?.studentId === studentId && revoked.backend === backend) ||
-      (spent?.studentId === studentId && spent.backend === backend && spent.expiresAt === expiresAt);
+    const about = (note: SessionOwner) => note.studentId === studentId && note.backend === backend;
+    const revoked = (await this.revocation.read().catch(() => undefined))?.data;
+    // The ended session itself stays ended, whatever sign-in has been saved since.
+    if (revoked && about(revoked) && (revoked.expiresAt === expiresAt || await this.stillStands(revoked))) return true;
+    const spent = (await this.spent.read().catch(() => undefined))?.data;
+    if (!spent) return false;
+    if (about(spent) && spent.expiresAt === expiresAt) return true;
+    // The file has been written over since.
+    await this.forgetSpent();
+    return false;
   }
 
   private async exchangeMoodleToken(
@@ -344,15 +374,20 @@ export class BackendSession {
       return;
     }
     this.hasStoredSession = stored;
+    if (stored) await this.forgetSpent();
     session.refreshSends = reserved.refreshSends;
+    // Read before asking: a sign-in saved while the backend answers is not the one it speaks of.
+    const signIn = await this.savedSignInAt().then((at) => at ?? null, () => undefined);
     try {
       const response = await this.postAuth(session.backend, "refresh", { refresh_token: session.refreshToken });
       if (response.ok) {
         const tokens = parseTokenPair(await response.json());
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
         this.session = { ...session, ...tokens };
-        if (await this.storage.write(this.session).catch(() => false)) this.hasStoredSession = true;
-        else if (this.hasStoredSession) {
+        if (await this.storage.write(this.session).catch(() => false)) {
+          this.hasStoredSession = true;
+          await this.forgetSpent();
+        } else if (this.hasStoredSession) {
           // The saved token is now a used one. A restart that presented it would be answered like a
           // revoked session, so it is deleted; the next launch signs in afresh instead. If it cannot
           // be deleted either, that launch is told to leave it alone.
@@ -372,7 +407,8 @@ export class BackendSession {
         if (revoked) {
           this.revokedStudent = session.studentId;
           // Written first, so that quitting before the sign-out has finished does not undo it.
-          await this.revocation.write({ studentId: session.studentId, backend: session.backend })
+          const { studentId, backend, expiresAt } = session;
+          await this.revocation.write({ studentId, backend, expiresAt, signIn })
             .catch((error: unknown) => console.error("Unable to record the pending sign-out", error));
         }
         await this.clearSession().catch((error: unknown) => console.error("Unable to delete the session", error));

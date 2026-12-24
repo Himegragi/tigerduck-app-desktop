@@ -54,6 +54,11 @@ export class SecureStore<T> {
     }
   }
 
+  /** When the file was last written. */
+  async savedAt(): Promise<string | undefined> {
+    return (await this.ciphertext.read())?.lastUpdatedAt;
+  }
+
   async write(value: T): Promise<boolean> {
     let encrypted: Buffer;
     try {
