@@ -321,6 +321,12 @@ const accountFiles = ["school-credentials.json", "moodle-token.json", sessionFil
 /** For a wait that spans a launch and its own sign-in to the school, the slowest step here. */
 const launchSignIn = { timeout: 15_000 };
 
+/** Waits until a launch has synced, which only a signed-in one does, or shows the sign-in screen. */
+async function launchSettled(page: Page, backend: ReturnType<typeof fakeBackend>, syncedBefore: number) {
+  const login = await loginScreen(page);
+  await expect.poll(async () => backend.synced.length > syncedBefore || await login.isVisible(), launchSignIn).toBe(true);
+}
+
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
 /** The school of `setUp`, able to leave password posts unanswered. */
@@ -504,8 +510,7 @@ test("a typed sign-in that replaces the ended session settles the pending sign-o
   const before = backend.synced.length;
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    // The launch's sync comes after anything a pending sign-out would have done.
-    await expect.poll(() => backend.synced.length, launchSignIn).toBeGreaterThan(before);
+    await launchSettled(page, backend, before);
     expect(await studentId(page)).toBe(fakeStudentId);
   }, testInfo, later);
 });
@@ -527,8 +532,7 @@ for (const [whose, record] of [
     const before = backend.synced.length;
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      // The launch's sync comes after anything the record would have done.
-      await expect.poll(() => backend.synced.length, launchSignIn).toBeGreaterThan(before);
+      await launchSettled(page, backend, before);
       expect(await studentId(page)).toBe(fakeStudentId);
       for (const file of accountFiles) expect(await exists(desktopProfilePath(testInfo, file)), file).toBe(true);
     }, testInfo, options);
