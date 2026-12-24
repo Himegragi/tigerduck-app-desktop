@@ -254,10 +254,12 @@ export function registerDesktopIpc(
   }
   // Settles once the saved account, if any, can be shown: the automatic sign-in may still be running.
   const accountKnown = Promise.withResolvers<void>();
-  const restoringSchool = school.restore(net.isOnline(), async () => {
-    await adoptRestoredChoices();
-    accountKnown.resolve();
-  }).then(adoptRestoredChoices).finally(() => {
+  // A revocation left unfinished is acted on before any saved sign-in is restored or posted.
+  const restoringSchool = finishPendingSignOut().then((signedOut) => signedOut ? undefined :
+    school.restore(net.isOnline(), async () => {
+      await adoptRestoredChoices();
+      accountKnown.resolve();
+    }).then(adoptRestoredChoices)).finally(() => {
     restoring = false;
     accountKnown.resolve();
   }).then(() => {
@@ -311,6 +313,8 @@ export function registerDesktopIpc(
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
+    // Any finished clear leaves a revoked session nothing more to sign out.
+    await backend.settlePendingSignOut();
   }
 
   // Signs in to the school, applies the sign-in screen's TigerSync choice and signs in to the
@@ -385,7 +389,23 @@ export function registerDesktopIpc(
     await typedSignIn;
     const current = school.getSession()?.studentId;
     if (!backend.isRevoked(studentId) || (current !== undefined && current !== studentId)) return;
-    await signOut();
+    await signOut().catch((error: unknown) => {
+      // The next launch tries the clear again; no window stays signed in meanwhile.
+      windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
+      throw error;
+    });
+  }
+  /** At launch: finishes a revocation's sign-out. True when the saved account is not to be restored. */
+  async function finishPendingSignOut() {
+    const ended = await backend.pendingSignOut();
+    if (!ended) return false;
+    const saved = await school.savedStudentId().catch(() => undefined);
+    if (saved !== undefined && saved !== ended) {
+      await backend.settlePendingSignOut();
+      return false;
+    }
+    await clearAccount().catch((error: unknown) => console.error("Unable to end the revoked session", error));
+    return true;
   }
   backend.onSessionRevoked((studentId) => {
     void endRevokedSession(studentId).catch((error: unknown) => console.error("Unable to end the revoked session", error));
@@ -646,10 +666,12 @@ export function registerDesktopIpc(
       calendar.cancel();
       tigerSync.cancel();
       const previous = school.getSession();
+      // A revocation whose clear has not finished leaves that account to be cleared too.
+      const replaced = previous?.studentId ?? await backend.pendingSignOut();
       // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
       // sign-out, so the earlier account's data is gone even when the new password is refused. The
       // sign-in screen has already asked when that deletes data not synced with TigerSync.
-      const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
+      const replacing = !!replaced && replaced !== studentId.trim().toUpperCase();
       if (replacing) {
         const cleared = await clearAccount().then(() => true, () => false);
         if (!cleared) {

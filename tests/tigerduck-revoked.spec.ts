@@ -1,11 +1,11 @@
 import type { ElectronApplication, Page } from "@playwright/test";
-import { readdir, stat } from "node:fs/promises";
-import type { RequestListener, ServerResponse } from "node:http";
+import { copyFile, readdir, stat, writeFile } from "node:fs/promises";
+import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
@@ -304,5 +304,330 @@ test("a rotated session that cannot be saved is not presented again after a rest
     await expect.poll(() => backend.logins).toBe(2);
     expect(await studentId(page)).toBe(fakeStudentId);
     expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+  }, testInfo, options);
+});
+
+// The ending must survive the app closing, or a step failing, before the sign-out has finished.
+
+const sessionFile = "tigerduck-session.json";
+const recordFile = "pending-sign-out.json";
+const accountFiles = ["school-credentials.json", "moodle-token.json", sessionFile];
+
+const exists = (path: string) => stat(path).then(() => true, () => false);
+
+/** The school of `setUp`, able to leave password posts unanswered. */
+function holdSchoolPosts(schoolHandler: { respond: RequestListener }) {
+  const school = schoolHandler.respond;
+  const posts = { count: 0, hold: false, held: [] as (() => void)[], release: () => {} };
+  posts.release = () => {
+    posts.hold = false;
+    for (const answer of posts.held.splice(0)) answer();
+  };
+  schoolHandler.respond = (request, response) => {
+    if (request.method !== "POST" || !request.url?.startsWith("/account/login")) return school(request, response);
+    posts.count += 1;
+    if (posts.hold) posts.held.push(() => school(request, response));
+    else school(request, response);
+  };
+  return posts;
+}
+
+/** From now until the app quits, `method` fails for a path ending in `ending`, `times` times. */
+function breakFile(desktop: ElectronApplication, method: "rm" | "rename", ending: string, times = 1_000) {
+  return desktop.evaluate((_, [method, ending, times]) => {
+    const files = process.getBuiltinModule("node:fs/promises") as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const original = files[method];
+    let left = times;
+    files[method] = (...args) => {
+      const path = String(args[method === "rm" ? 0 : 1]).replaceAll("\\", "/");
+      return path.endsWith(ending) && left-- > 0 ? Promise.reject(new Error("fixture file failure")) : original(...args);
+    };
+  }, [method, ending, times] as const);
+}
+
+const typedSignIn = (page: Page, id: string) => page.evaluate(([id, password]) => {
+  Reflect.set(window, "typed", window.tigerDuck.signInToSchool(id, password, true));
+}, [id, fakePassword] as const);
+
+/** Signs in, then ends the session from elsewhere at the refresh that `release` lets through. */
+function endsAtNextRefresh(backend: ReturnType<typeof fakeBackend>) {
+  backend.holdRefresh = true;
+  backend.refresh = revoked;
+  backend.expiresIn = 3;
+}
+
+async function releaseRefresh(backend: ReturnType<typeof fakeBackend>) {
+  await expect.poll(() => !!backend.release).toBe(true);
+  backend.holdRefresh = false;
+  backend.release?.();
+}
+
+/** The next launch finishes the sign-out: nothing of the account is restored, posted or kept. */
+async function signedOutAtNextLaunch(
+  testInfo: Parameters<typeof desktopProfilePath>[0], options: Options,
+  backend: ReturnType<typeof fakeBackend>, posts: { count: number },
+) {
+  const before = posts.count;
+  const refreshes = backend.refreshes.length;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await loginScreen(page)).toBeVisible();
+    for (const file of [...accountFiles, recordFile]) {
+      await expect.poll(() => exists(desktopProfilePath(testInfo, file)), { message: file }).toBe(false);
+    }
+    await delay(500);
+    expect(await studentId(page)).toBeNull();
+    expect(posts.count).toBe(before);
+    expect(backend.logins).toBe(1);
+    expect(backend.refreshes).toHaveLength(refreshes);
+  }, testInfo, options);
+}
+
+test("a revocation heard during a slow typed sign-in still signs out after the app quits", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => !!backend.release).toBe(true);
+    posts.hold = true;
+    await typedSignIn(page, fakeStudentId);
+    await expect.poll(() => posts.held.length).toBe(1);
+    await releaseRefresh(backend);
+    await expect.poll(() => exists(desktopProfilePath(testInfo, sessionFile))).toBe(false);
+    // The sign-out waits for the typed sign-in, which the school is not answering.
+    expect(await studentId(page)).toBe(fakeStudentId);
+  }, testInfo, options);
+  // The school never answers the app that quit.
+  posts.hold = false;
+  posts.held.length = 0;
+  await signedOutAtNextLaunch(testInfo, options, backend, posts);
+});
+
+test("a clear that fails part way still shows the sign-in screen and is finished at the next launch", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    const settings = await openSettings(desktop, page, "account");
+    await breakFile(desktop, "rm", "school-credentials.json");
+    await releaseRefresh(backend);
+    await expect(await loginScreen(page)).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0);
+    expect(await exists(desktopProfilePath(testInfo, "school-credentials.json"))).toBe(true);
+  }, testInfo, options);
+  await signedOutAtNextLaunch(testInfo, options, backend, posts);
+});
+
+test("after a clear that failed, another student's sign-in finishes it first", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    const left = desktopProfilePath(testInfo, "feature-cache", "personal", "left-behind.json");
+    await expect.poll(() => exists(desktopProfilePath(testInfo, "feature-cache", "personal"))).toBe(true);
+    await writeFile(left, "earlier student");
+    await breakFile(desktop, "rm", "feature-cache/personal", 1);
+    await releaseRefresh(backend);
+    await expect(await loginScreen(page)).toBeVisible();
+    expect(await exists(left)).toBe(true);
+    backend.expiresIn = 3600;
+    await expect(await signInToSchool(page, { studentId: otherStudentId })).toHaveCount(0);
+    expect(await exists(left)).toBe(false);
+    expect(await exists(desktopProfilePath(testInfo, recordFile))).toBe(false);
+  }, testInfo, options);
+});
+
+test("a session file that cannot be deleted still signs out, and is not used at the next launch", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await breakFile(desktop, "rm", sessionFile);
+    await releaseRefresh(backend);
+    await expect(await loginScreen(page)).toBeVisible();
+    expect(await studentId(page)).toBeNull();
+  }, testInfo, options);
+  await signedOutAtNextLaunch(testInfo, options, backend, posts);
+});
+
+test("a revocation that cannot be recorded still signs out at once", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await breakFile(desktop, "rename", recordFile);
+    await releaseRefresh(backend);
+    await expect(await loginScreen(page)).toBeVisible();
+    await expect.poll(() => exists(desktopProfilePath(testInfo, "school-credentials.json"))).toBe(false);
+  }, testInfo, options);
+});
+
+test("a typed sign-in that replaces the ended session settles the pending sign-out", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  endsAtNextRefresh(backend);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => !!backend.release).toBe(true);
+    posts.hold = true;
+    await typedSignIn(page, fakeStudentId);
+    await expect.poll(() => posts.held.length).toBe(1);
+    await releaseRefresh(backend);
+    await expect.poll(() => exists(desktopProfilePath(testInfo, sessionFile))).toBe(false);
+    backend.expiresIn = 3600;
+    posts.release();
+    expect(await page.evaluate(() => Reflect.get(window, "typed") as Promise<unknown>)).toMatchObject({ ok: true });
+    expect(await exists(desktopProfilePath(testInfo, recordFile))).toBe(false);
+  }, testInfo, options);
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await delay(1_000);
+    expect(await studentId(page)).toBe(fakeStudentId);
+  }, testInfo, options);
+});
+
+for (const [whose, record] of [
+  ["another student", { studentId: otherStudentId }],
+  ["another backend", { studentId: fakeStudentId, backend: "http://127.0.0.1:1" }],
+] as const) {
+  test(`a pending sign-out recorded for ${whose} signs nobody out`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    test.slow(); // Two launches.
+    const { options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+    await withDesktop(async (desktop) => { await signIn(desktop); }, testInfo, options);
+    await writeFile(desktopProfilePath(testInfo, recordFile), JSON.stringify({
+      data: { backend: options.testEndpoints?.backend, ...record }, lastUpdatedAt: new Date().toISOString(),
+    }));
+    await withDesktop(async (desktop) => {
+      const page = await desktop.firstWindow();
+      await delay(1_000);
+      expect(await studentId(page)).toBe(fakeStudentId);
+      for (const file of accountFiles) expect(await exists(desktopProfilePath(testInfo, file)), file).toBe(true);
+    }, testInfo, options);
+  });
+}
+
+test("a rotated session neither saved nor deleted is not presented again after a restart", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  backend.holdRefresh = true;
+  backend.expiresIn = 1;
+  await withDesktop(async (desktop) => {
+    await signIn(desktop);
+    await expect.poll(() => !!backend.release).toBe(true);
+    await breakFile(desktop, "rename", sessionFile);
+    await breakFile(desktop, "rm", sessionFile);
+    await releaseRefresh(backend);
+    await delay(1_000);
+  }, testInfo, options);
+  backend.refresh = revoked;
+  backend.expiresIn = 3600;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => backend.logins).toBe(2);
+    await delay(500);
+    expect(await studentId(page)).toBe(fakeStudentId);
+    expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+  }, testInfo, options);
+});
+
+test("a revoked answer from another backend than the one in use signs nobody out", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  const earlier = fakeBackend();
+  earlier.expiresIn = 2;
+  await using server = createServer(earlier.respond);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test server address");
+
+  await withDesktop(async (desktop) => { await signIn(desktop); }, testInfo,
+    { ...options, testEndpoints: { ...options.testEndpoints!, backend: `http://127.0.0.1:${address.port}` } });
+  earlier.refresh = revoked;
+  // The school does not answer, so nothing replaces the saved session before its refresh does.
+  posts.hold = true;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => earlier.refreshes.length).toBe(1);
+    await delay(1_000);
+    expect(await studentId(page)).toBe(fakeStudentId);
+    expect(await exists(desktopProfilePath(testInfo, "school-credentials.json"))).toBe(true);
+    posts.release();
+    await expect.poll(() => backend.logins).toBe(1);
+    expect(await studentId(page)).toBe(fakeStudentId);
+  }, testInfo, options);
+});
+
+test("a revoked answer about another student's saved session signs nobody out", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Three launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const posts = holdSchoolPosts(schoolHandler);
+  const earlierSession = testInfo.outputPath("earlier-session.json");
+  backend.expiresIn = 2;
+  backend.refresh = "drop";
+  await withDesktop(async (desktop) => { await signIn(desktop); }, testInfo, options);
+  await copyFile(desktopProfilePath(testInfo, sessionFile), earlierSession);
+  backend.expiresIn = 3600;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => studentId(page)).toBe(fakeStudentId);
+    await page.evaluate(() => window.tigerDuck.signOut());
+    await expect(await signInToSchool(page, { studentId: otherStudentId })).toHaveCount(0);
+  }, testInfo, options);
+  // As a session file that survived its student's sign-out would.
+  await copyFile(earlierSession, desktopProfilePath(testInfo, sessionFile));
+  backend.refresh = revoked;
+  posts.hold = true;
+  const refreshes = backend.refreshes.length;
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => backend.refreshes.length).toBe(refreshes + 1);
+    await delay(1_000);
+    expect(await studentId(page)).toBe(otherStudentId);
+    expect(await exists(desktopProfilePath(testInfo, "school-credentials.json"))).toBe(true);
+    posts.release();
+  }, testInfo, options);
+});
+
+test("an unanswered revocation check is not sent again by the requests that follow it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.synced.length).toBeGreaterThan(0);
+    backend.refresh = "drop";
+    backend.sync = revoked;
+    for (let tries = 0; tries < 4; tries++) await syncNow(page);
+    await delay(300);
+    expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+    expect(await studentId(page)).toBe(fakeStudentId);
   }, testInfo, options);
 });
