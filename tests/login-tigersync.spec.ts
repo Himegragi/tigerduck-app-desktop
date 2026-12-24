@@ -181,11 +181,14 @@ for (const next of ["the same student", "another student"] as const) {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       const login = await loginScreen(page);
-      // The switch is left off, then TigerSync is turned on in Settings.
-      await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).uncheck();
+      // The same student: the switch is left off, then TigerSync is turned on in Settings. Another
+      // student: the switch is left on, which the sign-out has to beat.
+      if (next === "the same student") await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).uncheck();
       await expect(await signInToSchool(page)).toHaveCount(0);
-      const settings = await openSettings(desktop, page, "tigersync");
-      await settings.getByRole("switch", { name: "Sync course information" }).click();
+      if (next === "the same student") {
+        const settings = await openSettings(desktop, page, "tigersync");
+        await settings.getByRole("switch", { name: "Sync course information" }).click();
+      }
       await expect.poll(async () => (await preferences(page)).cloud_sync_enabled).toBe(true);
       // Course selection expires, so "Sign in again" opens the sign-in screen for a signed-in student.
       await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
