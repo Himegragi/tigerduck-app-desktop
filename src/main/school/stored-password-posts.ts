@@ -33,26 +33,29 @@ export interface PasswordPosting {
   readonly interactive: boolean;
   /** Throws the refused sign-in while the app is waiting. */
   checkWait(): void;
-  /** Call right before each post: checks the wait, and notes that the password is going out. */
-  beforePost(): void;
+  /** Makes one post of the password: checks the wait, then runs `send`, which the school answers. */
+  post<T>(send: () => Promise<T>): Promise<T>;
   /** The school took the password. Like Mac, the count starts over at once, except in a retry. */
   schoolAccepted(): Promise<void>;
 }
 
-/** For a password the student has just typed, which goes out whatever the saved one was refused for. */
-export const typedPassword: PasswordPosting = {
-  interactive: true, checkWait() {}, beforePost() {}, async schoolAccepted() {},
-};
-
 /**
  * The one way the app posts the saved password by itself. Posts run one at a time, none while the
  * school's last refusal has the app waiting, and the refusals are counted per account on disk.
- * `retry` is called when a wait is over.
+ * `retry` is called when a wait is over. A typed sign-in takes its turn here too, so that the
+ * school never has two posts at once.
  */
 export class StoredPasswordPosts {
   private readonly file: LocalCache<Refusals>;
   private refusals?: Promise<Refusals | undefined>;
+  // The automatic sign-ins, waiting on each other.
   private queue: Promise<unknown> = Promise.resolve();
+  // The one sign-in that may post a password now, and those waiting for it.
+  private turns: Promise<unknown> = Promise.resolve();
+  // Settles once the school has answered the last password post.
+  private unanswered: Promise<unknown> = Promise.resolve();
+  // Resolves at the next sign-out.
+  private departure = Promise.withResolvers<void>();
   private timer?: NodeJS.Timeout;
   private timerDue = 0;
   private misses = 0;
@@ -90,10 +93,42 @@ export class StoredPasswordPosts {
     return this.enqueue(studentId, signIn, true);
   }
 
+  /**
+   * Runs `signIn` once no other sign-in is posting a password. An automatic one asks only when it
+   * heads `queue`, so, like Mac's, a typed one waits for the sign-in under way but gets ahead of the
+   * automatic ones still queued, which wait until it is done.
+   */
+  takeTurn<T>(signIn: () => Promise<T>): Promise<T> {
+    const result = this.turns.then(signIn);
+    // A signed-out student's sign-in posts nothing more, so once the school has answered its post,
+    // the next student does not wait for the rest of it.
+    const abandoned = this.departure.promise.then(() => this.unanswered);
+    this.turns = Promise.race([result, abandoned]).catch(() => {});
+    return result;
+  }
+
+  /** Call on sign-out, once nothing more can be posted for the sign-ins already running. */
+  signedOut() {
+    this.departure.resolve();
+    this.departure = Promise.withResolvers();
+  }
+
+  /** For a password the student has just typed, which goes out whatever the saved one was refused for. */
+  readonly typed: PasswordPosting = {
+    interactive: true, checkWait() {}, post: (send) => this.answered(send), async schoolAccepted() {},
+  };
+
+  private answered<T>(send: () => Promise<T>) {
+    const post = send();
+    this.unanswered = post.catch(() => {});
+    return post;
+  }
+
   private enqueue<T>(
     studentId: string, signIn: (posting: PasswordPosting) => Promise<T>, isRetry: boolean,
   ) {
-    const result = this.queue.then(() => this.run(accountCacheKey(studentId), signIn, isRetry));
+    // Only the sign-in at the head of the queue asks for a turn, so a typed one gets ahead of the rest.
+    const result = this.queue.then(() => this.takeTurn(() => this.run(accountCacheKey(studentId), signIn, isRetry)));
     this.queue = result.catch(() => {});
     return result;
   }
@@ -134,11 +169,12 @@ export class StoredPasswordPosts {
       const result = await signIn({
         interactive: false,
         checkWait,
-        beforePost: () => {
+        post: (send) => {
           checkWait();
           posted = true;
           this.sentCount++;
           this.postPending = true;
+          return this.answered(send);
         },
         schoolAccepted: async () => {
           if (!isRetry) await startOver();

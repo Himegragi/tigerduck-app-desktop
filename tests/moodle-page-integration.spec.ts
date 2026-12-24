@@ -60,7 +60,12 @@ for (const entry of entries) {
     await withDesktop(async desktop => {
       const panel = await open(await desktop.firstWindow());
       await expect(panel).toContainText(`${entry.text} 3`);
-      await expect(panel.getByRole("alert")).toBeVisible();
+      // As on Mac: the summary says why, a profile and an announcement say nothing, and the other pages
+      // note the failed update over what they saved.
+      if (entry.page === "Summary") await expect(panel.getByRole("alert")).toBeVisible();
+      else if (["Member profile", "Article"].includes(entry.page)) await expect(panel.getByRole("alert")).toHaveCount(0);
+      else await expect(panel.locator(".moodle-refresh-note button"))
+        .toHaveText("Unable to connect. Please check your network connection.");
     }, testInfo, options);
   });
 

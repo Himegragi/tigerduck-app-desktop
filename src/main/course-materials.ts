@@ -12,7 +12,7 @@ export function moodleFile(value: unknown) {
   url.username = url.password = url.hash = "";
   url.searchParams.delete("token");
   url.searchParams.delete("wstoken");
-  return [{ name: value.filename, url: url.href }];
+  return [{ name: value.filename, url: url.href, ...(typeof value.mimetype === "string" && { mimetype: value.mimetype }) }];
 }
 
 function title(value: unknown) {

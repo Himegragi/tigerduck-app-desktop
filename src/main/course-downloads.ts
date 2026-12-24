@@ -7,6 +7,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
+import { MoodleFailureError, moodleCodeFailure } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
@@ -25,6 +26,50 @@ function localName(filename: string) {
   if (!name || name.length > 220 || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name))
     throw new Error("Invalid material filename");
   return name;
+}
+
+/** A content type without its parameters, as Mac compares types. */
+const baseType = (type?: string | null) => type?.split(";")[0].trim().toLowerCase();
+
+/** A Moodle error reply is small; anything longer is a file or an error page. */
+const errorReplyLimit = 64 * 1024;
+
+/** Why an answer other than the file was given: like Mac, Moodle's own error says more than the status. */
+async function refusedDownload(response: Response) {
+  const status = new MoodleFailureError({ kind: "http-status", status: response.status });
+  if (!response.body || baseType(response.headers.get("content-type")) !== "application/json") {
+    await response.body?.cancel();
+    return status;
+  }
+  let errorcode: unknown;
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > errorReplyLimit) return status;
+      chunks.push(chunk);
+    }
+    errorcode = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.errorcode;
+  } catch { return status; }
+  if (typeof errorcode !== "string") return status;
+  // An expired token is renewed and the download tried once more.
+  if (errorcode === "invalidtoken") return new AssignmentRequestError("session-expired", false, { errorcode });
+  return new MoodleFailureError(moodleCodeFailure(errorcode));
+}
+
+/** A failed system call around a download is the disk. Its own words name a path on this computer. */
+function wordDiskError(error: unknown) {
+  return error instanceof Error && "syscall" in error
+    ? new MoodleFailureError({ kind: "download-not-saved" }) : error;
+}
+
+/** The first bytes of a file, which tell what it is. */
+async function signatureOf(path: string) {
+  const handle = await open(path, "r");
+  const prefix = Buffer.alloc(4);
+  try { await handle.read(prefix, 0, 4, 0); } finally { await handle.close(); }
+  return prefix.toString("latin1");
 }
 
 export class CourseDownloads {
@@ -71,15 +116,21 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  async open(student: string, course: number, courseKey: string, file: MoodleFile, token: (renew: boolean) => Promise<string>, current: () => boolean) {
+  /** Downloads the file, then opens or reveals it if the page it was asked on is still open. */
+  async open(student: string, course: number, courseKey: string, file: MoodleFile,
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, pageOpen: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
     const key = JSON.stringify([student, courseKey, url]);
     if (this.pending.has(key)) return;
     const controller = new AbortController();
+    // A token can wait for a sign-in. A cancel, a sign-out or a cache clear ends the download without
+    // waiting for it, as the sign-in may itself be waiting for the sign-out.
+    const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
+    aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, () => token(renew), controller.signal, percent => {
+    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
       if (progress.percent === percent) return;
       progress.percent = percent;
       this.changed();
@@ -93,40 +144,44 @@ export class CourseDownloads {
     try {
       await operation;
     } catch (error) {
-      if (!controller.signal.aborted) throw error;
+      if (!controller.signal.aborted) throw wordDiskError(error);
     } finally {
       this.pending.delete(key);
       this.changed();
     }
     if (controller.signal.aborted) return;
-    if (!current()) return;
-    const handle = await open(path, "r");
-    const prefix = Buffer.alloc(4);
-    try { await handle.read(prefix, 0, 4, 0); } finally { await handle.close(); }
-    if (!current()) return;
-    const signature = prefix.toString("latin1");
+    if (!current() || !pageOpen()) return;
+    const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
+    if (!current() || !pageOpen()) return;
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {
       shell.showItemInFolder(path);
-    } else if (await shell.openPath(path)) throw new Error("Unable to open material");
+    } else {
+      // The system says why in words of its own, not in the student's language.
+      if (await shell.openPath(path)) throw new MoodleFailureError({ kind: "file-not-opened" });
+    }
   }
 
-  private async ensureFile(folder: string, path: string, source: URL, token: () => Promise<string>, signal: AbortSignal, update: (percent: number) => void) {
+  private async ensureFile(folder: string, path: string, source: URL, listedType: string | undefined,
+    token: () => Promise<string>, signal: AbortSignal, current: () => boolean, update: (percent: number) => void) {
     if (await this.completed(path)) return;
     source.pathname = source.pathname.replace(/^\/pluginfile\.php\//, "/webservice/pluginfile.php/");
     source.searchParams.delete("token");
     const accessToken = await token();
-    const response = await schoolFetch(source, {
-      method: "POST",
-      body: new URLSearchParams({ token: accessToken }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
-      redirect: "error",
-    }, this.schoolOrigin);
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new Error("Material unavailable");
+    let response: Response;
+    try {
+      response = await schoolFetch(source, {
+        method: "POST",
+        body: new URLSearchParams({ token: accessToken }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+        // The token is never posted on to another address.
+        redirect: "manual",
+      }, this.schoolOrigin);
+    } catch {
+      throw new MoodleFailureError({ kind: "unreachable" });
     }
+    if (!response.ok || !response.body) throw await refusedDownload(response);
     await mkdir(folder, { recursive: true, mode: 0o700 });
     const partial = join(folder, randomUUID() + ".part");
     try {
@@ -140,9 +195,15 @@ export class CourseDownloads {
           done(null, chunk);
         },
       });
-      try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); } finally { await handle.close(); }
-      if (received <= 65536 && !response.headers.has("content-disposition") &&
-          response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+      try { await pipeline(response.body, counter, handle.createWriteStream(), { signal }); }
+      catch (error) {
+        // Only the disk fails with a system call here; anything else broke the connection.
+        if (error instanceof Error && "syscall" in error) throw error;
+        throw new MoodleFailureError({ kind: "unreachable" });
+      }
+      finally { await handle.close(); }
+      const served = baseType(response.headers.get("content-type"));
+      if (received <= 65536 && !response.headers.has("content-disposition") && served === "application/json") {
         let value;
         try { value = JSON.parse(await readFile(partial, "utf8")); }
         catch (error) { if (!(error instanceof SyntaxError)) throw error; }
@@ -155,9 +216,17 @@ export class CourseDownloads {
         }
         if (typeof value?.errorcode === "string" && typeof value.error === "string" &&
             "stacktrace" in value && "debuginfo" in value)
-          throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable");
+          throw new AssignmentRequestError(value.errorcode === "invalidtoken" ? "session-expired" : "unavailable", false,
+            { errorcode: value.errorcode });
       }
+      // Like Mac, another type than the listed one is a page standing in for the file. A file
+      // listed without a type may be anything but a page.
+      const listed = baseType(listedType);
+      if (listed && listed !== "document/unknown" ? served !== listed : served === "text/html")
+        throw new MoodleFailureError({ kind: "malformed", detail: served ?? "" });
       signal.throwIfAborted();
+      // Not every sign-out ends the downloads, and nothing is saved for a session that has ended.
+      if (!current()) return;
       await rename(partial, path);
     } finally { await rm(partial, { force: true }); }
   }

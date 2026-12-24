@@ -100,11 +100,62 @@ test("學校拒絕密碼時顯示帳密錯誤，學生可重新登入", async ({
   schoolHandler.respond = fakeSchoolLogin();
   const login = await signInToSchool(page, { password: "wrong-fixture-password" });
   await expect(login.getByRole("alert")).toHaveText("登入失敗，請確認您的帳號與密碼。");
-  await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("");
+  await expect(login.getByLabel("密碼", { exact: true })).toHaveValue("wrong-fixture-password");
 
   await signInToSchool(page);
   await expect(page.getByText("已登入台科大 SSO", { exact: true })).toBeVisible();
 });
+
+// Like Mac, which never clears the field: the student corrects what they typed and tries again.
+test("登入失敗後保留遮住的密碼，改正後即可登入", async ({ page, schoolHandler }) => {
+  schoolHandler.respond = fakeSchoolLogin();
+  const login = await signInToSchool(page, { password: `${fakePassword}x` });
+  const password = login.getByLabel("密碼", { exact: true });
+  const submit = login.getByRole("button", { name: "登入", exact: true });
+  await expect(login.getByRole("alert")).toHaveText("登入失敗，請確認您的帳號與密碼。");
+  await expect(password).toHaveValue(`${fakePassword}x`);
+  await expect(password).toHaveAttribute("type", "password");
+  await expect(password).toBeEditable();
+
+  await password.press("End");
+  await password.press("Backspace");
+  await submit.click();
+  await expect(login).toHaveCount(0);
+  await expect(page.getByText("已登入台科大 SSO", { exact: true })).toBeVisible();
+});
+
+// A failure that says nothing about the password keeps it too, to send again as it is.
+for (const failure of ["學校系統無法使用", "登入呼叫失敗"] as const) {
+  test(`${failure}時保留密碼，可直接再試一次`, async ({ desktop, page, schoolHandler }) => {
+    const school = fakeSchoolLogin();
+    let down = failure === "學校系統無法使用";
+    schoolHandler.respond = (request, response) => down
+      ? void response.writeHead(503, { "content-type": "text/html" }).end("<h1>Maintenance</h1>")
+      : school(request, response);
+    if (failure === "登入呼叫失敗") {
+      await desktop.evaluate(({ ipcMain }) => {
+        const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => unknown>;
+        const signIn = handlers.get("school:sign-in")!;
+        let failed = false;
+        handlers.set("school:sign-in", (...args) => {
+          if (failed) return signIn(...args);
+          failed = true;
+          throw new Error("fixture failure");
+        });
+      });
+    }
+
+    const login = await signInToSchool(page);
+    const password = login.getByLabel("密碼", { exact: true });
+    await expect(login.getByRole("alert")).toHaveText("伺服器回應無效");
+    await expect(password).toHaveValue(fakePassword);
+    await expect(password).toBeEditable();
+
+    down = false;
+    await login.getByRole("button", { name: "登入", exact: true }).click();
+    await expect(login).toHaveCount(0);
+  });
+}
 
 test("Moodle 的 SSO 登入頁回報拒絕時顯示帳密錯誤", async ({ page, schoolHandler }) => {
   schoolHandler.respond = fakeSchoolLogin({ rejectMoodleLogin: true });

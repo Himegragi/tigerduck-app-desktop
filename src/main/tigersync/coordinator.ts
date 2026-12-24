@@ -115,10 +115,7 @@ export class TigerSyncCoordinator {
     };
     const { value: preferences } = await this.settings.read(session.studentId, account.isCurrent);
     checkSyncAccount(account);
-    const connection = session.connection;
-    if (!connection) throw new Error("School session changed");
-    await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
-    checkSyncAccount(account);
+    await this.resumeBackend(session, account);
     const patch: Partial<TigerSyncPreferences> = which === "tigerSync"
       ? { cloud_sync_enabled: false }
       : which === "courses"
@@ -188,10 +185,17 @@ export class TigerSyncCoordinator {
     try {
       const { value: preferences, reenabled } = await this.settings.read(session.studentId, account.isCurrent);
       checkSyncAccount(account);
-      const connection = session.connection;
-      if (!connection) return undefined;
-      await this.backend.resume({ studentId: session.studentId, moodleToken: connection.moodleToken }, account.isCurrent);
+      await this.resumeBackend(session, account);
+      const signedIn = !!session.connection || await this.backend.isSignedIn();
       checkSyncAccount(account);
+      if (!signedIn) {
+        // Like Mac, the sync is skipped without a TigerDuck session, and the registration that found
+        // none has the settings ask to sign in again. With a school connection the pass goes on and
+        // reports what fails.
+        this.reported = undefined;
+        this.status.registrationFailed(undefined, true);
+        return undefined;
+      }
       const value = JSON.stringify(preferences);
       if (this.reported?.session !== session || this.reported.preferences !== value) {
         try {
@@ -277,6 +281,18 @@ export class TigerSyncCoordinator {
       failures.push(error);
     }
     return failures;
+  }
+
+  /**
+   * TigerSync runs on the TigerDuck session, not on a school connection (#200). A held session
+   * carries it; only a missing one takes a Moodle token, and like Mac's `ensureBackendSignedIn`
+   * during a password wait, none is fetched here by posting the saved password.
+   */
+  private async resumeBackend(session: SchoolSession, account: SyncAccount) {
+    const moodleToken = await this.school.heldMoodleToken(session);
+    checkSyncAccount(account);
+    if (moodleToken) await this.backend.resume({ studentId: session.studentId, moodleToken }, account.isCurrent);
+    checkSyncAccount(account);
   }
 
   /**

@@ -78,11 +78,12 @@ export function SchoolLoginScreen({ initialStudentId, onBack, onSkip }: SchoolLo
     setPending(true);
     setError(undefined);
     setShowPassword(false);
-    const submittedPassword = passwordInput.value;
-    passwordInput.value = "";
     try {
-      const response = await window.tigerDuck.signInToSchool(id, submittedPassword, tigerSyncEnabled);
-      if (!response.ok && response.error !== "busy") setError(response.error);
+      // Like MacLoginView, a sign-in that fails keeps the password, masked, so the student corrects it
+      // or sends it again. A successful one clears it, as does leaving the screen, which drops the field.
+      const response = await window.tigerDuck.signInToSchool(id, passwordInput.value, tigerSyncEnabled);
+      if (response.ok) passwordInput.value = "";
+      else if (response.error !== "busy") setError(response.error);
     } catch {
       setError("school-unavailable");
     } finally {

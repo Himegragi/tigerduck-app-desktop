@@ -1,6 +1,8 @@
 import type { CourseDownloadProgress } from "../../../shared/course-materials";
+import type { MoodleFailure } from "../../../shared/moodle-failure";
 import { useEffect, useRef, useState } from "react";
 import { useLocalization } from "../../localization";
+import { moodleFailureMessage } from "./moodle-failure-message";
 
 export function useCourseDownloads() {
   const [downloads, setDownloads] = useState<CourseDownloadProgress[]>([]);
@@ -22,7 +24,10 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
   downloads: CourseDownloadProgress[]; semester: string; courseNo: string; url: string; label: string; source: "materials" | "news";
 }) {
   const { messages } = useLocalization();
-  const [failed, setFailed] = useState(false);
+  // `null` is a failure with no wording of its own.
+  const [failure, setFailure] = useState<MoodleFailure | null>();
+  const report = (request: Promise<MoodleFailure | undefined>) =>
+    void request.then(result => { if (result) setFailure(result); }, () => setFailure(null));
   const dragged = useRef(false);
   const courseKey = semester.replaceAll(" ", "").toUpperCase() + courseNo;
   const transfer = downloads.find(d => d.url === url && d.courseKey === courseKey);
@@ -33,16 +38,17 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
         event.preventDefault();
         if (source !== "materials" || transfer) return;
         dragged.current = true;
-        void window.tigerDuck.dragCourseFile(semester, courseNo, url).catch(() => setFailed(true));
+        report(window.tigerDuck.dragCourseFile(semester, courseNo, url));
       }} onClick={event => {
       if (event.detail && dragged.current) return;
-      setFailed(false);
-      void window.tigerDuck.openCourseFile(semester, courseNo, url, !!transfer, source).catch(() => setFailed(true));
+      setFailure(undefined);
+      report(window.tigerDuck.openCourseFile(semester, courseNo, url, !!transfer, source));
     }}>{label}{transfer && <svg className="course-download-ring" viewBox="0 0 20 20"
       role="progressbar" aria-label={label} aria-valuenow={transfer.percent ?? undefined}>
       <circle className="track" cx="10" cy="10" r="8" />
       <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${transfer.percent ?? 25} 100`} />
     </svg>}</button>
-    {failed && <span role="alert">{messages.error_invalid_server_response}</span>}
+    {failure !== undefined && <span role="alert">
+      {failure ? moodleFailureMessage(messages, failure) : messages.error_invalid_server_response}</span>}
   </>;
 }

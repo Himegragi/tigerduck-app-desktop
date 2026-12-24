@@ -11,20 +11,25 @@ function row(value: unknown): value is Record<string, unknown> {
 function named(v: unknown): v is Record<string, unknown> {
   return row(v) && typeof v.id === "number" && typeof v.name === "string";
 }
+function files(v: unknown) {
+  return Array.isArray(v) && v.every(file => row(file) && typeof file.name === "string" && typeof file.url === "string" &&
+    (file.mimetype === undefined || typeof file.mimetype === "string"));
+}
 export function isMaterials(v: unknown): v is CourseMaterialSection[] {
   return Array.isArray(v) && v.every(section => named(section) && Array.isArray(section.materials) &&
     section.materials.every(item => named(item) &&
       (item.url === undefined || typeof item.url === "string") &&
       (item.module === undefined || ["url", "resource", "folder"].some(module => module === item.module)) &&
-      (item.files === undefined || Array.isArray(item.files) && item.files.every(file =>
-        row(file) && typeof file.name === "string" && typeof file.url === "string")) &&
+      (item.files === undefined || files(item.files)) &&
       (item.folderFiles === undefined ||
       Array.isArray(item.folderFiles) && item.folderFiles.every(name => typeof name === "string"))));
 }
 export function isMembers(v: unknown): v is CourseMember[] {
   return Array.isArray(v) && v.every(item => named(item) && typeof item.studentId === "string" &&
     typeof item.isMe === "boolean" && row(item.role) && typeof item.role.shortName === "string" &&
-    typeof item.role.name === "string" && typeof item.role.sortOrder === "number");
+    typeof item.role.name === "string" && typeof item.role.sortOrder === "number" &&
+    (item.email === undefined || typeof item.email === "string") &&
+    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")));
 }
 export function isMemberProfile(v: unknown): v is MemberProfile {
   return row(v) && Array.isArray(v.courses) && v.courses.every(name => typeof name === "string") &&
@@ -56,8 +61,7 @@ export function isNews(v: unknown): v is CourseAnnouncement[] {
     (item.replies === undefined || typeof item.replies === "number" && Number.isSafeInteger(item.replies) && item.replies >= 0) &&
     (item.parts === undefined || Array.isArray(item.parts) && item.parts.every(part => row(part) &&
       typeof part.text === "string" && (part.url === undefined || !!bulletinLinkUrl(part.url)))) &&
-    (item.attachments === undefined || Array.isArray(item.attachments) && item.attachments.every(file =>
-      row(file) && typeof file.name === "string" && typeof file.url === "string")) &&
+    (item.attachments === undefined || files(item.attachments)) &&
     (item.created === null || typeof item.created === "number"));
 }
 

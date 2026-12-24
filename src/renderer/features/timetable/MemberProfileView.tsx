@@ -40,15 +40,19 @@ const departments = {
   "54": "course_member_department_as",
 } as const;
 
+/** `member` is the list's copy, which is where Mac takes every row from. */
 export function MemberProfileView({ member, profile, openPicture }: {
-  member: CourseMember; profile: MemberProfile; openPicture: () => Promise<void>;
+  member: CourseMember; profile?: MemberProfile; openPicture: () => Promise<void>;
 }) {
   const { messages } = useLocalization();
   const [failed, setFailed] = useState(false);
   const code = /^[BMD]\d{3}(\d{2})\d{3}$/iu.exec(member.studentId)?.[1];
   const department = code && departments[code as keyof typeof departments];
+  // A list saved before it held these two leaves them to the saved profile.
+  const email = member.email ?? profile?.email;
+  const groups = member.groups ?? profile?.groups ?? [];
   return <article>
-    {profile.picture && <button type="button" onClick={() => {
+    {profile?.picture && <button type="button" onClick={() => {
       setFailed(false);
       void openPicture().catch(() => setFailed(true));
     }}><img width="100" height="100" alt={member.name} src={profile.picture} /></button>}
@@ -56,10 +60,10 @@ export function MemberProfileView({ member, profile, openPicture }: {
     <dl>
       {member.studentId && <><dt>{messages.sign_in_student_id}</dt><dd>{member.studentId}</dd></>}
       {department && <><dt>{messages.course_member_department}</dt><dd>{messages[department]}</dd></>}
-      {profile.email && <><dt>{messages.course_member_email}</dt><dd>{profile.email}</dd></>}
-      {profile.groups.length > 0 && <><dt>{messages.course_member_groups}</dt><dd>{profile.groups.join(", ")}</dd></>}
+      {email && <><dt>{messages.course_member_email}</dt><dd>{email}</dd></>}
+      {groups.length > 0 && <><dt>{messages.course_member_groups}</dt><dd>{groups.join("、")}</dd></>}
     </dl>
-    {profile.courses.length > 0 && <section><h3>{messages.course_member_common_courses}</h3>
+    {!!profile?.courses.length && <section><h3>{messages.course_member_common_courses}</h3>
       <ul>{profile.courses.map((name, i) => <li key={i}>{name}</li>)}</ul>
     </section>}
   </article>;

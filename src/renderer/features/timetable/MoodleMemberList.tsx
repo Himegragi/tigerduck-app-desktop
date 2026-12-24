@@ -34,7 +34,8 @@ export function MoodleMemberList({ members, onSelect, selectedId, origin }: { me
     {needle && !matches.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
     {Array.from(groups, ([role, people]) => <section key={role}>
       <h3>{Object.hasOwn(labels, role) ? labels[role] : people[0].role.name} {people.length}</h3>
-      <ul>{people.map(person => <li key={person.id}>
+      {/* As on Mac, the student's own row comes first in its section, also among search results. */}
+      <ul>{people.toSorted((a, b) => Number(b.isMe) - Number(a.isMe)).map(person => <li key={person.id}>
         <button type="button" ref={person.id === selectedId ? origin : undefined} onClick={() => onSelect(person)}>{person.name}{person.isMe && <> <strong>{messages.course_member_me}</strong></>}
         {person.studentId && <> <small>{person.studentId}</small></>}
       </button></li>)}</ul>

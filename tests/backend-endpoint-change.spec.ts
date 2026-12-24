@@ -413,7 +413,8 @@ test("行事曆的學校行事曆連結仍向 TigerDuck 預設伺服器取得，
   await changeEndpoint(settings, `${other.origin}/v4`);
   await expect(effectiveEndpoint(settings)).toContainText(`${other.origin}/v4`);
   await signInFromSettings(desktop, page);
-  await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).not.toBeNull();
+  // The screen closes once the sign-in has finished; a refresh asked for before then is cancelled.
+  await expect(await loginScreen(settings)).toHaveCount(0);
 
   await page.evaluate(() => window.tigerDuck.refreshCalendar());
   expect(defaultBackend.requests.map(({ path }) => path)).toContain("/links/ntust-calendar");

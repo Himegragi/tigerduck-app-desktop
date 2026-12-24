@@ -121,7 +121,7 @@ for (const check of ["links", "unread", "stale response"]) test(check + " when r
       // Wait for a subsequent offline refresh to expose the persisted snapshot.
       await expect(async () => {
         await page.keyboard.press("Control+r");
-        await expect(panel.getByRole("alert")).toBeVisible({ timeout: 500 });
+        await expect(panel.locator(".moodle-refresh-note button")).toBeVisible({ timeout: 500 });
       }).toPass({ timeout: 5000 });
       await expect(lab.getByLabel("Unread")).toHaveCount(0);
       expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data?.unread).toBe(0);
@@ -221,7 +221,7 @@ for (const fallback of [false, true]) test(
     labUnread = 1;
     await entry.click();
     const lab = page.getByRole("button", { name: /Lab/ });
-    if (fallback) await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    if (fallback) await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
     else await expect(lab.getByLabel("Unread")).toBeVisible();
     await lab.click();
     await expect.poll(() => viewed).toBe(true);
@@ -306,7 +306,7 @@ test("a held two-discussion list preserves the newer three-discussion overview",
   await expect(entry.getByLabel("Unread")).toBeVisible();
   // Reopening waits for the acknowledgement and its cache writes before reading.
   await entry.click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
   await expect(page.getByRole("button", { name: /Returned lab/ }).getByLabel("Unread")).toHaveCount(0);
   await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
 });
@@ -394,7 +394,7 @@ for (const schedule of staleListSchedules) test("superseded refresh completes " 
     offline = true;
     view.release();
     await entry.click();
-    await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
     const summary = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
     expect(summary.data).toMatchObject({ count: 3, unread: 0 });
     await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();

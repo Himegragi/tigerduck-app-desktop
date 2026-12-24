@@ -7,6 +7,8 @@ export interface CourseDownloadProgress {
 export interface MoodleFile {
   name: string;
   url: string;
+  /** The type Moodle lists for the file. Caches saved by earlier versions have none. */
+  mimetype?: string;
 }
 
 export interface CourseMaterial {

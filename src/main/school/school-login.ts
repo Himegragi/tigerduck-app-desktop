@@ -7,7 +7,7 @@ import type { TransientReads } from "../transient-reads";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
 import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
-import { type PasswordPosting, StoredPasswordPosts, typedPassword } from "./stored-password-posts";
+import { type PasswordPosting, StoredPasswordPosts } from "./stored-password-posts";
 import { parseScoreHistory } from "./transcript";
 
 interface Credentials {
@@ -108,11 +108,11 @@ async function signInToService(
       const action = new URL(login.action || page.url, page.url);
       // Like Mac, post the password only to the SSO sign-in host.
       if (action.origin !== ssoOrigin) throw new SchoolResponseError("invalid-response");
-      posting.beforePost();
-      page = await visit(action, {
+      const loginPage = page.url;
+      page = await posting.post(() => visit(action, {
         fields: credentialFields(login.fields, credentials),
-        loginPage: page.url,
-      }).catch((error: unknown) => {
+        loginPage,
+      })).catch((error: unknown) => {
         // Like Mac, a sign-in page answering the password refuses it, whatever its HTTP status.
         if (error instanceof SchoolPageStatusError && error.page.url.origin === ssoOrigin &&
             findLoginForm(readSchoolPage(error.page.html).forms)) return error.page;
@@ -207,11 +207,11 @@ async function obtainMoodleToken(
       for (const name of ["cf-turnstile-response", "h-captcha-response", "g-recaptcha-response"]) {
         fields.set(name, "");
       }
-      posting.beforePost();
-      page = await http.visit(new URL(login.action || page.url, page.url), {
+      const loginPage = page.url;
+      page = await posting.post(() => http.visit(new URL(login.action || loginPage, loginPage), {
         fields: credentialFields(fields, credentials),
-        loginPage: page.url,
-      }, options);
+        loginPage,
+      }, options));
       posted = true;
       continue;
     }
@@ -236,7 +236,8 @@ export class SchoolLogin {
   private session: SchoolSession | undefined;
   private readLifetime = new AbortController();
   private portalSignIn?: { session: SchoolSession; page: URL };
-  private pending = false;
+  // The sign-in through `connect` under way, typed or the launch's own.
+  private connecting?: Promise<SchoolLoginResult>;
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private moodleRenewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
@@ -268,6 +269,11 @@ export class SchoolLogin {
 
   getSession(): SchoolSession | undefined {
     return this.session;
+  }
+
+  /** The sign-in under way, if there is one: no renewal starts before it has its result. */
+  signInUnderWay(): Promise<unknown> | undefined {
+    return this.connecting;
   }
 
   storedPasswordPostSnapshot() {
@@ -367,6 +373,12 @@ export class SchoolLogin {
     return data;
   }
 
+  /** Returns a check that holds until the next sign-out. */
+  watchSignOut() {
+    const generation = this.sessionGeneration;
+    return () => generation === this.sessionGeneration;
+  }
+
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
     this.session = undefined;
@@ -376,6 +388,7 @@ export class SchoolLogin {
     this.moodleRenewal = undefined;
     this.moodleRenewalFailure = undefined;
     this.rejectedMoodleTokens.clear();
+    this.posts.signedOut();
     await Promise.all([
       this.credentials.clear(), this.moodleTokens.clear(), this.rememberedAccount.clear(), this.posts.forget(),
     ]);
@@ -413,8 +426,10 @@ export class SchoolLogin {
   }
 
   private renewMoodle(session: SchoolSession, rejected: SchoolConnection, send: SendPassword) {
-    if (this.session !== session || this.pending) return Promise.resolve(undefined);
+    if (this.session !== session) return Promise.resolve(undefined);
     if (this.moodleRenewal?.session === session) return this.moodleRenewal.result;
+    // A sign-in is on its way, so no new renewal starts.
+    if (this.connecting) return Promise.resolve(undefined);
     const current = session.connection;
     const token = rejected.moodleToken;
     if (!current || current.moodleToken !== token) return Promise.resolve(current);
@@ -452,10 +467,11 @@ export class SchoolLogin {
   private renew(
     session: SchoolSession, expired: SchoolConnection | undefined, send: SendPassword,
   ): Promise<SchoolConnection | undefined> {
-    if (this.session !== session || this.pending) return Promise.resolve(undefined);
+    if (this.session !== session) return Promise.resolve(undefined);
     // A Moodle-only replacement can leave the very same school cookies expired.
     if (session.connection?.courseSelection !== expired?.courseSelection) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
+    if (this.connecting) return Promise.resolve(undefined);
 
     const result = this.reconnect(session, send).finally(() => {
       if (this.renewal?.result === result) this.renewal = undefined;
@@ -464,18 +480,22 @@ export class SchoolLogin {
     return result;
   }
 
+  /**
+   * The Moodle token that takes no password: the live connection's, else the saved one. A token
+   * Moodle rejected is never reused, wherever it is read from; a still-valid one is, as it is.
+   */
+  async heldMoodleToken(session: SchoolSession): Promise<MoodleToken | undefined> {
+    const token = session.connection?.moodleToken ?? await this.readMoodleToken(session.studentId);
+    return token && !this.rejectedMoodleTokens.has(token.wstoken) ? token : undefined;
+  }
+
   private async reconnect(session: SchoolSession, send: SendPassword): Promise<SchoolConnection | undefined> {
     try {
       return await send(async (posting) => {
         const saved = await this.credentials.read();
         if (this.session !== session || saved?.studentId !== session.studentId) return undefined;
-        // A token Moodle rejected is never reused, in the live connection or re-read from disk;
-        // a still-valid one is reused as it is.
-        const liveToken = session.connection?.moodleToken;
-        const loadedToken = liveToken ?? await this.readMoodleToken(session.studentId);
+        const cachedToken = await this.heldMoodleToken(session);
         if (this.session !== session) return undefined;
-        const cachedToken = loadedToken && !this.rejectedMoodleTokens.has(loadedToken.wstoken)
-          ? loadedToken : undefined;
         const generation = this.sessionGeneration;
         const connection = await this.authenticate(saved, posting, generation, cachedToken, session);
         if (this.session !== session) return undefined;
@@ -541,16 +561,32 @@ export class SchoolLogin {
     }
   }
 
+  /** `remember` marks a typed password; otherwise the app is posting the saved one by itself. */
   private async connect(credentials: Credentials, remember: boolean): Promise<SchoolLoginResult> {
-    if (this.pending || this.renewal || this.moodleRenewal) return { ok: false, error: "busy" };
-    this.pending = true;
+    // Like Mac, a typed sign-in waits for an automatic one under way; an automatic one gives way.
+    if (this.connecting || (!remember && (this.renewal || this.moodleRenewal))) return { ok: false, error: "busy" };
     const generation = this.sessionGeneration;
+    const establish = () => this.establish(credentials, remember, generation);
+    // A typed sign-in holds its turn until the new session is in place, so that a queued
+    // automatic one finds it there and does not post the password saved before.
+    this.connecting = remember ? this.posts.takeTurn(establish) : establish();
+    try {
+      return await this.connecting;
+    } finally {
+      this.connecting = undefined;
+    }
+  }
+
+  /** Signs in and publishes the session. A sign-out since `generation` leaves nothing posted or kept. */
+  private async establish(
+    credentials: Credentials, remember: boolean, generation: number,
+  ): Promise<SchoolLoginResult> {
     try {
       const { studentId } = credentials;
       const cachedToken = remember ? undefined : await this.readMoodleToken(studentId);
+      // The student may have signed out while a typed sign-in waited for its turn.
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
-      // `remember` marks a typed password; otherwise the app is posting the saved one by itself.
-      const connection = remember ? await this.authenticate(credentials, typedPassword, generation)
+      const connection = remember ? await this.authenticate(credentials, this.posts.typed, generation)
         : await this.posts.send(studentId, (posting) => this.authenticate(credentials, posting, generation, cachedToken));
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       if (remember) await this.posts.forget().catch(() => {});
@@ -573,7 +609,7 @@ export class SchoolLogin {
       const portal = this.portalSignIn;
       if (!passwordSaved && portal?.session.studentId === studentId && portal.session === this.session) {
         // Use the freshly entered password while it is available, before publishing the new session.
-        await signInToService(connection.courseSelection, credentials, typedPassword, portal.page, () => {
+        await signInToService(connection.courseSelection, credentials, this.posts.typed, portal.page, () => {
           if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
         }).catch(() => {
           // A portal outage does not prevent sign-in to the other school services.
@@ -588,8 +624,6 @@ export class SchoolLogin {
     } catch (error) {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       return { ok: false, error: error instanceof SchoolRequestError ? error.kind : "school-unavailable" };
-    } finally {
-      this.pending = false;
     }
   }
 

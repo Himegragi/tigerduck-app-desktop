@@ -66,6 +66,7 @@ import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
 import { courseMaterials } from "./course-materials";
 import { CourseDownloads } from "./course-downloads";
+import { MoodleFailureError, moodleFailureDetail } from "./moodle/failure";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
@@ -584,14 +585,18 @@ export function registerDesktopIpc(
     if (signingOut || signingIn || changingEndpoint) return { ok: false, error: "busy" } as const;
     signingIn = true;
     let signedIn = false;
-    calendar.cancel();
-    tigerSync.cancel();
-    const previous = school.getSession();
-    // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
-    // sign-out, so the earlier account's data is gone even when the new password is refused. The
-    // sign-in screen has already asked when that deletes data not synced with TigerSync.
-    const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
     try {
+      // The launch's automatic sign-in goes first. Only then is it known whose account this replaces.
+      const stillWanted = school.watchSignOut();
+      await restoringSchool.catch(() => {});
+      if (!stillWanted() || signingOut || changingEndpoint) return { ok: false, error: "busy" } as const;
+      calendar.cancel();
+      tigerSync.cancel();
+      const previous = school.getSession();
+      // Like the Mac app's SchoolAccountSignIn (ADR 0026), signing in as another student first runs the
+      // sign-out, so the earlier account's data is gone even when the new password is refused. The
+      // sign-in screen has already asked when that deletes data not synced with TigerSync.
+      const replacing = !!previous && previous.studentId !== studentId.trim().toUpperCase();
       if (replacing) {
         const cleared = await clearAccount().then(() => true, () => false);
         if (!cleared) {
@@ -966,6 +971,7 @@ export function registerDesktopIpc(
     const generation = moodleGeneration;
     const [semester, courseNo, url, source] = args;
     const session = school.getSession();
+    const signedInStill = school.watchSignOut();
     const courseKey = moodleCourseKey([semester, courseNo]);
     if (!session)
       throw new Error("Invalid material request");
@@ -979,7 +985,19 @@ export function registerDesktopIpc(
       : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
     const file = files?.find(item => item.url === url);
     if (!file) throw new Error("Unknown Moodle file");
-    return { session, courseKey, id, file, current: () => school.getSession() === session && generation === moodleGeneration };
+    // Like Mac's `SignIn.isCurrent`, a sign-out ends the request, and the same student typing the
+    // password again changes nothing.
+    const current = () => signedInStill() && school.getSession()?.studentId === session.studentId &&
+      generation === moodleGeneration;
+    return { session, courseKey, id, file, current };
+  }
+  /** Answers with why a course file failed, for the failures Mac words; others stay errors. */
+  async function courseFileAnswer(action: () => Promise<void>) {
+    try { await action(); } catch (error) {
+      const failure = moodleFailureDetail(error);
+      if (!failure) throw error;
+      return failure;
+    }
   }
   windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
     if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
@@ -989,25 +1007,48 @@ export function registerDesktopIpc(
     if (action === "reveal") shell.showItemInFolder(path);
     return true;
   });
-  windows.handle(IPC_CHANNELS.dragCourseFile, async (args, sender) => {
+  windows.handle(IPC_CHANNELS.dragCourseFile, (args, sender) => courseFileAnswer(async () => {
     const { session, id, file, current } = await courseFileContext([...args, "materials"]);
     const path = await downloads.completedPath(session.studentId, id, file);
     if (!path || !current()) return;
     const icon = await app.getFileIcon(path);
     if (current() && !sender.isDestroyed()) sender.startDrag({ file: path, icon });
+  }));
+  // Like Mac's `MoodleFileOpener.isOnScreen`, a finished download opens only while the page its file
+  // was asked on is still open. Counting the pages left keeps a return from bringing the opening back.
+  let courseFilePagesLeft = 0;
+  windows.handle(IPC_CHANNELS.leaveCourseFilePage, args => {
+    if (args.length) throw new Error("Invalid material request");
+    courseFilePagesLeft += 1;
   });
   windows.handle(IPC_CHANNELS.openCourseFile, async ([semester, courseNo, urlArg, cancel, source, ...extra]) => {
     if (typeof cancel !== "boolean" || extra.length) throw new Error("Invalid material request");
-    const args = [semester, courseNo, urlArg, source];
-    const { session, courseKey, id, file, current } = await courseFileContext(args);
-    if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
-    let connection = session.connection;
-    await downloads.open(session.studentId, id, courseKey, file, async renew => {
-      if (!connection) connection = await school.renewSession(session);
-      else if (renew) connection = await school.renewMoodleSession(session, connection);
-      if (!connection || school.getSession() !== session) throw new Error("Session expired");
-      return connection.moodleToken.wstoken;
-    }, current);
+    const page = courseFilePagesLeft;
+    return courseFileAnswer(async () => {
+      const { session, courseKey, id, file, current } = await courseFileContext([semester, courseNo, urlArg, source]);
+      if (cancel) return downloads.cancel(session.studentId, courseKey, file.url);
+      // The connection whose token the download has.
+      let connection = session.connection;
+      return downloads.open(session.studentId, id, courseKey, file, async (renew, signal) => {
+        for (;;) {
+          // An ended download starts no renewal, so the saved password is not posted for it.
+          signal.throwIfAborted();
+          const latest = school.getSession();
+          if (!latest || !current()) break;
+          const next = !connection ? latest.connection ?? await school.renewSession(latest)
+            : renew ? await school.renewMoodleSession(latest, connection) : connection;
+          // A sign-in replaced the session meanwhile, so ask with the new one.
+          if (school.getSession() !== latest) continue;
+          if (next) return (connection = next).moodleToken.wstoken;
+          // No renewal starts during a sign-in, which says nothing about the saved password. Like
+          // Mac's, the download goes on once the sign-in has its result.
+          const signIn = school.signInUnderWay();
+          if (!signIn) break;
+          await signIn;
+        }
+        throw new MoodleFailureError({ kind: "missing-credentials" });
+      }, current, () => page === courseFilePagesLeft);
+    });
   });
   const courseAssignmentCaches = new Map<string, LocalCache<CourseMoodleAssignment[]>>();
   function courseAssignmentCache(studentId: string, key: string) {
@@ -1100,7 +1141,9 @@ export function registerDesktopIpc(
         const saved = await cache.read();
         if (school.getSession() !== session) return { error: "session-expired" };
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
-        return { data: saved?.data, ...moodleFailure(error), ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
+        const failure = moodleFailureDetail(error);
+        return { data: saved?.data, ...moodleFailure(error), ...(failure && { failure }),
+          ...(observation && { snapshotAt: saved?.lastUpdatedAt }) };
       }
     }
     function update(student: string, key: string, change: (previous: T | undefined, snapshotAt?: string) => T | undefined,

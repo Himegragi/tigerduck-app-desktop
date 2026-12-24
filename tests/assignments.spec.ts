@@ -7,7 +7,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
-import { signInToSchool } from "./fixtures/sign-in";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
@@ -246,6 +246,8 @@ retryTest("signing out during a Moodle retry wait stops the old refresh", async 
   await expect(progress).toHaveAccessibleDescription("Syncing…");
   await expect(refresh).toBeEnabled();
   await signOutInSettings(desktop, page);
+  // The click only starts the sign-out, which stops the refresh when it is through.
+  await expect(await loginScreen(page)).toBeVisible();
   await advanceMainClock(desktop, 9000);
   await expect(upcomingAssignments(page)).toHaveCount(0);
   await quiet(reads);
