@@ -93,6 +93,8 @@
   text-align: start;
   cursor: pointer;
 }
+.course-file-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.course-file-details { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .course-material-list small { margin-inline-start: auto; color: var(--muted); }
 
 .discussion-posts ul { list-style: none; padding-inline-start: 1rem; }

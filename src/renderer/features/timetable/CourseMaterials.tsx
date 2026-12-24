@@ -1,9 +1,9 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
-import type { CourseDownloadProgress, CourseMaterial, CourseMaterialsPage } from "../../../shared/course-materials";
-import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { CourseDownloadProgress, CourseMaterial, CourseMaterialsPage, MoodleFile } from "../../../shared/course-materials";
 import { useLocalization } from "../../localization";
 import { currentMaterialSection } from "./current-material-section";
 import { CourseFileButton } from "./CourseFileButton";
+import { MoodleRow } from "./MoodleRow";
 
 export function CourseMaterials({ sections, weeklyStart, folder, downloads, semester, courseNo, openFolder }: CourseMaterialsPage & {
   downloads: CourseDownloadProgress[]; semester: string; courseNo: string; folder?: CourseMaterial; openFolder: (id: number) => void;
@@ -11,9 +11,6 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   const { messages, locale } = useLocalization();
   const [query, setQuery] = useState("");
   const [failed, setFailed] = useState(false);
-  const [menu, setMenu] = useState<{
-    item: CourseMaterial; downloadedUrl?: string; label: string; position: ContextMenuPosition; container?: HTMLElement;
-  }>();
   const current = currentMaterialSection(sections, weeklyStart);
   const target = useRef<HTMLElement>(null);
   const positioned = useRef(false);
@@ -28,24 +25,17 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
   /** Like Mac, doing something else on the page drops the opening of a file still downloading. */
   const forgetPendingOpen = () => { void window.tigerDuck.forgetPendingCourseFileOpen().catch(() => {}); };
   function row(item: CourseMaterial, label: string, content: ReactNode, key: number, fileUrl?: string) {
-    function showMenu(event: MouseEvent<HTMLLIElement>) {
-      event.preventDefault();
-      event.currentTarget.focus();
-      const opened = { item, label, position: contextMenuPosition(event), container: event.currentTarget.closest("dialog") ?? undefined };
-      setMenu(opened);
-      if (fileUrl) void window.tigerDuck.downloadedCourseFile("check", semester, courseNo, fileUrl).then(exists => {
-        if (exists) setMenu(active => active === opened ? { ...opened, downloadedUrl: fileUrl } : active);
-      }).catch(() => { /* Keep the Moodle action available when local status is unknown. */ });
-    }
-    return <li key={key} tabIndex={0} aria-haspopup="menu" onContextMenu={showMenu}>{content}</li>;
+    const module = item.module ?? (item.folderFiles ? "folder" : item.url ? "url" : "resource");
+    return <MoodleRow key={key} label={label} semester={semester} courseNo={courseNo} source="materials" fileUrl={fileUrl}
+      openInMoodle={() => window.tigerDuck.openCourseMaterial(module, item.id)}>{content}</MoodleRow>;
   }
-  function fileButton(label: string, url?: string) {
-    if (!url) return label;
-    return <CourseFileButton downloads={downloads} semester={semester} courseNo={courseNo} source="materials" url={url} label={label} />;
+  function fileButton(label: string, file?: MoodleFile) {
+    if (!file) return label;
+    return <CourseFileButton downloads={downloads} semester={semester} courseNo={courseNo} source="materials" file={file} label={label} />;
   }
   function children(item: CourseMaterial, all: boolean) {
     return item.folderFiles?.flatMap((label, index) => all || matches(label)
-      ? [row(item, label, fileButton(label, item.files?.[index]?.url), index, item.files?.[index]?.url)] : []) ?? [];
+      ? [row(item, label, fileButton(label, item.files?.[index]), index, item.files?.[index]?.url)] : []) ?? [];
   }
   const visible = sections.flatMap(section => {
     const rows = section.materials.flatMap(item => {
@@ -62,7 +52,7 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
       const link = item.url;
       return [row(item, item.name, link ? <button type="button"
         onClick={() => { forgetPendingOpen(); void window.tigerDuck.openCourseWebsite(link).catch(() => setFailed(true)); }}>{item.name}</button>
-        : fileButton(item.name, file?.url), item.id, file?.url)];
+        : fileButton(item.name, file), item.id, file?.url)];
     });
     return rows.length ? [<section key={section.id} ref={section.id === current ? target : undefined}>
       {section.name && <h3>{section.name}</h3>}<ul className="course-material-list">{rows}</ul>
@@ -76,15 +66,5 @@ export function CourseMaterials({ sections, weeklyStart, folder, downloads, seme
       {needle && !visible.length && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
       {visible}
     </>}
-    {menu && <ContextMenu label={menu.label} container={menu.container} position={menu.position}
-      onClose={() => setMenu(undefined)} entries={[{ label: messages.action_open_in_moodle, onSelect: () => {
-        forgetPendingOpen();
-        void window.tigerDuck.openCourseMaterial(menu.item.module ?? (menu.item.folderFiles ? "folder" : menu.item.url ? "url" : "resource"), menu.item.id).catch(() => setFailed(true));
-      } }, ...(menu.downloadedUrl ? [{ label: messages.desktop_show_in_folder, onSelect: async () => {
-        forgetPendingOpen();
-        try {
-          if (!await window.tigerDuck.downloadedCourseFile("reveal", semester, courseNo, menu.downloadedUrl!)) setFailed(true);
-        } catch { setFailed(true); }
-      } }] : [])]} />}
   </>;
 }

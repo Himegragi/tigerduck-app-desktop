@@ -1075,14 +1075,14 @@ export function registerDesktopIpc(
   }
   windows.handle(IPC_CHANNELS.downloadedCourseFile, async ([action, ...args]) => {
     if (action !== "check" && action !== "reveal") throw new Error("Invalid material action");
-    const { session, id, file, current } = await courseFileContext([...args, "materials"]);
+    const { session, id, file, current } = await courseFileContext(args);
     const path = await downloads.completedPath(session.studentId, id, file);
     if (!path || !current()) return false;
     if (action === "reveal") shell.showItemInFolder(path);
     return true;
   });
   windows.handle(IPC_CHANNELS.dragCourseFile, (args, sender) => courseFileAnswer(async () => {
-    const { session, id, file, current } = await courseFileContext([...args, "materials"]);
+    const { session, id, file, current } = await courseFileContext(args);
     const path = await downloads.completedPath(session.studentId, id, file);
     if (!path || !current()) return;
     const icon = await app.getFileIcon(path);

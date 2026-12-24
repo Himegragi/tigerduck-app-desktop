@@ -10,8 +10,9 @@ import { MemberProfileView } from "./MemberProfileView";
 import { MoodleMemberList } from "./MoodleMemberList";
 import { useMoodlePage } from "./useMoodlePage";
 import { CourseMaterials } from "./CourseMaterials";
-import { CourseFileButton, useCourseDownloads } from "./CourseFileButton";
+import { useCourseDownloads } from "./CourseFileButton";
 import { LinkedText } from "./LinkedText";
+import { AttachmentRow } from "./MoodleRow";
 import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
@@ -320,8 +321,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
           <p>{announcement.parts
             ? <LinkedText parts={announcement.parts} forgetPendingOpen={forgetPendingOpen} /> : announcement.body}</p>
           {!!announcement.attachments?.length && <ul className="course-material-list">
-            {announcement.attachments.map(file => <li key={file.url}><CourseFileButton downloads={downloads} semester={semester}
-              courseNo={courseNo} source="news" url={file.url} label={file.name} /></li>)}
+            {announcement.attachments.map(file => <AttachmentRow key={file.url} file={file} discussionId={announcement.id}
+              downloads={downloads} semester={semester} courseNo={courseNo} source="news" />)}
           </ul>}
         </article>}
         {page === "forums" && <div className="course-assignments">{forums.map(item =>

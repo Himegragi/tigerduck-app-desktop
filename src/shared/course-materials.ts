@@ -13,6 +13,9 @@ export interface MoodleFile {
   url: string;
   /** The type Moodle lists for the file. Caches saved by earlier versions have none. */
   mimetype?: string;
+  /** In bytes, and in Unix seconds. Caches saved by earlier versions have neither. */
+  size?: number;
+  modified?: number;
 }
 
 export interface CourseMaterial {

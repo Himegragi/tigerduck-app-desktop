@@ -13,7 +13,9 @@ function named(v: unknown): v is Record<string, unknown> {
 }
 function files(v: unknown) {
   return Array.isArray(v) && v.every(file => row(file) && typeof file.name === "string" && typeof file.url === "string" &&
-    (file.mimetype === undefined || typeof file.mimetype === "string"));
+    (file.mimetype === undefined || typeof file.mimetype === "string") &&
+    (file.size === undefined || typeof file.size === "number") &&
+    (file.modified === undefined || typeof file.modified === "number"));
 }
 function parts(v: unknown) {
   return v === undefined || Array.isArray(v) && v.every(part => row(part) &&

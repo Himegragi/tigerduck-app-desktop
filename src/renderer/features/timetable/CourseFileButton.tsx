@@ -1,9 +1,10 @@
 import type { ForumFileSource } from "../../../shared/course-forums";
-import type { CourseDownloadProgress } from "../../../shared/course-materials";
+import type { CourseDownloadProgress, MoodleFile } from "../../../shared/course-materials";
 import type { MoodleFailure } from "../../../shared/moodle-failure";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useLocalization } from "../../localization";
 import { moodleFailureMessage } from "./moodle-failure-message";
+import { fileDetails } from "./moodle-file-details";
 
 export function useCourseDownloads() {
   const [downloads, setDownloads] = useState<CourseDownloadProgress[]>([]);
@@ -21,10 +22,13 @@ export function useCourseDownloads() {
   return downloads;
 }
 
-export function CourseFileButton({ downloads, semester, courseNo, url, label, source }: {
-  downloads: CourseDownloadProgress[]; semester: string; courseNo: string; url: string; label: string; source: "materials" | "news" | ForumFileSource;
+export function CourseFileButton({ downloads, semester, courseNo, file, label, source }: {
+  downloads: CourseDownloadProgress[]; semester: string; courseNo: string; file: MoodleFile; label: string; source: "materials" | "news" | ForumFileSource;
 }) {
-  const { messages } = useLocalization();
+  const { messages, locale } = useLocalization();
+  const { url } = file;
+  const detailsId = useId();
+  const details = fileDetails(file, locale);
   // `null` is a failure with no wording of its own.
   const [failure, setFailure] = useState<MoodleFailure | null>();
   const report = (request: Promise<MoodleFailure | undefined>) =>
@@ -36,18 +40,19 @@ export function CourseFileButton({ downloads, semester, courseNo, url, label, so
   const transfer = found?.failure === undefined ? found : undefined;
   const shown = found?.failure !== undefined ? found.failure : failure;
   return <>
-    <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : undefined} draggable={source === "materials" && !transfer}
+    <button type="button" aria-label={transfer ? `${messages.action_cancel} ${label}` : label} aria-describedby={detailsId} draggable={!transfer}
       onPointerDown={() => { dragged.current = false; }}
       onDragStart={event => {
         event.preventDefault();
-        if (source !== "materials" || transfer) return;
+        if (transfer) return;
         dragged.current = true;
-        report(window.tigerDuck.dragCourseFile(semester, courseNo, url));
+        report(window.tigerDuck.dragCourseFile(semester, courseNo, url, source));
       }} onClick={event => {
       if (event.detail && dragged.current) return;
       setFailure(undefined);
       report(window.tigerDuck.openCourseFile(semester, courseNo, url, !!transfer, source));
-    }}>{label}{transfer && <svg className="course-download-ring" viewBox="0 0 20 20"
+    }}><span className="course-file-name"><span>{label}</span>
+      <span id={detailsId} className="course-file-details">{details}</span></span>{transfer && <svg className="course-download-ring" viewBox="0 0 20 20"
       role="progressbar" aria-label={label} aria-valuenow={transfer.percent ?? undefined}>
       <circle className="track" cx="10" cy="10" r="8" />
       <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray={`${transfer.percent ?? 25} 100`} />

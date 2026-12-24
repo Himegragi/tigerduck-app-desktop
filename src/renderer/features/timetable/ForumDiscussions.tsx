@@ -3,7 +3,7 @@ import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../.
 import type { RefObject } from "react";
 import type { ForumDiscussion, ForumFileSource, ForumPost } from "../../../shared/course-forums";
 import type { CourseDownloadProgress } from "../../../shared/course-materials";
-import { CourseFileButton } from "./CourseFileButton";
+import { AttachmentRow } from "./MoodleRow";
 import { LinkedText } from "./LinkedText";
 import { useLocalization } from "../../localization";
 
@@ -81,8 +81,8 @@ export function DiscussionPosts({ posts, downloads, semester, courseNo, source }
       {!!post.created && <small><time dateTime={new Date(post.created).toISOString()}>{postDate(post.created)}</time></small>}
       <p>{post.parts ? <LinkedText parts={post.parts} forgetPendingOpen={forgetPendingOpen} /> : post.body}</p>
       {!!post.attachments?.length && <div className="course-material-list">
-        {post.attachments.map(file => <div key={file.url}><CourseFileButton downloads={downloads} semester={semester}
-          courseNo={courseNo} source={source} url={file.url} label={file.name} /></div>)}
+        {post.attachments.map(file => <AttachmentRow key={file.url} as="div" file={file} discussionId={source.discussionId}
+          downloads={downloads} semester={semester} courseNo={courseNo} source={source} />)}
       </div>}
       {list(post.id)}
     </li>)}</ul>;

@@ -12,7 +12,10 @@ export function moodleFile(value: unknown) {
   url.username = url.password = url.hash = "";
   url.searchParams.delete("token");
   url.searchParams.delete("wstoken");
-  return [{ name: value.filename, url: url.href, ...(typeof value.mimetype === "string" && { mimetype: value.mimetype }) }];
+  return [{ name: value.filename, url: url.href, ...(typeof value.mimetype === "string" && { mimetype: value.mimetype }),
+    // Like Mac, a file Moodle lists no size for counts as empty.
+    size: typeof value.filesize === "number" ? value.filesize : 0,
+    ...(typeof value.timemodified === "number" && { modified: value.timemodified }) }];
 }
 
 function title(value: unknown) {

@@ -127,7 +127,7 @@ const api: DesktopApi = {
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: (partOfGlobalRefresh = false) =>
     ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable, partOfGlobalRefresh),
-  downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
+  downloadedCourseFile: (action, semester, courseNo, url, source = "materials") => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url, source),
   onCourseDownloadsChanged: listener => {
     const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
     ipcRenderer.on(IPC_CHANNELS.courseDownloadsChanged, notify);
@@ -136,7 +136,7 @@ const api: DesktopApi = {
   getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
   openCourseFile: (semester, courseNo, url, cancel = false, source = "materials") =>
     ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel, source),
-  dragCourseFile: (semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url),
+  dragCourseFile: (semester, courseNo, url, source = "materials") => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url, source),
   forgetPendingCourseFileOpen: () => ipcRenderer.invoke(IPC_CHANNELS.forgetPendingCourseFileOpen),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
   getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
