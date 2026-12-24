@@ -151,7 +151,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const reportsFailure = page !== "assignments" && page !== "article" && page !== "profile";
   // The discussion list already holds the post that opened a thread, so it shows without the replies.
   const openingPost = discussion && [{ id: discussion.id, parentId: null, subject: discussion.title,
-    author: discussion.author ?? "", body: discussion.preview }];
+    author: discussion.author ?? "", body: discussion.preview, parts: discussion.parts, created: discussion.created,
+    attachments: discussion.attachments }];
   const gradeCount = grades?.items.length ?? 0;
   const fileCount = sections.reduce((count, section) =>
     section.materials.reduce((total, item) => total + (item.folderFiles?.length ?? 1), count), 0);
@@ -330,8 +331,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
           failed={refreshError === "session-expired"} retry={discussions.refresh}
           selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
-        {page === "posts" && discussion && openingPost && <>
-          <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} />
+        {page === "posts" && forum && discussion && openingPost && <>
+          <DiscussionPosts posts={posts.data?.length ? posts.data : openingPost} downloads={downloads} semester={semester}
+            courseNo={courseNo} source={{ forumId: forum.id, discussionId: discussion.id }} />
           {firstLoad()}
         </>}
       </> : <>

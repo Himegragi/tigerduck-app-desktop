@@ -1,3 +1,5 @@
+import type { MoodleFile } from "./course-materials";
+
 export interface CourseForum {
   id: number;
   name: string;
@@ -14,6 +16,10 @@ export interface ForumDiscussion {
   pinned: boolean;
   unread: boolean;
   replies: number;
+  /** The opening post's, shown while its thread is not there. Absent from a list saved before these. */
+  parts?: ForumPost["parts"];
+  created?: number | null;
+  attachments?: MoodleFile[];
 }
 
 export interface ForumPost {
@@ -22,4 +28,14 @@ export interface ForumPost {
   subject: string;
   author: string;
   body: string;
+  /** Absent, like the two below, from a thread saved before posts held them. */
+  parts?: { text: string; url?: string }[];
+  created?: number | null;
+  attachments?: MoodleFile[];
+}
+
+/** Which saved thread lists an attachment. */
+export interface ForumFileSource {
+  forumId: number;
+  discussionId: number;
 }

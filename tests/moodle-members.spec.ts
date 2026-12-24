@@ -491,3 +491,48 @@ test("member lists saved without email and groups still open, with what the save
     await expect(profile.getByRole("listitem")).toHaveText(["Algorithms"]);
   }, testInfo, options);
 });
+
+test("a profile shows custom fields, description and interests as text, and writes to the email, as Mac does", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool({ memberCourses: new Map([[53, []]]) });
+  const person: Record<string, unknown> = {
+    id: 53, fullname: "Jo", idnumber: "B11215001", email: "jo?subject=hi@example.edu",
+    description: '<p>Likes <b>routers</b> &amp; switches.</p><script>window.injected = 1</script><p>Ask me<img src=x onerror="window.injected = 1"></p>',
+    interests: " networking, , board games ",
+    customfields: [
+      { type: "text", name: "Nick<i>name</i>", value: "<span>Jojo</span>", shortname: "nick" },
+      { type: "textarea", name: "Empty", value: "<p> </p>" },
+      { type: "text", name: "Unset" },
+      { type: "checkbox", name: "Consent", value: "1" },
+      { type: "datetime", name: "Birthday", value: "946684800" },
+      { type: "menu", name: "Lab", value: "Tuesday" },
+    ],
+  };
+  schoolHandler.respond = async (request, response) => {
+    if (!request.url?.includes("core_enrol_get_enrolled_users"))
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const asked = new URLSearchParams(Buffer.concat(chunks).toString()).get("options[0][value]")!.split(",");
+    response.end(JSON.stringify([Object.fromEntries(Object.entries(person).filter(([field]) => asked.includes(field)))]));
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await signInToSchool(page);
+  const profile = await openJo(page);
+  await expect(profile.getByRole("term")).toHaveText(["Student ID", "Department", "Email", "Nickname", "Lab"]);
+  await expect(profile.getByRole("definition").nth(3)).toHaveText("Jojo");
+  await expect(profile.getByRole("definition").nth(4)).toHaveText("Tuesday");
+  await expect(profile.getByText("Likes routers & switches. Ask me", { exact: true })).toBeVisible();
+  await expect(profile.getByText("#networking", { exact: true })).toBeVisible();
+  await expect(profile.getByText("#board games", { exact: true })).toBeVisible();
+  await expect(profile.getByText(/^#/)).toHaveCount(2);
+  expect(await page.evaluate(() => Reflect.get(window, "injected"))).toBeUndefined();
+  await profile.getByRole("link", { name: "jo?subject=hi@example.edu" }).click({ timeout: 5000 });
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe("mailto:jo%3Fsubject%3Dhi@example.edu");
+});

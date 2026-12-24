@@ -6,6 +6,7 @@ import { app, clipboard, net, shell } from "electron";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { courseForums, forumDiscussions, discussionPosts, markDiscussionViewed } from "./course-forums";
+import type { ForumFileSource } from "../shared/course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
 import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
@@ -966,6 +967,11 @@ export function registerDesktopIpc(
     const ids = await assignments.courseIds(session);
     if (school.getSession() === session) return ids[key];
   }
+  function isForumFileSource(value: unknown): value is ForumFileSource {
+    const ids = value as ForumFileSource | null;
+    return typeof ids === "object" && !!ids &&
+      [ids.forumId, ids.discussionId].every(id => Number.isSafeInteger(id) && id > 0);
+  }
   async function courseFileContext(args: unknown[]) {
     if (clearingMoodle) throw new Error("Clearing Moodle cache");
     const generation = moodleGeneration;
@@ -976,11 +982,17 @@ export function registerDesktopIpc(
     if (!session)
       throw new Error("Invalid material request");
     const id = await moodleCourseId([semester, courseNo]);
+    const thread = isForumFileSource(source) ? source : undefined;
     if (!id || args.length !== 4 || typeof url !== "string" ||
-        (source !== "materials" && source !== "news") || school.getSession() !== session)
+        (source !== "materials" && source !== "news" && !thread) || school.getSession() !== session)
       throw new Error("Invalid material request");
     const key = courseKey.toLowerCase();
-    const files = source === "news"
+    const files = thread
+      // The list row's are those of the opening post shown while the thread is not there.
+      ? [...(await postsPage.cacheFor(session.studentId, String(thread.discussionId)).read())?.data ?? [],
+        ...(await discussionsPage.cacheFor(session.studentId, String(thread.forumId)).read())?.data
+          .filter(row => row.id === thread.discussionId) ?? []].flatMap(post => post.attachments ?? [])
+      : source === "news"
       ? (await newsPage.cacheFor(session.studentId, key).read())?.data.flatMap(article => article.attachments ?? [])
       : (await materials.cacheFor(session.studentId, key).read())?.data.flatMap(s => s.materials.flatMap(m => m.files ?? []));
     const file = files?.find(item => item.url === url);
@@ -1213,8 +1225,10 @@ export function registerDesktopIpc(
   });
   moodlePage(IPC_CHANNELS.getCourseMoodleGrades, "grades", isGrades, readMoodleGrades);
   moodlePage(IPC_CHANNELS.getCourseForums, "forums", isForums, courseForums);
-  moodlePage(IPC_CHANNELS.getForumDiscussions, "discussions", isDiscussions, forumDiscussions, "forum");
-  moodlePage(IPC_CHANNELS.getDiscussionPosts, "posts", isPosts, discussionPosts, "forum");
+  const discussionsPage = cachedMoodlePage("discussions", isDiscussions, forumDiscussions, "forum");
+  windows.handle(IPC_CHANNELS.getForumDiscussions, discussionsPage.read);
+  const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum");
+  windows.handle(IPC_CHANNELS.getDiscussionPosts, postsPage.read);
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();

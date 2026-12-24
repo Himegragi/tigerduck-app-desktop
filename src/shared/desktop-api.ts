@@ -273,7 +273,7 @@ export interface DesktopApi {
   downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
   onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
-  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<import("./moodle-failure").MoodleFailure | undefined>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./moodle-failure").MoodleFailure | undefined>;
   /** The page with course files was left, so a download asked from it keeps its copy without opening it. */
   leaveCourseFilePage(): Promise<void>;
