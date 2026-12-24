@@ -6,9 +6,19 @@ import { SchoolRequestError, SchoolResponseError } from "./school-http";
 
 // Mac's HTMLParser.namesWrongPassword: the SSO's message for a wrong account or password.
 const wrongPasswordMessages = ["帳號或密碼輸入錯誤", "username or password is incorrect"];
+/** The app is not posting the saved password yet; `wrongPassword` is how the school last refused it. */
+class SchoolSignInWaiting extends SchoolResponseError {
+  constructor(readonly wrongPassword: boolean) {
+    super("sign-in-failed");
+  }
+}
+
 /** Whether a refusal says the password is wrong, not, say, that the account is held back. */
-const namesWrongPassword = (error: SchoolRequestError) => !(error instanceof SchoolResponseError) ||
-  wrongPasswordMessages.some((message) => error.reason?.toLowerCase().includes(message));
+export function namesWrongPassword(error: SchoolRequestError) {
+  if (error instanceof SchoolSignInWaiting) return error.wrongPassword;
+  return !(error instanceof SchoolResponseError) ||
+    wrongPasswordMessages.some((message) => error.reason?.toLowerCase().includes(message));
+}
 
 // Mac's StoredPasswordLockoutBackoff: the school locks an account after repeated wrong passwords, so
 // after it refuses the saved one the app posts it again only after 10 seconds, 60 seconds, 5 minutes
@@ -168,7 +178,7 @@ export class StoredPasswordPosts {
     const checkWait = () => {
       if (generation === this.generation && refusals && dueAt(refusals) > Date.now()) {
         this.schedule(refusals);
-        throw new SchoolResponseError("sign-in-failed");
+        throw new SchoolSignInWaiting(refusals.wrongPassword === true);
       }
     };
     const startOver = async () => {

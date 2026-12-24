@@ -236,9 +236,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     // Under a thread's opening post Mac shows progress only while there are replies to wait for.
     const progress = page === "posts" && !discussion?.replies ? null : <progress aria-label={title} />;
     if (!failedToLoad) return current.refreshing || !refreshError ? progress : null;
-    const message = refused ? moodleFailureMessage(messages, { kind: "sign-in-rejected", reason: current.reason })
-      : offline ? messages.error_network_unavailable
-        : current.failure ? moodleFailureMessage(messages, current.failure) : messages.error_invalid_server_response;
+    const message = current.failure ? moodleFailureMessage(messages, current.failure)
+      : offline ? messages.error_network_unavailable : messages.error_invalid_server_response;
     const Sign = offline ? WifiOff : TriangleAlert;
     return <MoodleFirstLoadFailure key={`failure-${page}`} message={message} refreshing={current.refreshing}
       progress={progress} icon={page !== "posts" && <Sign aria-hidden="true" />}

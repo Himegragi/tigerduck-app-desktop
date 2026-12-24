@@ -210,40 +210,52 @@ for (const { testKeystore, state, message } of [
   });
 }
 
-test("a download whose sign-in the school refuses says so", async ({
-  desktopOptions, schoolHandler, backendHandler,
-}, testInfo) => {
-  const course = fakeMoodleCourse();
-  let refuse = false;
-  schoolHandler.respond = (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
-    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
-      refuse = true;
-      return response.writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
-    }
-    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
-      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
-        { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
-      ] }]));
-    }
-    if (refuse && request.method === "POST" && url.pathname === "/account/login" && url.searchParams.get("service") === "moodle") {
-      return response.writeHead(200, { "content-type": "text/html" }).end('<p class="validation-summary-errors">Account locked</p>');
-    }
-    return course.respond(request, response);
-  };
-  backendHandler.respond = fakeTeachingTerm;
-  await withDesktop(async desktop => {
-    const page = await desktop.firstWindow();
-    await expect(await signInToSchool(page)).toHaveCount(0);
-    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
-    await page.getByRole("button", { name: "Materials 1" }).click();
-    const panel = page.getByRole("dialog", { name: "Materials" });
-    await panel.getByRole("button", { name: "Handout", exact: true }).click();
-    await expect(panel.getByRole("alert")).toHaveText("NTUST SSO rejected the Moodle authorization: Account locked");
-  }, testInfo, { ...desktopOptions, testKeystore: "available" });
-});
+// Like Mac's token harvest (MoodleTokenHarvest.swift:216-224), only a refusal that calls the password wrong
+// says the school rejected it, and so does the wait that follows one (MoodleWebserviceError.swift:47-48).
+for (const { refusal, first, waiting } of [
+  { refusal: "帳號或密碼輸入錯誤",
+    first: "NTUST SSO rejected the Moodle authorization: 帳號或密碼輸入錯誤",
+    waiting: "NTUST SSO rejected the Moodle authorization. Please verify your credentials." },
+  { refusal: "Something went wrong", first: "Auto sign-in failed", waiting: "Auto sign-in failed" },
+]) {
+  test(`an expired token's sign-in refused with "${refusal}" is worded as Mac words it`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const course = fakeMoodleCourse();
+    let refuse = false;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+        refuse = true;
+        return response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
+      }
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+        return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+          { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
+        ] }]));
+      }
+      if (refuse && request.method === "POST" && url.pathname === "/account/login" && url.searchParams.get("service") === "moodle") {
+        return response.writeHead(200, { "content-type": "text/html" }).end(`<p class="validation-summary-errors">${refusal}</p>`);
+      }
+      return course.respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      await page.getByRole("button", { name: "Materials 1" }).click();
+      const panel = page.getByRole("dialog", { name: "Materials" });
+      await panel.getByRole("button", { name: "Handout", exact: true }).click();
+      await expect(panel.getByRole("alert")).toHaveText(first);
+      // Nothing is posted while the app waits.
+      await panel.getByRole("button", { name: "Handout", exact: true }).click();
+      await expect(panel.getByRole("alert")).toHaveText(waiting);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
 
 /** Records what the app asks the system to open. */
 async function recordOpenedFiles(desktop: ElectronApplication) {
@@ -761,7 +773,7 @@ test("a file that waited says when the saved password is refused too, and downlo
     school.refuses = true;
     held.release();
     await expect(settings.getByRole("alert")).toBeVisible();
-    const refused = /^NTUST SSO rejected the Moodle authorization/;
+    const refused = "Auto sign-in failed";
     await expect(panel.getByRole("alert")).toHaveText(refused);
     await expect(ring(panel)).toHaveCount(0);
     await handout.click();

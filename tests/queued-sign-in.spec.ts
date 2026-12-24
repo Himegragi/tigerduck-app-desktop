@@ -867,7 +867,7 @@ for (const outcome of ["accepted", "refused"] as const) {
         post.refuse();
         expect(await download).toBeUndefined();
         expect(await page.evaluate(() => window.tigerDuck.getCourseDownloads()))
-          .toMatchObject([{ failure: { kind: "sign-in-rejected" } }]);
+          .toMatchObject([{ failure: { kind: "sign-in-not-accepted" } }]);
         expect(await opened()).toBe(false);
       }
       await delay(500);

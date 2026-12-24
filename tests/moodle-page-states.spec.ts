@@ -428,3 +428,29 @@ test("with a saved password that works, an expired course still has a way to sig
     await expect(panel.getByRole("alert")).toHaveCount(0);
   }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });
+
+test("a page whose expired token's sign-in is refused without naming the password says the automatic sign-in failed", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let refusing = false;
+  schoolHandler.respond = (request, response) => {
+    if (refusing && request.method === "POST" && request.url?.startsWith("/account/login")) {
+      request.resume();
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end('<p class="validation-summary-errors">Something went wrong</p>');
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Forums 2/ }).click();
+    await expect(panel.getByRole("button", { name: /Lab forum/ })).toBeVisible();
+    refusing = true;
+    course.state.token = "fixture-replacement-token";
+    await panel.getByRole("button", { name: /Lab forum/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Auto sign-in failed");
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});

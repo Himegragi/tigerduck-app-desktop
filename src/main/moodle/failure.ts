@@ -1,7 +1,8 @@
 import type { MoodleFailure } from "../../shared/moodle-failure";
 import { AssignmentRequestError } from "../assignments/assignment-http";
 import { isNetworkUnavailable } from "../network-unavailable";
-import { isRefusedSignIn, SchoolRequestError, SchoolSessionExpired } from "../school/school-http";
+import { isRefusedSignIn, SchoolRequestError, SchoolSessionExpired, SchoolSignInErrorPage } from "../school/school-http";
+import { namesWrongPassword } from "../school/stored-password-posts";
 
 export class MoodleFailureError extends Error {
   constructor(readonly failure: MoodleFailure) {
@@ -32,7 +33,12 @@ export function moodleFailureDetail(error: unknown): MoodleFailure | undefined {
     if (error.kind === "session-expired") return { kind: "invalid-token" };
     return error.answer?.status === undefined ? undefined : { kind: "http-status", status: error.answer.status };
   }
-  if (isRefusedSignIn(error)) return { kind: "sign-in-rejected", reason: error.reason };
+  // Every sign-in behind a Moodle page or download is an automatic one. Like Mac's token harvest, only a
+  // refusal that calls the password wrong says the school rejected it.
+  if (error instanceof SchoolSignInErrorPage) return { kind: "sign-in-not-accepted" };
+  if (isRefusedSignIn(error)) {
+    return namesWrongPassword(error) ? { kind: "sign-in-rejected", reason: error.reason } : { kind: "sign-in-not-accepted" };
+  }
   // Without a saved password there is no sign-in to renew the token with.
   if (error instanceof SchoolSessionExpired) return { kind: "missing-credentials" };
   if (error instanceof SchoolRequestError && error.kind === "unreachable" || isNetworkUnavailable(error))
