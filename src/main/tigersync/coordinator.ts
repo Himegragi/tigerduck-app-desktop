@@ -87,14 +87,20 @@ export class TigerSyncCoordinator {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.schedule();
-      void this.request(false);
+      void this.request(false, true);
     }, net.isOnline() ? Math.min(failureCap, syncInterval * 2 ** this.failedPasses) : syncInterval);
     this.timer.unref();
   }
 
-  /** A failure puts the next try further off, and a success brings the usual interval back. */
-  private settle(failed: boolean) {
+  /**
+   * A failure puts the next try further off, and a success brings the usual interval back. Like
+   * Mac's RevisionPoller, once a wait is running only the app's own try at its end lengthens the
+   * next one: a launch, or a student refreshing during an outage, asks for passes of its own, and
+   * their failures leave the next try where it is.
+   */
+  private settle(failed: boolean, scheduled = false) {
     if (!failed && !this.failedPasses) return;
+    if (failed && this.failedPasses && !scheduled) return;
     this.failedPasses = failed ? this.failedPasses + 1 : 0;
     if (!this.stopped) this.schedule();
   }
@@ -167,7 +173,8 @@ export class TigerSyncCoordinator {
     this.windows.broadcast(IPC_CHANNELS.assignmentMarksSynced);
   }
 
-  async request(followUpIfBusy = true) {
+  /** `scheduled` marks the try the app makes by itself once a wait is over. */
+  async request(followUpIfBusy = true, scheduled = false) {
     if (this.isPaused() || this.stopped) return;
     if (this.pending) {
       if (followUpIfBusy || this.pending.controller.signal.aborted) {
@@ -190,7 +197,7 @@ export class TigerSyncCoordinator {
     const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
       if (!failures || !account.isCurrent()) return null;
       // Like Mac, an offline try is not a failed one.
-      if (!failures.length || net.isOnline()) this.settle(failures.length > 0);
+      if (!failures.length || net.isOnline()) this.settle(failures.length > 0, scheduled);
       if (!failures.length) return { ok: true };
       return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
     }).finally(() => {

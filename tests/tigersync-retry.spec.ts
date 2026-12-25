@@ -1,7 +1,8 @@
+import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
-import { advanceMainClock } from "./fixtures/main-clock";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -38,6 +39,14 @@ function fakeBackend() {
   };
   return backend;
 }
+
+/**
+ * Waits out the reads Home started at sign-in. Each asks for a pass when it ends, and one still running
+ * would take the place of the app's own next try.
+ */
+const launchReadsDone = (page: Page) => page.evaluate(async () => {
+  await Promise.all([window.tigerDuck.refreshAssignments(), window.tigerDuck.refreshTimetable()]);
+});
 
 test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and a success resets that", async ({
   desktopOptions, backendHandler, schoolHandler,
@@ -79,6 +88,104 @@ test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and 
     await expect.poll(async () => (await state()).state).toBe("ok");
     await settled();
     expect(await triedAfter(minute)).toBe(true);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
+test("a failed sync the student asks for during a wait neither moves nor lengthens the app's next try", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  backendHandler.respond = backend.respond;
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await launchReadsDone(page);
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+
+    backend.state.failure = 400;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(state).toMatchObject({ state: "failed", syncing: false });
+    await expect.poll(() => mainClockWaits(desktop)).toContain(2 * minute);
+
+    // Like Mac, where only the revision poller's own failures lengthen its wait.
+    await advanceMainClock(desktop, minute);
+    for (let refresh = 0; refresh < 2; refresh++) {
+      const before = backend.syncRequests;
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(backend.syncRequests).toBeGreaterThan(before);
+      expect(await state()).toMatchObject({ state: "failed", syncing: false });
+      const waits = await mainClockWaits(desktop);
+      expect(waits).toContain(minute);
+      expect(waits).not.toContain(4 * minute);
+      expect(waits).not.toContain(5 * minute);
+    }
+
+    // The app's own try at the end of the wait fails too, and that one lengthens the next.
+    const before = backend.syncRequests;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(() => backend.syncRequests).toBeGreaterThan(before);
+    await expect.poll(() => mainClockWaits(desktop)).toContain(4 * minute);
+
+    backend.state.failure = undefined;
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+    expect(await mainClockWaits(desktop)).toContain(minute);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
+test("a change made while a failing sync runs is sent right after it, and the two count as one failure", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  const held: (() => void)[] = [];
+  let failing = false;
+  let holding = false;
+  let changesSent = 0;
+  // Each pass reads the display choices once.
+  let passes = 0;
+  backendHandler.respond = (request, response) => {
+    if (failing && request.url?.startsWith("/v4/sync")) {
+      request.resume();
+      const refuse = () => { response.writeHead(400, { "content-type": "application/json" }).end("{}"); };
+      if (holding) held.push(refuse);
+      else refuse();
+      return;
+    }
+    if (request.url === "/v4/settings/schedule_display") {
+      if (request.method === "PUT") changesSent += 1;
+      else if (failing) passes += 1;
+    }
+    backend.respond(request, response);
+  };
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await launchReadsDone(page);
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+
+    failing = holding = true;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await expect.poll(() => passes).toBe(1);
+    await delay(300);
+    await page.evaluate(() => window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", true));
+    await delay(300);
+    expect(passes).toBe(1);
+
+    holding = false;
+    for (const refuse of held.splice(0)) refuse();
+    await expect.poll(() => passes).toBe(2);
+    await expect.poll(() => changesSent).toBe(1);
+    await expect.poll(state).toMatchObject({ state: "failed", syncing: false });
+    const waits = await mainClockWaits(desktop);
+    expect(waits).not.toContain(4 * minute);
+    expect(waits).toContain(2 * minute);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });
 
