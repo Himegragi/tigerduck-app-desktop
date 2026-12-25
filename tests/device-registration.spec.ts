@@ -8,7 +8,7 @@ import { otherBackend } from "./fixtures/backend-endpoint";
 import { breakFile } from "./fixtures/broken-files";
 import { fakeDeviceBackend } from "./fixtures/devices";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
-import { advanceMainClock } from "./fixtures/main-clock";
+import { advanceMainClock, passTimeBeforeTimers } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
@@ -312,26 +312,46 @@ test("a sign-out after a repeated sign-in that TigerDuck could not take still re
   }, testInfo, options);
 });
 
-test("a repeated sign-in whose answer is lost signs in again later instead of signing out", async ({
+for (const { name, loss } of [
+  { name: "a dropped connection", loss: "drop" },
+  { name: "a gateway", loss: { status: 504, error: "gateway_timeout" } },
+] as const) {
+  test(`a repeated sign-in whose answer is lost to ${name} signs in again later instead of signing out`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+    await withDesktop(async (desktop) => {
+      const page = await signIn(desktop);
+      await expect.poll(() => backend.registrations.length).toBe(1);
+      // TigerDuck ends the session from before, and the app never hears of the one that replaced it.
+      backend.loseLogin = loss;
+      expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "backend-unavailable" });
+      backend.loseLogin = undefined;
+      await syncNow(page);
+      await expect.poll(() => refreshes(backend)).toEqual(["POST /v4/auth/refresh refresh-1"]);
+      await advanceMainClock(desktop, 6 * minute);
+      await expect.poll(async () => {
+        await syncNow(page);
+        return logins(backend).length;
+      }).toBe(3);
+      await expect.poll(() => tigerSyncState(page)).toBe("ok");
+      expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+    }, testInfo, { ...options, mainClockStartsAt: startsAt });
+  });
+}
+
+test("a session that ran out is not renewed while TigerDuck may still be working on a repeated sign-in", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
   await withDesktop(async (desktop) => {
     const page = await signIn(desktop);
     await expect.poll(() => backend.registrations.length).toBe(1);
-    // TigerDuck ends the session from before, and the app never hears of the one that replaced it.
-    backend.dropLogin = true;
+    await passTimeBeforeTimers(desktop, 61 * minute);
+    backend.refuseLogin = { status: 504, error: "gateway_timeout" };
     expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "backend-unavailable" });
-    backend.dropLogin = false;
-    await syncNow(page);
-    await expect.poll(() => refreshes(backend)).toEqual(["POST /v4/auth/refresh refresh-1"]);
-    await advanceMainClock(desktop, 6 * minute);
-    await expect.poll(async () => {
-      await syncNow(page);
-      return logins(backend).length;
-    }).toBe(3);
-    await expect.poll(() => tigerSyncState(page)).toBe("ok");
-    expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+    await delay(1_000);
+    expect(refreshes(backend)).toEqual([]);
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
 
@@ -388,20 +408,25 @@ test("a repeated sign-in answered with another server error leaves the session f
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
 
-test("a session ended elsewhere after a refused repeated sign-in still signs the student out", async ({
-  desktopOptions, backendHandler, schoolHandler,
-}, testInfo) => {
-  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
-  await withDesktop(async (desktop) => {
-    const page = await signIn(desktop);
-    await expect.poll(() => backend.registrations.length).toBe(1);
-    backend.refuseLogin = { status: 503, error: "moodle_unreachable" };
-    expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "moodle-unreachable" });
-    backend.endSessions(fakeStudentId);
-    void syncNow(page).catch(() => {});
-    await expect(await loginScreen(page)).toBeVisible({ timeout: 15_000 });
-  }, testInfo, options);
-});
+for (const { refusal, backendError } of [
+  { refusal: { status: 503, error: "moodle_unreachable" }, backendError: "moodle-unreachable" },
+  { refusal: { status: 429, error: "rate_limited" }, backendError: "backend-unavailable" },
+]) {
+  test(`a session ended elsewhere after a repeated sign-in refused with ${refusal.error} still signs the student out`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+    await withDesktop(async (desktop) => {
+      const page = await signIn(desktop);
+      await expect.poll(() => backend.registrations.length).toBe(1);
+      backend.refuseLogin = refusal;
+      expect(await signInAgain(page)).toMatchObject({ ok: true, backendError });
+      backend.endSessions(fakeStudentId);
+      void syncNow(page).catch(() => {});
+      await expect(await loginScreen(page)).toBeVisible({ timeout: 15_000 });
+    }, testInfo, options);
+  });
+}
 
 test("quitting before a repeated sign-in is answered leaves the student signed in", async ({
   desktopOptions, backendHandler, schoolHandler,

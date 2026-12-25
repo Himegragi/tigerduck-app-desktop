@@ -45,8 +45,8 @@ export function fakeDeviceBackend() {
     refuseRefresh: undefined as Refusal | undefined,
     /** Closes the connection of a refresh after taking it. */
     dropRefresh: false,
-    /** Closes the connection of a sign-in after carrying it out. */
-    dropLogin: false,
+    /** Closes the connection of a sign-in after carrying it out, or answers it as a gateway that gave up. */
+    loseLogin: undefined as "drop" | Refusal | undefined,
     /** Holds the answer to the next sign-in, already carried out, until the test calls `release`. */
     holdLogin: false,
     /** Holds the next removal until the test calls `release`. It is lost if the app has gone by then. */
@@ -86,7 +86,8 @@ export function fakeDeviceBackend() {
         backend.devices.add(`${studentId} ${device.client_device_id}`);
         endSessions(studentId);
         const session = issue(studentId);
-        if (backend.dropLogin) return request.socket.destroy();
+        if (backend.loseLogin === "drop") return request.socket.destroy();
+        if (backend.loseLogin) return refuse(response, backend.loseLogin);
         if (backend.holdLogin) {
           backend.holdLogin = false;
           await new Promise<void>((resolve) => { backend.release = resolve; });

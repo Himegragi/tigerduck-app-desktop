@@ -347,11 +347,14 @@ export class BackendSession {
     }
   }
 
-  /** Changes what is known of the session in use, whose tokens stay the same. */
+  /**
+   * Changes what is known of the session in use, whose tokens stay the same. A renewal due already
+   * waits as after an unanswered one, since the backend may still be working on the sign-in.
+   */
   private async holdSession(session: Session) {
     this.session = session;
     if (this.hasStoredSession) await this.storage.write(session).catch(() => false);
-    this.scheduleRefresh(session);
+    this.scheduleRefresh(session, refreshRetryDelay);
   }
 
   private scheduleRefresh(session: Session, minimumDelay = 0) {
