@@ -1,13 +1,14 @@
-import { AssignmentMoodleClient, AssignmentRequestError, record } from "./assignments/assignment-http";
+import { AssignmentMoodleClient, AssignmentRequestError, record, retryingAccessError } from "./assignments/assignment-http";
 import { shell } from "electron";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { CourseDownloadProgress, MoodleFile } from "../shared/course-materials";
 import { accountCacheKey } from "./account-cache-key";
-import { MoodleFailureError, moodleCodeFailure } from "./moodle/failure";
+import { downloadName } from "./course-materials";
+import { MoodleFailureError, moodleCodeFailure, moodleFailureDetail } from "./moodle/failure";
 import type { PersonalCaches } from "./personal-caches";
 import { schoolFetch } from "./school/school-fetch";
 import { moodleOrigin } from "./school/school-http";
@@ -55,6 +56,7 @@ async function refusedDownload(response: Response) {
   if (typeof errorcode !== "string") return status;
   // An expired token is renewed and the download tried once more.
   if (errorcode === "invalidtoken") return new AssignmentRequestError("session-expired", false, { errorcode });
+  if (errorcode === "accessexception") return new AssignmentRequestError("unavailable", false, { errorcode });
   return new MoodleFailureError(moodleCodeFailure(errorcode));
 }
 
@@ -76,18 +78,25 @@ export class CourseDownloads {
   private directory: string;
   private pending = new Map<string, {
     student: string; progress: CourseDownloadProgress; controller: AbortController; operation: Promise<void>;
+    stillWanted: () => boolean;
   }>();
+  // Like Mac's `MoodleFileDownloads`, a failed download is remembered with its file, not with its page,
+  // until the file is asked for again or downloads are cancelled by a sign-out or a cache clear.
+  private failures = new Map<string, { student: string; progress: CourseDownloadProgress }>();
 
   constructor(caches: PersonalCaches, private schoolOrigin: string | undefined, private changed: () => void) {
     this.directory = caches.registerDirectory("moodle-downloads", async () => {
       const transfers = [...this.pending.values()];
       for (const transfer of transfers) transfer.controller.abort();
       await Promise.allSettled(transfers.map(t => t.operation));
+      this.failures.clear();
+      this.changed();
     });
   }
 
   progress(student?: string) {
-    return [...this.pending.values()].filter(t => t.student === student).map(t => t.progress);
+    return [...this.pending.values(), ...this.failures.values()]
+      .filter(t => t.student === student).map(t => t.progress);
   }
 
   cancel(student: string, courseKey: string, url: string) {
@@ -99,7 +108,7 @@ export class CourseDownloads {
     const source = new URL(url);
     if (source.origin !== moodleOrigin || !/^\/(webservice\/)?pluginfile\.php\//.test(source.pathname))
       throw new Error("Unknown Moodle file");
-    const folder = join(this.directory, accountCacheKey(student), String(course), createHash("sha256").update(url).digest("hex").slice(0, 24));
+    const folder = join(this.directory, accountCacheKey(student), String(course), file.savedAs ?? downloadName(url));
     const path = join(folder, localName(file.name));
     return { source, folder, path };
   }
@@ -116,43 +125,63 @@ export class CourseDownloads {
     return await this.completed(path) ? path : undefined;
   }
 
-  /** Downloads the file, then opens or reveals it if the page it was asked on is still open. */
+  /** Downloads the file, then opens or reveals it if the student still waits for it. */
   async open(student: string, course: number, courseKey: string, file: MoodleFile,
-    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, pageOpen: () => boolean) {
+    token: (renew: boolean, signal: AbortSignal) => Promise<string>, current: () => boolean, stillWanted: () => boolean) {
     if (!current()) return;
     const { source, folder, path } = this.location(student, course, file);
     const url = file.url;
     const key = JSON.stringify([student, courseKey, url]);
-    if (this.pending.has(key)) return;
+    const underWay = this.pending.get(key);
+    if (underWay) {
+      // Asked for again, as by a double click, it is still the file to open.
+      underWay.stillWanted = stillWanted;
+      return;
+    }
     const controller = new AbortController();
     // A token can wait for a sign-in. A cancel, a sign-out or a cache clear ends the download without
     // waiting for it, as the sign-in may itself be waiting for the sign-out.
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", reject));
     aborted.catch(() => {});
     const progress: CourseDownloadProgress = { courseKey, url, percent: null };
-    const transfer = (renew: boolean) => this.ensureFile(folder, path, source, file.mimetype, () => Promise.race([token(renew, controller.signal), aborted]), controller.signal, current, percent => {
-      if (progress.percent === percent) return;
-      progress.percent = percent;
-      this.changed();
-    });
+    const transfer = (renew: boolean) => {
+      // The one more try after an access error asks with the same token, so it renews none.
+      let asked: Promise<string> | undefined;
+      const same = () => asked ??= Promise.race([token(renew, controller.signal), aborted]);
+      return retryingAccessError(() => this.ensureFile(folder, path, source, file.mimetype, same, controller.signal, current, percent => {
+        if (progress.percent === percent) return;
+        progress.percent = percent;
+        this.changed();
+      }));
+    };
     const operation = transfer(false).catch(error => {
       if (!controller.signal.aborted && current() && error instanceof AssignmentRequestError && error.kind === "session-expired") return transfer(true);
       throw error;
     });
-    this.pending.set(key, { student, progress, controller, operation });
+    const entry = { student, progress, controller, operation, stillWanted };
+    this.failures.delete(key);
+    this.pending.set(key, entry);
     this.changed();
     try {
       await operation;
     } catch (error) {
-      if (!controller.signal.aborted) throw wordDiskError(error);
+      if (!controller.signal.aborted) {
+        const failed = wordDiskError(error);
+        if (!current()) throw failed;
+        // Kept, it reaches every page with the progress. The request answers with nothing, as an answer
+        // of its own would race that progress.
+        this.failures.set(key, { student,
+          progress: { courseKey, url, percent: null, failure: moodleFailureDetail(failed) ?? null } });
+        return;
+      }
     } finally {
       this.pending.delete(key);
       this.changed();
     }
     if (controller.signal.aborted) return;
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const signature = await signatureOf(path).catch(error => { throw wordDiskError(error); });
-    if (!current() || !pageOpen()) return;
+    if (!current() || !entry.stillWanted()) return;
     const extension = extname(path).slice(1).toLowerCase();
     if (!extension || revealExtensions.has(extension) ||
         signature.startsWith("#!") || signature.startsWith("MZ") || signature === "\x7fELF") {

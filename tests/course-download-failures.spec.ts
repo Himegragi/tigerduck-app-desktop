@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
-import { glob, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { glob, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -10,7 +10,7 @@ import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeStudentId } from "./fixtures/school-login";
-import { openSettings } from "./fixtures/settings";
+import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
@@ -62,9 +62,15 @@ test("a failed download says what went wrong, as Mac does", async ({
     ["other Moodle error", response => { json(response, 404, moodleError("filenotfound")); },
       "Moodle returned a malformed response: filenotfound"],
   ];
+  let asked = 0;
   for (const [name, respond, message] of cases) {
-    file = respond;
+    file = response => { asked += 1; respond(response); };
+    const before = asked;
     await handout.click();
+    // Two cases are worded alike, so the message alone does not tell that this download has ended. A click
+    // while it is still under way would cancel it.
+    await expect.poll(async () => asked > before && (await page.evaluate(() => window.tigerDuck.getCourseDownloads()))
+      .some(download => download.failure !== undefined), name).toBe(true);
     await expect(panel.getByRole("alert"), name).toHaveText(message);
   }
 
@@ -84,8 +90,10 @@ test("a failed download says what went wrong, as Mac does", async ({
   await handout.click();
   await expect(panel.getByRole("alert")).toHaveText("This file can't be shown here.");
 
-  await desktop.evaluate(({ shell }) => { shell.openPath = async () => ""; });
+  const lateOpen = await recordOpenedFiles(desktop);
   await handout.click();
+  // The click alone clears the message, so wait for the file to reach the system before going on.
+  await expect.poll(async () => (await lateOpen()).length).toBe(1);
   await expect(panel.getByRole("alert")).toHaveCount(0);
 
   // The download finishes, and the disk then refuses to give the file back.
@@ -114,6 +122,40 @@ test("a failed download says what went wrong, as Mac does", async ({
   await handout.click();
   await expect.poll(async () => (await openedPaths()).length).toBe(1);
   await expect(panel.getByRole("alert")).toHaveCount(0);
+});
+
+test("a download that fails again at once says why, not nothing", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  let status = 500;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      request.resume();
+      return response.writeHead(status, { "content-type": "application/pdf" }).end("course bytes");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+        { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
+      ] }]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => { shell.openPath = async () => "refused"; });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 1" }).click();
+  const panel = page.getByRole("dialog", { name: "Materials" });
+  const handout = panel.getByRole("button", { name: "Handout", exact: true });
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("Moodle returned an unexpected HTTP status: 500");
+  // The file now arrives at once and the system cannot open it, so both answers reach the page together.
+  status = 200;
+  await handout.click();
+  await expect(panel.getByRole("alert")).toHaveText("This file can't be shown here.");
 });
 
 test("a Moodle page that cannot be saved says nothing of the computer's files", async ({
@@ -174,40 +216,52 @@ for (const { testKeystore, state, message } of [
   });
 }
 
-test("a download whose sign-in the school refuses says so", async ({
-  desktopOptions, schoolHandler, backendHandler,
-}, testInfo) => {
-  const course = fakeMoodleCourse();
-  let refuse = false;
-  schoolHandler.respond = (request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
-    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
-      refuse = true;
-      return response.writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
-    }
-    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
-      return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
-        { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
-      ] }]));
-    }
-    if (refuse && request.method === "POST" && url.pathname === "/account/login" && url.searchParams.get("service") === "moodle") {
-      return response.writeHead(200, { "content-type": "text/html" }).end('<p class="validation-summary-errors">Account locked</p>');
-    }
-    return course.respond(request, response);
-  };
-  backendHandler.respond = fakeTeachingTerm;
-  await withDesktop(async desktop => {
-    const page = await desktop.firstWindow();
-    await expect(await signInToSchool(page)).toHaveCount(0);
-    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-    await page.getByRole("button", { name: /^Networks/ }).first().click();
-    await page.getByRole("button", { name: "Materials 1" }).click();
-    const panel = page.getByRole("dialog", { name: "Materials" });
-    await panel.getByRole("button", { name: "Handout", exact: true }).click();
-    await expect(panel.getByRole("alert")).toHaveText("NTUST SSO rejected the Moodle authorization: Account locked");
-  }, testInfo, { ...desktopOptions, testKeystore: "available" });
-});
+// Like Mac's token harvest (MoodleTokenHarvest.swift:216-224), only a refusal that calls the password wrong
+// says the school rejected it, and so does the wait that follows one (MoodleWebserviceError.swift:47-48).
+for (const { refusal, first, waiting } of [
+  { refusal: "帳號或密碼輸入錯誤",
+    first: "NTUST SSO rejected the Moodle authorization: 帳號或密碼輸入錯誤",
+    waiting: "NTUST SSO rejected the Moodle authorization. Please verify your credentials." },
+  { refusal: "Something went wrong", first: "Auto sign-in failed", waiting: "Auto sign-in failed" },
+]) {
+  test(`an expired token's sign-in refused with "${refusal}" is worded as Mac words it`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const course = fakeMoodleCourse();
+    let refuse = false;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+        refuse = true;
+        return response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode: "invalidtoken", error: "Invalid token", stacktrace: null, debuginfo: null }));
+      }
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+        return response.end(JSON.stringify([{ id: 1, name: "Week one", modules: [
+          { id: 2, instance: 2, name: "Handout", modname: "resource", contents: [{ type: "file", filename: "notes.pdf", fileurl }] },
+        ] }]));
+      }
+      if (refuse && request.method === "POST" && url.pathname === "/account/login" && url.searchParams.get("service") === "moodle") {
+        return response.writeHead(200, { "content-type": "text/html" }).end(`<p class="validation-summary-errors">${refusal}</p>`);
+      }
+      return course.respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await expect(await signInToSchool(page)).toHaveCount(0);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      await page.getByRole("button", { name: "Materials 1" }).click();
+      const panel = page.getByRole("dialog", { name: "Materials" });
+      await panel.getByRole("button", { name: "Handout", exact: true }).click();
+      await expect(panel.getByRole("alert")).toHaveText(first);
+      // Nothing is posted while the app waits.
+      await panel.getByRole("button", { name: "Handout", exact: true }).click();
+      await expect(panel.getByRole("alert")).toHaveText(waiting);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}
 
 /** Records what the app asks the system to open. */
 async function recordOpenedFiles(desktop: ElectronApplication) {
@@ -439,6 +493,7 @@ interface SignInHeld {
   school: {
     holding: boolean; held: (() => void)[];
     holdingFiles: boolean; heldFiles: (() => void)[];
+    holdingReads: boolean; heldReads: (() => void)[];
     /** The school no longer takes any password. */
     refuses: boolean;
   };
@@ -457,12 +512,16 @@ interface SignInHeld {
  * from the other one while the sign-in runs (#201 with #202).
  */
 async function duringTypedSignIn(
-  { connected = true, typed }: { connected?: boolean; typed?: Parameters<typeof signInToSchool>[1] },
+  { connected = true, typed, beforeTyping }: {
+    connected?: boolean; typed?: Parameters<typeof signInToSchool>[1];
+    beforeTyping?: (page: Page, school: SignInHeld["school"]) => Promise<void>;
+  },
   { desktopOptions, schoolHandler, backendHandler }: Fixtures, testInfo: TestInfo,
   run: (held: SignInHeld) => Promise<void>,
 ) {
   const course = fakeMoodleCourse();
-  const school: SignInHeld["school"] = { holding: false, held: [], holdingFiles: false, heldFiles: [], refuses: false };
+  const school: SignInHeld["school"] = { holding: false, held: [], holdingFiles: false, heldFiles: [],
+    holdingReads: false, heldReads: [], refuses: false };
   const posts: SignInHeld["posts"] = [];
   let fileRequests = 0;
   schoolHandler.respond = async (request, response) => {
@@ -470,8 +529,9 @@ async function duringTypedSignIn(
     const signIn = request.method === "POST" && url.pathname === "/account/login";
     const file = url.pathname.startsWith("/webservice/pluginfile.php/");
     if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
-      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")])
+      const answer = () => response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")])
         .replace('"name":"notes.pdf","modname"', '"name":"Handout","modname"'));
+      return void (school.holdingReads ? school.heldReads.push(answer) : answer());
     }
     if (!signIn && !file) return course.respond(request, response);
     const chunks: Buffer[] = [];
@@ -506,10 +566,13 @@ async function duringTypedSignIn(
   };
   backendHandler.respond = backendWithoutSignIn;
   const options = { ...desktopOptions, testKeystore: "available" as const };
+  // Longer than the default, as in `tigerduck-revoked.spec.ts`: a launch's first sign-in goes through the
+  // school, Moodle and the backend before the screen closes, and ran past 5 s under load.
+  const launchSignIn = { timeout: 15_000 };
   if (!connected) {
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
-      await expect(await signInToSchool(page)).toHaveCount(0);
+      await expect(await signInToSchool(page)).toHaveCount(0, launchSignIn);
       await expect((await openMaterials(page)).getByRole("button", { name: "Handout", exact: true })).toBeVisible();
     }, testInfo, options);
     // The next launch's own sign-in is refused, which leaves no school connection.
@@ -519,15 +582,22 @@ async function duringTypedSignIn(
   await withDesktop(async (desktop) => {
     const openedPaths = await recordOpenedFiles(desktop);
     const page = await desktop.firstWindow();
-    if (connected) await expect(await signInToSchool(page)).toHaveCount(0);
+    if (connected) await expect(await signInToSchool(page)).toHaveCount(0, launchSignIn);
     else await expect.poll(() => mainClockWaits(desktop)).toContain(10_000);
     const panel = await openMaterials(page);
     const handout = panel.getByRole("button", { name: "Handout", exact: true });
     await expect(handout).toBeVisible();
     const settings = await openSettings(desktop, page, "tigersync");
+    // Like Mac, the settings offer this only when no saved password can sign in by itself, so the
+    // saved one is moved aside until the sign-in screen is open.
+    const saved = desktopProfilePath(testInfo, "school-credentials.json");
+    await rename(saved, `${saved}.aside`);
     await settings.getByRole("button", { name: "Sign in again", exact: true }).click();
+    await expect(await loginScreen(settings)).toBeVisible();
+    await rename(`${saved}.aside`, saved);
     school.refuses = false;
     school.holding = true;
+    await beforeTyping?.(page, school);
     await signInToSchool(settings, typed);
     await expect.poll(() => school.held.length).toBe(1);
     course.state.token = "fixture-replacement-token";
@@ -719,7 +789,7 @@ test("a file that waited says when the saved password is refused too, and downlo
     school.refuses = true;
     held.release();
     await expect(settings.getByRole("alert")).toBeVisible();
-    const refused = /^NTUST SSO rejected the Moodle authorization/;
+    const refused = "Auto sign-in failed";
     await expect(panel.getByRole("alert")).toHaveText(refused);
     await expect(ring(panel)).toHaveCount(0);
     await handout.click();
@@ -735,22 +805,40 @@ test("a file that waited says when the saved password is refused too, and downlo
   });
 });
 
-// The sign-in ends the earlier student's session before it posts, while their page still shows.
-test("a file asked for while another student signs in is not downloaded", async ({
+// The sign-in ends the earlier student's session before it posts. Like Mac, whose main window then shows
+// the sign-in view (MacRootView.swift), no window keeps that student's pages while the new one is checked.
+test("signing in as another student takes the first one's pages from every window before it has an answer", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
-  await duringTypedSignIn({ typed: { studentId: otherStudentId } },
+  // A read of the first student's page is under way as their account goes.
+  const beforeTyping = async (page: Page, school: SignInHeld["school"]) => {
+    school.holdingReads = true;
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => school.heldReads.length).toBe(1);
+  };
+  await duringTypedSignIn({ typed: { studentId: otherStudentId }, beforeTyping },
     { desktopOptions, schoolHandler, backendHandler }, testInfo, async held => {
-      const { page, settings, panel, handout, posts, fileRequests, openedPaths } = held;
+      const { page, settings, school, posts, fileRequests, openedPaths } = held;
       expect(posts.at(-1)?.studentId).toBe(otherStudentId);
-      await handout.click();
+      await expect(await loginScreen(page)).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByText("Handout")).toHaveCount(0);
+
+      // The departed student's read is answered only now: nothing of it is saved.
+      school.holdingReads = false;
+      school.heldReads.shift()!();
+      // A file of theirs asked for from that window now is refused.
+      const asked = await page.evaluate(() => window.tigerDuck.openCourseFile("1142", "CS200001",
+        "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/notes.pdf").then(() => "answered", () => "refused"));
+      expect(asked).toBe("refused");
       await delay(500);
-      await expect(ring(panel)).toHaveCount(0);
-      expect(await downloadsUnderWay(page)).toEqual([]);
+      expect(await page.evaluate(() => window.tigerDuck.getMoodleCacheSize())).toBe(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
 
       held.release();
       await expect(await loginScreen(settings)).toHaveCount(0);
-      await delay(1000);
+      await expect(await loginScreen(page)).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(otherStudentId);
       expect(fileRequests()).toBe(0);
       expect(await openedPaths()).toEqual([]);
@@ -772,17 +860,15 @@ for (const [next, nextStudentId] of [
       const answered = await countFileAnswers(desktop);
       const studentId = () => page.evaluate(() => window.tigerDuck.getSchoolStudentId());
       await askAndWait(held, true);
-      const preferences = desktopProfilePath(testInfo, "feature-cache", "personal", "tigersync", "preferences.json");
-      await rm(preferences, { force: true });
-      await mkdir(preferences, { recursive: true });
       school.holdingFiles = true;
       held.release();
       await expect.poll(() => school.heldFiles.length).toBe(1);
+      await expect(await loginScreen(settings)).toHaveCount(0);
+      await page.evaluate(() => window.tigerDuck.signOut());
       await expect.poll(studentId).toBeNull();
 
-      await rm(preferences, { recursive: true });
-      await signInToSchool(settings, { studentId: nextStudentId });
-      await expect(await loginScreen(settings)).toHaveCount(0);
+      await signInToSchool(page, { studentId: nextStudentId });
+      await expect(await loginScreen(page)).toHaveCount(0);
       expect(await studentId()).toBe(nextStudentId);
       school.holdingFiles = false;
       school.heldFiles.shift()!();
@@ -793,3 +879,114 @@ for (const [next, nextStudentId] of [
     });
   });
 }
+
+// Mac keeps a failed download's message with the file, not with the page (MoodleFileDownloads.swift:35, 63),
+// until the file is asked for again (74) or downloads are cancelled by a sign-out or a cache clear (95-99).
+test("a failed download's message stays until the file is asked for again or the data is cleared", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let failing = true;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      return failing ? response.writeHead(500).end() : response.writeHead(200, { "content-type": "application/pdf" }).end("bytes");
+    }
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    await recordOpenedFiles(desktop);
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    let panel = await openMaterials(page);
+    const message = "Moodle returned an unexpected HTTP status: 500";
+    const file = () => panel.getByRole("button", { name: "notes.pdf", exact: true });
+    const fail = async () => {
+      failing = true;
+      await file().click();
+      await expect(panel.getByRole("alert")).toHaveText(message);
+    };
+    const closePanel = async () => {
+      await panel.getByRole("button", { name: "Back", exact: true }).click();
+      await page.mouse.click(5, 5);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    };
+
+    await fail();
+    await panel.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: /^Materials \d+$/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText(message);
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(panel.getByRole("alert")).toHaveText(message);
+
+    failing = false;
+    await file().click();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+
+    // Clearing the data takes the saved copy too, so the next request reaches the school again.
+    await page.evaluate(() => window.tigerDuck.clearMoodleCache());
+    await closePanel();
+    panel = await openMaterials(page);
+    await fail();
+    await page.evaluate(() => window.tigerDuck.clearMoodleCache());
+    await closePanel();
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+
+    await fail();
+    await closePanel();
+    await signOutInSettings(desktop, page);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    panel = await openMaterials(page);
+    await expect(file()).toBeVisible();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+// Mac's download renews only the Moodle token, and a sign-in page that comes back without naming a wrong
+// password is its `signInNotAccepted` (MoodleTokenHarvest.swift:219-223, MoodleWebserviceError.swift:47-48).
+test("a download whose sign-in gets an error page without details says the automatic sign-in failed", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  test.slow();
+  const course = fakeMoodleCourse();
+  let errorPage = false;
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(materialsWith([moodleFile("notes.pdf", "application/pdf")]));
+    }
+    if (errorPage && request.method === "POST" && url.pathname === "/account/login") {
+      request.resume();
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end('<div class="validation-summary-errors">Something went wrong</div>');
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    await expect((await openMaterials(page)).getByRole("button", { name: "notes.pdf", exact: true })).toBeVisible();
+  }, testInfo, options);
+  // The next launch's own sign-in gets the error page, which leaves no school connection.
+  errorPage = true;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openMaterials(page);
+    await panel.getByRole("button", { name: "notes.pdf", exact: true }).click();
+    await expect(panel.getByRole("alert").filter({ hasText: "sign-in failed" })).toHaveText("Auto sign-in failed");
+  }, testInfo, options);
+});

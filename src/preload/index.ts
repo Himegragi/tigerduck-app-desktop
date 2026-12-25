@@ -127,7 +127,7 @@ const api: DesktopApi = {
   historicalTimetable: (semester) => ipcRenderer.invoke(IPC_CHANNELS.historicalTimetable, semester),
   refreshTimetable: (partOfGlobalRefresh = false) =>
     ipcRenderer.invoke(IPC_CHANNELS.refreshTimetable, partOfGlobalRefresh),
-  downloadedCourseFile: (action, semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url),
+  downloadedCourseFile: (action, semester, courseNo, url, source = "materials") => ipcRenderer.invoke(IPC_CHANNELS.downloadedCourseFile, action, semester, courseNo, url, source),
   onCourseDownloadsChanged: listener => {
     const notify = (_event: unknown, progress: CourseDownloadProgress[]) => listener(progress);
     ipcRenderer.on(IPC_CHANNELS.courseDownloadsChanged, notify);
@@ -136,9 +136,10 @@ const api: DesktopApi = {
   getCourseDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getCourseDownloads),
   openCourseFile: (semester, courseNo, url, cancel = false, source = "materials") =>
     ipcRenderer.invoke(IPC_CHANNELS.openCourseFile, semester, courseNo, url, cancel, source),
-  dragCourseFile: (semester, courseNo, url) => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url),
-  leaveCourseFilePage: () => ipcRenderer.invoke(IPC_CHANNELS.leaveCourseFilePage),
+  dragCourseFile: (semester, courseNo, url, source = "materials") => ipcRenderer.invoke(IPC_CHANNELS.dragCourseFile, semester, courseNo, url, source),
+  forgetPendingCourseFileOpen: () => ipcRenderer.invoke(IPC_CHANNELS.forgetPendingCourseFileOpen),
   getCourseMaterials: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseMaterials, semester, courseNo),
+  getSavedMoodlePage: (page, ...ids) => ipcRenderer.invoke(IPC_CHANNELS.getSavedMoodlePage, page, ...ids),
   getCachedCourseMoodleAssignments: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseMoodleAssignments, semester, courseNo),
   getAnnouncementSummary: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getAnnouncementSummary, semester, courseNo),
   getCourseAnnouncements: (semester, courseNo) => ipcRenderer.invoke(IPC_CHANNELS.getCourseAnnouncements, semester, courseNo),
@@ -179,6 +180,11 @@ const api: DesktopApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveCourseOverride, semester, courseNo, edit),
   getAssignmentPersonalMarks: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentPersonalMarks),
   setAssignmentPersonalMark: (id, mark) => ipcRenderer.invoke(IPC_CHANNELS.setAssignmentPersonalMark, id, mark),
+  onMoodleCacheCleared: listener => {
+    const notify = () => listener();
+    ipcRenderer.on(IPC_CHANNELS.moodleCacheCleared, notify);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.moodleCacheCleared, notify);
+  },
   onAssignmentMarksSynced: (listener) => {
     const notify = () => listener();
     ipcRenderer.on(IPC_CHANNELS.assignmentMarksSynced, notify);

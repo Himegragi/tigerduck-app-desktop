@@ -18,6 +18,9 @@ test.use({
 test("downloaded materials open and drag offline, scripts are revealed, and sign-out removes the files", { tag: "@mouse-drag" }, async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
+  // Honest work, 16 to 20 s alone and about 35 s on a loaded machine: some 9 s of it is reopening the
+  // course offline, where the app tries each read again after real waits before showing the saved copy.
+  test.slow();
   const otherId = "B00015991";
   const options = {
     term: "1142", courseNo: "CS200001", studentIds: [fakeStudentId, otherId],

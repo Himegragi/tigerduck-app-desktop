@@ -16,6 +16,14 @@ async function openNetworks(page: Page) {
   return page.getByRole("dialog", { name: "Networks" });
 }
 
+/** Ages what the last launch saved, so that the course reads Moodle again instead of showing it. */
+async function outOfDate(page: Page) {
+  await expect(page.getByRole("navigation")).toBeVisible();
+  await page.clock.install();
+  await page.clock.fastForward(300_000);
+  return page;
+}
+
 function countedSchool(studentId?: string) {
   const course = fakeMoodleCourse();
   const signIn = studentId && fakeSchoolLogin({ studentIds: [studentId] });
@@ -68,7 +76,8 @@ test("a Moodle renewal finishing after sign-out cannot replace the next student'
   schoolHandler.respond = (request, response) => {
     if (holdReplacement && request.url === "/mobile-result") {
       holdReplacement = false;
-      response.once("finish", answered.resolve);
+      // Sign-out hangs up on the departing renewal, so the answer is over without being sent.
+      response.once("close", answered.resolve);
       waiting.resolve();
       void release.promise.then(() => first.respond(request, response));
       return;
@@ -107,7 +116,7 @@ test("a Moodle renewal finishing after sign-out cannot replace the next student'
 
   second.state.revision = 3;
   await withDesktop(async (desktop) => {
-    const panel = await openNetworks(await desktop.firstWindow());
+    const panel = await openNetworks(await outOfDate(await desktop.firstWindow()));
     await expect(panel.getByText("Overview 3", { exact: true }).filter({ visible: true })).toBeVisible();
     expect(second.posts).toEqual({ school: 2, moodle: 1 });
   }, testInfo, options);
@@ -134,7 +143,7 @@ test("reopening after Moodle rejects a saved token reuses the replacement on the
 
   course.state.revision = 3;
   await withDesktop(async (desktop) => {
-    const panel = await openNetworks(await desktop.firstWindow());
+    const panel = await openNetworks(await outOfDate(await desktop.firstWindow()));
     await expect(panel.getByText("Overview 3", { exact: true }).filter({ visible: true })).toBeVisible();
     expect(course.posts.moodle).toBe(2);
   }, testInfo, options);

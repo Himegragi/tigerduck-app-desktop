@@ -6,7 +6,7 @@ import { SecureStore } from "../secure-store";
 import type { TransientReads } from "../transient-reads";
 import { informationSystemPage, parseInformationSystem, PortalServiceNotSignedIn } from "./information-system";
 import { findLoginForm, hasCredentialFields, isOidcBridge, isServiceBridge, loginErrorMessage, readSchoolPage } from "./school-forms";
-import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
+import { courseSelectionOrigin, isSchoolAddress, isTransientSchoolRead, moodleHttp, moodleOrigin, portalOrigin, SchoolHttp, SchoolPageStatusError, type SchoolPage, SchoolRequestError, SchoolResponseError, SchoolSignInErrorPage, SchoolServiceRetryExpired, SchoolSessionExpired, scoreRoot, scoreDisplay, ssoOrigin } from "./school-http";
 import { type PasswordPosting, StoredPasswordPosts } from "./stored-password-posts";
 import { parseScoreHistory } from "./transcript";
 
@@ -133,7 +133,7 @@ async function signInToService(
     // An error page without the sign-in form is an invalid answer to an automatic post,
     // even if a previous SSO session still has valid cookies.
     if (!posting.interactive && posted && page.url.origin === ssoOrigin && hasLoginError) {
-      throw new SchoolResponseError("invalid-response");
+      throw new SchoolSignInErrorPage();
     }
     if (service && page.url.origin === service.origin && !login) {
       // Like Mac, a service page means signed in only while the SSO session lasts; the portal
@@ -241,6 +241,11 @@ export class SchoolLogin {
   private renewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private moodleRenewal?: { session: SchoolSession; result: Promise<SchoolConnection | undefined> };
   private sessionGeneration = 0;
+  // Aborted at sign-out, which ends the departing account's requests. Like Mac, the school is not
+  // waited for, so the next student's password can go out at once.
+  private departure = new AbortController();
+  // The launch's automatic sign-in of the account already published, which reads wait for.
+  private launching?: { session: SchoolSession; done: Promise<unknown> };
   private readonly signedInAgainListeners = new Set<() => void>();
 
   constructor(profile: string, private readonly testOrigin: string | undefined, private readonly transientReads: TransientReads) {
@@ -265,6 +270,16 @@ export class SchoolLogin {
   /** `listener` runs each time the try that ends a wait has signed in to the school again. */
   onSignedInAgain(listener: () => void) {
     this.signedInAgainListeners.add(listener);
+  }
+
+  /** The student of the sign-in saved on this computer, which `restore` would bring back. */
+  async savedStudentId(): Promise<string | undefined> {
+    return (await this.credentials.read())?.studentId ?? (await this.rememberedAccount.read())?.data;
+  }
+
+  /** When the sign-in saved on this computer was saved, which tells one saved sign-in from the next. */
+  savedSignInAt(): Promise<string | undefined> {
+    return this.credentials.savedAt();
   }
 
   getSession(): SchoolSession | undefined {
@@ -373,6 +388,12 @@ export class SchoolLogin {
     return data;
   }
 
+  /** Whether a password is saved that the school has not called wrong. */
+  async signsInByItself(studentId: string) {
+    const saved = await this.credentials.read();
+    return saved?.studentId === studentId && !await this.posts.isWrongPassword(studentId);
+  }
+
   /** Returns a check that holds until the next sign-out. */
   watchSignOut() {
     const generation = this.sessionGeneration;
@@ -381,6 +402,8 @@ export class SchoolLogin {
 
   async signOut(): Promise<void> {
     this.sessionGeneration += 1;
+    this.departure.abort(new SchoolSessionExpired());
+    this.departure = new AbortController();
     this.session = undefined;
     this.endReads();
     this.portalSignIn = undefined;
@@ -398,7 +421,11 @@ export class SchoolLogin {
     return this.connect({ studentId: studentId.trim().toUpperCase(), password }, true);
   }
 
-  async restore(online: boolean): Promise<SchoolSession | undefined> {
+  /**
+   * Publishes the saved account and then signs it in. Like Mac, a saved sign-in shows the app at once:
+   * `published` runs while the automatic sign-in is still under way, with no school connection yet.
+   */
+  async restore(online: boolean, published?: () => Promise<void>): Promise<SchoolSession | undefined> {
     const generation = this.sessionGeneration;
     if (!online) {
       const account = await this.rememberedAccount.read();
@@ -407,14 +434,14 @@ export class SchoolLogin {
     }
     const saved = await this.credentials.read();
     if (!saved || generation !== this.sessionGeneration || this.session) return undefined;
-    const result = await this.connect(saved, false);
-    if (generation !== this.sessionGeneration) return undefined;
     // Like Mac, a saved account stays signed in when the school connection fails. The
     // student's caches remain available and a later refresh can renew the connection.
-    if (!result.ok && result.error !== "busy" && !this.session) {
-      this.session = { studentId: saved.studentId };
-    }
-    return this.session;
+    const session = this.session = { studentId: saved.studentId };
+    const done = this.connect(saved, false).finally(() => { this.launching = undefined; });
+    this.launching = { session, done };
+    await published?.();
+    await done;
+    return generation === this.sessionGeneration ? this.session : undefined;
   }
 
   renewSession(session: SchoolSession, expired = session.connection): Promise<SchoolConnection | undefined> {
@@ -471,6 +498,7 @@ export class SchoolLogin {
     // A Moodle-only replacement can leave the very same school cookies expired.
     if (session.connection?.courseSelection !== expired?.courseSelection) return Promise.resolve(session.connection);
     if (this.renewal?.session === session) return this.renewal.result;
+    if (this.launching?.session === session) return this.launching.done.then(() => this.renew(session, expired, send));
     if (this.connecting) return Promise.resolve(undefined);
 
     const result = this.reconnect(session, send).finally(() => {
@@ -520,7 +548,7 @@ export class SchoolLogin {
       if (generation !== this.sessionGeneration) throw new SchoolSessionExpired();
     };
     if (renewing && !cachedToken) posting.checkWait();
-    const courseSelection = new SchoolHttp(this.testOrigin);
+    const courseSelection = new SchoolHttp(this.testOrigin, undefined, this.departure.signal);
     await signInToService(courseSelection, credentials, posting, undefined, checkSession);
     checkSession();
     await posting.schoolAccepted();
@@ -547,7 +575,7 @@ export class SchoolLogin {
     };
     checkSession();
     try {
-      const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin), credentials, posting, checkSession);
+      const moodleToken = await obtainMoodleToken(moodleHttp(this.testOrigin, this.departure.signal), credentials, posting, checkSession);
       if (renewing && this.session === renewing) this.moodleRenewalFailure = undefined;
       return moodleToken;
     } catch (error) {
@@ -618,8 +646,13 @@ export class SchoolLogin {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };
       this.portalSignIn = undefined;
       this.moodleRenewalFailure = undefined;
-      this.session = { studentId, connection };
-      this.endReads();
+      // The launch's sign-in completes the session it published, so what was read for it still counts.
+      if (!remember && this.session?.studentId === studentId) {
+        this.session.connection = connection;
+      } else {
+        this.session = { studentId, connection };
+        this.endReads();
+      }
       return { ok: true, studentId, passwordSaved };
     } catch (error) {
       if (generation !== this.sessionGeneration) return { ok: false, error: "busy" };

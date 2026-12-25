@@ -24,6 +24,20 @@ and details under `personal/bulletins/` and drain reading history under
 `personal/bulletin-history/` on sign-out. Do not display the old unowned
 `feature-cache/bulletins/` snapshots or reading history.
 
+## Notes about a TigerDuck session
+
+Two files outside `feature-cache/` name a student ID and no password or token.
+`PersonalCaches` does not register them: clearing them with the account's
+snapshots would remove them while they are still needed.
+
+- `pending-sign-out.json` is a revocation whose sign-out has not finished. A
+  finished sign-out or a typed sign-in removes it. One that is left over no
+  longer counts once a school sign-in is saved after it.
+- `tigerduck-spent-session.json` stops a used refresh token from being sent
+  again. It is removed once the session file is deleted or written over, which
+  every sign-out and account change does. It stays only while the session file
+  can be neither.
+
 ## Class table display choices
 
 The `schedule_display` document is not a personal snapshot, so

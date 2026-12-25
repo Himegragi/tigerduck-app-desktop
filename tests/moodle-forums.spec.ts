@@ -1,3 +1,8 @@
+import { glob, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ElectronApplication, Page } from "@playwright/test";
+import type { RequestListener } from "node:http";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
@@ -45,10 +50,10 @@ test("course forums summarize discussions and unread posts and support back navi
     if (fields.get("discussionid") === "11") {
       if (operation === "mod_forum_get_discussion_posts" && delayPosts) await new Promise<void>(resolve => { finishPosts = resolve; });
       if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
-        ...(newReply ? [{ id: 24, parentid: 17, subject: "Fresh reply" }] : []),
+        ...(newReply ? [{ id: 24, parentid: 17, subject: "Re: Root post", message: "A fresh answer" }] : []),
         { id: 17, subject: "Root post", message: "<p>Lab instructions</p>" },
         { id: 21, parentid: 17, subject: "First reply", message: "A question" },
-        { id: 22, parentid: 17, subject: "Sibling reply" },
+        { id: 22, parentid: 17, subject: "Sibling reply", message: "Another view" },
         { id: 23, parentid: 21, subject: "Nested reply", author: { fullname: "Professor Lin" }, message: "An answer" },
       ] }));
       if (operation === "mod_forum_view_forum_discussion") {
@@ -122,7 +127,8 @@ test("course forums summarize discussions and unread posts and support back navi
   delayPosts = false;
   finishPosts!();
   await expect(pinned.getByRole("button")).toBeFocused();
-  await expect(pinned).toContainText("Reply 9");
+  // Like Mac, returning to a list read within the last five minutes asks for nothing.
+  await expect(pinned).toContainText("Reply 8");
   replies = 10;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 10");
@@ -133,18 +139,17 @@ test("course forums summarize discussions and unread posts and support back navi
   const root = thread.getByRole("list").first().getByRole("listitem").filter({ has: page.getByText("Root post", { exact: true }) });
   const children = root.locator(":scope > ul > li");
   await expect(children).toHaveCount(2);
-  await expect(children.first()).toContainText("First reply");
-  await expect(children.first().getByRole("listitem")).toContainText("Nested reply");
+  await expect(children.first()).toContainText("A question");
   await expect(children.first().getByRole("listitem")).toContainText("Professor Lin");
   await expect(children.first().getByRole("listitem")).toContainText("An answer");
-  await expect(children.last()).toContainText("Sibling reply");
+  await expect(children.last()).toContainText("Another view");
   await expect.poll(() => viewAttempts).toBe(1);
   await page.keyboard.press("Control+r");
   await expect.poll(() => viewed).toBe(true);
   viewed = false;
   newReply = true;
   await page.keyboard.press("Control+r");
-  await expect(thread.getByText("Fresh reply")).toBeVisible();
+  await expect(thread.getByText("A fresh answer")).toBeVisible();
   await expect.poll(() => viewed).toBe(true);
   expect(viewAttempts).toBe(3);
   await page.keyboard.press("Escape");
@@ -206,4 +211,301 @@ test("a thread that cannot load still shows the post that opened it, as Mac does
     release!();
     await expect(waiting.getByText("Reply body 1")).toBeVisible();
   }
+});
+
+test("every post shows its date, links and attachments, and they open with the school token, as on Mac", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  const file = (name: string) => `https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/mod_forum/attachment/${name}`;
+  // A link written over http: to Moodle's own host.
+  const oldLink = '<a href="http://moodle2.ntust.edu.tw/mod/page/view.php?id=1&token=over-http">an old page</a>';
+  // Noon UTC is 20:00 in Taipei.
+  const thisYear = new Date().getUTCFullYear();
+  const opened = Date.UTC(thisYear, 0, 2, 12) / 1000;
+  const answered = Date.UTC(2020, 11, 31, 17, 5) / 1000;
+  const tokens: string[] = [];
+  let postsLost = true;
+  schoolHandler.respond = async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      tokens.push(new URLSearchParams(Buffer.concat(chunks).toString()).get("token") ?? "");
+      return response.writeHead(200, { "content-type": "application/pdf" }).end("%PDF " + url.pathname.split("/").pop());
+    }
+    const operation = url.searchParams.get("wsfunction");
+    if (operation === "mod_forum_get_forum_discussions") {
+      return response.end(JSON.stringify({ discussions: [{ discussion: 9, name: "Lab rules", userfullname: "Professor Lin",
+        message: "<p>Bring a notebook.</p>", created: opened, numreplies: 1,
+        attachments: [{ filename: "rules.pdf", fileurl: file("rules.pdf") + "?token=listed", mimetype: "application/pdf" }] }] }));
+    }
+    if (operation === "mod_forum_get_discussion_posts") {
+      if (postsLost) return response.destroy();
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Lab rules", timecreated: opened, message: oldLink + '<p>Read <a href="' + file("guide.pdf") + '?token=in-body">the guide</a></p>' +
+          '<script>window.injected = 1</script><img src="' + file("wiring%20plan.png") + '?token=in-body" onerror="window.injected = 1">',
+          attachments: [{ filename: "rules.pdf", url: file("rules.pdf"), mimetype: "application/pdf" }] },
+        { id: 2, parentid: 1, subject: "Re", timecreated: answered, message: "Here is mine",
+          attachments: [{ filename: "answer.pdf", fileurl: file("answer.pdf"), mimetype: "application/pdf" }] },
+        { id: 3, parentid: 1, subject: "Gone", message: "This post was removed", isdeleted: true,
+          attachments: [{ filename: "removed.pdf", url: file("removed.pdf") }] },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Reflect.set(shell, "testOpened", opened);
+    shell.openExternal = async url => { opened.push(url); };
+    shell.openPath = async path => { opened.push(path); return ""; };
+  });
+  const openedSoFar = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpened") as string[]);
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  await page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Lab rules/ }).click();
+  const thread = page.getByRole("dialog", { name: "Lab rules" });
+
+  // The opening post is there before its replies are, with its own date and attachment.
+  await expect(thread.getByRole("alert")).toBeVisible();
+  await expect(thread.getByRole("time")).toHaveText("01/02 20:00");
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(openedSoFar).toEqual([expect.stringMatching(/rules\.pdf$/)]);
+
+  postsLost = false;
+  await thread.getByRole("button", { name: "Retry" }).click();
+  await expect(thread.getByText("Here is mine")).toBeVisible();
+  await expect(thread.getByRole("time")).toHaveText(["01/02 20:00", "2021/01/01 01:05"]);
+  await expect(thread.getByRole("button", { name: "removed.pdf" })).toHaveCount(0);
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(openedSoFar).toHaveLength(2);
+  expect(await readFile((await openedSoFar())[1], "utf8")).toBe("%PDF answer.pdf");
+  expect(tokens).toEqual(["fixture-webservice-token", "fixture-webservice-token"]);
+
+  await thread.getByRole("link", { name: "the guide" }).click();
+  await thread.getByRole("link", { name: "wiring plan.png" }).click();
+  const site = "https://moodle2.ntust.edu.tw/pluginfile.php/14/mod_forum/attachment/";
+  await expect.poll(async () => (await openedSoFar()).slice(2)).toEqual([site + "guide.pdf", site + "wiring%20plan.png"]);
+  expect(await page.evaluate(() => Reflect.get(window, "injected"))).toBeUndefined();
+  // Neither the thread the renderer gets nor what it draws holds a token.
+  const posts = await page.evaluate(() => window.tigerDuck.getDiscussionPosts(9));
+  expect(JSON.stringify(posts) + await page.content()).not.toMatch(/token=|fixture-webservice-token/);
+});
+
+// Like Mac (MoodleDiscussionView.swift:179-181, 204), a post names its author without the student ID, and
+// only the post that opened the thread shows its subject.
+test("replies name their authors without student IDs and leave out their subjects, as on Mac", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("wsfunction=mod_forum_get_discussion_posts")) {
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Opening subject", message: "Question", author: { fullname: "B10900001@Root Writer" } },
+        { id: 2, parentid: 1, subject: "Re: reply subject", message: "Answer", author: { fullname: "Reply Person b10900002@" } },
+        { id: 3, subject: "Stray subject", message: "Another", author: { fullname: "B10900003 @ Third Writer" } },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  for (const name of [/Forums 2/, /Lab forum/, /Discussion 1/]) await page.getByRole("dialog").getByRole("button", { name }).click();
+  const thread = page.getByRole("dialog", { name: "Discussion 1" });
+  await expect(thread.getByText("Answer", { exact: true })).toBeVisible();
+  for (const author of ["Root Writer", "Reply Person", "Third Writer"]) {
+    await expect(thread.getByText(author, { exact: true })).toBeVisible();
+  }
+  await expect(thread).not.toContainText("10900");
+  await expect(thread.getByText("Opening subject", { exact: true })).toBeVisible();
+  await expect(thread.getByText("Re: reply subject")).toHaveCount(0);
+  await expect(thread.getByText("Stray subject")).toHaveCount(0);
+});
+
+test("threads saved before posts held dates and attachments still open", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeMoodleCourse().respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  const openThread = async (page: Page) => {
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /^Forums/ }).click();
+    await page.getByRole("button", { name: /Lab forum/ }).click();
+    await page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Discussion 1/ }).click();
+    return page.getByRole("dialog", { name: "Discussion 1" });
+  };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await expect((await openThread(page)).getByText("Reply body 1")).toBeVisible();
+  }, testInfo, options);
+
+  // As the release before this one saved them.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let account = "";
+  for await (const saved of glob("*/posts/9.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
+  const lastUpdatedAt = new Date().toISOString();
+  await writeFile(join(account, "posts", "9.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 1, parentId: null, subject: "Saved post", author: "Professor Lin", body: "Saved body" },
+  ] }));
+  await writeFile(join(account, "discussions", "2.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 9, title: "Discussion 1", preview: "Saved preview", pinned: false, unread: false, replies: 0 },
+  ] }));
+
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const thread = await openThread(await desktop.firstWindow());
+    await expect(thread.getByText("Saved body")).toBeVisible();
+    await expect(thread.getByRole("time")).toHaveCount(0);
+  }, testInfo, options);
+});
+
+test("replies and discussions saved with student IDs show the names alone", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeMoodleCourse().respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" } as const;
+  const openForum = async (page: Page) => {
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await page.getByRole("button", { name: /^Forums/ }).click();
+    await page.getByRole("button", { name: /Lab forum/ }).click();
+    return page.getByRole("dialog");
+  };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    const panel = await openForum(page);
+    await panel.getByRole("button", { name: /Discussion 1/ }).click();
+    await expect(panel.getByText("Reply body 1")).toBeVisible();
+  }, testInfo, options);
+
+  // As a release that kept Moodle's full name saved them.
+  const moodle = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
+  let account = "";
+  for await (const saved of glob("*/posts/9.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
+  const lastUpdatedAt = new Date().toISOString();
+  await writeFile(join(account, "posts", "9.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 1, parentId: null, subject: "Saved post", author: "B11015001@Root Writer", body: "Saved body" },
+  ] }));
+  await writeFile(join(account, "discussions", "2.json"), JSON.stringify({ lastUpdatedAt, data: [
+    { id: 9, title: "Discussion 1", preview: "Saved preview", author: "B11015002@List Writer", pinned: false,
+      unread: false, replies: 0 },
+    // No replies are saved for this one, so the list's own copy stands for the thread.
+    { id: 10, title: "Discussion 2", preview: "Listed only", author: "B11015003@List Only", pinned: false,
+      unread: false, replies: 0 },
+  ] }));
+
+  schoolHandler.respond = request => request.destroy();
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openForum(page);
+    await panel.getByRole("button", { name: /Discussion 2/ }).click();
+    await expect(panel).toContainText("List Only");
+    await expect(panel).not.toContainText("B11015003");
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: /Discussion 1/ }).click();
+    await expect(panel.getByText("Saved body")).toBeVisible();
+    await expect(panel).toContainText("Root Writer");
+    await expect(panel).not.toContainText("B11015001");
+  }, testInfo, options);
+});
+
+/** A thread with a link and a file on one post and a file on its reply. Each file is held until released. */
+async function openThreadWithFiles({ desktop, page, schoolHandler, backendHandler }: {
+  desktop: ElectronApplication; page: Page; schoolHandler: { respond: RequestListener }; backendHandler: { respond: RequestListener };
+}) {
+  const course = fakeMoodleCourse();
+  const held: ((status?: number) => void)[] = [];
+  const attachment = (filename: string) =>
+    [{ filename, mimetype: "application/pdf", fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/" + filename }];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.pathname.startsWith("/webservice/pluginfile.php/")) {
+      held.push((status = 200) => response.writeHead(status, { "content-type": "application/pdf" }).end("%PDF"));
+      return;
+    }
+    if (url.searchParams.get("wsfunction") === "mod_forum_get_discussion_posts") {
+      return response.end(JSON.stringify({ posts: [
+        { id: 1, subject: "Opening post", message: '<a href="https://example.edu/guide">the guide</a>',
+          attachments: attachment("rules.pdf") },
+        { id: 2, parentid: 1, subject: "Re", message: "Here is mine", attachments: attachment("answer.pdf") },
+      ] }));
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ ipcMain, shell }) => {
+    const seen = { opened: [] as string[], answered: 0 };
+    Reflect.set(globalThis, "threadFiles", seen);
+    shell.openExternal = async () => {};
+    shell.openPath = async path => { seen.opened.push(path.split(/[\\/]/).at(-1)!); return ""; };
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => Promise<unknown>>;
+    const open = handlers.get("timetable:open-course-file")!;
+    handlers.set("timetable:open-course-file", async (...args) => {
+      try { return await open(...args); } finally { seen.answered += 1; }
+    });
+  });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  const reopen = () => page.getByRole("dialog", { name: "Lab forum" }).getByRole("button", { name: /Discussion 1/ }).click();
+  await reopen();
+  const thread = page.getByRole("dialog", { name: "Discussion 1" });
+  await expect(thread.getByText("Here is mine")).toBeVisible();
+  const system = () => desktop.evaluate(() => Reflect.get(globalThis, "threadFiles") as { opened: string[]; answered: number });
+  return { thread, held, system, reopen };
+}
+
+test("following a link in a post during a download opens nothing afterwards, as on Mac", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, system } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await thread.getByRole("link", { name: "the guide" }).click();
+  held[0]();
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  expect((await system()).opened).toEqual([]);
+});
+
+test("of two posts' attachments only the one clicked last opens", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, system } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "rules.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(() => held.length).toBe(2);
+  held[0]();
+  await expect.poll(async () => (await system()).answered).toBe(1);
+  held[1]();
+  await expect.poll(async () => (await system()).answered).toBe(2);
+  expect((await system()).opened).toEqual(["answer.pdf"]);
+});
+
+test("a post attachment that failed to download still says so after the thread is left", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const { thread, held, reopen } = await openThreadWithFiles({ desktop, page, schoolHandler, backendHandler });
+  await thread.getByRole("button", { name: "answer.pdf" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  held[0](500);
+  const failure = thread.getByRole("alert");
+  await expect(failure).toHaveText("Moodle returned an unexpected HTTP status: 500");
+  await thread.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(failure).toHaveCount(0);
+  await reopen();
+  await expect(failure).toHaveText("Moodle returned an unexpected HTTP status: 500");
 });

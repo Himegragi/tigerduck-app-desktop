@@ -13,7 +13,19 @@ function named(v: unknown): v is Record<string, unknown> {
 }
 function files(v: unknown) {
   return Array.isArray(v) && v.every(file => row(file) && typeof file.name === "string" && typeof file.url === "string" &&
-    (file.mimetype === undefined || typeof file.mimetype === "string"));
+    (file.mimetype === undefined || typeof file.mimetype === "string") &&
+    (file.size === undefined || typeof file.size === "number") &&
+    (file.modified === undefined || typeof file.modified === "number") &&
+    (file.savedAs === undefined || typeof file.savedAs === "string" && /^[0-9a-f]{24}$/.test(file.savedAs)));
+}
+function parts(v: unknown) {
+  return v === undefined || Array.isArray(v) && v.every(part => row(part) &&
+    typeof part.text === "string" && (part.url === undefined || !!bulletinLinkUrl(part.url)));
+}
+/** What a post, and the list row that opens its thread, hold besides text. */
+function post(v: Record<string, unknown>) {
+  return parts(v.parts) && (v.created === undefined || v.created === null || typeof v.created === "number") &&
+    (v.attachments === undefined || files(v.attachments));
 }
 export function isMaterials(v: unknown): v is CourseMaterialSection[] {
   return Array.isArray(v) && v.every(section => named(section) && Array.isArray(section.materials) &&
@@ -29,7 +41,11 @@ export function isMembers(v: unknown): v is CourseMember[] {
     typeof item.isMe === "boolean" && row(item.role) && typeof item.role.shortName === "string" &&
     typeof item.role.name === "string" && typeof item.role.sortOrder === "number" &&
     (item.email === undefined || typeof item.email === "string") &&
-    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")));
+    (item.groups === undefined || Array.isArray(item.groups) && item.groups.every(group => typeof group === "string")) &&
+    (item.description === undefined || typeof item.description === "string") &&
+    (item.interests === undefined || Array.isArray(item.interests) && item.interests.every(name => typeof name === "string")) &&
+    (item.fields === undefined || Array.isArray(item.fields) && item.fields.every(field => row(field) &&
+      typeof field.name === "string" && typeof field.value === "string")));
 }
 export function isMemberProfile(v: unknown): v is MemberProfile {
   return row(v) && Array.isArray(v.courses) && v.courses.every(name => typeof name === "string") &&
@@ -50,7 +66,7 @@ export function isForums(v: unknown): v is CourseForum[] {
 export function isDiscussions(v: unknown): v is ForumDiscussion[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     (item.author === undefined || typeof item.author === "string") &&
-    typeof item.preview === "string" && typeof item.pinned === "boolean" && typeof item.unread === "boolean" && typeof item.replies === "number");
+    typeof item.preview === "string" && typeof item.pinned === "boolean" && typeof item.unread === "boolean" && typeof item.replies === "number" && post(item));
 }
 export function isNewsCount(v: unknown): v is AnnouncementSummary | null {
   return v === null || row(v) && typeof v.count === "number" && typeof v.unread === "number";
@@ -59,14 +75,13 @@ export function isNews(v: unknown): v is CourseAnnouncement[] {
   return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" && typeof item.title === "string" &&
     typeof item.body === "string" && typeof item.author === "string" && typeof item.unread === "number" &&
     (item.replies === undefined || typeof item.replies === "number" && Number.isSafeInteger(item.replies) && item.replies >= 0) &&
-    (item.parts === undefined || Array.isArray(item.parts) && item.parts.every(part => row(part) &&
-      typeof part.text === "string" && (part.url === undefined || !!bulletinLinkUrl(part.url)))) &&
+    parts(item.parts) &&
     (item.attachments === undefined || files(item.attachments)) &&
     (item.created === null || typeof item.created === "number"));
 }
 
 export function isPosts(v: unknown): v is ForumPost[] {
-  return Array.isArray(v) && v.every(post => row(post) && typeof post.id === "number" &&
-    (post.parentId === null || typeof post.parentId === "number") && typeof post.subject === "string" &&
-    typeof post.author === "string" && typeof post.body === "string");
+  return Array.isArray(v) && v.every(item => row(item) && typeof item.id === "number" &&
+    (item.parentId === null || typeof item.parentId === "number") && typeof item.subject === "string" &&
+    typeof item.author === "string" && typeof item.body === "string" && post(item));
 }

@@ -1,7 +1,11 @@
+import type { MoodleFailure } from "./moodle-failure";
+
 export interface CourseDownloadProgress {
   courseKey: string;
   url: string;
   percent: number | null;
+  /** Set once the download has failed; `null` is a failure with no wording of its own. */
+  failure?: MoodleFailure | null;
 }
 
 export interface MoodleFile {
@@ -9,6 +13,11 @@ export interface MoodleFile {
   url: string;
   /** The type Moodle lists for the file. Caches saved by earlier versions have none. */
   mimetype?: string;
+  /** In bytes, and in Unix seconds. Caches saved by earlier versions have neither. */
+  size?: number;
+  modified?: number;
+  /** What a download is kept under, when an earlier address of the file named it otherwise. */
+  savedAs?: string;
 }
 
 export interface CourseMaterial {

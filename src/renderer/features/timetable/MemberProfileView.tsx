@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { CourseMember, MemberProfile } from "../../../shared/course-members";
 import { useLocalization } from "../../localization";
 
@@ -60,9 +60,19 @@ export function MemberProfileView({ member, profile, openPicture }: {
     <dl>
       {member.studentId && <><dt>{messages.sign_in_student_id}</dt><dd>{member.studentId}</dd></>}
       {department && <><dt>{messages.course_member_department}</dt><dd>{messages[department]}</dd></>}
-      {email && <><dt>{messages.course_member_email}</dt><dd>{email}</dd></>}
+      {email && <><dt>{messages.course_member_email}</dt><dd><a
+        // Encoded, so that what Moodle holds cannot add a subject or a body to the letter.
+        href={`mailto:${encodeURIComponent(email).replaceAll("%40", "@")}`} onClick={event => {
+          event.preventDefault();
+          void window.tigerDuck.openBulletinLink(event.currentTarget.href).catch(() => {});
+        }}>{email}</a></dd></>}
       {groups.length > 0 && <><dt>{messages.course_member_groups}</dt><dd>{groups.join("、")}</dd></>}
+      {member.fields?.map((field, i) => <Fragment key={i}><dt>{field.name}</dt><dd>{field.value}</dd></Fragment>)}
     </dl>
+    {member.description && <p>{member.description}</p>}
+    {!!member.interests?.length && <p className="member-interests">
+      {member.interests.map((interest, i) => <span key={i}>#{interest}</span>)}
+    </p>}
     {!!profile?.courses.length && <section><h3>{messages.course_member_common_courses}</h3>
       <ul>{profile.courses.map((name, i) => <li key={i}>{name}</li>)}</ul>
     </section>}

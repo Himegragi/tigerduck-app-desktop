@@ -594,6 +594,8 @@ test("the pen pal document lives in the personal caches and the legacy file is m
   await button.click();
   await button.page().getByRole("alertdialog", { name: "Sign out" })
     .getByRole("button", { name: "Sign out" }).click();
+  // The sign-in screen returns once the clear has ended.
+  await expect(page.getByRole("textbox", { name: "Student ID" })).toBeVisible();
   expect(existsSync(registered)).toBe(false);
   await writeFile(legacy, JSON.stringify({
     data: {

@@ -93,6 +93,8 @@
   text-align: start;
   cursor: pointer;
 }
+.course-file-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.course-file-details { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .course-material-list small { margin-inline-start: auto; color: var(--muted); }
 
 .discussion-posts ul { list-style: none; padding-inline-start: 1rem; }
@@ -100,6 +102,9 @@
 .discussion-posts li { border-inline-start: 2px solid var(--border); padding: 0.5rem; overflow-wrap: anywhere; }
 .discussion-posts small { display: block; color: var(--muted); }
 .discussion-posts p { white-space: pre-wrap; }
+.discussion-posts .course-material-list div + div { border-top: 1px solid var(--border); }
+.member-interests { display: flex; flex-wrap: wrap; gap: 6px; }
+.member-interests span { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.85em; }
 .course-download-ring {
   width: 20px;
   height: 20px;

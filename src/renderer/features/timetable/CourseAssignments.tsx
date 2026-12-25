@@ -6,6 +6,7 @@ import { useGlobalRefresh } from "../../global-refresh";
 import { useLocalization } from "../../localization";
 import { refreshAssignments } from "../../window-return";
 import "./course-assignments.css";
+import { isFresh } from "./useMoodlePage";
 
 export function CourseAssignments({ semester, courseNo }: { semester: string; courseNo: string }) {
   const { locale, messages } = useLocalization();
@@ -21,6 +22,8 @@ export function CourseAssignments({ semester, courseNo }: { semester: string; co
         const cached = await window.tigerDuck.getCachedAssignments().catch(() => undefined);
         if (!active) return;
         if (cached) setSnapshot(cached);
+        // Read within Mac's five minutes, they are not read again for opening a course.
+        if (isFresh(Date.parse(cached?.lastUpdatedAt ?? ""))) return;
       }
       const result = await (refresh ?? refreshAssignments()).catch(() => undefined);
       if (active && result?.snapshot) setSnapshot(result.snapshot);

@@ -1,4 +1,5 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -236,23 +237,32 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
     "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
   ]);
   await expect(list.getByRole("listitem")).toHaveText(roster);
+  // Ctrl+R is ignored while a refresh is still under way, as the disabled Refresh button shows.
+  const refresh = page.locator('.sync-toolbar button[aria-label="Refresh"]');
+  const pressRefresh = async () => {
+    await expect(refresh).toBeEnabled();
+    await page.keyboard.press("Control+r");
+  };
   instructor = "Robin";
-  await page.keyboard.press("Control+r");
+  await pressRefresh();
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   const online = schoolHandler.respond;
   schoolHandler.respond = request => request.socket.destroy();
-  await page.keyboard.press("Control+r");
+  await pressRefresh();
   await expect(list.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
   await expect(list.getByRole("listitem").first()).toHaveText("Robin");
   schoolHandler.respond = online;
-  await page.keyboard.press("Control+r");
+  // A name only the recovery's own read gives, which shows that it has answered.
+  instructor = "Alex";
+  await pressRefresh();
+  await expect(list.getByRole("listitem").first()).toHaveText("Alex");
   await expect(list.getByRole("alert")).toHaveCount(0);
   await list.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();
   reduced = true;
-  await page.keyboard.press("Control+r");
-  await expect(list.getByText("Robin")).toHaveCount(0);
+  await pressRefresh();
+  await expect(list.getByText("Alex")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Members/ })).toHaveCount(0);
 });
@@ -491,3 +501,102 @@ test("member lists saved without email and groups still open, with what the save
     await expect(profile.getByRole("listitem")).toHaveText(["Algorithms"]);
   }, testInfo, options);
 });
+
+test("a profile shows custom fields, description and interests as text, and writes to the email, as Mac does", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool({ memberCourses: new Map([[53, []]]) });
+  const person: Record<string, unknown> = {
+    id: 53, fullname: "Jo", idnumber: "B11215001", email: "jo?subject=hi@example.edu",
+    description: '<p>Likes <b>routers</b> &amp; switches.</p><script>window.injected = 1</script><p>Ask me<img src=x onerror="window.injected = 1"></p>',
+    interests: " networking, , board games ",
+    customfields: [
+      { type: "text", name: "Nick<i>name</i>", value: "<span>Jojo</span>", shortname: "nick" },
+      { type: "textarea", name: "Empty", value: "<p> </p>" },
+      { type: "text", name: "Unset" },
+      { type: "checkbox", name: "Consent", value: "1" },
+      { type: "datetime", name: "Birthday", value: "946684800" },
+      { type: "menu", name: "Lab", value: "Tuesday" },
+    ],
+  };
+  schoolHandler.respond = async (request, response) => {
+    if (!request.url?.includes("core_enrol_get_enrolled_users"))
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const asked = new URLSearchParams(Buffer.concat(chunks).toString()).get("options[0][value]")!.split(",");
+    response.end(JSON.stringify([Object.fromEntries(Object.entries(person).filter(([field]) => asked.includes(field)))]));
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
+  });
+  await signInToSchool(page);
+  const profile = await openJo(page);
+  await expect(profile.getByRole("term")).toHaveText(["Student ID", "Department", "Email", "Nickname", "Lab"]);
+  await expect(profile.getByRole("definition").nth(3)).toHaveText("Jojo");
+  await expect(profile.getByRole("definition").nth(4)).toHaveText("Tuesday");
+  await expect(profile.getByText("Likes routers & switches. Ask me", { exact: true })).toBeVisible();
+  await expect(profile.getByText("#networking", { exact: true })).toBeVisible();
+  await expect(profile.getByText("#board games", { exact: true })).toBeVisible();
+  await expect(profile.getByText(/^#/)).toHaveCount(2);
+  expect(await page.evaluate(() => Reflect.get(window, "injected"))).toBeUndefined();
+  await profile.getByRole("link", { name: "jo?subject=hi@example.edu" }).click({ timeout: 5000 });
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
+    .toBe("mailto:jo%3Fsubject%3Dhi@example.edu");
+});
+
+// Like Mac's `api.picture` (MoodleFileRequests.swift:27-45), an error reply to a picture is handled like
+// any other read's: one more try after an access error, and a new token after an expired one.
+for (const { reply, renewals, shown } of [
+  { reply: "an access error once", renewals: 0, shown: true },
+  { reply: "an expired token", renewals: 1, shown: true },
+  { reply: "an expired token for that picture alone", renewals: 0, shown: false },
+] as const) {
+  test(`a member picture answered with ${reply} is ${shown ? "read again" : "left out without signing in"}`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=";
+    const course = fakeMoodleCourse();
+    let asked = 0;
+    let signIns = 0;
+    schoolHandler.respond = async (request, response) => {
+      if (request.method === "POST" && request.url === "/account/login?service=moodle") signIns++;
+      if (request.url?.startsWith("/webservice/pluginfile.php/")) {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const token = new URLSearchParams(Buffer.concat(chunks).toString()).get("token");
+        asked++;
+        const refuse = (errorcode: string) => response.writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ errorcode, error: "Moodle said no" }));
+        if (reply === "an access error once" && asked === 1) return refuse("accessexception");
+        if (reply === "an expired token for that picture alone") return refuse("invalidtoken");
+        // The token runs out just as the picture is asked for.
+        if (reply === "an expired token" && asked === 1) course.state.token = "fixture-replacement-token";
+        if (token !== course.state.token) return refuse("invalidtoken");
+        return response.writeHead(200, { "content-type": "image/png" }).end(Buffer.from(pixel, "base64"));
+      }
+      if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
+        return response.end(JSON.stringify([{ id: 43, fullname: "Jo", idnumber: "B11215001", groups: [{ name: "Tuesday lab" }],
+          profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/43/user/icon/moove/f1" }]));
+      }
+      return course.respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      await signInToSchool(page);
+      await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const panel = page.getByRole("dialog");
+      await panel.getByRole("button", { name: "Members 1" }).click();
+      const before = signIns;
+      await panel.getByRole("button", { name: /Jo/ }).click();
+      await expect(panel).toContainText("Tuesday lab");
+      if (shown) await expect(panel.getByRole("img", { name: "Jo" })).toBeVisible();
+      else await expect(panel.getByRole("img", { name: "Jo" })).toHaveCount(0);
+      expect(signIns - before).toBe(renewals);
+    }, testInfo, { ...desktopOptions, testKeystore: "available" });
+  });
+}

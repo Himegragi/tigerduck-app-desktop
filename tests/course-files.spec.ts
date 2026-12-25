@@ -37,10 +37,8 @@ test("course files count visible materials and preserve the school's section and
     }
     return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   };
-  backendHandler.respond = (request, response) => {
-    requests.push(request.url ?? "/");
-    return fakeTeachingTerm(request, response);
-  };
+  // Only the school's requests are counted: TigerSync and others ask the backend on their own at any time.
+  backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
@@ -50,28 +48,28 @@ test("course files count visible materials and preserve the school's section and
   await entry.click();
   const files = page.getByRole("dialog", { name: "Materials" });
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B", "Week A"]);
-  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "Reading"]);
+  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes0 KB · PDF", "Examples2", "Reading"]);
   const search = files.getByRole("searchbox", { name: "Search" });
   await expect(search).toBeVisible();
   await search.fill(" B.TXT ");
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B"]);
-  await expect(files.getByRole("listitem")).toHaveText(["Examples1", "b.txt"]);
+  await expect(files.getByRole("listitem")).toHaveText(["Examples1", "b.txt0 KB · TXT"]);
   await search.fill("notes.pdf");
-  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes"]);
+  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes0 KB · PDF"]);
   await search.fill("week a");
   await expect(files.getByRole("listitem")).toHaveText(["Reading"]);
   await search.fill("private");
   await expect(files.getByRole("listitem")).toHaveCount(0);
   await search.clear();
   await expect(files.getByRole("heading", { level: 3 })).toHaveText(["Week B", "Week A"]);
-  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes", "Examples2", "Reading"]);
+  await expect(files.getByRole("listitem")).toHaveText(["Slides & notes0 KB · PDF", "Examples2", "Reading"]);
   const examples = files.getByRole("button", { name: /^Examples/ });
   await desktop.evaluate(({ shell }) => {
     shell.openExternal = async url => { Reflect.set(shell, "testOpenedUrl", url); };
   });
   await examples.click();
   const folder = page.getByRole("dialog", { name: "Examples" });
-  await expect(folder.getByRole("listitem")).toHaveText(["b.txt", "a.txt"]);
+  await expect(folder.getByRole("listitem")).toHaveText(["b.txt0 KB · TXT", "a.txt0 KB · TXT"]);
   await folder.getByRole("button", { name: "b.txt" }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Open in Moodle" }).click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
@@ -82,16 +80,18 @@ test("course files count visible materials and preserve the school's section and
   sections[0].modules[2].contents[0] = file("updated.txt");
   requests.length = 0;
   await page.keyboard.press("Control+r");
-  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
+  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt0 KB · TXT", "a.txt0 KB · TXT"]);
   expect(requests).toEqual(["core_course_get_contents"]);
   failure = "offline";
   await page.keyboard.press("Control+r");
   await expect(folder.locator(".moodle-refresh-note button")).toHaveText("Unable to connect. Please check your network connection.");
-  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
+  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt0 KB · TXT", "a.txt0 KB · TXT"]);
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(folder.getByRole("alert")).toContainText("Session expired");
-  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt", "a.txt"]);
+  // As on Mac, an expired sign-in over saved files is only noted.
+  await expect(folder.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
+  await expect(folder.getByRole("alert")).toHaveCount(0);
+  await expect(folder.getByRole("listitem")).toHaveText(["updated.txt0 KB · TXT", "a.txt0 KB · TXT"]);
   await page.keyboard.press("Escape");
   await expect(examples).toBeFocused();
   failure = undefined;
@@ -121,12 +121,16 @@ test("course files count visible materials and preserve the school's section and
   await expect(updated).toBeVisible();
   failure = "expired";
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toContainText("Session expired");
-  await expect(files.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(files.locator(".moodle-refresh-note button")).toHaveText("Couldn't refresh");
+  await expect(files.getByRole("alert")).toHaveCount(0);
   await expect(updated).toBeVisible();
+  // The course itself keeps the way to sign in again.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: /Materials 4/ }).click();
   failure = undefined;
   await page.keyboard.press("Control+r");
-  await expect(files.getByRole("alert")).toHaveCount(0);
+  await expect(files.locator(".moodle-refresh-note button")).toHaveCount(0);
   await files.getByRole("button", { name: "Back" }).click();
   await expect(entry).toBeFocused();
   await entry.click();

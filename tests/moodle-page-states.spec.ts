@@ -1,9 +1,12 @@
 import type { RequestListener, ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
+import { withDesktop } from "./fixtures/electron";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
-import { signInToSchool } from "./fixtures/sign-in";
+import { fakeSchoolLogin } from "./fixtures/school-login";
+import { openSettings } from "./fixtures/settings";
+import { loginScreen, signInToSchool } from "./fixtures/sign-in";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -182,6 +185,8 @@ for (const { read, path, content } of savedPages.slice(0, 4)) {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
+    // Old enough for Mac to read the page again on opening it.
+    await page.clock.fastForward(1_800_000);
     school.answer = "lost";
     await page.getByRole("button", { name: /^Networks/ }).first().click();
     await expect.poll(() => school.failed).toBeGreaterThan(0);
@@ -193,6 +198,105 @@ for (const { read, path, content } of savedPages.slice(0, 4)) {
     await expect(panel).toContainText(content);
   });
 }
+
+// Mac reads a page again on opening it only when what it holds is out of date.
+for (const { read, path, content, interval } of [
+  { read: "core_course_get_contents", path: [/Materials 1/], content: "Section 1", interval: 300_000 },
+  { read: "gradereport_user_get_grade_items", path: [/Grades 1/], content: "Quiz 1", interval: 300_000 },
+  { read: "core_enrol_get_enrolled_users", path: [/Members 1/], content: "Student 1", interval: 1_800_000 },
+  { read: "mod_forum_get_forum_discussions", path: [/Forums 2/, /Lab forum/], content: "Discussion 1", interval: 300_000 },
+  { read: "mod_forum_get_forum_discussions", path: [/Announcements 1/], content: "Bulletin 1", interval: 300_000 },
+]) {
+  test(`${content} whose update failed is read again on opening only once it is out of date`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const school = answeringSchool(read);
+    schoolHandler.respond = school.respond;
+    backendHandler.respond = fakeTeachingTerm;
+    const panel = await openCourse(page);
+    for (const button of path) await panel.getByRole("button", { name: button }).click();
+    await expect(panel).toContainText(content);
+    const note = panel.locator(".moodle-refresh-note button");
+    school.answer = "lost";
+    await page.keyboard.press("Control+r");
+    await expect(note).toBeVisible();
+    const open = () => panel.getByRole("button", { name: path.at(-1) }).click();
+    await page.keyboard.press("Escape");
+    let before = school.failed;
+    await open();
+    await expect(panel).toContainText(content);
+    // Long enough for a read to have reached the school.
+    await page.waitForTimeout(1000);
+    expect(school.failed).toBe(before);
+    await expect(note).toHaveCount(0);
+    // Asking for it still reads it.
+    await page.keyboard.press("Control+r");
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+    await page.keyboard.press("Escape");
+    await page.clock.fastForward(interval);
+    // Let any update of the page left behind finish.
+    await page.waitForTimeout(1000);
+    before = school.failed;
+    await open();
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+  });
+}
+
+test("a saved copy that is still fresh is not read again when the course is opened again", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = answeringSchool("core_course_get_contents");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  const files = () => panel.getByRole("button", { name: /Materials 1/ });
+  await expect(files()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  school.answer = "lost";
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await files().click();
+  await expect(panel).toContainText("Section 1");
+  // Long enough for a read to have reached the school.
+  await page.waitForTimeout(1000);
+  expect(school.failed).toBe(0);
+  await expect(panel.locator(".moodle-refresh-note button")).toHaveCount(0);
+});
+
+test("a thread is read again on every opening, as on Mac, however fresh its posts are", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = answeringSchool("mod_forum_get_discussion_posts");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  for (const button of [/Forums 2/, /Lab forum/, /Discussion 1/]) await panel.getByRole("button", { name: button }).click();
+  await expect(panel).toContainText("Reply body 1");
+  school.answer = "lost";
+  await page.keyboard.press("Control+r");
+  await expect(panel.locator(".moodle-refresh-note button")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const before = school.failed;
+  await panel.getByRole("button", { name: /Discussion 1/ }).click();
+  await expect.poll(() => school.failed).toBeGreaterThan(before);
+});
+
+test("a page with nothing saved is read again on every opening", async ({ page, schoolHandler, backendHandler }) => {
+  const school = answeringSchool("mod_forum_get_forum_discussions");
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openCourse(page);
+  await panel.getByRole("button", { name: /Forums 2/ }).click();
+  school.answer = "lost";
+  const open = () => panel.getByRole("button", { name: /Lab forum/ }).click();
+  for (let opening = 0; opening < 3; opening++) {
+    const before = school.failed;
+    await open();
+    await expect.poll(() => school.failed).toBeGreaterThan(before);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+});
 
 test("a member's profile and an announcement say nothing about a failed update, as on Mac", async ({
   page, schoolHandler, backendHandler,
@@ -233,4 +337,119 @@ test("a member's profile and an announcement say nothing about a failed update, 
   lost = true;
   await silent();
   await expect(panel).toContainText("Article 1");
+});
+
+// An expired or refused sign-in is no different: Mac reads the out-of-date page on opening it too. The
+// renewal that read asks for still waits its turn for the saved password.
+for (const { sign, keystore, message } of [
+  { sign: "an expired", keystore: "unavailable", message: "Session expired" },
+  { sign: "a refused", keystore: "available", message: undefined },
+] as const) {
+  test(`${sign} sign-in does not stop an out-of-date page being read on opening, and posts no password early`, async ({
+    desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const { state, respond } = fakeMoodleCourse();
+    const refusing = fakeSchoolLogin({ studentIds: [] });
+    let refuses = false;
+    let reads = 0;
+    let passwordPosts = 0;
+    schoolHandler.respond = (request, response) => {
+      const url = new URL(request.url ?? "/", "https://school");
+      if (request.method === "POST" && url.pathname === "/account/login") passwordPosts++;
+      if (url.searchParams.get("wsfunction") === "core_course_get_contents") reads++;
+      return refuses && !url.pathname.startsWith("/webservice/") ? refusing(request, response) : respond(request, response);
+    };
+    backendHandler.respond = fakeTeachingTerm;
+    await withDesktop(async desktop => {
+      const page = await desktop.firstWindow();
+      const panel = await openCourse(page);
+      const files = () => panel.getByRole("button", { name: /Materials 1/ });
+      await files().click();
+      await expect(panel).toContainText("Section 1");
+      refuses = true;
+      state.token = "expired-session-replacement";
+      passwordPosts = 0;
+      await page.keyboard.press("Control+r");
+      // The refused sign-in posts the saved password once and starts the wait; with none saved, nothing goes.
+      await expect(panel.locator(".moodle-refresh-note button")).toBeVisible();
+      const posts = passwordPosts;
+      expect(posts).toBe(message ? 0 : 1);
+      await page.keyboard.press("Escape");
+      await page.clock.fastForward(300_000);
+      // Let the course's own scheduled update finish.
+      await page.waitForTimeout(1000);
+      const before = reads;
+      await files().click();
+      await expect.poll(() => reads).toBeGreaterThan(before);
+      // Long enough for a password post to have reached the school.
+      await page.waitForTimeout(1000);
+      expect(passwordPosts).toBe(posts);
+      await expect(panel).toContainText("Section 1");
+    }, testInfo, { ...desktopOptions, testKeystore: keystore, mainClockStartsAt: Date.now() });
+  });
+}
+
+// Settings offers no "Sign in again" while a saved password can sign in by itself, so the course keeps
+// its own way back for a school that goes on refusing the token a renewal brings.
+test("with a saved password that works, an expired course still has a way to sign in again", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const { respond } = fakeMoodleCourse();
+  let refusing = false;
+  schoolHandler.respond = (request, response) =>
+    refusing && request.url?.includes("wsfunction=core_course_get_contents")
+      ? response.end(JSON.stringify({ errorcode: "invalidtoken" })) : respond(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Materials 1/ }).click();
+    await expect(panel).toContainText("Section 1");
+    await page.keyboard.press("Escape");
+    // The course stops taking the tokens the school hands out, renewed ones too.
+    refusing = true;
+    await page.keyboard.press("Escape");
+    // Like Mac, only an out-of-date copy is read again, which is what finds the sign-in expired.
+    await page.clock.fastForward(300_000);
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await expect(panel.getByRole("alert")).toContainText("Session expired");
+    const settings = await openSettings(desktop, page, "account");
+    await expect(settings.getByRole("button", { name: "Sign in again" })).toHaveCount(0);
+    await settings.close();
+    await panel.getByRole("button", { name: "Sign in again" }).click();
+    await expect(await loginScreen(page)).toBeVisible();
+    refusing = false;
+    await signInToSchool(page);
+    await expect(await loginScreen(page)).toHaveCount(0);
+    await page.getByRole("button", { name: /^Networks/ }).first().click();
+    await panel.getByRole("button", { name: /Materials 1/ }).click();
+    await expect(panel).toContainText("Section 1");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
+});
+
+test("a page whose expired token's sign-in is refused without naming the password says the automatic sign-in failed", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const course = fakeMoodleCourse();
+  let refusing = false;
+  schoolHandler.respond = (request, response) => {
+    if (refusing && request.method === "POST" && request.url?.startsWith("/account/login")) {
+      request.resume();
+      return response.writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end('<p class="validation-summary-errors">Something went wrong</p>');
+    }
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Forums 2/ }).click();
+    await expect(panel.getByRole("button", { name: /Lab forum/ })).toBeVisible();
+    refusing = true;
+    course.state.token = "fixture-replacement-token";
+    await panel.getByRole("button", { name: /Lab forum/ }).click();
+    await expect(panel.getByRole("alert")).toHaveText("Auto sign-in failed");
+  }, testInfo, { ...desktopOptions, testKeystore: "available" });
 });

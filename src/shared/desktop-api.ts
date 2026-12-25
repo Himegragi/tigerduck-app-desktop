@@ -40,6 +40,7 @@ export const IPC_CHANNELS = {
   updateRequired: "app:update-required",
   getMoodleCacheSize: "moodle:cache-size",
   clearMoodleCache: "moodle:clear-cache",
+  moodleCacheCleared: "moodle:cache-cleared",
   getBackendEndpoint: "app:get-backend-endpoint",
   getHomeGreeting: "home:get-greeting",
   refreshHomeGreeting: "home:refresh-greeting",
@@ -108,9 +109,10 @@ export const IPC_CHANNELS = {
   downloadedCourseFile: "timetable:downloaded-course-file",
   dragCourseFile: "timetable:drag-course-file",
   openCourseFile: "timetable:open-course-file",
-  leaveCourseFilePage: "timetable:leave-course-file-page",
+  forgetPendingCourseFileOpen: "timetable:forget-pending-course-file-open",
   getCourseMaterials: "timetable:get-course-materials",
   getCachedCourseMoodleAssignments: "timetable:get-cached-course-moodle-assignments",
+  getSavedMoodlePage: "timetable:get-saved-moodle-page",
   getAnnouncementSummary: "timetable:get-announcement-summary",
   getCourseAnnouncements: "timetable:get-course-announcements",
   getCourseForums: "timetable:get-course-forums",
@@ -196,6 +198,8 @@ export interface DesktopApi {
   onUpdateRequired(listener: () => void): () => void;
   getMoodleCacheSize(): Promise<number>;
   clearMoodleCache(): Promise<number>;
+  /** The saved Moodle data is being cleared, so nothing read before this is to stay on screen. */
+  onMoodleCacheCleared(listener: () => void): () => void;
   getBackendEndpoint(): Promise<BackendEndpointState>;
   getHomeGreeting(): Promise<HomeGreetingCopy | undefined>;
   refreshHomeGreeting(): Promise<void>;
@@ -261,7 +265,10 @@ export interface DesktopApi {
   getAnnouncementSummary(semester: string, courseNo: string): Promise<MoodlePageResult<AnnouncementSummary | null>>;
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
-  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+  markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, forumId: number] |
+    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+  /** What a Moodle page last saved and when, without reading Moodle. Empty when nothing was saved. */
+  getSavedMoodlePage(page: SavedMoodlePage, ...ids: (string | number)[]): Promise<Pick<MoodlePageResult<unknown>, "data" | "snapshotAt">>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
   getForumDiscussions(forumId: number): Promise<MoodlePageResult<import("./course-forums").ForumDiscussion[]>>;
   getCourseMoodleGrades(semester: string, courseNo: string): Promise<MoodlePageResult<MoodleGradeReport>>;
@@ -270,13 +277,13 @@ export interface DesktopApi {
   getCourseMembers(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMember[]>>;
   getCourseMoodleAssignments(semester: string, courseNo: string): Promise<{ items: CourseMoodleAssignment[] } | { error: AssignmentError }>;
   openCourseMaterial(module: "folder" | "resource" | "url", cmid: number): Promise<void>;
-  downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string): Promise<boolean>;
+  downloadedCourseFile(action: "check" | "reveal", semester: string, courseNo: string, url: string, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<boolean>;
   onCourseDownloadsChanged(listener: (progress: CourseDownloadProgress[]) => void): () => void;
   getCourseDownloads(): Promise<CourseDownloadProgress[]>;
-  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news"): Promise<import("./moodle-failure").MoodleFailure | undefined>;
-  dragCourseFile(semester: string, courseNo: string, url: string): Promise<import("./moodle-failure").MoodleFailure | undefined>;
-  /** The page with course files was left, so a download asked from it keeps its copy without opening it. */
-  leaveCourseFilePage(): Promise<void>;
+  openCourseFile(semester: string, courseNo: string, url: string, cancel?: boolean, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<import("./moodle-failure").MoodleFailure | undefined>;
+  dragCourseFile(semester: string, courseNo: string, url: string, source?: "materials" | "news" | import("./course-forums").ForumFileSource): Promise<import("./moodle-failure").MoodleFailure | undefined>;
+  /** The student left the page with course files or did something else on it, so a download asked from it keeps its copy without opening it. */
+  forgetPendingCourseFileOpen(): Promise<void>;
   getCourseMaterials(semester: string, courseNo: string): Promise<MoodlePageResult<CourseMaterialsPage>>;
   openForumDiscussion(id: number): Promise<void>;
   openMoodleActivity(activity: MoodleActivity): Promise<void>;
@@ -306,6 +313,9 @@ export interface DesktopApi {
   setAssignmentPersonalMark(id: number, mark: AssignmentPersonalMark | null): Promise<void>;
   onAssignmentMarksSynced(listener: () => void): () => void;
 }
+
+export type SavedMoodlePage = "assignments" | "materials" | "grades" | "members" | "profiles" | "forums" |
+  "discussions" | "posts" | "news" | "news-count" | "summary";
 
 export interface MoodlePageResult<T> {
   data?: T;

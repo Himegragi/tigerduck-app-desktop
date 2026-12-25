@@ -402,7 +402,10 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
   await openCalendar(page);
-  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  // Refresh is enabled during a retry wait too, so only the deadline on screen says it has been read.
+  await page.getByRole("button", { name: "Next month" }).click();
+  await page.getByRole("button", { name: /February 5, 2027/ }).click();
+  await expect(page.getByRole("button", { name: /Graph traversal/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Announcements", exact: true }).click();
   schoolHandler.respond = schoolCalendarWithMoodleOffline;
