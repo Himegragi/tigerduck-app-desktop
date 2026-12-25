@@ -28,7 +28,7 @@ Releases are published in this public code repository, `Himegragi/tigerduck-app-
 For each approved release:
 
 1. Build from the reviewed commit and record its SHA with the two verified CI artifacts.
-2. Prepare a draft GitHub Release whose `v<version>` tag targets the reviewed commit. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows installation instructions](windows-download.zh-TW.md) in the release notes.
+2. Prepare a draft GitHub Release whose `v<version>` tag targets the reviewed commit. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows](windows-download.zh-TW.md) and [Linux](linux-download.zh-TW.md) installation instructions in the release notes.
 3. Publish the complete release as the latest stable release, not as a prerelease. Verify the installers, AppImage, and manifests can be downloaded signed out of GitHub. Keep the builder-generated asset names and bytes so the paths and SHA-512 checksums in the manifests match.
 
 The first version ships unsigned. Resolve code signing before broader promotion.
