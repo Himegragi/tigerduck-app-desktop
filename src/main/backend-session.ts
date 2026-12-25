@@ -21,6 +21,12 @@ interface MoodleSignIn {
 
 interface Session extends TokenPair, SessionOwner {
   deviceId: string;
+  /**
+   * A later sign-in was sent and its answer never came. The backend ends this session when it accepts
+   * that one, so a refusal of this one would not mean it was ended elsewhere. It is kept only for a
+   * sign-out to remove the device with, and the next sync signs in again.
+   */
+  maybeReplaced?: boolean;
 }
 
 /** A session ended elsewhere whose sign-out has not finished. It names no password or token. */
@@ -50,7 +56,9 @@ type StoredSession = Omit<Session, "backend"> & { backend?: string };
 
 function isSession(value: unknown): value is StoredSession {
   if (typeof value !== "object" || value === null) return false;
-  const { accessToken, refreshToken, expiresAt, refreshSends, studentId, deviceId, backend } = value as Partial<Session>;
+  const { accessToken, refreshToken, expiresAt, refreshSends, studentId, deviceId, backend, maybeReplaced } =
+    value as Partial<Session>;
+  if (maybeReplaced !== undefined && typeof maybeReplaced !== "boolean") return false;
   if (backend !== undefined && (typeof backend !== "string" || !URL.canParse(backend))) return false;
   return typeof accessToken === "string" && !!accessToken &&
     typeof refreshToken === "string" && !!refreshToken &&
@@ -141,7 +149,8 @@ export class BackendSession {
   resume(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
     return this.enqueue(() => {
       if (!isCurrent() || this.revokedStudent === credentials.studentId) return Promise.resolve(undefined);
-      if (this.usableSession(credentials.studentId)) return Promise.resolve(undefined);
+      const session = this.renewableSession(credentials.studentId);
+      if (session && !session.maybeReplaced) return Promise.resolve(undefined);
       const { lastExchangeFailure } = this;
       if (lastExchangeFailure?.studentId === credentials.studentId &&
           Date.now() - lastExchangeFailure.at >= 0 && Date.now() - lastExchangeFailure.at < signInPause) {
@@ -152,7 +161,7 @@ export class BackendSession {
   }
 
   /** The session held, if it is this student's with the backend in use and can still be renewed. */
-  private usableSession(studentId: string): Session | undefined {
+  private renewableSession(studentId: string): Session | undefined {
     const { session } = this;
     return session?.studentId === studentId && session.backend === this.http.currentRoot() &&
       session.refreshSends < maxRefreshSends ? session : undefined;
@@ -168,7 +177,8 @@ export class BackendSession {
     return this.enqueue(async () => {
       const session = this.session;
       // A token is never offered for a backend other than the one that issued it.
-      if (!session || session.expiresAt <= Date.now() || session.backend !== this.http.currentRoot()) return undefined;
+      if (!session || session.maybeReplaced || session.expiresAt <= Date.now() ||
+          session.backend !== this.http.currentRoot()) return undefined;
       const clientDeviceId = (await this.installId.read())?.data;
       if (!clientDeviceId) return undefined;
       const { accessToken, studentId, deviceId, backend } = session;
@@ -225,9 +235,9 @@ export class BackendSession {
   signOut(): Promise<void> {
     return this.enqueue(async () => {
       const { session } = this;
-      if (session) await this.departing.keep(session);
+      const kept = !!session && await this.departing.keep(session);
       await this.clearSession();
-      if (session) this.departing.unregister(session);
+      if (session) this.departing.unregister(session, kept);
     });
   }
 
@@ -295,7 +305,7 @@ export class BackendSession {
     try {
       // Like Mac, a sign-in replaces the student's session only once it succeeds. Until then a sign-out
       // still needs that one to remove the device.
-      const replaced = this.usableSession(studentId);
+      const replaced = this.renewableSession(studentId);
       if (!replaced) await this.clearSession();
       await this.departing.settled();
       if (!isCurrent()) return "backend-unavailable";
@@ -303,33 +313,49 @@ export class BackendSession {
       if (!isCurrent()) return "backend-unavailable";
 
       const backend = this.http.currentRoot();
+      // Saved before sending, so that quitting before the answer leaves the doubt to the next launch.
+      if (replaced) await this.holdSession({ ...replaced, maybeReplaced: true });
       const response = await postAuth(this.http, backend, "login", {
         student_id: studentId,
         moodle_token: moodleToken.wstoken,
         moodle_private_token: moodleToken.privateToken,
         device_info: deviceInfo,
+      }).catch(async (error: unknown) => {
+        if (replaced && wasNeverSent(error)) await this.holdSession(replaced);
+        throw error;
       });
-      const value = await response.json() as Record<string, unknown>;
-      if (!isCurrent()) return "backend-unavailable";
+      const value = await response.json().catch(() => undefined) as Record<string, unknown> | undefined;
       if (!response.ok) {
-        if (value.error === "moodle_unreachable") return "moodle-unreachable";
-        if (value.error === "moodle_verification_failed") return "moodle-verification-failed";
-        return "backend-unavailable";
+        const refusal = value?.error === "moodle_unreachable" ? "moodle-unreachable"
+          : value?.error === "moodle_verification_failed" ? "moodle-verification-failed" : undefined;
+        // Any other server error may come from something in between, after the backend accepted it.
+        if (replaced && (refusal || response.status < 500)) await this.holdSession(replaced);
+        return isCurrent() && refusal || "backend-unavailable";
       }
-      if (typeof value.device_id !== "string" || !value.device_id) return "backend-unavailable";
+      if (typeof value?.device_id !== "string" || !value.device_id) return "backend-unavailable";
+      // Taken even when no longer wanted: the backend has the device now, and the sign-out or sign-in
+      // waiting behind this one needs the session to remove or replace it.
       this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id, backend };
       this.signIns += 1;
       await this.saveSession(this.session, replaced);
       await this.departing.forget(this.session);
       this.scheduleRefresh(this.session);
+      if (!isCurrent()) return "backend-unavailable";
     } catch {
       return "backend-unavailable";
     }
   }
 
+  /** Changes what is known of the session in use, whose tokens stay the same. */
+  private async holdSession(session: Session) {
+    this.session = session;
+    if (this.hasStoredSession) await this.storage.write(session).catch(() => false);
+    this.scheduleRefresh(session);
+  }
+
   private scheduleRefresh(session: Session, minimumDelay = 0) {
     clearTimeout(this.refreshTimer);
-    if (session.refreshSends >= maxRefreshSends) return;
+    if (session.maybeReplaced || session.refreshSends >= maxRefreshSends) return;
     const delay = Math.min(maxTimerDelay, Math.max(minimumDelay, session.expiresAt - Date.now()));
     this.refreshTimer = setTimeout(() => {
       void this.enqueue(async () => {
@@ -342,6 +368,7 @@ export class BackendSession {
   }
 
   private async refresh(session: Session) {
+    if (session.maybeReplaced) return;
     // A failed or interrupted request may already have been delivered.
     // Save the reservation before sending so a restart cannot reset the limit.
     const reserved = { ...session, refreshSends: session.refreshSends + 1 };

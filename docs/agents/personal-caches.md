@@ -44,7 +44,8 @@ included, encrypted by the OS keystore. It is what lets the next launch remove
 this computer from that student's devices when the sign-out's own request did
 not get through or the app quit first, as Mac's `DepartingSessionKeeper` does. The file is deleted once the
 backend has removed the device or refused the session, or the same student
-signs in again. Without a keystore none is written.
+signs in again. Without a keystore none is written, and quitting waits for the
+sign-out's own request instead.
 
 ## Class table display choices
 

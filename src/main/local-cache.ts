@@ -18,6 +18,13 @@ export async function finishCacheWrites(): Promise<void> {
   while (unfinished.size) await Promise.all(unfinished);
 }
 
+/** Makes quitting wait for `work` as well. It must end by itself, within seconds. */
+export function finishBeforeQuit(work: Promise<void>): void {
+  const finished = work.then(() => {}, () => {});
+  unfinished.add(finished);
+  void finished.then(() => unfinished.delete(finished));
+}
+
 /** A disposable JSON snapshot. Share one instance per file for ordered access. */
 export class LocalCache<T> {
   private pending = Promise.resolve();
@@ -91,8 +98,7 @@ export class LocalCache<T> {
     const result = this.pending.then(operation);
     const finished = result.then(() => {}, () => {});
     this.pending = finished;
-    unfinished.add(finished);
-    void finished.then(() => unfinished.delete(finished));
+    finishBeforeQuit(finished);
     return result;
   }
 }

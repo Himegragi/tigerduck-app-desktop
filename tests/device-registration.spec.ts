@@ -312,6 +312,112 @@ test("a sign-out after a repeated sign-in that TigerDuck could not take still re
   }, testInfo, options);
 });
 
+test("a repeated sign-in whose answer is lost signs in again later instead of signing out", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    // TigerDuck ends the session from before, and the app never hears of the one that replaced it.
+    backend.dropLogin = true;
+    expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "backend-unavailable" });
+    backend.dropLogin = false;
+    await syncNow(page);
+    expect(refreshes(backend)).toEqual([]);
+    await advanceMainClock(desktop, 6 * minute);
+    await syncNow(page);
+    expect(logins(backend)).toHaveLength(3);
+    await expect.poll(() => tigerSyncState(page)).toBe("ok");
+    expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("a repeated sign-in that never reached TigerDuck leaves the session from before in use", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await using address = await interruptibleBackend(backend.respond);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await address.interrupt("nothing listening");
+    expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "backend-unavailable" });
+    await address.interrupt(undefined);
+    // The first request may join a sync that already met the interruption.
+    await expect.poll(async () => {
+      await syncNow(page);
+      return tigerSyncState(page);
+    }).toBe("ok");
+    expect(logins(backend)).toHaveLength(1);
+  }, testInfo, {
+    ...options, testCertificateAuthority: address.authority,
+    testEndpoints: { backend: address.origin, school: options.testEndpoints?.school ?? "" },
+  });
+});
+
+test("a repeated sign-in answered with another server error is not taken as refused", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    // A gateway may say this after the backend has accepted the sign-in.
+    backend.refuseLogin = { status: 504, error: "gateway_timeout" };
+    expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "backend-unavailable" });
+    backend.refuseLogin = undefined;
+    await advanceMainClock(desktop, 6 * minute);
+    await syncNow(page);
+    expect(logins(backend)).toHaveLength(3);
+    expect(refreshes(backend)).toEqual([]);
+  }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("quitting before a repeated sign-in is answered leaves the student signed in", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await waitForEveryAnswer(desktop);
+    backend.holdLogin = true;
+    void signInAgain(page).catch(() => {});
+    await expect.poll(() => !!backend.release).toBe(true);
+  }, testInfo, options);
+  backend.release?.();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect.poll(() => backend.registrations.length).toBe(2);
+    expect(logins(backend)).toHaveLength(3);
+    expect(refreshes(backend)).toEqual([]);
+    expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBe(fakeStudentId);
+  }, testInfo, options);
+});
+
+test("a sign-out while TigerDuck answers a sign-in removes the device that sign-in added", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await waitForEveryAnswer(desktop);
+    backend.holdLogin = true;
+    const again = signInAgain(page);
+    await expect.poll(() => !!backend.release).toBe(true);
+    const signedOut = page.evaluate(() => window.tigerDuck.signOut());
+    await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+    backend.release?.();
+    await Promise.all([again, signedOut]);
+    await expect.poll(() => backend.devices.size).toBe(0);
+    expect(removals(backend)).toEqual(["DELETE /v4/devices/:id access-2"]);
+  }, testInfo, options);
+});
+
 test("a student TigerDuck could not sign in never uses the session of the one before", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -646,6 +752,22 @@ test("without a password vault a sign-out still removes the device", async ({
     await expect.poll(() => backend.devices.size).toBe(0);
     expect(backend.calls.slice(2)).toEqual(["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"]);
   }, testInfo, { ...options, testKeystore: "unavailable", mainClockStartsAt: startsAt });
+});
+
+test("without a password vault quitting waits for a sign-out's removal, which no later launch could send", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await waitForEveryAnswer(desktop);
+    backend.holdRemoval = true;
+    await signOut(desktop, page);
+    await expect.poll(() => !!backend.release).toBe(true);
+    setTimeout(() => backend.release?.(), 1_500);
+  }, testInfo, { ...options, testKeystore: "unavailable" });
+  expect(backend.devices.size).toBe(0);
 });
 
 test("without a password vault a sign-out leaves no session behind, even when the backend is unreachable", async ({

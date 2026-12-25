@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { accountCacheKey } from "./account-cache-key";
 import { maxRefreshSends, parseTokenPair, postAuth, wasNeverSent, type SessionOwner, type TokenPair } from "./backend-auth";
 import type { BackendHttp } from "./backend-http";
+import { finishBeforeQuit } from "./local-cache";
 import { SecureStore } from "./secure-store";
 
 // Mac's AuthTokenManager.signOutCallsWindow: an access token about to run out is renewed first.
@@ -29,7 +30,7 @@ function isDepartingSession(value: unknown): value is DepartingSession {
  * Removes this computer from a student's devices when they sign out. Deleting the device also ends
  * its sessions, so nothing else is sent. A session whose delete did not land stays in the OS
  * keystore, one file per student and backend, and the next launch tries again. Without a keystore
- * nothing is kept.
+ * nothing is kept, so quitting waits for the delete instead.
  */
 export class DepartingSessions {
   private readonly directory: string;
@@ -44,16 +45,20 @@ export class DepartingSessions {
     this.directory = join(profile, "departing-sessions");
   }
 
-  /** Called before the session itself is deleted, so quitting in between still leaves the retry. */
-  async keep({ studentId, backend, refreshToken, refreshSends }: SessionOwner & TokenPair): Promise<void> {
-    await this.save({ studentId, backend, refreshToken, refreshSends });
+  /**
+   * Called before the session itself is deleted, so quitting in between still leaves the retry.
+   * False when it could not be kept.
+   */
+  keep({ studentId, backend, refreshToken, refreshSends }: SessionOwner & TokenPair): Promise<boolean> {
+    return this.save({ studentId, backend, refreshToken, refreshSends });
   }
 
   /** Starts the sign-out's own delete. Like Mac's `SignOutPlan`, the sign-out does not wait for it. */
-  unregister({ studentId, backend, ...tokens }: SessionOwner & TokenPair): void {
+  unregister({ studentId, backend, ...tokens }: SessionOwner & TokenPair, kept: boolean): void {
     const { refreshToken, refreshSends, accessToken, expiresAt } = tokens;
     this.send(() => this.unregisterAs({ studentId, backend, refreshToken, refreshSends },
       expiresAt - Date.now() > signOutCallsWindow ? accessToken : undefined, signOutCallTimeout));
+    if (!kept) finishBeforeQuit(this.calls);
   }
 
   /**

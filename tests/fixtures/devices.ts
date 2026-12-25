@@ -11,8 +11,9 @@ interface Refusal {
 /**
  * A TigerDuck backend that keeps each student's devices and sessions as the real one does
  * (server/routes/user_devices.py): a sign-in or a registration brings the device back, and deleting
- * it ends every session of that student on it. The real one also drops an earlier student's device
- * when another signs in on it (server/auth/service.py, `_upsert_device`); this one leaves that to the app.
+ * it ends every session of that student on it. A sign-in also ends the student's sessions from before
+ * (server/auth/service.py, `_end_device_sessions`). The real one may drop an earlier student's device
+ * when another registers it (`_sign_out_previous_student`); this one leaves that to the app.
  */
 export function fakeDeviceBackend() {
   const tigerSync = fakeEmptyTigerSync();
@@ -23,6 +24,9 @@ export function fakeDeviceBackend() {
     const tokens = { access_token: `access-${issued}`, refresh_token: `refresh-${issued}` };
     sessions.set(tokens.access_token, { studentId, refreshToken: tokens.refresh_token });
     return { ...fakeTigerDuckSession, ...tokens };
+  };
+  const endSessions = (studentId: string) => {
+    for (const [live, session] of sessions) if (session.studentId === studentId) sessions.delete(live);
   };
   const backend = {
     /** The devices each student sees in their list, as `student client-device-id`. */
@@ -41,7 +45,11 @@ export function fakeDeviceBackend() {
     refuseRefresh: undefined as Refusal | undefined,
     /** Closes the connection of a refresh after taking it. */
     dropRefresh: false,
-    /** Holds the next removal until the test calls `release`. */
+    /** Closes the connection of a sign-in after carrying it out. */
+    dropLogin: false,
+    /** Holds the answer to the next sign-in, already carried out, until the test calls `release`. */
+    holdLogin: false,
+    /** Holds the next removal until the test calls `release`. It is lost if the app has gone by then. */
     holdRemoval: false,
     release: undefined as (() => void) | undefined,
     respond: (async (request, response) => {
@@ -69,7 +77,14 @@ export function fakeDeviceBackend() {
           student_id: string; device_info: { client_device_id: string };
         };
         backend.devices.add(`${studentId} ${device.client_device_id}`);
-        return send(response, 200, issue(studentId));
+        endSessions(studentId);
+        const session = issue(studentId);
+        if (backend.dropLogin) return request.socket.destroy();
+        if (backend.holdLogin) {
+          backend.holdLogin = false;
+          await new Promise<void>((resolve) => { backend.release = resolve; });
+        }
+        return send(response, 200, session);
       }
       if (pathname === "/v4/auth/refresh") {
         backend.calls.push(`${call} ${String(body.refresh_token)}`);
@@ -94,12 +109,13 @@ export function fakeDeviceBackend() {
       if (backend.holdRemoval) {
         backend.holdRemoval = false;
         await new Promise<void>((resolve) => { backend.release = resolve; });
+        if (request.socket.destroyed) return;
       }
       if (backend.refuseRemoval) return refuse(response, backend.refuseRemoval);
       if (!backend.devices.delete(`${studentId} ${pathname.split("/").at(-1)}`)) {
         return refuse(response, { status: 404, error: "device_not_found" });
       }
-      for (const [live, session] of sessions) if (session.studentId === studentId) sessions.delete(live);
+      endSessions(studentId);
       return response.writeHead(204).end();
     }) as RequestListener,
   };
