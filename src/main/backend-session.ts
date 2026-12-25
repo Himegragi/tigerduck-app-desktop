@@ -1,51 +1,26 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { BackendSignInError } from "../shared/desktop-api";
+import { maxRefreshSends, parseTokenPair, postAuth, wasNeverSent, type SessionOwner, type TokenPair } from "./backend-auth";
 import type { BackendHttp } from "./backend-http";
+import { DepartingSessions } from "./departing-sessions";
+import { describeDevice, type DeviceInfo } from "./device-info";
 import { LocalCache } from "./local-cache";
 import { SecureStore } from "./secure-store";
 
 const deviceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const maxRefreshSends = 2;
 const refreshRetryDelay = 60_000;
 // Mac's BackendSignIn.loginLimitPause: how long a refused or unanswered sign-in holds back the next automatic one.
 const signInPause = 5 * 60_000;
-// Failures that happen before a connection exists, so the server never saw the request.
-const undeliveredCodes = new Set([
-  "EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "EHOSTDOWN", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
 const maxTimerDelay = 2_147_483_647;
-
-function wasNeverSent(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if ("code" in error && typeof error.code === "string" && undeliveredCodes.has(error.code)) return true;
-  return wasNeverSent(error.cause);
-}
 
 interface MoodleSignIn {
   studentId: string;
   moodleToken: { wstoken: string; privateToken?: string };
 }
 
-interface TokenPair {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: number;
-  refreshSends: number;
-}
-
-interface Session extends TokenPair {
-  studentId: string;
+interface Session extends TokenPair, SessionOwner {
   deviceId: string;
-  /** The root of the backend that issued the tokens. They are only ever sent back to it. */
-  backend: string;
-}
-
-/** Whose session a note on disk is about. */
-interface SessionOwner {
-  studentId: string;
-  backend: string;
 }
 
 /** A session ended elsewhere whose sign-out has not finished. It names no password or token. */
@@ -85,29 +60,12 @@ function isSession(value: unknown): value is StoredSession {
     typeof studentId === "string" && !!studentId && typeof deviceId === "string" && !!deviceId;
 }
 
-function parseTokenPair(value: Record<string, unknown>): TokenPair {
-  const { access_token, refresh_token, expires_in, token_type } = value;
-  if (typeof access_token !== "string" || !access_token ||
-      typeof refresh_token !== "string" || !refresh_token ||
-      typeof expires_in !== "number" || !Number.isSafeInteger(expires_in) || expires_in < 0 ||
-      token_type !== "Bearer") {
-    throw new Error("Invalid TigerDuck session response");
-  }
-  const expiresAt = Date.now() + expires_in * 1_000;
-  if (!Number.isSafeInteger(expiresAt)) throw new Error("Invalid TigerDuck token expiry");
-  return {
-    accessToken: access_token,
-    refreshToken: refresh_token,
-    expiresAt,
-    refreshSends: 0,
-  };
-}
-
 export class BackendSession {
   private readonly installId: LocalCache<string>;
   private readonly storage: SecureStore<StoredSession>;
   private readonly revocation: LocalCache<PendingSignOut>;
   private readonly spent: LocalCache<SpentSession>;
+  private readonly departing: DepartingSessions;
   private hasStoredSession = false;
   private session: Session | undefined;
   private pending: Promise<void>;
@@ -115,6 +73,7 @@ export class BackendSession {
   private revokedStudent?: string;
   private revocationListener?: (studentId: string) => void;
   private refreshTimer: NodeJS.Timeout | undefined;
+  private signIns = 0;
 
   constructor(
     profile: string,
@@ -127,7 +86,14 @@ export class BackendSession {
     this.storage = new SecureStore(join(profile, "tigerduck-session.json"), isSession);
     this.revocation = new LocalCache(join(profile, "pending-sign-out.json"), isPendingSignOut);
     this.spent = new LocalCache(join(profile, "tigerduck-spent-session.json"), isSpentSession);
+    this.departing = new DepartingSessions(profile, http, () => this.clientDeviceId());
     this.pending = this.restore();
+    this.departing.retry(this.pending.then(() => this.session));
+  }
+
+  /** Changes with every sign-in to TigerDuck, automatic ones included. Each registers the device again. */
+  get signInCount() {
+    return this.signIns;
   }
 
   /** Hears that the backend in use ended this computer's session for `studentId`. */
@@ -214,6 +180,10 @@ export class BackendSession {
     return id;
   }
 
+  async deviceInfo(): Promise<DeviceInfo> {
+    return describeDevice(await this.clientDeviceId(), this.appVersion);
+  }
+
   refreshAuthorization(rejectedToken: string, account: { studentId: string; isCurrent(): boolean }) {
     return this.enqueue(async () => {
       const session = this.session;
@@ -244,29 +214,13 @@ export class BackendSession {
     return this.enqueue(async () => this.session !== undefined);
   }
 
-  detach(): Promise<Session | undefined> {
-    return this.enqueue(() => this.clearSession());
-  }
-
+  /** Like Mac, a sign-out deletes this device, which also ends its sessions on the backend. */
   async signOut(): Promise<void> {
-    const session = await this.detach();
-    if (!session) return;
-    const { accessToken, backend } = session;
-
-    try {
-      // Auth logout is mounted in v3 and accepts the same session tokens as v4.
-      const response = await this.http.fetch("/v3/auth/logout", {
-        method: "POST",
-        headers: { authorization: `Bearer ${accessToken}` },
-        redirect: "error",
-        signal: AbortSignal.timeout(5_000),
-      }, backend);
-      await response.body?.cancel();
-      if (!response.ok) console.warn("TigerDuck session revocation failed");
-    } catch {
-      // Local sign-out still succeeds when the server is unreachable.
-      console.warn("TigerDuck session revocation failed");
-    }
+    const session = await this.enqueue(async () => {
+      if (this.session) await this.departing.keep(this.session);
+      return this.clearSession();
+    });
+    if (session) await this.departing.unregister(session);
   }
 
   private async clearSession() {
@@ -317,22 +271,17 @@ export class BackendSession {
   ): Promise<BackendSignInError | undefined> {
     try {
       await this.clearSession();
+      await this.departing.retried();
       if (!isCurrent()) return "backend-unavailable";
-      await this.installId.update((id) => id ? undefined : randomUUID());
+      const deviceInfo = await this.deviceInfo();
       if (!isCurrent()) return "backend-unavailable";
-      const clientDeviceId = (await this.installId.read())?.data;
-      if (!clientDeviceId || !isCurrent()) return "backend-unavailable";
 
       const backend = this.http.currentRoot();
-      const response = await this.postAuth(backend, "login", {
+      const response = await postAuth(this.http, backend, "login", {
         student_id: studentId,
         moodle_token: moodleToken.wstoken,
         moodle_private_token: moodleToken.privateToken,
-        device_info: {
-          client_device_id: clientDeviceId,
-          platform: process.platform === "win32" ? "windows" : "linux",
-          app_version: this.appVersion,
-        },
+        device_info: deviceInfo,
       });
       const value = await response.json() as Record<string, unknown>;
       if (!isCurrent()) return "backend-unavailable";
@@ -343,7 +292,9 @@ export class BackendSession {
       }
       if (typeof value.device_id !== "string" || !value.device_id) return "backend-unavailable";
       this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id, backend };
+      this.signIns += 1;
       this.hasStoredSession = await this.storage.write(this.session).catch(() => false);
+      await this.departing.forget(this.session);
       this.scheduleRefresh(this.session);
     } catch {
       return "backend-unavailable";
@@ -379,7 +330,7 @@ export class BackendSession {
     // Read before asking: a sign-in saved while the backend answers is not the one it speaks of.
     const signIn = await this.savedSignInAt().then((at) => at ?? null, () => undefined);
     try {
-      const response = await this.postAuth(session.backend, "refresh", { refresh_token: session.refreshToken });
+      const response = await postAuth(this.http, session.backend, "refresh", { refresh_token: session.refreshToken });
       if (response.ok) {
         const tokens = parseTokenPair(await response.json());
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
@@ -431,15 +382,5 @@ export class BackendSession {
     const result = this.pending.then(operation);
     this.pending = result.then(() => {}, () => {});
     return result;
-  }
-
-  private postAuth(backend: string, operation: "login" | "refresh", body: object) {
-    return this.http.fetch(`/v4/auth/${operation}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    }, backend);
   }
 }

@@ -16,11 +16,11 @@ export const tigerDuckMeta: RequestListener = (request, response) => {
 /** A second fake backend on loopback HTTP that records the requests it is sent. */
 export async function otherBackend(respond: RequestListener = tigerDuckMeta) {
   const paths: string[] = [];
-  const requests: Array<{ path: string; headers: IncomingHttpHeaders }> = [];
+  const requests: Array<{ method?: string; path: string; headers: IncomingHttpHeaders }> = [];
   const server = createServer((request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
     paths.push(path);
-    requests.push({ path, headers: request.headers });
+    requests.push({ method: request.method, path, headers: request.headers });
     respond(request, response);
   });
   await once(server.listen(0, "127.0.0.1"), "listening");

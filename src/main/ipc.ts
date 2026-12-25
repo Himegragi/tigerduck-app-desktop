@@ -72,6 +72,7 @@ import { MoodleFailureError, moodleFailureDetail } from "./moodle/failure";
 import { AssignmentMarkSync } from "./tigersync/assignment-marks";
 import { TigerSyncClient, TigerSyncDecodeError, TigerSyncError, TigerSyncNotSignedIn } from "./tigersync/client";
 import { TigerSyncCoordinator } from "./tigersync/coordinator";
+import { DeviceRegistration } from "./tigersync/device-registration";
 import { CourseSync, isCourseProgress } from "./tigersync/courses";
 import {
   isOwnedPenPalsDocument, migrateLegacyPenPalsDocument, penPalsDocumentCacheName,
@@ -227,7 +228,9 @@ export function registerDesktopIpc(
   const penPalDocumentSync = new PenPalDocumentSync(syncClient, penPalPreferences, imports,
     () => windows.broadcast(IPC_CHANNELS.penPalsSynced));
   const tigerSync = new TigerSyncCoordinator(windows, school, backend, syncClient, syncSettings, courseSync,
-    assignmentMarkSync, syncStatus, () => !!signingOut || signingIn || restoring || writingSyncPreferences || changingEndpoint,
+    assignmentMarkSync, syncStatus,
+    new DeviceRegistration(syncClient, backend, syncStatus, () => localization.getCurrent().locale),
+    () => !!signingOut || signingIn || restoring || writingSyncPreferences || changingEndpoint,
     scheduleDisplaySync, penPalDocumentSync,
     async (pass) => { await penPals.refresh(pass.account); });
   // A display choice made here syncs at once, like the Mac app's `box.onChange`; queued while

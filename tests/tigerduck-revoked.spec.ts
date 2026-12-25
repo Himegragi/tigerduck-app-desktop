@@ -654,7 +654,9 @@ test("a sign-out that cannot delete the session file keeps the note that stops i
     await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
     await expect.poll(() => exists(desktopProfilePath(testInfo, sessionFile))).toBe(false);
     await expect.poll(() => exists(desktopProfilePath(testInfo, spentFile))).toBe(false);
-    expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+    // The used token is not sent again. Its unused successor goes out to remove the device, which
+    // that sign-out did not get to.
+    await expect.poll(() => backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token, "renewed-refresh-1"]);
   }, testInfo, later);
 });
 

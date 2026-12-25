@@ -1,5 +1,5 @@
 import type { RequestListener } from "node:http";
-import { withFakeTigerDuckLogin } from "./school-login";
+import { fakeDeviceRegistration, withFakeTigerDuckLogin } from "./school-login";
 
 /**
  * A TigerSync server that accepts the device and holds no synced data, or answers `failure` while it
@@ -36,6 +36,7 @@ export function fakeEmptyTigerSync(state: { failure?: number } = {}, other?: Req
       }
       return json({ revision: 1 });
     }
+    if (pathname === "/v4/devices/register") return json(fakeDeviceRegistration);
     if (pathname.endsWith("/preferences")) return json({});
     if (pathname === "/v4/sync/revision") return json({ revision: 1 });
     if (pathname === "/v4/sync/full") return json({

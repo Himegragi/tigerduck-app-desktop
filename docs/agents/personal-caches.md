@@ -38,6 +38,14 @@ snapshots would remove them while they are still needed.
   every sign-out and account change does. It stays only while the session file
   can be neither.
 
+`departing-sessions/` also stays through a sign-out, and `PersonalCaches` does
+not register it. Each file holds one signed-out session, refresh token
+included, encrypted by the OS keystore. It is what lets the next launch remove
+this computer from that student's devices when the sign-out could not reach the
+backend, as Mac's `DepartingSessionKeeper` does. The file is deleted once the
+backend has removed the device or refused the session, or the same student
+signs in again. Without a keystore none is written.
+
 ## Class table display choices
 
 The `schedule_display` document is not a personal snapshot, so

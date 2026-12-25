@@ -129,7 +129,7 @@ test("signing out removes a feature's saved personal data including cached bulle
   }, testInfo, options);
 });
 
-test("signing out revokes the current TigerDuck session", async ({
+test("signing out deletes this device, which ends its TigerDuck session", async ({
   backendHandler, backendOrigin, schoolHandler, schoolOrigin,
 }, testInfo) => {
   schoolHandler.respond = fakeSchoolLogin();
@@ -142,7 +142,7 @@ test("signing out revokes the current TigerDuck session", async ({
     if (request.method === "POST" && request.url === "/v4/auth/login") {
       active = true;
       replyWithSession(response);
-    } else if (request.method === "POST" && request.url === "/v3/auth/logout" &&
+    } else if (request.method === "DELETE" && /^\/v4\/devices\/[0-9a-f-]{36}$/.test(request.url ?? "") &&
         request.headers.authorization === `Bearer ${accessToken}`) {
       active = false;
       response.writeHead(204).end();

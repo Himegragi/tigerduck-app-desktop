@@ -11,6 +11,9 @@ export const fakeTigerDuckSession = {
   device_id: "fixture-server-device",
 };
 
+/** The backend's answer to `POST /v4/devices/register` without a push token. */
+export const fakeDeviceRegistration = { device_id: fakeTigerDuckSession.device_id, push_token_id: null };
+
 export function withFakeTigerDuckLogin(other: RequestListener): RequestListener {
   return (request, response) => {
     if (request.method === "POST" && request.url === "/v4/auth/login") {

@@ -32,6 +32,7 @@ test("school sign-in exchanges Moodle tokens for a TigerDuck session", async ({ 
       client_device_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       platform: process.platform === "win32" ? "windows" : "linux",
       app_version: "1.0.0",
+      os_version: expect.any(String),
     },
   }]);
 });

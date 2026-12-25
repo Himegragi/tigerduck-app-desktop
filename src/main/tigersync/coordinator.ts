@@ -12,6 +12,7 @@ import {
   TigerSyncTransportError, type SyncAccount, type TigerSyncClient,
 } from "./client";
 import type { CourseSync } from "./courses";
+import type { DeviceRegistration } from "./device-registration";
 import type { PenPalDocumentSync } from "./pen-pals-document";
 import type { ScheduleDisplaySync } from "./schedule-display";
 import type { TigerSyncSettings } from "./settings";
@@ -65,6 +66,7 @@ export class TigerSyncCoordinator {
     private readonly courses: CourseSync,
     private readonly marks: AssignmentMarkSync,
     private readonly status: SyncStatusSource,
+    private readonly device: DeviceRegistration,
     private readonly isPaused: () => boolean,
     private readonly scheduleDisplay?: ScheduleDisplaySync,
     /** The synced `pen_pals` document (#219); its outcome settles settings like `schedule_display`. */
@@ -220,6 +222,8 @@ export class TigerSyncCoordinator {
         this.status.registrationFailed(undefined, true);
         return undefined;
       }
+      // Like Mac, a failed registration is no failed sync.
+      const registered = await this.device.ensure(account, preferences.cloud_sync_enabled);
       const value = JSON.stringify(preferences);
       if (this.reported?.session !== session || this.reported.preferences !== value) {
         try {
@@ -228,7 +232,7 @@ export class TigerSyncCoordinator {
           });
           checkSyncAccount(account);
           this.reported = { session, preferences: value };
-          this.status.registered();
+          if (registered) this.status.registered();
         } catch (error) {
           // Retry device preferences on a later pass; the apply report classifies this
           // failure like a settings document's.

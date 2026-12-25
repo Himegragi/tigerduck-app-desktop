@@ -135,7 +135,7 @@ for (const { request, retires, signsOut } of [
   { request: "the semester lookup", retires: (path: string) => path === "/v4/calendar/semesters" },
   { request: "the course changes feed", retires: (path: string) => path === "/v4/calendar/course-changes" },
   { request: "the school calendar link", retires: (path: string) => path === "/links/ntust-calendar" },
-  { request: "sign-out", retires: (path: string) => path === "/v3/auth/logout", signsOut: true },
+  { request: "sign-out", retires: (path: string) => /^\/v4\/devices\/[0-9a-f-]{36}$/.test(path), signsOut: true },
 ]) {
   test(`a retirement answered to ${request} asks the student to update`, async ({
     desktop, page, backendHandler, schoolHandler,

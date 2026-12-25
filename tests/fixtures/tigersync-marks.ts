@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { fakeTeachingTerm } from "./moodle-assignments";
-import { withFakeTigerDuckLogin } from "./school-login";
+import { fakeDeviceRegistration, withFakeTigerDuckLogin } from "./school-login";
 import { loginScreen, signInToSchool } from "./sign-in";
 
 // English-language helpers for specs that need assignment marks TigerSync does or does not hold.
@@ -21,6 +21,7 @@ export function fakeMarkRecordingTigerSync() {
       return request.method === "PUT"
         ? reply(200, { revision: 1 }) : reply(404, { error: "settings_document_not_found" });
     }
+    if (path === "/v4/devices/register") return reply(200, fakeDeviceRegistration);
     if (path.endsWith("/preferences")) return reply(200, {});
     if (path === "/v4/sync/revision") return reply(200, { revision });
     if (path === "/v4/sync") return reply(409, { error: "sync_revision_expired" });

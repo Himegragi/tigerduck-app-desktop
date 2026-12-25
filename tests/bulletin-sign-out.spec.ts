@@ -20,7 +20,7 @@ for (const [operation, hold] of [
     schoolHandler.respond = fakeSchoolLogin();
     let loggedOut = false;
     backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-      if (request.url === "/v3/auth/logout") {
+      if (request.method === "DELETE" && request.url?.startsWith("/v4/devices/")) {
         loggedOut = true;
         request.resume();
         return response.writeHead(204).end();
