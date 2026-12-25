@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
@@ -38,6 +39,14 @@ function fakeBackend() {
   };
   return backend;
 }
+
+/**
+ * Waits out the reads Home started at sign-in. Each asks for a pass when it ends, and one still running
+ * would take the place of the app's own next try.
+ */
+const launchReadsDone = (page: Page) => page.evaluate(async () => {
+  await Promise.all([window.tigerDuck.refreshAssignments(), window.tigerDuck.refreshTimetable()]);
+});
 
 test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and a success resets that", async ({
   desktopOptions, backendHandler, schoolHandler,
@@ -93,6 +102,7 @@ test("a failed sync the student asks for during a wait neither moves nor lengthe
     const page = await desktop.firstWindow();
     await expect(await signInToSchool(page)).toHaveCount(0);
     const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await launchReadsDone(page);
     await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
 
     backend.state.failure = 400;
@@ -156,6 +166,7 @@ test("a change made while a failing sync runs is sent right after it, and the tw
     const page = await desktop.firstWindow();
     await expect(await signInToSchool(page)).toHaveCount(0);
     const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await launchReadsDone(page);
     await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
 
     failing = holding = true;
