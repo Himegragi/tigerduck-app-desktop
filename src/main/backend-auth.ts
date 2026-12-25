@@ -1,18 +1,19 @@
+import { subscribe } from "node:diagnostics_channel";
 import type { BackendHttp } from "./backend-http";
 
 /** How often one refresh token may go out without a known answer (Mac's `UnconfirmedRefreshSends`). */
 export const maxRefreshSends = 2;
 
-// Failures that happen before a connection exists, so the server never saw the request.
-const undeliveredCodes = new Set([
-  "EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "EHOSTDOWN", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
+// Why a connection could not be made. undici, which runs `fetch`, reports the error here and then
+// rejects the waiting requests with the same one as their cause. It writes a request only once the TLS
+// handshake is over, so none of these reached the server. The error's code alone would not tell: a
+// reset has the same one in the handshake, as behind a captive portal, and after the request.
+const connectErrors = new WeakSet<Error>();
+subscribe("undici:client:connectError", (message) => connectErrors.add((message as { error: Error }).error));
 
+/** Like Mac's `AuthRequests.unsentErrors`: no network, no host to reach, or a failed TLS handshake. */
 export function wasNeverSent(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if ("code" in error && typeof error.code === "string" && undeliveredCodes.has(error.code)) return true;
-  return wasNeverSent(error.cause);
+  return error instanceof Error && (connectErrors.has(error) || wasNeverSent(error.cause));
 }
 
 export interface TokenPair {

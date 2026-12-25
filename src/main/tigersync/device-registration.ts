@@ -19,10 +19,15 @@ export class DeviceRegistration {
     private readonly locale: () => string,
   ) {}
 
-  /** Returns whether the backend has the device for the sign-in in use. */
+  /** Whether the backend has the device for the sign-in in use. */
+  get isRegistered() {
+    return this.registeredSignIn === this.backend.signInCount;
+  }
+
+  /** Registers the device unless `isRegistered`, and returns whether it is now. */
   async ensure(account: SyncAccount, cloudSyncEnabled: boolean): Promise<boolean> {
+    if (this.isRegistered) return true;
     const signIn = this.backend.signInCount;
-    if (this.registeredSignIn === signIn) return true;
     try {
       const device = await this.backend.deviceInfo();
       checkSyncAccount(account);

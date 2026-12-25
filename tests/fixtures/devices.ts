@@ -11,7 +11,8 @@ interface Refusal {
 /**
  * A TigerDuck backend that keeps each student's devices and sessions as the real one does
  * (server/routes/user_devices.py): a sign-in or a registration brings the device back, and deleting
- * it ends every session of that student on it.
+ * it ends every session of that student on it. The real one also drops an earlier student's device
+ * when another signs in on it (server/auth/service.py, `_upsert_device`); this one leaves that to the app.
  */
 export function fakeDeviceBackend() {
   const tigerSync = fakeEmptyTigerSync();
@@ -31,6 +32,10 @@ export function fakeDeviceBackend() {
     registrations: [] as unknown[],
     /** Closes every connection without an answer. */
     down: false,
+    /** The sign-ins, registrations, refreshes and removals closed that way. */
+    turnedAway: 0,
+    refuseLogin: undefined as Refusal | undefined,
+    refusePreferences: undefined as Refusal | undefined,
     refuseRegistration: undefined as Refusal | undefined,
     refuseRemoval: undefined as Refusal | undefined,
     refuseRefresh: undefined as Refusal | undefined,
@@ -41,9 +46,17 @@ export function fakeDeviceBackend() {
     release: undefined as (() => void) | undefined,
     respond: (async (request, response) => {
       const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
-      if (backend.down) return request.socket.destroy();
       const owned = pathname.startsWith("/v4/auth/") || pathname === "/v4/devices/register" ||
         request.method === "DELETE" || pathname === "/v3/auth/logout";
+      if (backend.down) {
+        if (owned) backend.turnedAway += 1;
+        return request.socket.destroy();
+      }
+      if (pathname.endsWith("/preferences")) {
+        const preferences: unknown = await readJson(request);
+        if (backend.refusePreferences) return refuse(response, backend.refusePreferences);
+        return send(response, 200, preferences);
+      }
       if (!owned) return tigerSync(request, response);
       const call = `${request.method} ${pathname.replace(/[0-9a-f-]{36}$/, ":id")}`;
       if (request.method === "DELETE") request.resume();
@@ -51,6 +64,7 @@ export function fakeDeviceBackend() {
         ? await readJson(request) as Record<string, unknown> : {};
       if (pathname === "/v4/auth/login") {
         backend.calls.push(call);
+        if (backend.refuseLogin) return refuse(response, backend.refuseLogin);
         const { student_id: studentId, device_info: device } = body as {
           student_id: string; device_info: { client_device_id: string };
         };

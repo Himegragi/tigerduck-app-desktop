@@ -7,7 +7,7 @@ import { SecureStore } from "./secure-store";
 
 // Mac's AuthTokenManager.signOutCallsWindow: an access token about to run out is renewed first.
 const signOutCallsWindow = 120_000;
-// A sign-out waits for its calls, so an unresponsive backend must not hold it long.
+// The next sign-in waits for a sign-out's calls, so an unresponsive backend must not hold it long.
 const signOutCallTimeout = 5_000;
 
 /** A signed-out session kept until the backend has removed its device (Mac's `DepartingSession`). */
@@ -33,7 +33,8 @@ function isDepartingSession(value: unknown): value is DepartingSession {
  */
 export class DepartingSessions {
   private readonly directory: string;
-  private retrying: Promise<void> = Promise.resolve();
+  /** The removals under way, one after another. */
+  private calls: Promise<void> = Promise.resolve();
 
   constructor(
     profile: string,
@@ -48,28 +49,39 @@ export class DepartingSessions {
     await this.save({ studentId, backend, refreshToken, refreshSends });
   }
 
-  /** The sign-out's own delete. It never rejects: local sign-out succeeds without the backend. */
-  async unregister({ studentId, backend, ...tokens }: SessionOwner & TokenPair): Promise<void> {
+  /** Starts the sign-out's own delete. Like Mac's `SignOutPlan`, the sign-out does not wait for it. */
+  unregister({ studentId, backend, ...tokens }: SessionOwner & TokenPair): void {
     const { refreshToken, refreshSends, accessToken, expiresAt } = tokens;
-    await this.unregisterAs({ studentId, backend, refreshToken, refreshSends },
-      expiresAt - Date.now() > signOutCallsWindow ? accessToken : undefined, signOutCallTimeout);
+    this.send(() => this.unregisterAs({ studentId, backend, refreshToken, refreshSends },
+      expiresAt - Date.now() > signOutCallsWindow ? accessToken : undefined, signOutCallTimeout));
   }
 
-  /** At launch: sends the deletes earlier sign-outs still owe, except for the student signed in now. */
+  /**
+   * At launch: sends the deletes earlier sign-outs still owe, except for the student signed in now.
+   * Mac's `forgetClaimedBySignIn` drops every one owed to a backend once anybody signs in there. Here
+   * an earlier student's stays, so that their device goes even where the backend did not remove it at
+   * the other student's sign-in. Where it did, it refuses the token and the session is forgotten.
+   */
   retry(signedIn: Promise<SessionOwner | undefined>): void {
-    this.retrying = signedIn.then(async (current) => {
+    this.send(async () => {
+      const current = await signedIn;
       for (const session of await this.kept()) {
         const claimed = session.studentId === current?.studentId && session.backend === current.backend;
         // Like Mac, a private address over plain HTTP may name another host on another network.
         const elsewhere = session.backend !== this.http.currentRoot() && session.backend.startsWith("http:");
         if (!claimed && !elsewhere) await this.unregisterAs(session);
       }
-    }).catch((error: unknown) => console.error("Unable to retry a device removal", error));
+    });
+  }
+
+  private send(calls: () => Promise<void>) {
+    this.calls = this.calls.then(calls)
+      .catch((error: unknown) => console.error("Unable to remove a signed-out device", error));
   }
 
   /** A sign-in waits for this: a delete arriving after it would remove the device it just added. */
-  retried(): Promise<void> {
-    return this.retrying;
+  settled(): Promise<void> {
+    return this.calls;
   }
 
   /** The student signed in again, so the backend has the device for that account now. */

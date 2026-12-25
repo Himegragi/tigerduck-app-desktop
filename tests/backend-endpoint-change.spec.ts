@@ -38,6 +38,11 @@ function recording(respond: RequestListener) {
   return { requests, listener };
 }
 
+/** The request that removes this device. A sign-out does not wait for it. */
+function removal(requests: ReturnType<typeof recording>["requests"]) {
+  return requests.find(({ method, path }) => method === "DELETE" && path.startsWith("/v4/devices/"));
+}
+
 function effectiveEndpoint(settings: Page) {
   return settings.getByRole("region", { name: "目前端點", exact: true });
 }
@@ -85,8 +90,7 @@ test("確認更換後先登出，再改用新位址，登入憑證不會送到�
   await expect(await loginScreen(page)).toBeVisible();
 
   // The device is removed from the old backend, which ends its session, with the token it issued.
-  const removal = old.requests.find(({ method, path }) => method === "DELETE" && path.startsWith("/v4/devices/"));
-  expect(removal?.headers.authorization).toBe(bearer);
+  await expect.poll(() => removal(old.requests)?.headers.authorization).toBe(bearer);
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
   await skipStartupLogin(page);
   await expect(page.getByText("尚未登入，無法查看公告")).toBeVisible();
@@ -174,8 +178,7 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
   await expect(change.getByRole("textbox", { name: "API 端點", exact: true })).toHaveValue("");
   await expect(reset).toBeDisabled();
   await expect(await loginScreen(page)).toBeVisible();
-  const removal = other.requests.find(({ method, path }) => method === "DELETE" && path.startsWith("/v4/devices/"));
-  expect(removal?.headers.authorization).toBe(bearer);
+  await expect.poll(() => removal(other.requests)?.headers.authorization).toBe(bearer);
   expect(old.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
 });
 

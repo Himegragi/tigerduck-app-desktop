@@ -1,7 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test";
+import { once } from "node:events";
 import { copyFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { breakFile, fileFailures } from "./fixtures/broken-files";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
@@ -260,16 +263,19 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
   const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await desktop.evaluate(() => {
+    // An address nothing listens at any more.
+    const closed = createServer();
+    await once(closed.listen(0, "127.0.0.1"), "listening");
+    const { port } = closed.address() as AddressInfo;
+    closed.close();
+    await desktop.evaluate((_, nowhere) => {
       const reach = globalThis.fetch;
       globalThis.fetch = (input, init) => {
         if (!Reflect.get(globalThis, "backendDown") || !String(input).includes("/v4/")) return reach(input, init);
         Reflect.set(globalThis, "refused", Number(Reflect.get(globalThis, "refused") ?? 0) + 1);
-        return Promise.reject(new TypeError("fetch failed", {
-          cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
-        }));
+        return reach(nowhere, init);
       };
-    });
+    }, `http://127.0.0.1:${port}/`);
     await expect(await signInToSchool(page)).toHaveCount(0);
     await expect.poll(() => backend.synced.length).toBeGreaterThan(0);
     await desktop.evaluate(() => { Reflect.set(globalThis, "backendDown", true); });
@@ -351,27 +357,9 @@ function holdSchoolPosts(schoolHandler: { respond: RequestListener }) {
   return posts;
 }
 
-/** From now until the app quits, `method` fails for a path ending in `ending`, `times` times. */
-function breakFile(desktop: ElectronApplication, method: "rm" | "rename", ending: string, times = 1_000) {
-  return desktop.evaluate((_, [method, ending, times]) => {
-    const files = process.getBuiltinModule("node:fs/promises") as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    const original = files[method];
-    let left = times;
-    files[method] = (...args) => {
-      const path = String(args[method === "rm" ? 0 : 1]).replaceAll("\\", "/");
-      if (!path.endsWith(ending) || left-- <= 0) return original(...args);
-      Reflect.set(globalThis, "fileFailures", [...Reflect.get(globalThis, "fileFailures") as string[] ?? [], method]);
-      return Promise.reject(new Error("fixture file failure"));
-    };
-  }, [method, ending, times] as const);
-}
-
 const typedSignIn = (page: Page, id: string) => page.evaluate(([id, password]) => {
   Reflect.set(window, "typed", window.tigerDuck.signInToSchool(id, password, true));
 }, [id, fakePassword] as const);
-
-const fileFailures = (desktop: ElectronApplication) =>
-  desktop.evaluate(() => Reflect.get(globalThis, "fileFailures") as string[] | undefined);
 
 /** Lets the refresh held by `holdRefresh` be answered. */
 async function releaseRefresh(backend: ReturnType<typeof fakeBackend>) {
@@ -611,6 +599,27 @@ test("a sign-in after an ending whose record cannot be removed stays, and its ow
     expect(await studentId(page)).toBeNull();
     expect(posts.count).toBe(posted);
   }, testInfo, { ...later, mainClockStartsAt: startsAt + 4 * hour });
+});
+
+test("a session replaced by a sign-in that cannot be saved is not used after a restart", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await breakFile(desktop, "rename", sessionFile);
+    await typedSignIn(page, fakeStudentId);
+    expect(await page.evaluate(() => Reflect.get(window, "typed") as Promise<unknown>)).toMatchObject({ ok: true });
+    expect(backend.logins).toBe(2);
+    expect(await fileFailures(desktop)).toEqual(["rename"]);
+    expect(await exists(desktopProfilePath(testInfo, sessionFile))).toBe(false);
+  }, testInfo, options);
+  await withDesktop(async (desktop) => {
+    // This launch signs in to TigerDuck afresh.
+    await expect.poll(() => backend.logins, launchSignIn).toBe(3);
+    expect(await studentId(await desktop.firstWindow())).toBe(fakeStudentId);
+  }, testInfo, options);
 });
 
 /** Signs in, then rotates the session while its file can be neither replaced nor, `deletions` times, deleted. */

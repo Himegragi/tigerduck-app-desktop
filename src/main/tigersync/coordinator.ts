@@ -165,7 +165,8 @@ export class TigerSyncCoordinator {
     checkSyncAccount(account);
     const { value } = await this.settings.read(session.studentId, account.isCurrent);
     this.reported = { session, preferences: JSON.stringify(value) };
-    this.status.registered();
+    // Clears the error of an earlier refused change. Like Mac, only a registration makes it complete.
+    if (this.device.isRegistered) this.status.registered();
     return value;
   }
 

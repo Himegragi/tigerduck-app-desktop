@@ -141,17 +141,21 @@ export class BackendSession {
   resume(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
     return this.enqueue(() => {
       if (!isCurrent() || this.revokedStudent === credentials.studentId) return Promise.resolve(undefined);
-      const { session, lastExchangeFailure } = this;
-      if (session?.studentId === credentials.studentId && session.backend === this.http.currentRoot() &&
-          session.refreshSends < maxRefreshSends) {
-        return Promise.resolve(undefined);
-      }
+      if (this.usableSession(credentials.studentId)) return Promise.resolve(undefined);
+      const { lastExchangeFailure } = this;
       if (lastExchangeFailure?.studentId === credentials.studentId &&
           Date.now() - lastExchangeFailure.at >= 0 && Date.now() - lastExchangeFailure.at < signInPause) {
         return Promise.resolve(undefined);
       }
       return this.exchange(credentials, isCurrent);
     });
+  }
+
+  /** The session held, if it is this student's with the backend in use and can still be renewed. */
+  private usableSession(studentId: string): Session | undefined {
+    const { session } = this;
+    return session?.studentId === studentId && session.backend === this.http.currentRoot() &&
+      session.refreshSends < maxRefreshSends ? session : undefined;
   }
 
   private async exchange(credentials: MoodleSignIn, isCurrent: () => boolean) {
@@ -214,23 +218,42 @@ export class BackendSession {
     return this.enqueue(async () => this.session !== undefined);
   }
 
-  /** Like Mac, a sign-out deletes this device, which also ends its sessions on the backend. */
-  async signOut(): Promise<void> {
-    const session = await this.enqueue(async () => {
-      if (this.session) await this.departing.keep(this.session);
-      return this.clearSession();
+  /**
+   * Like Mac, a sign-out deletes this device, which also ends its sessions on the backend. It is over
+   * once nothing is left here: the delete is sent after it, before any later sign-in.
+   */
+  signOut(): Promise<void> {
+    return this.enqueue(async () => {
+      const { session } = this;
+      if (session) await this.departing.keep(session);
+      await this.clearSession();
+      if (session) this.departing.unregister(session);
     });
-    if (session) await this.departing.unregister(session);
   }
 
   private async clearSession() {
-    const session = this.session;
     this.session = undefined;
     clearTimeout(this.refreshTimer);
     await this.storage.clear();
     this.hasStoredSession = false;
     await this.forgetSpent();
-    return session;
+  }
+
+  /**
+   * Saves the session in use. A restart must not present the token of the one it `replaced`, so a file
+   * that cannot be written over is deleted, and the next launch signs in afresh. If it cannot be
+   * deleted either, that launch is told to leave it alone.
+   */
+  private async saveSession(session: Session, replaced: Session | undefined) {
+    if (await this.storage.write(session).catch(() => false)) {
+      this.hasStoredSession = true;
+      await this.forgetSpent();
+    } else if (replaced && this.hasStoredSession) {
+      const { studentId, backend, expiresAt } = replaced;
+      await this.storage.clear().catch(() =>
+        this.spent.write({ studentId, backend, expiresAt }).catch(() => {}));
+      this.hasStoredSession = false;
+    }
   }
 
   /** Only once the used token is gone from the session file, as the note is what stops its reuse. */
@@ -270,8 +293,11 @@ export class BackendSession {
     { studentId, moodleToken }: MoodleSignIn, isCurrent: () => boolean,
   ): Promise<BackendSignInError | undefined> {
     try {
-      await this.clearSession();
-      await this.departing.retried();
+      // Like Mac, a sign-in replaces the student's session only once it succeeds. Until then a sign-out
+      // still needs that one to remove the device.
+      const replaced = this.usableSession(studentId);
+      if (!replaced) await this.clearSession();
+      await this.departing.settled();
       if (!isCurrent()) return "backend-unavailable";
       const deviceInfo = await this.deviceInfo();
       if (!isCurrent()) return "backend-unavailable";
@@ -293,7 +319,7 @@ export class BackendSession {
       if (typeof value.device_id !== "string" || !value.device_id) return "backend-unavailable";
       this.session = { ...parseTokenPair(value), studentId, deviceId: value.device_id, backend };
       this.signIns += 1;
-      this.hasStoredSession = await this.storage.write(this.session).catch(() => false);
+      await this.saveSession(this.session, replaced);
       await this.departing.forget(this.session);
       this.scheduleRefresh(this.session);
     } catch {
@@ -335,18 +361,8 @@ export class BackendSession {
         const tokens = parseTokenPair(await response.json());
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
         this.session = { ...session, ...tokens };
-        if (await this.storage.write(this.session).catch(() => false)) {
-          this.hasStoredSession = true;
-          await this.forgetSpent();
-        } else if (this.hasStoredSession) {
-          // The saved token is now a used one. A restart that presented it would be answered like a
-          // revoked session, so it is deleted; the next launch signs in afresh instead. If it cannot
-          // be deleted either, that launch is told to leave it alone.
-          const { studentId, backend, expiresAt } = session;
-          await this.storage.clear().catch(() =>
-            this.spent.write({ studentId, backend, expiresAt }).catch(() => {}));
-          this.hasStoredSession = false;
-        }
+        // Used again, the saved token would be answered like a revoked session's.
+        await this.saveSession(this.session, session);
         this.scheduleRefresh(this.session);
         return;
       }

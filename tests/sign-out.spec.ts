@@ -159,7 +159,7 @@ test("signing out deletes this device, which ends its TigerDuck session", async 
     if (process.platform === "win32") expect(await savedSession.read()).toBeDefined();
     await signOutInSettings(desktop, page);
     await expect(login).toBeVisible();
-    expect(active).toBe(false);
+    await expect.poll(() => active).toBe(false);
     expect(await savedSession.read()).toBeUndefined();
   }, testInfo, {
     systemLanguages: ["en-US"],

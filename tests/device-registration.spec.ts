@@ -1,20 +1,23 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { RequestListener } from "node:http";
+import { otherBackend } from "./fixtures/backend-endpoint";
+import { breakFile } from "./fixtures/broken-files";
 import { fakeDeviceBackend } from "./fixtures/devices";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
+import { interruptibleBackend, interruptions } from "./fixtures/unreachable-backend";
 
 // Spec #11 stories 17 and 18: a signed-in computer is a passive device in the student's list, and
-// signing out takes it off again. Like the Mac app, a removal that did not land is tried again at
-// the next launch.
+// signing out takes it off again. Like the Mac app, the sign-out does not wait for that, the next
+// sign-in does, and a removal that did not land is tried again at the next launch.
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -54,6 +57,27 @@ const tigerSyncState = (page: Page) =>
 const syncNow = (page: Page) => page.evaluate(() => window.tigerDuck.requestTigerSync(true));
 const removals = (backend: Backend) => backend.calls.filter((call) => call.startsWith("DELETE"));
 const refreshes = (backend: Backend) => backend.calls.filter((call) => call.includes("/auth/refresh"));
+const logins = (backend: Backend) => backend.calls.filter((call) => call.includes("/auth/login"));
+const exists = (path: string) => stat(path).then(() => true, () => false);
+
+/** Types the password again for a student already signed in. */
+const signInAgain = (page: Page, studentId = fakeStudentId) => page.evaluate(([id, password]) =>
+  window.tigerDuck.signInToSchool(id, password, true), [studentId, fakePassword] as const);
+
+/** No request of the app gives up by itself, so an answer a test holds back is waited for on a slow machine too. */
+const waitForEveryAnswer = (desktop: ElectronApplication) => desktop.evaluate(() => {
+  AbortSignal.timeout = () => new AbortController().signal;
+});
+
+/** Signs out while the backend cannot be reached, and lets the removal fail before it comes back. */
+async function signOutWhileDown(desktop: ElectronApplication, page: Page, backend: Backend) {
+  backend.down = true;
+  const before = backend.turnedAway;
+  await signOut(desktop, page);
+  await expect.poll(() => backend.turnedAway).toBeGreaterThan(before);
+  await delay(300);
+  backend.down = false;
+}
 
 function statusRow(settings: Page, label: string) {
   return settings.getByRole("region", { name: "TigerSync 狀態" }).getByRole("group", { name: label, exact: true });
@@ -135,6 +159,37 @@ test("a refused registration leaves the app syncing and is tried again at the ne
   }, testInfo, options);
 });
 
+test("turning TigerSync off does not show a refused registration as complete", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  backend.refuseRegistration = { status: 422, error: "invalid_request" };
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => tigerSyncState(page)).toBe("ok");
+    const refused = { registered: false, error: "register: TigerSync server returned HTTP 422: invalid_request" };
+    expect(await device(page)).toMatchObject(refused);
+    expect(await page.evaluate(() => window.tigerDuck.confirmTigerSyncOff("tigerSync")))
+      .toMatchObject({ cloud_sync_enabled: false });
+    expect(await device(page)).toMatchObject(refused);
+  }, testInfo, options);
+});
+
+test("turning TigerSync off clears the error of an earlier refused switch change", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  backend.refusePreferences = { status: 500, error: "internal_error" };
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(async () => (await device(page)).error).toContain("HTTP 500");
+    backend.refusePreferences = undefined;
+    await page.evaluate(() => window.tigerDuck.confirmTigerSyncOff("tigerSync"));
+    const { registered, error } = await device(page);
+    expect({ registered, error }).toEqual({ registered: true, error: undefined });
+  }, testInfo, options);
+});
+
 test("an automatic new sign-in to TigerDuck registers the device again", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -161,9 +216,9 @@ test("signing out removes this device from the student's list and sends nothing 
     await expect.poll(() => backend.registrations.length).toBe(1);
     expect(backend.devices.size).toBe(1);
     await signOut(desktop, page);
-    expect(backend.devices.size).toBe(0);
+    await expect.poll(() => backend.devices.size).toBe(0);
     expect(backend.calls.slice(2)).toEqual(["DELETE /v4/devices/:id access-1"]);
-    expect(await waitingRemovals(desktopProfilePath(testInfo))).toEqual([]);
+    await expect.poll(() => waitingRemovals(desktopProfilePath(testInfo))).toEqual([]);
   }, testInfo, options);
 
   await withDesktop(async (desktop) => {
@@ -184,9 +239,92 @@ test("a sign-out whose access token is running out renews it to remove the devic
     // One minute of the hour is left.
     await advanceMainClock(desktop, 59 * minute);
     await signOut(desktop, page);
+    await expect.poll(() => backend.devices.size).toBe(0);
     expect(backend.calls.slice(2)).toEqual(["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"]);
-    expect(backend.devices.size).toBe(0);
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
+});
+
+test("a sign-out finishes before its removal is answered, and the next sign-in waits for that answer", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await waitForEveryAnswer(desktop);
+    backend.holdRemoval = true;
+    await signOut(desktop, page);
+    await expect.poll(() => !!backend.release).toBe(true);
+    const login = await signInToSchool(page);
+    // The school has accepted the sign-in, so TigerDuck is next. Nothing shows when it is asked.
+    await expect.poll(() => exists(desktopProfilePath(testInfo, "school-credentials.json")), { timeout: 15_000 }).toBe(true);
+    await delay(500);
+    expect(logins(backend)).toHaveLength(1);
+    backend.release?.();
+    await expect(login).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(() => backend.registrations.length).toBe(2);
+    expect(backend.calls.slice(2)).toEqual([
+      "DELETE /v4/devices/:id access-1", "POST /v4/auth/login", "POST /v4/devices/register access-2",
+    ]);
+    expect(backend.devices.size).toBe(1);
+  }, testInfo, options);
+});
+
+test("quitting before a sign-out's removal is answered leaves it to the next launch", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await waitForEveryAnswer(desktop);
+    backend.holdRemoval = true;
+    await signOut(desktop, page);
+    await expect.poll(() => !!backend.release).toBe(true);
+    expect(await exists(desktopProfilePath(testInfo, "tigerduck-session.json"))).toBe(false);
+  }, testInfo, options);
+  expect(backend.devices.size).toBe(1);
+
+  await withDesktop(async (desktop) => {
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+    await expect.poll(() => backend.devices.size).toBe(0);
+    expect(backend.calls.slice(3)).toEqual(["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"]);
+  }, testInfo, options);
+});
+
+test("a sign-out after a repeated sign-in that TigerDuck could not take still removes the device", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    backend.refuseLogin = { status: 503, error: "moodle_unreachable" };
+    expect(await signInAgain(page)).toMatchObject({ ok: true, backendError: "moodle-unreachable" });
+    expect(logins(backend)).toHaveLength(2);
+    // The session from before carries on, as nothing replaced it.
+    await syncNow(page);
+    expect.soft(await tigerSyncState(page)).toBe("ok");
+    await signOut(desktop, page);
+    await expect.poll(() => backend.devices.size).toBe(0);
+    expect(removals(backend)).toEqual(["DELETE /v4/devices/:id access-1"]);
+  }, testInfo, options);
+});
+
+test("a student TigerDuck could not sign in never uses the session of the one before", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    backend.refuseLogin = { status: 503, error: "moodle_unreachable" };
+    expect(await signInAgain(page, otherStudentId)).toMatchObject({ ok: true, backendError: "moodle-unreachable" });
+    await syncNow(page);
+    expect(backend.calls.slice(2)).toEqual(["DELETE /v4/devices/:id access-1", "POST /v4/auth/login"]);
+    expect(await device(page)).toMatchObject({ registered: false, signInFailed: true });
+  }, testInfo, options);
 });
 
 /** Signs in and then out while the backend cannot be reached. */
@@ -194,12 +332,10 @@ async function signOutOffline(backend: Backend, testInfo: Parameters<typeof with
   await withDesktop(async (desktop) => {
     const page = await signIn(desktop);
     await expect.poll(() => backend.registrations.length).toBe(1);
-    backend.down = true;
-    await signOut(desktop, page);
+    await signOutWhileDown(desktop, page, backend);
     expect(await page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
   }, testInfo, options);
   expect(backend.devices.size).toBe(1);
-  backend.down = false;
   backend.calls.length = 0;
 }
 
@@ -229,6 +365,38 @@ test("a sign-out without the backend finishes, and the next launch removes the d
   }, testInfo, options);
 });
 
+test("a launch that renews the session but cannot remove the device leaves the new token to the next one", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Four launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const profile = desktopProfilePath(testInfo);
+  await signOutOffline(backend, testInfo, options);
+  const first = ["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"];
+  const second = ["POST /v4/auth/refresh refresh-2", "DELETE /v4/devices/:id access-3"];
+
+  backend.refuseRemoval = { status: 500, error: "internal_error" };
+  await withDesktop(async (desktop) => {
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+    await expect.poll(() => backend.calls).toEqual(first);
+  }, testInfo, options);
+  expect(backend.devices.size).toBe(1);
+
+  backend.refuseRemoval = undefined;
+  await withDesktop(async (desktop) => {
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+    await expect.poll(() => backend.calls).toEqual([...first, ...second]);
+    await expect.poll(() => waitingRemovals(profile)).toEqual([]);
+  }, testInfo, options);
+  expect(backend.devices.size).toBe(0);
+
+  await withDesktop(async (desktop) => {
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+    await delay(500);
+  }, testInfo, options);
+  expect(backend.calls).toEqual([...first, ...second]);
+});
+
 test("signing in again after a sign-out without the backend keeps the new sign-in's device", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -237,9 +405,7 @@ test("signing in again after a sign-out without the backend keeps the new sign-i
   await withDesktop(async (desktop) => {
     const page = await signIn(desktop);
     await expect.poll(() => backend.registrations.length).toBe(1);
-    backend.down = true;
-    await signOut(desktop, page);
-    backend.down = false;
+    await signOutWhileDown(desktop, page, backend);
     await signIn(desktop);
     await expect.poll(() => backend.registrations.length).toBe(2);
   }, testInfo, options);
@@ -249,6 +415,84 @@ test("signing in again after a sign-out without the backend keeps the new sign-i
     await delay(500);
     expect(removals(backend)).toEqual([]);
     expect(backend.devices.size).toBe(1);
+  }, testInfo, options);
+});
+
+// Two things keep an earlier sign-out from removing the device of a later sign-in: the sign-in forgets
+// the removal, and a launch leaves the signed-in student's alone. Each of these takes the other away.
+
+test("a sign-in forgets the removal it replaces, so a launch that lost the session does not send it", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const profile = desktopProfilePath(testInfo);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await signOutWhileDown(desktop, page, backend);
+    expect(await waitingRemovals(profile)).toHaveLength(1);
+    await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(2);
+  }, testInfo, options);
+  // Without it, the launch cannot tell that the student is signed in to TigerDuck.
+  await rm(join(profile, "tigerduck-session.json"));
+
+  await withDesktop(async () => {
+    await expect.poll(() => backend.registrations.length === 3 || removals(backend).length > 0).toBe(true);
+    await delay(500);
+    expect(removals(backend)).toEqual([]);
+    expect(refreshes(backend)).toEqual([]);
+    expect(backend.devices.size).toBe(1);
+  }, testInfo, options);
+});
+
+test("a launch leaves alone a removal its signed-in student's sign-in could not forget", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Two launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const profile = desktopProfilePath(testInfo);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    await signOutWhileDown(desktop, page, backend);
+    const [file] = await readdir(join(profile, "departing-sessions"));
+    await breakFile(desktop, "rm", `departing-sessions/${file}`);
+    await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(2);
+  }, testInfo, options);
+  expect(await waitingRemovals(profile)).toHaveLength(1);
+
+  await withDesktop(async () => {
+    await expect.poll(() => backend.registrations.length === 3 || removals(backend).length > 0).toBe(true);
+    await delay(500);
+    expect(removals(backend)).toEqual([]);
+    expect(refreshes(backend)).toEqual([]);
+    expect(backend.devices.size).toBe(1);
+  }, testInfo, options);
+});
+
+// A private address may name another computer on another network, so like Mac
+// (AuthTokenManager.isCleartextElsewhere) a token goes there over plain HTTP only while it is in use.
+test("a kept session is not sent to a plain HTTP backend the app no longer uses", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  test.slow(); // Three launches.
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const profile = desktopProfilePath(testInfo);
+  await signOutOffline(backend, testInfo, options);
+  await using other = await otherBackend();
+  await withDesktop(async (desktop) => {
+    await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+    await delay(1_000);
+  }, testInfo, { ...options, testEndpoints: { backend: other.origin, school: options.testEndpoints?.school ?? "" } });
+  expect(backend.calls).toEqual([]);
+  expect(other.paths.filter((path) => path.startsWith("/v4/auth/") || path.startsWith("/v4/devices/"))).toEqual([]);
+  expect(await waitingRemovals(profile)).toHaveLength(1);
+
+  await withDesktop(async () => {
+    await expect.poll(() => backend.devices.size).toBe(0);
   }, testInfo, options);
 });
 
@@ -275,6 +519,7 @@ test("a sign-in waits for the last sign-out's removal, which would take its devi
   }, testInfo, options);
 });
 
+// Mac drops the earlier student's removal at this sign-in (DepartingSessionList.forgetClaimedBySignIn).
 test("another student's sign-in does not stop the earlier student's device from being removed", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
@@ -283,9 +528,7 @@ test("another student's sign-in does not stop the earlier student's device from 
   await withDesktop(async (desktop) => {
     const page = await signIn(desktop);
     await expect.poll(() => backend.registrations.length).toBe(1);
-    backend.down = true;
-    await signOut(desktop, page);
-    backend.down = false;
+    await signOutWhileDown(desktop, page, backend);
     await signIn(desktop, otherStudentId);
     await expect.poll(() => backend.registrations.length).toBe(2);
     expect(backend.devices.size).toBe(2);
@@ -316,7 +559,8 @@ for (const { answer, landed } of [
       await expect.poll(() => backend.registrations.length).toBe(1);
       backend.refuseRemoval = answer;
       await signOut(desktop, page);
-      expect(removals(backend)).toHaveLength(1);
+      await expect.poll(() => removals(backend).length).toBe(1);
+      if (landed) await expect.poll(() => waitingRemovals(desktopProfilePath(testInfo))).toEqual([]);
     }, testInfo, options);
     backend.refuseRemoval = undefined;
 
@@ -351,6 +595,57 @@ test("a kept session whose renewal is never answered goes out twice and is then 
   }, testInfo, options);
   expect(refreshes(backend)).toEqual(Array(2).fill("POST /v4/auth/refresh refresh-1"));
   expect(removals(backend)).toEqual([]);
+});
+
+for (const interruption of interruptions) {
+  test(`launches that meet ${interruption} do not use up a kept session's two sends`, async ({
+    desktopOptions, backendHandler, schoolHandler,
+  }, testInfo) => {
+    test.slow(); // Four launches.
+    const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+    await using address = await interruptibleBackend(backend.respond);
+    const own = {
+      ...options, testCertificateAuthority: address.authority,
+      testEndpoints: { backend: address.origin, school: options.testEndpoints?.school ?? "" },
+    };
+    const profile = desktopProfilePath(testInfo);
+    await signOutOffline(backend, testInfo, own);
+
+    await address.interrupt(interruption);
+    for (let launch = 0; launch < 2; launch++) {
+      const [before] = await waitingRemovals(profile);
+      await withDesktop(async (desktop) => {
+        await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+        // The attempt is noted before it is made.
+        await expect.poll(async () => (await waitingRemovals(profile))[0]).not.toBe(before);
+        await delay(1_000);
+      }, testInfo, own);
+      expect(await waitingRemovals(profile)).toHaveLength(1);
+    }
+    expect(backend.calls).toEqual([]);
+
+    await address.interrupt(undefined);
+    await withDesktop(async (desktop) => {
+      await expect(await loginScreen(await desktop.firstWindow())).toBeVisible();
+      await expect.poll(() => backend.devices.size).toBe(0);
+      expect(backend.calls).toEqual(["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"]);
+    }, testInfo, own);
+  });
+}
+
+test("without a password vault a sign-out still removes the device", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  await withDesktop(async (desktop) => {
+    const page = await signIn(desktop);
+    await expect.poll(() => backend.registrations.length).toBe(1);
+    // One minute of the hour is left, so the session is renewed first.
+    await advanceMainClock(desktop, 59 * minute);
+    await signOut(desktop, page);
+    await expect.poll(() => backend.devices.size).toBe(0);
+    expect(backend.calls.slice(2)).toEqual(["POST /v4/auth/refresh refresh-1", "DELETE /v4/devices/:id access-2"]);
+  }, testInfo, { ...options, testKeystore: "unavailable", mainClockStartsAt: startsAt });
 });
 
 test("without a password vault a sign-out leaves no session behind, even when the backend is unreachable", async ({
