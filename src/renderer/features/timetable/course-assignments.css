@@ -1,0 +1,155 @@
+.course-assignments {
+  display: grid;
+  gap: 8px;
+  border-block-start: 1px solid var(--border);
+  margin-block-start: 20px;
+  padding-block-start: 16px;
+}
+
+.course-assignments h3 { margin: 0; }
+
+.moodle-course-summary { overflow-wrap: anywhere; }
+.moodle-course-summary summary { cursor: pointer; }
+.moodle-course-summary summary span {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.moodle-course-summary[open] summary span { display: none; }
+
+.course-assignments button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.course-assignments button > svg:first-child { color: var(--accent); }
+.course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
+.course-assignments small { display: block; }
+.forum-discussions { list-style: none; padding: 0; }
+.forum-discussions li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.forum-discussions small { margin-inline-start: 8px; color: var(--muted); }
+.forum-discussions button { width: 100%; text-align: start; }
+.forum-preview { display: block; margin-block: 6px; }
+.course-assignments button.forum-entry { grid-template-columns: auto 1fr auto auto; }
+.course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
+
+.course-material-list {
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.course-material-list li { padding: 10px 12px; overflow-wrap: anywhere; }
+.course-material-list li + li { border-top: 1px solid var(--border); }
+.course-unread {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.course-announcement p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.course-member-search { display: flex; align-items: center; gap: 4px; }
+.course-member-search input { flex: 1; min-width: 0; }
+.course-member-search input::-webkit-search-cancel-button { display: none; }
+.course-member-list ul {
+  list-style: none;
+  padding: 0;
+}
+
+.course-member-list li {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.course-member-list strong { color: var(--accent); }
+.course-member-list small { display: block; color: var(--muted); }
+.course-material-list li:has(> button) { padding: 0; }
+.course-material-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.course-file-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.course-file-details { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.course-material-list small { margin-inline-start: auto; color: var(--muted); }
+
+.discussion-posts ul { list-style: none; padding-inline-start: 1rem; }
+.discussion-posts > ul { padding-inline-start: 0; }
+.discussion-posts li { border-inline-start: 2px solid var(--border); padding: 0.5rem; overflow-wrap: anywhere; }
+.discussion-posts small { display: block; color: var(--muted); }
+.discussion-posts p { white-space: pre-wrap; }
+.discussion-posts .course-material-list div + div { border-top: 1px solid var(--border); }
+.member-interests { display: flex; flex-wrap: wrap; gap: 6px; }
+.member-interests span { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.85em; }
+.course-download-ring {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-inline-start: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transform: rotate(-90deg);
+}
+.course-download-ring .track { opacity: 0.2; }
+@media (prefers-reduced-motion: no-preference) {
+  .course-download-ring:not([aria-valuenow]) { animation: course-download-spin 1s linear infinite; }
+  @keyframes course-download-spin { to { transform: rotate(270deg); } }
+}
+
+.moodle-first-load-failure {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 48px 24px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.moodle-first-load-failure > svg { width: 36px; height: 36px; color: var(--warning-sign); }
+.moodle-first-load-failure p { margin: 0; }
+.moodle-first-load-failure button.unseen { opacity: 0; pointer-events: none; }
+/* Under a thread's opening post the failure takes less room than a page of its own. */
+.discussion-posts + .moodle-first-load-failure { padding-block: 12px; }
+
+/* Over the page's content, without moving it. */
+.moodle-refresh-note { position: sticky; top: 8px; z-index: 1; height: 0; display: flex; justify-content: center; }
+.moodle-refresh-note-card { align-self: start; }
+.moodle-refresh-note button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.moodle-refresh-note button > svg { color: var(--warning-sign); }

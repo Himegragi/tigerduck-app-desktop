@@ -1,0 +1,79 @@
+.api-endpoint-url,
+.api-endpoint-example,
+.api-endpoint-field {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.api-endpoint-url {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.api-endpoint-change {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.api-endpoint-example {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.api-endpoint-field {
+  inline-size: 100%;
+  padding: 5px 8px;
+  font-size: 0.95rem;
+}
+
+.api-endpoint-error,
+.api-endpoint-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.api-endpoint-error {
+  color: light-dark(#a3212c, #ffb3b8);
+}
+
+.api-endpoint-note {
+  color: var(--muted);
+}
+
+.api-endpoint-actions {
+  display: flex;
+}
+
+.api-endpoint-footer {
+  margin: 6px 4px 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.api-endpoint-stale {
+  margin: 0;
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.api-endpoint-stale-footer {
+  margin: 6px 4px 0;
+  color: light-dark(#a35200, #ffb35c);
+  font-size: 0.8rem;
+}
+
+.api-endpoint-actions {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.api-endpoint-actions .destructive {
+  color: light-dark(#c42b1c, #ff8a80);
+}

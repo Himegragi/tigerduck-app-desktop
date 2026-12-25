@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'spec/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-2025' && 35 || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Linux display tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xauth xvfb openbox x11-utils
+      - run: npm ci
+      - name: Configure Electron sandbox
+        if: runner.os == 'Linux'
+        run: |
+          node -p "require('electron')"
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - run: npm run typecheck
+      - run: npm run lint
+      - if: runner.os == 'Windows'
+        run: npm test
+      - if: runner.os == 'Linux'
+        run: bash scripts/verify-linux.sh npm test
+      - name: Save Windows test failure context
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-playwright-failures
+          path: test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 1

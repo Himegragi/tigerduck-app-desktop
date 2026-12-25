@@ -1,0 +1,25 @@
+appId: com.tigerduck.desktop
+directories:
+  output: artifacts/linux
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+publish:
+  provider: generic
+  url: https://github.com/Himegragi/tigerduck-desktopapp-releases/releases/latest/download/
+  channel: latest
+  useMultipleRangeRequest: false
+protocols:
+  - name: TigerDuck timetable share
+    schemes: [tigerduck]
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Education
+  description: TigerDuck desktop app for NTUST students
+appImage:
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+toolsets:
+  appimage: "1.0.3"

@@ -1,0 +1,545 @@
+import type { Page } from "@playwright/test";
+import { glob, mkdir, rename, rmdir } from "node:fs/promises";
+import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
+import { expect, test } from "./fixtures/network";
+import { signInToSchool } from "./fixtures/sign-in";
+import { fakeTimetable } from "./fixtures/timetable";
+
+test.use({ systemLanguages: ["en-US"] });
+
+async function openNetworks(page: Page) {
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+}
+
+// A scenario can wait for the actual Moodle request, then choose when it responds.
+function heldResponse() {
+  const request = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<void>();
+  return {
+    requested: request.promise,
+    hold() {
+      request.resolve();
+      return response.promise;
+    },
+    release: response.resolve,
+  };
+}
+
+for (const check of ["links", "unread", "stale response"]) test(check + " when reading the selected course's news forum and return through both panel levels", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  let location = "room 102";
+  let unread = 1;
+  const acknowledgement = heldResponse();
+  let holdView = check !== "links";
+  const oldList = heldResponse();
+  let delayList = false;
+  let offline = false;
+  let hours = "Office hours";
+  schoolHandler.respond = async (request, response) => {
+    const operation = new URL(request.url!, "http://localhost").searchParams.get("wsfunction");
+    if (!operation?.startsWith("mod_forum_")) {
+      return request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+    }
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const fields = new URLSearchParams(Buffer.concat(chunks).toString());
+    if (offline) return response.writeHead(503).end();
+    if (operation === "mod_forum_get_forums_by_courses" && fields.get("courseids[0]") === "3") {
+      return response.end(JSON.stringify([
+        { id: 5, course: 3, type: "general", numdiscussions: 9, unreadpostscount: 0 },
+        { id: 8, course: 3, type: "news", numdiscussions: 2, unreadpostscount: unread },
+      ]));
+    }
+    if (operation === "mod_forum_get_forum_discussions" && fields.get("forumid") === "8") {
+      const snapshotUnread = unread;
+      if (delayList) await oldList.hold();
+      return response.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: "Lab location", message: `<p>Meet in <b>${location}</b>. <a href="/map">Map</a> <a href="javascript:bad()">Unsafe</a></p>`, numunread: snapshotUnread, numreplies: 0, userfullname: "Dr. Liu" },
+        { discussion: 16, name: hours, message: "Fridays", numunread: 0 },
+      ] }));
+    }
+    if (operation === "mod_forum_view_forum_discussion" && fields.get("discussionid") === "14") {
+      if (holdView) await acknowledgement.hold();
+      unread = 0;
+      return response.end(JSON.stringify({ status: true }));
+    }
+    return response.writeHead(400).end();
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  try {
+    await signInToSchool(page);
+    await openNetworks(page);
+    const panel = page.getByRole("dialog");
+    const entry = panel.getByRole("button", { name: /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread", { exact: true })).toBeVisible();
+    await entry.click();
+    await expect(panel.getByRole("button", { name: /Office hours/ })).toBeVisible();
+    hours = "New office hours";
+    await page.keyboard.press("Control+r");
+    await expect(panel.getByRole("button", { name: /New office hours/ })).toBeVisible();
+    const lab = panel.getByRole("button", { name: /Lab location/ });
+    if (check === "stale response") {
+      delayList = true;
+      await page.keyboard.press("Control+r");
+      await oldList.requested;
+    }
+    await lab.click();
+    await expect(panel.getByRole("article")).toContainText("Meet in room 102.");
+    if (check === "links") {
+      await desktop.evaluate(({ shell }) => { shell.openExternal = async url => { Reflect.set(shell, "openedMap", url); }; });
+      await panel.getByRole("link", { name: "Map" }).click({ timeout: 3000 });
+      expect(await desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMap"))).toBe("https://moodle2.ntust.edu.tw/map");
+      await expect(panel.getByRole("link", { name: "Unsafe" })).toHaveCount(0);
+    } else if (check === "unread") {
+      await page.keyboard.press("Escape");
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(entry.getByLabel("Unread")).toHaveCount(0);
+      await acknowledgement.requested;
+      expect(unread).toBe(1);
+      holdView = false;
+      acknowledgement.release();
+      await expect.poll(() => unread).toBe(0);
+      await entry.click();
+      await lab.click();
+    } else {
+      await page.keyboard.press("Escape");
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      await acknowledgement.requested;
+      expect(unread).toBe(1);
+      holdView = false;
+      acknowledgement.release();
+      await expect.poll(() => unread).toBe(0);
+      offline = true;
+      delayList = false;
+      oldList.release();
+      // Wait for a subsequent offline refresh to expose the persisted snapshot.
+      await expect(async () => {
+        await page.keyboard.press("Control+r");
+        await expect(panel.locator(".moodle-refresh-note button")).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 5000 });
+      await expect(lab.getByLabel("Unread")).toHaveCount(0);
+      expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data?.unread).toBe(0);
+      await page.keyboard.press("Escape");
+      await expect(entry.getByLabel("Unread")).toHaveCount(0);
+      offline = false;
+      unread = 1;
+      await entry.click();
+      // As on Mac, a list still fresh is not read again on opening, whatever its last update did.
+      await page.keyboard.press("Control+r");
+      await expect(lab.getByLabel("Unread")).toBeVisible();
+      await lab.click();
+    }
+    location = "room 208";
+    await page.keyboard.press("Control+r");
+    await expect(panel.getByRole("article")).toContainText("Meet in room 208.");
+    await panel.getByRole("button", { name: "Back" }).click();
+    await expect(lab).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeFocused();
+    await entry.click();
+    await lab.click();
+    await page.keyboard.press("Escape");
+    await expect(lab).toBeFocused();
+    await panel.getByRole("button", { name: "Back" }).click();
+    await expect(entry).toBeFocused();
+  } finally {
+    acknowledgement.release();
+    oldList.release();
+  }
+});
+
+test("a damaged news count preserves the last announcements until Moodle confirms zero", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let count: unknown = 1;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [{ discussion: 7, name: "Room change", message: "Lab 2" }] }));
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await openNetworks(page);
+  await expect(page.getByRole("button", { name: /Assignments.*[0-9]/ })).toBeVisible();
+  const read = () => page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+  expect((await read()).data?.[0].title).toBe("Room change");
+  for (count of [undefined, "unknown", -1, 0.5]) {
+    expect(await read()).toMatchObject({ error: "unavailable", data: [{ title: "Room change" }] });
+  }
+  count = 0;
+  expect(await read()).toEqual({ data: [], snapshotAt: expect.any(String) });
+});
+
+for (const fallback of [false, true]) test(
+  (fallback ? "a cached list" : "a fresh list") + " preserves another unread discussion after an offline restart", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let labUnread = 0;
+  let newerOverview = false;
+  let viewed = false;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: newerOverview ? 3 : 2, unreadpostscount: newerOverview ? 1 : labUnread + Number(!fallback) }]));
+    if (newerOverview && req.url?.includes("mod_forum_get_forum_discussions")) return res.writeHead(503).end();
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: "Lab", message: "Lab update", numunread: labUnread },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: Number(!fallback) },
+      ] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openNetworks(page);
+    if (fallback) {
+      await page.getByRole("button", { name: /Announcements.*2/ }).click();
+      await expect(page.getByRole("button", { name: /Office hours/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      newerOverview = true;
+      // Old enough for the reopened course to read both again, as Mac does.
+      await page.clock.install();
+      await page.clock.fastForward(300_000);
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+    }
+    const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    labUnread = 1;
+    await entry.click();
+    const lab = page.getByRole("button", { name: /Lab/ });
+    if (fallback) await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
+    else await expect(lab.getByLabel("Unread")).toBeVisible();
+    await lab.click();
+    await expect.poll(() => viewed).toBe(true);
+    schoolHandler.respond = backendHandler.respond = req => req.destroy();
+    await page.keyboard.press("Escape");
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: fallback ? /Announcements.*3/ : /Announcements.*2/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toHaveCount(Number(!fallback));
+    const lab = page.getByRole("button", { name: /Lab/ });
+    await expect(lab).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+  }, info, options);
+});
+
+test("a held two-discussion list preserves the newer three-discussion overview", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const bothLookups = Promise.withResolvers<void>();
+  const oldList = heldResponse();
+  let recovering = false;
+  let recoveryLookups = 0;
+  let viewed = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses")) {
+      // Both recovery requests look up the same news forum. Subsequent
+      // summary reads fall back to disk so they can observe the accepted count.
+      if (recovering) {
+        if (++recoveryLookups > 2) return res.writeHead(503).end();
+        if (recoveryLookups === 2) bothLookups.resolve();
+        await bothLookups.promise;
+      }
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news",
+        numdiscussions: recovering ? 3 : 2, unreadpostscount: 1 }]));
+    }
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      if (recovering) await oldList.hold();
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: recovering ? "Returned lab" : "Lab", message: "Lab update", numunread: 1 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: 0 },
+      ] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      if (!recovering) {
+        recovering = true;
+        return res.writeHead(503).end();
+      }
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await openNetworks(page);
+  await page.getByRole("button", { name: /Announcements.*2/ }).click();
+  const cachedSummary = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  try {
+    await page.getByRole("button", { name: /Lab/ }).click();
+    await oldList.requested;
+    await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
+  } finally {
+    bothLookups.resolve();
+    oldList.release();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Returned lab/ }).click();
+  await expect.poll(() => viewed).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const entry = page.getByRole("button", { name: /Announcements.*3/ });
+  await expect(entry.getByLabel("Unread")).toBeVisible();
+  // Reopening waits for the acknowledgement and its cache writes before reading. Like Mac, the list is
+  // read again on returning only once it is out of date.
+  await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+  await entry.click();
+  await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Returned lab/ }).getByLabel("Unread")).toHaveCount(0);
+  await expect.poll(cachedSummary).toMatchObject({ error: "unavailable", data: { count: 3, unread: 1 } });
+});
+
+const staleListSchedules = [
+  { name: "during acknowledgement", steps: ["open lab", "deliver old list"] },
+  { name: "before opening the last unread article", steps: ["deliver old list", "open lab"] },
+] as const;
+
+for (const schedule of staleListSchedules) test("superseded refresh completes " + schedule.name, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const oldList = heldResponse();
+  const view = heldResponse();
+  let holdNext = false;
+  let expanded = false;
+  let offline = false;
+  schoolHandler.respond = async (req, res) => {
+    if (offline && req.url?.includes("mod_forum_get_")) return res.writeHead(503).end();
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: expanded ? 3 : 2, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      const discussions = [
+        { discussion: 14, name: "Lab", message: "Lab update", numunread: 1 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: 0 },
+      ];
+      if (expanded) discussions.push({ discussion: 18, name: "Seminar", message: "Monday", numunread: 0 });
+      if (holdNext) {
+        holdNext = false;
+        await oldList.hold();
+      }
+      return res.end(JSON.stringify({ discussions }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      await view.hold();
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await openNetworks(page);
+  await page.getByRole("button", { name: /Announcements.*2/ }).click();
+  const lab = page.getByRole("button", { name: /Lab/ });
+  await expect(lab).toBeVisible();
+  // Observe completion of the real IPC handler, including any queued disk write.
+  await desktop.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+    const channel = "timetable:get-course-announcements";
+    const read = handlers.get(channel);
+    let completed = 0;
+    handlers.set(channel, async (...args: unknown[]) => {
+      const result = await read(...args);
+      Reflect.set(ipcMain, "newsReadsCompleted", ++completed);
+      return result;
+    });
+  });
+  try {
+    holdNext = true;
+    await page.keyboard.press("Control+r");
+    await oldList.requested;
+    expanded = true;
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+    await page.keyboard.press("Escape");
+    const entry = page.getByRole("button", { name: /Announcements.*3/ });
+    await entry.click();
+    await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
+    const actions = {
+      "open lab": async () => {
+        await lab.click();
+        await view.requested;
+      },
+      "deliver old list": async () => {
+        oldList.release();
+        await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "newsReadsCompleted"))).toBe(2);
+      },
+    };
+    for (const step of schedule.steps) await actions[step]();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeVisible();
+    await expect(entry.getByLabel("Unread")).toHaveCount(0);
+    offline = true;
+    view.release();
+    // Out of date again, so returning reads it.
+    await page.clock.setFixedTime(new Date(Date.now() + 720_000));
+    await entry.click();
+    await expect(page.locator(".moodle-refresh-note button")).toBeVisible();
+    const summary = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+    expect(summary.data).toMatchObject({ count: 3, unread: 0 });
+    await expect(page.getByRole("button", { name: /Seminar/ })).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(0);
+  } finally {
+    oldList.release();
+    view.release();
+  }
+});
+
+// Moodle may mark the thread on receipt or just before responding. A reply
+// between those events produces identical list metadata but different unread state.
+const replySchedules = [
+  { name: "no reply", markOnReceipt: false, newReplies: 0, offlineBeforeResponse: true, cachedUnread: 0 },
+  { name: "reply before mark", markOnReceipt: false, newReplies: 1, offlineBeforeResponse: false, cachedUnread: 0 },
+  { name: "reply after mark", markOnReceipt: true, newReplies: 1, offlineBeforeResponse: false, cachedUnread: 1 },
+];
+
+for (const schedule of replySchedules)
+  test("an acknowledgement reconciles the refreshed list before an offline restart: " + schedule.name, async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const view = heldResponse();
+  let refreshed = false;
+  let unread = 1;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: refreshed ? 5 : 1, unreadpostscount: refreshed ? 3 : 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: refreshed ? "Updated lab" : "Lab", message: "Room 102", numreplies: refreshed ? schedule.newReplies : 0,
+          numunread: unread },
+        ...(refreshed ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 2 }] : []),
+      ] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      if (schedule.markOnReceipt) unread = 0;
+      await view.hold();
+      if (!schedule.markOnReceipt) unread = 0;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  let refreshedAt: string | undefined;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openNetworks(page);
+    await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    await desktop.evaluate(({ ipcMain }) => {
+      const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+      const channel = "timetable:mark-discussion-viewed";
+      const mark = handlers.get(channel);
+      handlers.set(channel, async (...args: unknown[]) => {
+        await mark(...args);
+        Reflect.set(ipcMain, "viewCompleted", true);
+      });
+    });
+    try {
+      await page.getByRole("button", { name: /Lab/ }).click();
+      await view.requested;
+      refreshed = true;
+      unread += schedule.newReplies;
+      const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+      expect(list.data?.map(row => row.unread)).toEqual([unread, 2]);
+      refreshedAt = list.snapshotAt;
+      expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
+        .toMatchObject({ count: 5, unread: 3 });
+      if (schedule.offlineBeforeResponse) schoolHandler.respond = backendHandler.respond = req => req.destroy();
+    } finally {
+      view.release();
+    }
+    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
+    schoolHandler.respond = backendHandler.respond = req => req.destroy();
+    // Reopening the panel waits for the pending acknowledgement and cache writes.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+    await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*5/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    const lab = page.getByRole("button", { name: /Updated lab/ });
+    await expect(lab).toBeVisible();
+    await expect(lab.getByLabel("Unread")).toHaveCount(schedule.cachedUnread);
+    await expect(page.getByRole("button", { name: /Office hours/ }).getByLabel("Unread")).toBeVisible();
+    const cached = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+    expect(cached.data?.map(row => [row.title, row.unread])).toEqual([["Updated lab", schedule.cachedUnread], ["Office hours", 2]]);
+    expect(cached.snapshotAt).toBe(refreshedAt);
+    expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
+      .toMatchObject({ count: 5, unread: 3 });
+  }, info, options);
+});
+
+test("opening an announcement reaches Moodle when the list cache cannot be read", async ({
+  page, schoolHandler, backendHandler,
+}, info) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  let viewed = false;
+  schoolHandler.respond = (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 1, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [{ discussion: 14, name: "Lab", message: "Room 102", numunread: 1 }] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      viewed = true;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await openNetworks(page);
+  await page.getByRole("button", { name: /Announcements.*1/ }).click();
+  const lab = page.getByRole("button", { name: /Lab/ });
+  await expect(lab).toBeVisible();
+  const files = [];
+  for await (const file of glob("feature-cache/personal/moodle/*/news/*.json", { cwd: desktopProfilePath(info) })) files.push(file);
+  expect(files).toHaveLength(1);
+  const file = desktopProfilePath(info, files[0]);
+  await rename(file, file + ".saved");
+  await mkdir(file);
+  try {
+    await lab.click();
+    await expect.poll(() => viewed).toBe(true);
+  } finally {
+    await rmdir(file);
+    await rename(file + ".saved", file);
+  }
+});

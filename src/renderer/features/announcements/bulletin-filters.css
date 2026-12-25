@@ -1,0 +1,31 @@
+.bulletin-filters {
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.bulletin-filters summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.bulletin-filters details + details {
+  margin-block-start: 8px;
+}
+
+.bulletin-filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.bulletin-filter-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 4px;
+  cursor: pointer;
+}
+
+.bulletin-filter-clear {
+  margin-block-start: 12px;
+}
