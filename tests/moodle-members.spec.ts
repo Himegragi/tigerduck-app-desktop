@@ -20,7 +20,7 @@ test("sign-out before a cached members response discards the roster", async ({
   const moodle = fakeAssignmentSchool();
   schoolHandler.respond = (request, response) => {
     if (request.url?.includes("core_enrol_get_enrolled_users"))
-      return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B11215001" }]));
+      return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B00015201" }]));
     return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
   };
   backendHandler.respond = fakeTeachingTerm;
@@ -62,7 +62,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=", "base64");
   let photoRequests = 0;
   let memberName = "MiXeD Name";
-  let memberStudentId = " b11215002 ";
+  let memberStudentId = " b00015202 ";
   const online: typeof schoolHandler.respond = (request, response) => {
     if (request.url?.includes("/42/user/icon/")) {
       photoRequests++;
@@ -72,8 +72,8 @@ test("member rows and photos stay consistent across legacy caches and case-varia
       return response.end(JSON.stringify([
         { id: 42, fullname: memberName, idnumber: memberStudentId,
           profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/42/user/icon/moove/f1" },
-        { id: 53, fullname: "Alex", idnumber: "B11215001a" },
-        { id: 54, fullname: "m11215003 @ Casey" },
+        { id: 53, fullname: "Alex", idnumber: "B00015201a" },
+        { id: 54, fullname: "m00015203 @ Casey" },
         { id: 55, fullname: "No ID", email: "no-id@example.edu" },
       ]));
     }
@@ -83,7 +83,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   backendHandler.respond = fakeTeachingTerm;
   const options = { ...desktopOptions, testKeystore: "available" } as const;
   const roster = (name: string) => [
-    `${name} Me B11215002`, "Alex B11215001A", "Casey M11215003", "No ID",
+    `${name} Me B00015202`, "Alex B00015201A", "Casey M00015203", "No ID",
   ];
   async function openRoster(page: Page) {
     await page.getByRole("navigation").getByRole("button", { name: "Class table" }).click();
@@ -93,14 +93,14 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   }
   async function checkRosterAndProfile(page: Page, list: Locator, name = "MiXeD Name") {
     await expect(list.getByRole("listitem")).toHaveText(roster(name));
-    for (const query of ["b11215002", "B11215002"]) {
+    for (const query of ["b00015202", "B00015202"]) {
       await list.getByRole("searchbox").fill(query);
-      await expect(list.getByRole("listitem")).toHaveText([`${name} Me B11215002`]);
+      await expect(list.getByRole("listitem")).toHaveText([`${name} Me B00015202`]);
     }
-    const member = list.getByRole("button", { name: `${name} Me B11215002`, exact: true });
+    const member = list.getByRole("button", { name: `${name} Me B00015202`, exact: true });
     await member.click();
     const profile = page.getByRole("dialog", { name, exact: true });
-    await expect(profile.getByRole("article").getByText("B11215002", { exact: true })).toBeVisible();
+    await expect(profile.getByRole("article").getByText("B00015202", { exact: true })).toBeVisible();
     await expect.poll(() => profile.getByRole("img", { name, exact: true })
       .evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
     await page.keyboard.press("Escape");
@@ -128,7 +128,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
   const rosterPath = join(root, rosterFiles[0]);
   const snapshot = JSON.parse(await readFile(rosterPath, "utf8"));
   const [alex, self, casey, withoutId] = snapshot.data;
-  snapshot.data = [{ ...alex, studentId: "B11215001a" }, casey, { ...self, studentId: "b11215002" }, withoutId];
+  snapshot.data = [{ ...alex, studentId: "B00015201a" }, casey, { ...self, studentId: "b00015202" }, withoutId];
   await writeFile(rosterPath, JSON.stringify(snapshot));
   const offline: typeof schoolHandler.respond = request => {
     if (request.url?.includes("/42/user/icon/")) photoRequests++;
@@ -141,7 +141,7 @@ test("member rows and photos stay consistent across legacy caches and case-varia
     await checkRosterAndProfile(page, list);
     schoolHandler.respond = online;
     backendHandler.respond = fakeTeachingTerm;
-    for (const [id, name] of [["B11215002", "Updated Name"], ["b11215002", "Refreshed Name"]]) {
+    for (const [id, name] of [["B00015202", "Updated Name"], ["b00015202", "Refreshed Name"]]) {
       memberStudentId = id;
       memberName = name;
       await page.keyboard.press("Control+r");
@@ -204,7 +204,7 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
       ({ id, fullname, roles: roles.map(shortname => ({ shortname, name: shortname, sortorder: 0 })) });
     response.end(JSON.stringify(reduced ? (remaining === "self" ? [member(42, "Sam", "student")] : []) : [
       member(12, "Sam", "student"), member(42, "B123@Sam", "student"),
-      member(53, "B11415001@Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
+      member(53, "B00015401@Jo", "auditor_student"), member(24, "Kim", "student", "teacher"),
       member(10, instructor, "editingteacher"),
     ]));
   };
@@ -218,7 +218,7 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
   await expect(list.getByRole("heading", { level: 3 })).toHaveText([
     "Instructor 1", "Teaching assistants 1", "Auditors 1", "Students 2",
   ]);
-  const roster = ["Pat", "Kim", "Jo B11415001", "Sam Me B123", "Sam"];
+  const roster = ["Pat", "Kim", "Jo B00015401", "Sam Me B123", "Sam"];
   await expect(list.getByRole("listitem")).toHaveText(roster);
   const search = list.getByRole("searchbox", { name: "Search" });
   await expect(search).toBeVisible();
@@ -228,7 +228,7 @@ for (const remaining of ["self", "empty"]) test(remaining + " roster hides Membe
   await search.fill("b12");
   await expect(list.getByRole("listitem")).toHaveText(["Sam Me B123"]);
   await search.fill("computer science");
-  await expect(list.getByRole("listitem")).toHaveText(["Jo B11415001"]);
+  await expect(list.getByRole("listitem")).toHaveText(["Jo B00015401"]);
   await search.fill("missing member");
   await expect(list.getByRole("listitem")).toHaveCount(0);
   await list.getByRole("button", { name: "Clear text" }).click();
@@ -286,7 +286,7 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
         return response.writeHead(200, { "content-type": "image/png" }).end(Buffer.from(picture, "base64"));
       }
       if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
-        return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B11215001", email: "jo@example.edu",
+        return response.end(JSON.stringify([{ id: 53, fullname: "Jo", idnumber: "B00015201", email: "jo@example.edu",
           groups: [{ name: "Tuesday lab" }], profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/53/user/icon/moove/f1" }]));
       }
       return request.url?.startsWith("/webservice/") ? moodle(request, response) : timetable(request, response);
@@ -299,10 +299,10 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
       await page.getByRole("button", { name: /^Networks/ }).first().click();
       const panel = page.getByRole("dialog");
       await panel.getByRole("button", { name: "Members 1" }).click();
-      await panel.getByRole("searchbox").fill("B11215");
+      await panel.getByRole("searchbox").fill("B00015");
       await panel.getByRole("button", { name: /Jo/ }).click();
       await expect(panel).toContainText("jo@example.edu");
-      await expect(panel).toContainText("B11215001");
+      await expect(panel).toContainText("B00015201");
       await expect(panel).toContainText("Tuesday lab");
       await expect(panel).toContainText("Department of Computer Science and Information Engineering");
       await expect(panel).toContainText("Algorithms");
@@ -321,7 +321,7 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
       }
       await page.keyboard.press("Escape");
       await expect(panel.getByRole("button", { name: /Jo/ })).toBeFocused();
-      await expect(panel.getByRole("searchbox")).toHaveValue("B11215");
+      await expect(panel.getByRole("searchbox")).toHaveValue("B00015");
       const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "moodle");
       async function hasPicture() {
         const files = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
@@ -429,7 +429,7 @@ function schoolWithoutProfiles() {
   const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   const person: Record<string, unknown> = {
-    id: 53, fullname: "Jo", idnumber: "B11215001", email: " jo@example.edu ",
+    id: 53, fullname: "Jo", idnumber: "B00015201", email: " jo@example.edu ",
     groups: [{ name: "Tuesday lab" }, { name: " " }, { name: "Reading &amp; writing" }],
   };
   const respond: RequestListener = async (request, response) => {
@@ -460,7 +460,7 @@ test("a profile whose own read fails still shows the email and groups of the mem
   await signInToSchool(page);
   const profile = await openJo(page);
   await expect(profile.getByRole("definition")).toHaveText([
-    "B11215001", "Department of Computer Science and Information Engineering", "jo@example.edu",
+    "B00015201", "Department of Computer Science and Information Engineering", "jo@example.edu",
     "Tuesday lab、Reading & writing",
   ]);
 });
@@ -484,7 +484,7 @@ test("member lists saved without email and groups still open, with what the save
   for await (const saved of glob("*/members/1142cs200001.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
   const lastUpdatedAt = new Date().toISOString();
   await writeFile(join(account, "members", "1142cs200001.json"), JSON.stringify({ lastUpdatedAt, data: [
-    { id: 53, role: { shortName: "student", name: "", sortOrder: 0 }, isMe: false, name: "Jo", studentId: "B11215001" },
+    { id: 53, role: { shortName: "student", name: "", sortOrder: 0 }, isMe: false, name: "Jo", studentId: "B00015201" },
   ] }));
   await mkdir(join(account, "profiles"), { recursive: true });
   await writeFile(join(account, "profiles", "1142cs200001-53.json"), JSON.stringify({ lastUpdatedAt, data: {
@@ -495,7 +495,7 @@ test("member lists saved without email and groups still open, with what the save
   await withDesktop(async desktop => {
     const profile = await openJo(await desktop.firstWindow());
     await expect(profile.getByRole("definition")).toHaveText([
-      "B11215001", "Department of Computer Science and Information Engineering", "saved@example.edu",
+      "B00015201", "Department of Computer Science and Information Engineering", "saved@example.edu",
       "Saved lab、Saved seminar",
     ]);
     await expect(profile.getByRole("listitem")).toHaveText(["Algorithms"]);
@@ -508,7 +508,7 @@ test("a profile shows custom fields, description and interests as text, and writ
   const timetable = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool({ memberCourses: new Map([[53, []]]) });
   const person: Record<string, unknown> = {
-    id: 53, fullname: "Jo", idnumber: "B11215001", email: "jo?subject=hi@example.edu",
+    id: 53, fullname: "Jo", idnumber: "B00015201", email: "jo?subject=hi@example.edu",
     description: '<p>Likes <b>routers</b> &amp; switches.</p><script>window.injected = 1</script><p>Ask me<img src=x onerror="window.injected = 1"></p>',
     interests: " networking, , board games ",
     customfields: [
@@ -578,7 +578,7 @@ for (const { reply, renewals, shown } of [
         return response.writeHead(200, { "content-type": "image/png" }).end(Buffer.from(pixel, "base64"));
       }
       if (request.url?.includes("wsfunction=core_enrol_get_enrolled_users")) {
-        return response.end(JSON.stringify([{ id: 43, fullname: "Jo", idnumber: "B11215001", groups: [{ name: "Tuesday lab" }],
+        return response.end(JSON.stringify([{ id: 43, fullname: "Jo", idnumber: "B00015201", groups: [{ name: "Tuesday lab" }],
           profileimageurl: "https://moodle2.ntust.edu.tw/pluginfile.php/43/user/icon/moove/f1" }]));
       }
       return course.respond(request, response);

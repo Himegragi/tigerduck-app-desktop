@@ -395,13 +395,13 @@ test("replies and discussions saved with student IDs show the names alone", asyn
   for await (const saved of glob("*/posts/9.json", { cwd: moodle })) account = join(moodle, saved, "..", "..");
   const lastUpdatedAt = new Date().toISOString();
   await writeFile(join(account, "posts", "9.json"), JSON.stringify({ lastUpdatedAt, data: [
-    { id: 1, parentId: null, subject: "Saved post", author: "B11015001@Root Writer", body: "Saved body" },
+    { id: 1, parentId: null, subject: "Saved post", author: "B00015101@Root Writer", body: "Saved body" },
   ] }));
   await writeFile(join(account, "discussions", "2.json"), JSON.stringify({ lastUpdatedAt, data: [
-    { id: 9, title: "Discussion 1", preview: "Saved preview", author: "B11015002@List Writer", pinned: false,
+    { id: 9, title: "Discussion 1", preview: "Saved preview", author: "B00015102@List Writer", pinned: false,
       unread: false, replies: 0 },
     // No replies are saved for this one, so the list's own copy stands for the thread.
-    { id: 10, title: "Discussion 2", preview: "Listed only", author: "B11015003@List Only", pinned: false,
+    { id: 10, title: "Discussion 2", preview: "Listed only", author: "B00015103@List Only", pinned: false,
       unread: false, replies: 0 },
   ] }));
 
@@ -411,12 +411,12 @@ test("replies and discussions saved with student IDs show the names alone", asyn
     const panel = await openForum(page);
     await panel.getByRole("button", { name: /Discussion 2/ }).click();
     await expect(panel).toContainText("List Only");
-    await expect(panel).not.toContainText("B11015003");
+    await expect(panel).not.toContainText("B00015103");
     await page.keyboard.press("Escape");
     await panel.getByRole("button", { name: /Discussion 1/ }).click();
     await expect(panel.getByText("Saved body")).toBeVisible();
     await expect(panel).toContainText("Root Writer");
-    await expect(panel).not.toContainText("B11015001");
+    await expect(panel).not.toContainText("B00015101");
   }, testInfo, options);
 });
 

@@ -35,7 +35,7 @@ export function fakeMoodleCourse({ language }: { language?: "en" | "zh" } = {}) 
         return json({ usergrades: [{ userid: 42, gradeitems: [{ id: 1, itemtype: "mod", itemname: `Quiz ${n}`,
           gradeformatted: "7", graderaw: 7, grademax: 10 }] }] });
       case "core_enrol_get_enrolled_users":
-        return json([{ id: 43, fullname: `Student ${n}`, idnumber: "B11015001", groups: [{ name: `Lab group ${n}` }], roles: [{ shortname: "student" }] }]);
+        return json([{ id: 43, fullname: `Student ${n}`, idnumber: "B00015101", groups: [{ name: `Lab group ${n}` }], roles: [{ shortname: "student" }] }]);
       case "mod_forum_get_forums_by_courses":
         return json([{ id: 1, course: 3, type: "news", numdiscussions: 1 },
           { id: 2, course: 3, name: "Lab forum", type: "general", numdiscussions: 1 },

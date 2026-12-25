@@ -20,7 +20,7 @@ function announcementSchool(): RequestListener {
       return response.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 2 }]));
     if (request.url?.includes("mod_forum_get_forum_discussions"))
       return response.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: "Lab", userfullname: "B11015001@Teacher Wang", message:
+        { discussion: 14, name: "Lab", userfullname: "B00015101@Teacher Wang", message:
           `<p><a href="${insecure}/mod/page/view.php?id=1&amp;token=first&amp;wstoken=second">Plain notes</a></p>` +
           `<p><a href="${moodle}/mod/page/view.php?wstoken=third&amp;id=2&amp;token=fourth">Secure notes</a></p>` +
           `<p><a href="${insecure}/mod/page/view.php?id=3&amp;token=fifth"></a></p>` },
@@ -93,7 +93,7 @@ test("an announcement copy saved by an earlier version opens with the same names
   // What an earlier version saved: the full name, and each link as Moodle wrote it.
   const saved = JSON.parse(await readFile(file, "utf8"));
   const lab = saved.data.find((row: { id: number }) => row.id === 14);
-  lab.author = "B11015001@Teacher Wang";
+  lab.author = "B00015101@Teacher Wang";
   lab.parts = [
     { text: "Plain notes", url: `${insecure}/mod/page/view.php?id=1&token=first&wstoken=second` },
     { text: "Secure notes", url: `${moodle}/mod/page/view.php?wstoken=third&id=2&token=fourth` },

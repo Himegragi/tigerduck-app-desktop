@@ -945,7 +945,7 @@ test("the course panel, assignment list, announcement and member profile say not
     // The profile was never saved. Mac still shows what the member list knows.
     await panel.getByRole("button", { name: /成員 1/ }).click();
     await panel.getByRole("button", { name: /Student 1/ }).click();
-    await expect(panel.getByRole("definition").first()).toHaveText("B11015001");
+    await expect(panel.getByRole("definition").first()).toHaveText("B00015101");
     await delay(500);
     await expectNoSignInMessage(panel);
     expect(school.passwordPosts).toBe(1);
