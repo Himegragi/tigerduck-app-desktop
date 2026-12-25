@@ -530,7 +530,8 @@ test("a second screen joins the renewal under way while a typed sign-in waits be
 /** One launch that signs in, so that the next one signs in by itself with the saved password. */
 async function savePassword(testInfo: TestInfo, options: Parameters<typeof withDesktop>[2]) {
   await withDesktop(async (desktop) => {
-    await expect(await signInToSchool(await desktop.firstWindow())).toHaveCount(0);
+    // Only prepares the profile. A busy Windows machine can hold up the sign-in's file writes for seconds.
+    await expect(await signInToSchool(await desktop.firstWindow())).toHaveCount(0, { timeout: 30 * second });
   }, testInfo, options);
 }
 
