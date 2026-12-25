@@ -216,6 +216,9 @@ for (const answer of [{ status: 401, error: "session_user_mismatch" }, { status:
     await withDesktop(async (desktop) => {
       const page = await signIn(desktop);
       await expect.poll(() => backend.synced.length).toBeGreaterThan(0);
+      // The first sync ends before the answers change: a read refused in it is tried again after a second,
+      // which never passes on the held clock.
+      await syncNow(page);
       backend.sync = answer;
       await syncNow(page);
       await syncNow(page);
