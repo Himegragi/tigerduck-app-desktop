@@ -1,7 +1,7 @@
 import type { RequestListener } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { withDesktop } from "./fixtures/electron";
-import { advanceMainClock } from "./fixtures/main-clock";
+import { advanceMainClock, mainClockWaits } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
 import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
@@ -79,6 +79,50 @@ test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and 
     await expect.poll(async () => (await state()).state).toBe("ok");
     await settled();
     expect(await triedAfter(minute)).toBe(true);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
+test("a failed sync the student asks for during a wait neither moves nor lengthens the app's next try", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  backendHandler.respond = backend.respond;
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+
+    backend.state.failure = 400;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(state).toMatchObject({ state: "failed", syncing: false });
+    await expect.poll(() => mainClockWaits(desktop)).toContain(2 * minute);
+
+    // Like Mac, where only the revision poller's own failures lengthen its wait.
+    await advanceMainClock(desktop, minute);
+    for (let refresh = 0; refresh < 2; refresh++) {
+      const before = backend.syncRequests;
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(backend.syncRequests).toBeGreaterThan(before);
+      expect(await state()).toMatchObject({ state: "failed", syncing: false });
+      const waits = await mainClockWaits(desktop);
+      expect(waits).toContain(minute);
+      expect(waits).not.toContain(4 * minute);
+      expect(waits).not.toContain(5 * minute);
+    }
+
+    // The app's own try at the end of the wait fails too, and that one lengthens the next.
+    const before = backend.syncRequests;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(() => backend.syncRequests).toBeGreaterThan(before);
+    await expect.poll(() => mainClockWaits(desktop)).toContain(4 * minute);
+
+    backend.state.failure = undefined;
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+    expect(await mainClockWaits(desktop)).toContain(minute);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });
 

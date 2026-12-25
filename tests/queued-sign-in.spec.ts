@@ -755,14 +755,22 @@ test("the first TigerSync pass after a slow launch sign-in runs, and only it cou
     tigerSync(request, response);
   };
   const campus = fakeCampus(fakeTimetable("Networks"));
-  schoolHandler.respond = campus.respond;
+  // Home's assignment read, which asks for a pass of its own once it is done.
+  const heldReads: (() => void)[] = [];
+  let holdingReads = false;
+  schoolHandler.respond = (request, response) => {
+    if (holdingReads && request.url?.startsWith("/webservice/rest/server.php")) {
+      heldReads.push(() => campus.respond(request, response));
+    } else campus.respond(request, response);
+  };
   const options = { ...desktopOptions, testKeystore: "available" as const, mainClockStartsAt: startsAt };
   await savePassword(testInfo, options);
   campus.holding = true;
+  holdingReads = true;
   synced.length = 0;
 
   await withDesktop(async (desktop) => {
-    await desktop.firstWindow();
+    const page = await desktop.firstWindow();
     await expectHeld(campus);
     // The minutes the sign-in takes: no pass runs, so none has failed.
     for (let minute = 0; minute < 3; minute++) await advanceMainClock(desktop, 60 * second);
@@ -771,10 +779,21 @@ test("the first TigerSync pass after a slow launch sign-in runs, and only it cou
     server.failure = 400;
     campus.holding = false;
     campus.held.shift()!.answer();
-    await expect.poll(() => synced.length).toBeGreaterThan(0);
+    // Each failing pass sends the device's preferences once.
+    const passes = () => synced.filter((url) => url.endsWith("/preferences")).length;
+    await expect.poll(passes).toBeGreaterThan(0);
     // One failed pass doubles the minute once.
     await expect.poll(() => mainClockWaits(desktop)).toContain(120 * second);
-    expect(await mainClockWaits(desktop)).not.toContain(240 * second);
+    // The launch's school reads end after it and ask for another pass, which fails too.
+    await expect.poll(() => heldReads.length).toBeGreaterThan(0);
+    holdingReads = false;
+    for (const answer of heldReads.splice(0)) answer();
+    await expect.poll(passes).toBeGreaterThan(1);
+    await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync))
+      .toMatchObject({ state: "failed", syncing: false });
+    const waits = await mainClockWaits(desktop);
+    expect(waits).not.toContain(240 * second);
+    expect(waits).toContain(120 * second);
   }, testInfo, options);
 });
 
