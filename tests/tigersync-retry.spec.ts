@@ -126,6 +126,58 @@ test("a failed sync the student asks for during a wait neither moves nor lengthe
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });
 
+test("a change made while a failing sync runs is sent right after it, and the two count as one failure", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  const backend = fakeBackend();
+  const held: (() => void)[] = [];
+  let failing = false;
+  let holding = false;
+  let changesSent = 0;
+  // Each pass reads the display choices once.
+  let passes = 0;
+  backendHandler.respond = (request, response) => {
+    if (failing && request.url?.startsWith("/v4/sync")) {
+      request.resume();
+      const refuse = () => { response.writeHead(400, { "content-type": "application/json" }).end("{}"); };
+      if (holding) held.push(refuse);
+      else refuse();
+      return;
+    }
+    if (request.url === "/v4/settings/schedule_display") {
+      if (request.method === "PUT") changesSent += 1;
+      else if (failing) passes += 1;
+    }
+    backend.respond(request, response);
+  };
+  schoolHandler.respond = fakeSchoolLogin();
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await expect(await signInToSchool(page)).toHaveCount(0);
+    const state = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+    await expect.poll(state).toMatchObject({ state: "ok", syncing: false });
+
+    failing = holding = true;
+    await advanceMainClock(desktop, minute);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    await expect.poll(() => passes).toBe(1);
+    await delay(300);
+    await page.evaluate(() => window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", true));
+    await delay(300);
+    expect(passes).toBe(1);
+
+    holding = false;
+    for (const refuse of held.splice(0)) refuse();
+    await expect.poll(() => passes).toBe(2);
+    await expect.poll(() => changesSent).toBe(1);
+    await expect.poll(state).toMatchObject({ state: "failed", syncing: false });
+    const waits = await mainClockWaits(desktop);
+    expect(waits).not.toContain(4 * minute);
+    expect(waits).toContain(2 * minute);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
+});
+
 test("a school connection without a TigerDuck session skips the sync instead of failing it", async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
