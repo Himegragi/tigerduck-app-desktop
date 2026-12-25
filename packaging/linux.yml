@@ -7,7 +7,7 @@ files:
   - dist/renderer/**
 publish:
   provider: generic
-  url: https://github.com/Himegragi/tigerduck-desktopapp-releases/releases/latest/download/
+  url: https://github.com/Himegragi/tigerduck-app-desktop/releases/latest/download/
   channel: latest
   useMultipleRangeRequest: false
 protocols:

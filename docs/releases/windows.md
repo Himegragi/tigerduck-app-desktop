@@ -23,13 +23,13 @@ Each check installs the unsigned build, verifies the version and architecture of
 
 ## Public GitHub Releases
 
-Use a dedicated public binary distribution repository named `Himegragi/tigerduck-desktopapp-releases`. The maintainer must create it and confirm its visibility before the first release. The source repository stays private.
+Releases are published in this public code repository, `Himegragi/tigerduck-app-desktop`.
 
 For each approved release:
 
 1. Build from the reviewed commit and record its SHA with the two verified CI artifacts.
-2. In the public repository, prepare a GitHub Release with the matching desktop version tag. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows installation instructions](windows-download.zh-TW.md) in the release notes.
-3. Publish the complete release as the latest stable release. Verify the installers, AppImage, and manifests can be downloaded signed out of GitHub. Keep the builder-generated asset names and bytes so the paths and SHA-512 checksums in the manifests match.
+2. Prepare a draft GitHub Release whose `v<version>` tag targets the reviewed commit. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows installation instructions](windows-download.zh-TW.md) in the release notes.
+3. Publish the complete release as the latest stable release, not as a prerelease. Verify the installers, AppImage, and manifests can be downloaded signed out of GitHub. Keep the builder-generated asset names and bytes so the paths and SHA-512 checksums in the manifests match.
 
 The first version ships unsigned. Resolve code signing before broader promotion.
 
@@ -46,7 +46,11 @@ flowchart LR
     C -->|Verified| E["Apply when TigerDuck closes"]
 ```
 
-The feed defaults to the proposed public repository's `releases/latest/download/` URL. To use another HTTPS feed, pass its base URL to the packaging command. The URL is embedded in the package.
+The feed defaults to `https://github.com/Himegragi/tigerduck-app-desktop/releases/latest/download/`. GitHub resolves it to the latest stable release and skips drafts and prereleases, so `v1.0.0-test.1` never reaches the feed. The feed returns 404 until the first stable release, and installed builds keep working. Every stable release needs all three manifests, because a missing one stops update checks on that platform.
+
+Builds from `v1.0.0-test.1` embed an older feed URL that does not exist. Reinstall them by hand from the first stable release.
+
+To use another HTTPS feed, pass its base URL to the packaging command. The URL is embedded in the package.
 
 ```powershell
 npm run package:win -- nsis:x64 --config.publish.url=https://updates.example.org/desktop/
