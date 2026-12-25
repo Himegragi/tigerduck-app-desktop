@@ -105,6 +105,34 @@ test("the global class table dot shows the latest score query result without a r
   await expect(scoreRow.getByRole("definition")).toHaveText("正常");
 });
 
+test("Ctrl+R refreshes as soon as the page shows its first scores", async ({ page, backendHandler, schoolHandler }) => {
+  backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+  const answers = [schoolWithGradeRows(["B+"]), schoolWithGradeRows(["A"])];
+  let queries = 0;
+  schoolHandler.respond = (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") queries += 1;
+    answers[Math.max(0, queries - 1)](request, response);
+  };
+
+  // Presses the keys in the same moment the scores are added to the page, as soon as a student could.
+  const pressed = await page.evaluateHandle(() => {
+    const presses: { refreshEnabled: boolean }[] = [];
+    const observer = new MutationObserver(() => {
+      if (![...document.querySelectorAll("td")].some((cell) => cell.textContent === "B+")) return;
+      observer.disconnect();
+      const refresh = document.querySelector<HTMLButtonElement>("main > header .refresh-button");
+      presses.push({ refreshEnabled: refresh?.disabled === false });
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    observer.observe(document, { subtree: true, childList: true });
+    return presses;
+  });
+  const main = await openScores(page);
+  await expect.poll(() => pressed.jsonValue()).toEqual([{ refreshEnabled: true }]);
+  await expect(main.getByRole("cell", { name: "A", exact: true })).toBeVisible();
+  expect(queries).toBe(2);
+});
+
 for (const trigger of ["the toolbar button", "Ctrl+R"]) {
   test(`forces a fresh score query with ${trigger} and shows progress`, async ({
     page, backendHandler, schoolHandler,

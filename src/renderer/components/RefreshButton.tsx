@@ -1,5 +1,5 @@
 import { LoaderCircle, RefreshCw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useMessages } from "../localization";
 import "./refresh-button.css";
 
@@ -17,7 +17,9 @@ export function RefreshButton({ disabled, refreshing, canHurry, help, onRefresh 
   const messages = useMessages();
   const button = useRef<HTMLButtonElement>(null);
   const latest = useRef(onRefresh);
-  useEffect(() => {
+  // Before the page can take a key, so that Ctrl+R never runs an earlier render's callback, which
+  // would ignore it on a page that has just finished loading.
+  useLayoutEffect(() => {
     latest.current = onRefresh;
   });
   useEffect(() => {
