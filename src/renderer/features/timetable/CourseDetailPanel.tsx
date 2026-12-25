@@ -67,6 +67,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     setClearedRow(openRow.current);
     restoring.current = refreshAssignments().catch(() => {});
   }), [api]);
+  // The refresh of every assignment that opening the course starts. It brings the submission statuses.
+  const opening = useRef<Promise<unknown>>(Promise.resolve());
   const reads = useMemo(() => {
     const args = [semester, courseNo] as const;
     const restored = <T,>(read: () => Promise<T>) => async () => {
@@ -96,6 +98,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             if (!refresh.partial) return { error: refresh.error };
             error = refresh.error;
           }
+        } else {
+          // Read any sooner, the list would go without the statuses until its next scheduled refresh.
+          await opening.current;
         }
         const result = await api.getCourseMoodleAssignments(...args);
         return "items" in result ? { data: result.items, error } : result;
@@ -132,11 +137,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       setCached(items);
       // What the course saved shows without waiting for Moodle.
       const known = await api.hasMoodleCourse(semester, courseNo);
-      if (!active) return;
-      if (known) { setAvailable(true); setReady(true); }
       // A course opened again soon after its assignments were read does not read them all again.
       const copy = await saved.assignments().catch(() => undefined);
-      const result = known && isFresh(Date.parse(copy?.snapshotAt ?? "")) ? {} : await refreshAssignments();
+      if (!active) return;
+      const refresh = known && isFresh(Date.parse(copy?.snapshotAt ?? "")) ? Promise.resolve({}) : refreshAssignments();
+      opening.current = refresh.catch(() => {});
+      if (known) { setAvailable(true); setReady(true); }
+      const result = await refresh;
       if (!active) return;
       const found = await api.hasMoodleCourse(semester, courseNo);
       if (!active) return;

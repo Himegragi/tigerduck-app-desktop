@@ -97,10 +97,8 @@ test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, sch
     requests.push(url.searchParams.get("wsfunction") ?? url.pathname);
     return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   };
-  backendHandler.respond = (request, response) => {
-    requests.push(request.url ?? "/");
-    return fakeTeachingTerm(request, response);
-  };
+  // Only the school's requests are counted: TigerSync and others ask the backend on their own at any time.
+  backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
@@ -136,8 +134,11 @@ test("a scheduled course refresh shows the fresh grade when another status is dr
     droppedAssignmentStatuses,
     assignmentStatus,
   });
-  schoolHandler.respond = (request, response) =>
-    request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  const requests: { at: number }[] = [];
+  schoolHandler.respond = (request, response) => {
+    requests.push({ at: Date.now() });
+    return request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
   await page.clock.install();
@@ -153,6 +154,8 @@ test("a scheduled course refresh shows the fresh grade when another status is dr
   await expect(participation).not.toContainText("Submitted");
   await expect(alert).toHaveCount(0);
 
+  // A refresh asked for while the opening's own still runs would share it.
+  await quiet(requests);
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
   droppedAssignmentStatuses.add(31);
   assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
@@ -160,6 +163,32 @@ test("a scheduled course refresh shows the fresh grade when another status is dr
   await expect(participation).toContainText("Submitted");
   await expect(report).toContainText("Submitted");
   await expect(alert).toHaveCount(0);
+});
+
+test("a course opened while its assignments are still being read shows their status once Moodle answers", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const held: (() => void)[] = [];
+  let holding = true;
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return roster(request, response);
+    if (holding && request.url.includes("mod_assign_get_submission_status")) held.push(() => void moodle(request, response));
+    else return moodle(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  // Long enough for the course to read whatever it does not hold back.
+  await page.waitForTimeout(1000);
+  holding = false;
+  held.forEach(answer => answer());
+  await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
+  await expect(page.getByRole("dialog", { name: "Assignments" }).getByRole("button", { name: /^Group network report/ }))
+    .toContainText("Submitted");
 });
 
 for (const dropStatus of [false, true]) {
@@ -179,7 +208,9 @@ for (const dropStatus of [false, true]) {
     let dropFollowUp = false;
     let sawStatusRequest = false;
     let followUpReads = 0;
+    const requests: { at: number }[] = [];
     schoolHandler.respond = (request, response) => {
+      requests.push({ at: Date.now() });
       const url = new URL(request.url ?? "/", "http://localhost");
       if (!url.pathname.startsWith("/webservice/")) return roster(request, response);
       const method = url.searchParams.get("wsfunction");
@@ -210,6 +241,8 @@ for (const dropStatus of [false, true]) {
     await expect(participation).not.toContainText("Submitted");
     await expect(alert).toHaveCount(0);
 
+    // A refresh asked for while the opening's own still runs would share it.
+    await quiet(requests);
     await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
     if (dropStatus) droppedAssignmentStatuses.add(31);
     assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
