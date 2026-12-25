@@ -52,6 +52,8 @@ export function fakeDeviceBackend() {
     /** Holds the next removal until the test calls `release`. It is lost if the app has gone by then. */
     holdRemoval: false,
     release: undefined as (() => void) | undefined,
+    /** Ends every session of the student, as removing the device from another one does. */
+    endSessions,
     respond: (async (request, response) => {
       const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
       const owned = pathname.startsWith("/v4/auth/") || pathname === "/v4/devices/register" ||
@@ -59,6 +61,11 @@ export function fakeDeviceBackend() {
       if (backend.down) {
         if (owned) backend.turnedAway += 1;
         return request.socket.destroy();
+      }
+      const token = request.headers.authorization?.replace("Bearer ", "") ?? "";
+      if (!owned && token && !sessions.has(token)) {
+        request.resume();
+        return refuse(response, { status: 401, error: "session_revoked" });
       }
       if (pathname.endsWith("/preferences")) {
         const preferences: unknown = await readJson(request);
@@ -90,12 +97,11 @@ export function fakeDeviceBackend() {
         backend.calls.push(`${call} ${String(body.refresh_token)}`);
         if (backend.dropRefresh) return request.socket.destroy();
         if (backend.refuseRefresh) return refuse(response, backend.refuseRefresh);
-        const [token, session] = [...sessions].find(([, { refreshToken }]) => refreshToken === body.refresh_token) ?? [];
-        if (!token || !session) return refuse(response, { status: 401, error: "session_revoked" });
-        sessions.delete(token);
+        const [live, session] = [...sessions].find(([, { refreshToken }]) => refreshToken === body.refresh_token) ?? [];
+        if (!live || !session) return refuse(response, { status: 401, error: "session_revoked" });
+        sessions.delete(live);
         return send(response, 200, issue(session.studentId));
       }
-      const token = request.headers.authorization?.replace("Bearer ", "") ?? "";
       const studentId = sessions.get(token)?.studentId;
       backend.calls.push(`${call} ${token}`);
       if (!studentId) return refuse(response, { status: 401, error: "session_revoked" });

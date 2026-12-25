@@ -5,7 +5,7 @@ import { maxRefreshSends, parseTokenPair, postAuth, wasNeverSent, type SessionOw
 import type { BackendHttp } from "./backend-http";
 import { DepartingSessions } from "./departing-sessions";
 import { describeDevice, type DeviceInfo } from "./device-info";
-import { LocalCache } from "./local-cache";
+import { finishBeforeQuit, LocalCache } from "./local-cache";
 import { SecureStore } from "./secure-store";
 
 const deviceIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -22,9 +22,9 @@ interface MoodleSignIn {
 interface Session extends TokenPair, SessionOwner {
   deviceId: string;
   /**
-   * A later sign-in was sent and its answer never came. The backend ends this session when it accepts
-   * that one, so a refusal of this one would not mean it was ended elsewhere. It is kept only for a
-   * sign-out to remove the device with, and the next sync signs in again.
+   * A later sign-in was sent and nothing says that the backend refused it. Accepting that one ends this
+   * session, so its end would not mean that it was ended elsewhere: like Mac, a later sync then signs
+   * in again. Until a refresh succeeds the two cannot be told apart.
    */
   maybeReplaced?: boolean;
 }
@@ -149,8 +149,7 @@ export class BackendSession {
   resume(credentials: MoodleSignIn, isCurrent: () => boolean): Promise<BackendSignInError | undefined> {
     return this.enqueue(() => {
       if (!isCurrent() || this.revokedStudent === credentials.studentId) return Promise.resolve(undefined);
-      const session = this.renewableSession(credentials.studentId);
-      if (session && !session.maybeReplaced) return Promise.resolve(undefined);
+      if (this.usableSession(credentials.studentId)) return Promise.resolve(undefined);
       const { lastExchangeFailure } = this;
       if (lastExchangeFailure?.studentId === credentials.studentId &&
           Date.now() - lastExchangeFailure.at >= 0 && Date.now() - lastExchangeFailure.at < signInPause) {
@@ -161,7 +160,7 @@ export class BackendSession {
   }
 
   /** The session held, if it is this student's with the backend in use and can still be renewed. */
-  private renewableSession(studentId: string): Session | undefined {
+  private usableSession(studentId: string): Session | undefined {
     const { session } = this;
     return session?.studentId === studentId && session.backend === this.http.currentRoot() &&
       session.refreshSends < maxRefreshSends ? session : undefined;
@@ -177,8 +176,7 @@ export class BackendSession {
     return this.enqueue(async () => {
       const session = this.session;
       // A token is never offered for a backend other than the one that issued it.
-      if (!session || session.maybeReplaced || session.expiresAt <= Date.now() ||
-          session.backend !== this.http.currentRoot()) return undefined;
+      if (!session || session.expiresAt <= Date.now() || session.backend !== this.http.currentRoot()) return undefined;
       const clientDeviceId = (await this.installId.read())?.data;
       if (!clientDeviceId) return undefined;
       const { accessToken, studentId, deviceId, backend } = session;
@@ -233,12 +231,15 @@ export class BackendSession {
    * once nothing is left here: the delete is sent after it, before any later sign-in.
    */
   signOut(): Promise<void> {
-    return this.enqueue(async () => {
+    const signedOut = this.enqueue(async () => {
       const { session } = this;
       const kept = !!session && await this.departing.keep(session);
       await this.clearSession();
       if (session) this.departing.unregister(session, kept);
     });
+    // It may still wait behind a refresh or a sign-in that TigerDuck has not answered.
+    finishBeforeQuit(signedOut);
+    return signedOut;
   }
 
   private async clearSession() {
@@ -305,7 +306,7 @@ export class BackendSession {
     try {
       // Like Mac, a sign-in replaces the student's session only once it succeeds. Until then a sign-out
       // still needs that one to remove the device.
-      const replaced = this.renewableSession(studentId);
+      const replaced = this.usableSession(studentId);
       if (!replaced) await this.clearSession();
       await this.departing.settled();
       if (!isCurrent()) return "backend-unavailable";
@@ -355,7 +356,7 @@ export class BackendSession {
 
   private scheduleRefresh(session: Session, minimumDelay = 0) {
     clearTimeout(this.refreshTimer);
-    if (session.maybeReplaced || session.refreshSends >= maxRefreshSends) return;
+    if (session.refreshSends >= maxRefreshSends) return;
     const delay = Math.min(maxTimerDelay, Math.max(minimumDelay, session.expiresAt - Date.now()));
     this.refreshTimer = setTimeout(() => {
       void this.enqueue(async () => {
@@ -368,7 +369,6 @@ export class BackendSession {
   }
 
   private async refresh(session: Session) {
-    if (session.maybeReplaced) return;
     // A failed or interrupted request may already have been delivered.
     // Save the reservation before sending so a restart cannot reset the limit.
     const reserved = { ...session, refreshSends: session.refreshSends + 1 };
@@ -387,7 +387,7 @@ export class BackendSession {
       if (response.ok) {
         const tokens = parseTokenPair(await response.json());
         if (tokens.refreshToken === session.refreshToken) throw new Error("TigerDuck did not rotate its refresh token");
-        this.session = { ...session, ...tokens };
+        this.session = { ...session, ...tokens, maybeReplaced: undefined };
         // Used again, the saved token would be answered like a revoked session's.
         await this.saveSession(this.session, session);
         this.scheduleRefresh(this.session);
@@ -397,7 +397,8 @@ export class BackendSession {
         const error = await response.json().catch(() => undefined);
         // Of the refusals, only this one says the session was ended. The backend also gives it for a
         // refresh token used again after its successor, which cannot be told apart from here.
-        const revoked = error?.error === "session_revoked" && session.backend === this.http.currentRoot();
+        const revoked = error?.error === "session_revoked" && !session.maybeReplaced &&
+          session.backend === this.http.currentRoot();
         if (revoked) {
           this.revokedStudent = session.studentId;
           // Written first, so that quitting before the sign-out has finished does not undo it.

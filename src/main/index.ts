@@ -24,7 +24,7 @@ trustTestCertificateAuthority();
 
 app.on("window-all-closed", () => app.quit());
 
-// Saves run in the background, so quitting first waits for the ones already started.
+// Saves and sign-outs run in the background, so quitting first waits for the ones already started.
 let cacheWritesFinished = false;
 app.on("before-quit", (event) => {
   if (cacheWritesFinished) return;

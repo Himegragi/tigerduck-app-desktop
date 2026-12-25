@@ -7,18 +7,18 @@ export interface CacheSnapshot<T> {
   lastUpdatedAt: string;
 }
 
-// Every queued cache operation that has not finished, across all caches.
+// Every queued cache operation that has not finished, across all caches, and the sign-outs under way.
 const unfinished = new Set<Promise<void>>();
 
 /**
- * Waits for queued cache operations, so quitting right after a change
+ * Waits for queued cache operations and sign-outs, so quitting right after a change
  * (a switch flipped, then the app closed) does not lose it.
  */
 export async function finishCacheWrites(): Promise<void> {
   while (unfinished.size) await Promise.all(unfinished);
 }
 
-/** Makes quitting wait for `work` as well. It must end by itself, within seconds. */
+/** Makes quitting wait for `work` as well. It must end by itself: nothing else limits the wait. */
 export function finishBeforeQuit(work: Promise<void>): void {
   const finished = work.then(() => {}, () => {});
   unfinished.add(finished);
