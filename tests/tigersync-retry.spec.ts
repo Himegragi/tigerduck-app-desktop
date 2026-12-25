@@ -61,6 +61,8 @@ test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and 
     };
     const settled = () => expect.poll(async () => (await state()).syncing).toBe(false);
 
+    // A pass still running takes the next try's place, so each wait starts once none is.
+    await settled();
     backend.state.failure = 400;
     expect(await triedAfter(minute)).toBe(true);
     await expect.poll(async () => (await state()).state).toBe("failed");
@@ -75,6 +77,7 @@ test("a failed sync is tried again after 2, then 4, then at most 5 minutes, and 
     backend.state.failure = undefined;
     await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
     await expect.poll(async () => (await state()).state).toBe("ok");
+    await settled();
     expect(await triedAfter(minute)).toBe(true);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: startsAt });
 });

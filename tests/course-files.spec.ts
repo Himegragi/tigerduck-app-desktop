@@ -2,6 +2,7 @@ import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assign
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
+import { pinDocumentPath } from "./fixtures/tls-pins";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -38,7 +39,9 @@ test("course files count visible materials and preserve the school's section and
     return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   };
   backendHandler.respond = (request, response) => {
-    requests.push(request.url ?? "/");
+    // Whenever a window gets the focus the app may ask for these two on its own.
+    const { pathname } = new URL(request.url ?? "/", "http://localhost");
+    if (pathname !== pinDocumentPath && pathname !== "/v4/app-home") requests.push(pathname);
     return fakeTeachingTerm(request, response);
   };
   await signInToSchool(page);
