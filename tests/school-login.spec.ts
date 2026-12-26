@@ -214,20 +214,21 @@ test("SSO 表單無法將密碼送往 TigerDuck 後端", async ({
   const received: string[] = [];
   backendHandler.respond = async (request, response) => {
     const index = received.push(`${request.url} ${JSON.stringify(request.headers)}`) - 1;
-    received[index] += ` ${await text(request)}`;
+    received[index] += ` ${await text(request).catch(() => "")}`;
     response.end();
   };
-  // A test build sends every request of the school client to the fake school, whichever host it is for.
+  // In a test build, a request of the school client that got past its host checks would arrive here.
   const school = fakeSchoolLogin({ credentialAction: `${backendOrigin}/receive` });
   schoolHandler.respond = (request, response) => {
     if (request.url?.startsWith("/receive")) received.push(request.url);
     school(request, response);
   };
-  const login = await signInToSchool(page);
-  await expect(login.getByRole("alert")).toHaveText("伺服器回應無效");
+  const alert = (await signInToSchool(page)).getByRole("alert");
+  await expect(alert).toBeVisible();
   const encoded = new URLSearchParams({ password: fakePassword }).toString().replace("password=", "");
   expect(received.filter((request) => request.startsWith("/receive") ||
     [fakePassword, encoded, encodeURIComponent(fakePassword)].some((password) => request.includes(password)))).toEqual([]);
+  await expect(alert).toHaveText("伺服器回應無效");
 });
 
 test("SSO 的 307 轉址不會重送密碼", async ({ page, schoolHandler }) => {
