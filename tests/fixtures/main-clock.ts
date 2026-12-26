@@ -2,7 +2,8 @@ import type { ElectronApplication } from "@playwright/test";
 
 // A hand-moved clock for the main process, which `page.clock` cannot reach. `Date.now` stands
 // still until a test advances it, and timers of one second or more fire only when it reaches
-// them. Shorter timers stay real.
+// them. Shorter timers stay real, and so do undici's for a connection: moving the clock during a
+// request could end the idle wait of the connection it had just taken, which undici asserts against.
 
 interface MainClock {
   advance(milliseconds: number): void;
@@ -20,7 +21,7 @@ export function mainClockScript(startsAt: number) {
     const clearRealTimeout = globalThis.clearTimeout;
     Date.now = () => now;
     globalThis.setTimeout = (callback, delay = 0, ...args) => {
-      if (delay < 1000) return setRealTimeout(callback, delay, ...args);
+      if (delay < 1000 || callback.name === "onParserTimeout") return setRealTimeout(callback, delay, ...args);
       const timer = { due: now + delay, run: () => callback(...args) };
       timer.ref = timer.unref = () => timer;
       timers.add(timer);
