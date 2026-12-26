@@ -79,6 +79,17 @@ async function signOutWhileDown(desktop: ElectronApplication, page: Page, backen
   backend.down = false;
 }
 
+/** Ends the student's session as another device would, and waits for the sign-in screen. */
+async function endElsewhere(page: Page, backend: Backend) {
+  backend.endSessions(fakeStudentId);
+  const login = await loginScreen(page);
+  // A request may join a sync that TigerDuck answered before the session ended.
+  await expect.poll(async () => {
+    void syncNow(page).catch(() => {});
+    return login.isVisible();
+  }, { timeout: 15_000 }).toBe(true);
+}
+
 function statusRow(settings: Page, label: string) {
   return settings.getByRole("region", { name: "TigerSync 狀態" }).getByRole("group", { name: label, exact: true });
 }
@@ -373,9 +384,7 @@ test("a repeated sign-in that never reached TigerDuck leaves the session from be
     }).toBe("ok");
     expect(logins(backend)).toHaveLength(1);
     // Nothing can have replaced that session, so its end is one from elsewhere.
-    backend.endSessions(fakeStudentId);
-    void syncNow(page).catch(() => {});
-    await expect(await loginScreen(page)).toBeVisible({ timeout: 15_000 });
+    await endElsewhere(page, backend);
   }, testInfo, {
     ...options, testCertificateAuthority: address.authority,
     testEndpoints: { backend: address.origin, school: options.testEndpoints?.school ?? "" },
@@ -402,9 +411,7 @@ test("a repeated sign-in answered with another server error leaves the session f
       await syncNow(page);
       return refreshes(backend).length;
     }).toBe(1);
-    backend.endSessions(fakeStudentId);
-    void syncNow(page).catch(() => {});
-    await expect(await loginScreen(page)).toBeVisible({ timeout: 15_000 });
+    await endElsewhere(page, backend);
   }, testInfo, { ...options, mainClockStartsAt: startsAt });
 });
 
@@ -421,9 +428,7 @@ for (const { refusal, backendError } of [
       await expect.poll(() => backend.registrations.length).toBe(1);
       backend.refuseLogin = refusal;
       expect(await signInAgain(page)).toMatchObject({ ok: true, backendError });
-      backend.endSessions(fakeStudentId);
-      void syncNow(page).catch(() => {});
-      await expect(await loginScreen(page)).toBeVisible({ timeout: 15_000 });
+      await endElsewhere(page, backend);
     }, testInfo, options);
   });
 }

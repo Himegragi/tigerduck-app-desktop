@@ -615,7 +615,8 @@ test("a session replaced by a sign-in that cannot be saved is not used after a r
     await typedSignIn(page, fakeStudentId);
     expect(await page.evaluate(() => Reflect.get(window, "typed") as Promise<unknown>)).toMatchObject({ ok: true });
     expect(backend.logins).toBe(2);
-    expect(await fileFailures(desktop)).toEqual(["rename"]);
+    // The mark that the first session may be replaced, and the session that replaced it.
+    expect(await fileFailures(desktop)).toEqual(["rename", "rename"]);
     expect(await exists(desktopProfilePath(testInfo, sessionFile))).toBe(false);
   }, testInfo, options);
   await withDesktop(async (desktop) => {

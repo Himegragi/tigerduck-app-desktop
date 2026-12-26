@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import type { RequestListener } from "node:http";
 import { createServer as createTlsServer } from "node:https";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { issueTestCertificate, type TestCertificate } from "./test-certificates";
 
 /** What keeps a request from reaching the backend, none of which a server can answer to. */
@@ -20,7 +20,11 @@ export async function interruptibleBackend(respond: RequestListener) {
   // It would answer as the backend does, so that a request sent to it shows.
   const portal = serve(issueTestCertificate({ subject: "Portal Root", authority: true }));
   let interruption: typeof interruptions[number] | undefined;
+  // The servers behind it do not know of a connection until its handshake is over.
+  const connections = new Set<Socket>();
   const front = createServer((socket) => {
+    connections.add(socket);
+    socket.on("close", () => connections.delete(socket));
     socket.on("error", () => {});
     if (!interruption) backend.emit("connection", socket);
     else if (interruption === "a portal's certificate") portal.emit("connection", socket);
@@ -34,8 +38,7 @@ export async function interruptibleBackend(respond: RequestListener) {
     if (!front.listening) return;
     const closed = once(front, "close");
     front.close();
-    backend.closeAllConnections();
-    portal.closeAllConnections();
+    for (const socket of connections) socket.destroy();
     await closed;
   };
   return {
