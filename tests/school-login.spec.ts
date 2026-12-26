@@ -1,8 +1,8 @@
+import { text } from "node:stream/consumers";
 import { expect, test } from "./fixtures/network";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { pinDocumentPath } from "./fixtures/tls-pins";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
@@ -210,16 +210,24 @@ test("連不上學校時顯示網路錯誤", async ({ page, schoolHandler }) => 
 test("SSO 表單無法將密碼送往 TigerDuck 後端", async ({
   page, schoolHandler, backendHandler, backendOrigin,
 }) => {
-  let requests = 0;
-  backendHandler.respond = (request, response) => {
-    // The app fetches the certificate pin document from the TigerDuck server on its own; that request carries no password.
-    if (new URL(request.url ?? "/", backendOrigin).pathname !== pinDocumentPath) requests += 1;
+  // The app also asks the TigerDuck server for things of its own, as when its window gets the focus.
+  const received: string[] = [];
+  backendHandler.respond = async (request, response) => {
+    const index = received.push(`${request.url} ${JSON.stringify(request.headers)}`) - 1;
+    received[index] += ` ${await text(request)}`;
     response.end();
   };
-  schoolHandler.respond = fakeSchoolLogin({ credentialAction: `${backendOrigin}/receive` });
+  // A test build sends every request of the school client to the fake school, whichever host it is for.
+  const school = fakeSchoolLogin({ credentialAction: `${backendOrigin}/receive` });
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.startsWith("/receive")) received.push(request.url);
+    school(request, response);
+  };
   const login = await signInToSchool(page);
   await expect(login.getByRole("alert")).toHaveText("伺服器回應無效");
-  expect(requests).toBe(0);
+  const encoded = new URLSearchParams({ password: fakePassword }).toString().replace("password=", "");
+  expect(received.filter((request) => request.startsWith("/receive") ||
+    [fakePassword, encoded, encodeURIComponent(fakePassword)].some((password) => request.includes(password)))).toEqual([]);
 });
 
 test("SSO 的 307 轉址不會重送密碼", async ({ page, schoolHandler }) => {
