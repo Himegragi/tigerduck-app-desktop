@@ -1,5 +1,5 @@
 import type { SyncService } from "../../shared/sync-status";
-import { refreshEverything } from "../global-refresh";
+import { refreshEverything, useGlobalRefreshRunning } from "../global-refresh";
 import { useSyncStatus } from "../sync-status";
 import { RefreshButton } from "./RefreshButton";
 import { SyncStatusDot } from "./SyncStatusDot";
@@ -10,11 +10,13 @@ import { SyncStatusDot } from "./SyncStatusDot";
  */
 export function GlobalSyncToolbar({ services, signedIn }: { services: readonly SyncService[]; signedIn: boolean }) {
   const status = useSyncStatus();
+  const refreshing = useGlobalRefreshRunning();
   return (
     <div className="sync-toolbar">
       {/* "Last updated" is the last complete Moodle fetch, the Mac app's schoolDataSyncedAt. */}
       {signedIn && <SyncStatusDot status={status} services={services} lastSyncedAt={status?.services.moodle.lastSyncedAt} />}
-      <RefreshButton disabled={status?.syncing && !status.retryWaiting} onRefresh={() => void refreshEverything(signedIn)} />
+      <RefreshButton disabled={(refreshing || status?.syncing) && !status?.retryWaiting}
+        onRefresh={() => void refreshEverything(signedIn)} />
     </div>
   );
 }

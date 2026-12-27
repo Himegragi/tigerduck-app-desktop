@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { AssignmentRefresh } from "../shared/assignments";
 import type { CalendarRefreshResult } from "../shared/calendar";
 import type { CourseChanges } from "../shared/course-changes";
@@ -18,6 +18,18 @@ export interface GlobalRefresh {
 
 const refreshEvent = "tigerduck:refresh";
 let running: Promise<void> | undefined;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+// Some work, including the Home greeting, can outlast the sync status. Don't offer a new
+// refresh while a click would still join the previous one, even after switching pages.
+export function useGlobalRefreshRunning() {
+  return useSyncExternalStore(subscribe, () => !!running);
+}
 
 /**
  * The Mac app's global Refresh (⌘R), for every page that has no refresh of its own: a TigerSync pass
@@ -28,9 +40,12 @@ let running: Promise<void> | undefined;
  */
 export function refreshEverything(signedIn: boolean) {
   void window.tigerDuck.hurryTransientReads().catch(() => {});
-  running ??= refresh(signedIn).finally(() => {
+  if (running) return running;
+  running = refresh(signedIn).finally(() => {
     running = undefined;
+    listeners.forEach(listener => listener());
   });
+  listeners.forEach(listener => listener());
   return running;
 }
 

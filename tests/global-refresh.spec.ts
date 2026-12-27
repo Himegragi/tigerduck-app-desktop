@@ -24,6 +24,7 @@ interface Servers {
   tigerSyncDown: boolean;
   /** While set, the school calendar file waits for this promise before it is sent. */
   holdCalendar?: Promise<void>;
+  holdGreeting?: Promise<void>;
 }
 
 function recorded(servers: Servers, respond: RequestListener): RequestListener {
@@ -70,8 +71,9 @@ function fakeSchool(servers: Servers): RequestListener {
 
 /** The TigerDuck server: TigerSync, bulletins, course changes and the academic calendar. */
 function fakeBackend(servers: Servers): RequestListener {
-  return recorded(servers, withFakeTigerDuckLogin((request, response) => {
+  return recorded(servers, withFakeTigerDuckLogin(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    if (path === "/v4/app-home") await servers.holdGreeting;
     const reply = (status: number, body: unknown) => {
       request.resume();
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -178,6 +180,32 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
   await expect(syncStatus(page)).toHaveCount(0);
   expect(pathsSince(servers, start).filter((path) => path === "/v4/sync/assignments/11/override")).toHaveLength(1);
   expect(await page.evaluate(() => Reflect.get(window, "testBeforeRefresh"))).toBe(true);
+});
+
+test("Refresh stays disabled until the whole refresh ends, even when the greeting finishes last", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  const servers = useFakeServers({ backendHandler, schoolHandler });
+  await signIn(page, servers);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  const greeting = Promise.withResolvers<void>();
+  servers.holdGreeting = greeting.promise;
+  const start = servers.requests.length;
+  try {
+    await refresh.click();
+    await expect.poll(() => pathsSince(servers, start)).toEqual(expect.arrayContaining([
+      "/v4/app-home", "/v4/calendar/course-changes",
+    ]));
+    // The greeting doesn't show up in the sync status. A click now would only join the old refresh.
+    await expect(page.getByRole("status", { name: "Sync status" })).toBeHidden();
+    await expect(refresh).toBeDisabled();
+  } finally {
+    greeting.resolve();
+  }
+  await expect(refresh).toBeEnabled();
+  const next = servers.requests.length;
+  await page.keyboard.press("Control+r");
+  await expect.poll(() => pathsSince(servers, next)).toContain("/ChooseList/D01/D01");
 });
 
 test("Ctrl+R on Announcements refreshes only the announcements", async ({ desktop, page, backendHandler, schoolHandler }) => {
