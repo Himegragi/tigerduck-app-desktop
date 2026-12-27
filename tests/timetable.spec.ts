@@ -1,6 +1,7 @@
 import { decodeTimetableShare } from "../src/shared/timetable-share";
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import type { RequestListener } from "node:http";
 import { text } from "node:stream/consumers";
 import { dirname, join } from "node:path";
 import { copyFile, mkdir, readFile, writeFile, stat } from "node:fs/promises";
@@ -379,15 +380,30 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
   return { respond, requests, rosterCookies };
 }
 
+/**
+ * Passes the last millisecond of a password wait. The renewed sign-in then starts a TigerSync pass,
+ * which disables Refresh for a moment, and a click landing in that moment does nothing. So this
+ * waits for that pass to end.
+ */
+function passwordWaitEnder(backendHandler: { respond: RequestListener }) {
+  let syncPasses = 0;
+  backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+    if (request.url === "/v4/sync/full") syncPasses += 1;
+    return response.writeHead(404).end();
+  });
+  return async (desktop: ElectronApplication, page: Page) => {
+    const before = syncPasses;
+    await advanceMainClock(desktop, 1);
+    await expect.poll(() => syncPasses).toBeGreaterThan(before);
+    await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).syncing)).toBe(false);
+  };
+}
+
 for (const roster of ["empty", "populated"] as const) {
   test(`a past timetable with an ${roster === "empty" ? "empty" : "existing"} roster stays visible during a saved password wait`, async ({
     desktopOptions, backendHandler, schoolHandler,
   }, testInfo) => {
-    let syncPasses = 0;
-    backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
-      if (request.url === "/v4/sync/full") syncPasses += 1;
-      return response.writeHead(404).end();
-    });
+    const endPasswordWait = passwordWaitEnder(backendHandler);
     const school = fakeTimetable("Current", { historical: true });
     const recovered = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
     let phase: "initial" | "refused" | "recovered" = "initial";
@@ -460,13 +476,8 @@ for (const roster of ["empty", "populated"] as const) {
       expect(coursePosts).toBe(initialCoursePosts);
 
       phase = "recovered";
-      const passesBeforeRetry = syncPasses;
-      await advanceMainClock(desktop, 1);
-      await expect.poll(() => coursePosts).toBe(initialCoursePosts + 1);
-      // The renewed sign-in starts a TigerSync pass, which disables Refresh for a moment. A click
-      // that lands in that moment does nothing.
-      await expect.poll(() => syncPasses).toBeGreaterThan(passesBeforeRetry);
-      await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).syncing)).toBe(false);
+      await endPasswordWait(desktop, page);
+      expect(coursePosts).toBe(initialCoursePosts + 1);
       await refresh.click();
       await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
       await expect(algorithms).toBeVisible();
@@ -1264,8 +1275,9 @@ test("refreshing the timetable after course selection expires signs in again and
 });
 
 test("the current timetable keeps its roster and source status while a saved password is refused", async ({
-  desktopOptions, schoolHandler,
+  desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
+  const endPasswordWait = passwordWaitEnder(backendHandler);
   const saved = fakeTimetable("Software Engineering");
   const recovered = fakeTimetable("Distributed Systems", { selectionCookie: "selection=renewed" });
   const refusing = fakeSchoolLogin({ studentIds: [] });
@@ -1319,8 +1331,8 @@ test("the current timetable keeps its roster and source status while a saved pas
     expect(passwordPosts).toBe(initialPosts + 1);
 
     refuses = false;
-    await advanceMainClock(desktop, 1);
-    await expect.poll(() => passwordPosts).toBe(initialPosts + 2);
+    await endPasswordWait(desktop, page);
+    expect(passwordPosts).toBe(initialPosts + 2);
     await refresh.click();
     await expect(table.getByText("Distributed Systems").first()).toBeVisible();
     await checkStatus();
