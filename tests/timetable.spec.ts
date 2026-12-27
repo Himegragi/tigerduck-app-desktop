@@ -381,8 +381,13 @@ function fakeScoreSession({ bounce = "sso", expiresAgain = false, sharedCookies 
 
 for (const roster of ["empty", "populated"] as const) {
   test(`a past timetable with an ${roster === "empty" ? "empty" : "existing"} roster stays visible during a saved password wait`, async ({
-    desktopOptions, schoolHandler,
+    desktopOptions, backendHandler, schoolHandler,
   }, testInfo) => {
+    let syncPasses = 0;
+    backendHandler.respond = withFakeTigerDuckLogin((request, response) => {
+      if (request.url === "/v4/sync/full") syncPasses += 1;
+      return response.writeHead(404).end();
+    });
     const school = fakeTimetable("Current", { historical: true });
     const recovered = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
     let phase: "initial" | "refused" | "recovered" = "initial";
@@ -455,8 +460,13 @@ for (const roster of ["empty", "populated"] as const) {
       expect(coursePosts).toBe(initialCoursePosts);
 
       phase = "recovered";
+      const passesBeforeRetry = syncPasses;
       await advanceMainClock(desktop, 1);
       await expect.poll(() => coursePosts).toBe(initialCoursePosts + 1);
+      // The renewed sign-in starts a TigerSync pass, which disables Refresh for a moment. A click
+      // that lands in that moment does nothing.
+      await expect.poll(() => syncPasses).toBeGreaterThan(passesBeforeRetry);
+      await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).syncing)).toBe(false);
       await refresh.click();
       await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
       await expect(algorithms).toBeVisible();
