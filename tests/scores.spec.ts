@@ -1244,6 +1244,7 @@ test("shows saved scores after relaunch while the school sends updated scores", 
 test("keeps saved scores and their update time when the school is offline or returns an error", async ({
   page, desktop, backendHandler, schoolHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
   const valid = schoolWithGradeRows(["A+"]);
   schoolHandler.respond = valid;

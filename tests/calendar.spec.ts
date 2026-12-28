@@ -398,6 +398,7 @@ test("a day with four kinds of events shows only the first three dots in the Mac
 test("a cached deadline still opens its Moodle assignment page when Moodle is offline", async ({
   desktop, page, schoolHandler, backendHandler, schoolOrigin,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await recordOpenedUrls(desktop);
@@ -422,6 +423,7 @@ test("a cached deadline still opens its Moodle assignment page when Moodle is of
 test("the calendar restores saved public events and keeps them offline", async ({
   schoolHandler, backendHandler, schoolOrigin, backendOrigin, systemLanguages,
 }, testInfo) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   const options = {
@@ -492,6 +494,7 @@ test("the calendar restores saved public events and keeps them offline", async (
 test("signing out preserves the public calendar and clears Moodle deadlines", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   schoolHandler.respond = schoolCalendar;
   backendHandler.respond = fakeEmptyTigerSync({}, academicCalendar);
   await openCalendar(page);

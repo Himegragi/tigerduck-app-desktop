@@ -324,6 +324,7 @@ portalTest("the school directory Refresh button is disabled and shows progress u
 });
 
 portalTest("the directory status keeps the last successful read time across a failed refresh", async ({ page, schoolHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const school = fakeSchoolLogin({ portalPage });
   let reachable = true;
   schoolHandler.respond = (request, response) => {
@@ -1334,6 +1335,7 @@ portalTest("the directory keeps its links while a dropped connection waits, reco
 });
 
 portalTest("a dropped portal connection explains the failure and Retry loads the directory", async ({ desktop, page, schoolHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const school = fakeSchoolLogin({ portalPage });
   await desktop.evaluate(({ shell }) => {
     const opened: string[] = [];
@@ -1414,6 +1416,7 @@ portalTest("the student directory follows a silent SSO return without submitting
 });
 
 portalTest("a silent SSO return still works after waiting through a slow portal recovery", async ({ page, schoolHandler }, testInfo) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   portalTest.setTimeout(45_000);
   const sso = "https://ssoam2.ntust.edu.tw";
   const portal = "https://i.ntust.edu.tw";

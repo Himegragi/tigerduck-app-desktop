@@ -437,6 +437,7 @@ for (const postTiming of ["already active", "started and finished during the rea
 test("signing out clears the assignments Home saved, so the next student never sees them", async ({
   desktop, page, backendHandler, schoolHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
   const live = fakeAssignmentSchool();
   schoolHandler.respond = live;

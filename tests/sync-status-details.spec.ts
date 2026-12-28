@@ -35,6 +35,7 @@ async function rows(page: Page) {
 }
 
 test("each page lists the servers it depends on, in the Mac app's order", async ({ page, backendHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
   const navigation = page.getByRole("navigation");
@@ -52,6 +53,7 @@ test("each page lists the servers it depends on, in the Mac app's order", async 
 });
 
 test("a failing TigerSync server reads Failed while Moodle stays OK", async ({ page, backendHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   backendHandler.respond = fakeEmptyTigerSync({ failure: 500 }, fakeTeachingTerm);
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sync status" })).toHaveAccessibleDescription("Failed", { timeout: 15_000 });
@@ -63,6 +65,7 @@ test("a failing TigerSync server reads Failed while Moodle stays OK", async ({ p
 test("without a network the failed server reads Failed above one red line, keeping the last update", async ({
   page, schoolHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   await signIn(page);
   await expect(assignmentRow(page, "Graph traversal")).toBeVisible();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
@@ -79,6 +82,7 @@ test("without a network the failed server reads Failed above one red line, keepi
 test("with TigerSync off, a reachable TigerSync server reads Minimal until TigerSync is turned on", async ({
   desktop, page, schoolHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const login = await loginScreen(page);
   await login.getByRole("switch", { name: "Enable TigerSync", exact: true }).click();
   await signIn(page);

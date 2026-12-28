@@ -278,6 +278,7 @@ for (const dropStatus of [false, true]) {
 test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
   page, schoolHandler, backendHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   let moodle = fakeAssignmentSchool();
   let failing = false;

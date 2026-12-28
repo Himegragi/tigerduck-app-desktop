@@ -1381,6 +1381,7 @@ test("an expired timetable prompts for the school password again when the keysto
 test("the saved timetable stays visible during an offline refresh and can be refreshed after reconnecting", async ({
   page, schoolHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   schoolHandler.respond = fakeTimetable("Software Engineering");
   await signIn(page);
   const table = page.getByRole("table", { name: "Class table" });
@@ -1447,6 +1448,7 @@ test("without an open or remembered selection term, the latest started academic 
 test("a fresh app process restores the saved roster for the signed-in student when selection is offline", async ({
   backendOrigin, schoolOrigin, schoolHandler,
 }, testInfo) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const options = {
     systemLanguages: ["en-US"],
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },
@@ -1542,6 +1544,7 @@ for (const failure of ["invalid response", "disconnect", "timeout"] as const) {
 }
 
 test("signing out clears the timetable", async ({ desktop, page, schoolHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const live = fakeTimetable("Software Engineering", { historical: true });
   schoolHandler.respond = live;
   await signIn(page);
@@ -2114,6 +2117,7 @@ test("a course color applies to every meeting and restoring it keeps the display
 test("course customizations survive an offline relaunch and are cleared on sign-out", async ({
   backendOrigin, schoolOrigin, schoolHandler,
 }, testInfo) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const options = {
     systemLanguages: ["en-US"],
     testEndpoints: { backend: backendOrigin, school: schoolOrigin },

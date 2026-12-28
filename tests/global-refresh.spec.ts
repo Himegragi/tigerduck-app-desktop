@@ -239,6 +239,7 @@ test("Ctrl+R on Announcements refreshes only the announcements", async ({ deskto
 });
 
 test("Ctrl+R without a network shows that there is no network", async ({ page, backendHandler, schoolHandler }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   const servers = useFakeServers({ backendHandler, schoolHandler });
   await signIn(page, servers);
   servers.offline = true;

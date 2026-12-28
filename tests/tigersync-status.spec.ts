@@ -96,6 +96,7 @@ test("without a password vault a failed automatic sign-in offers Sign in again, 
 test("every TigerSync pass reports its result to the sync status windows hear about", async ({
   page, schoolHandler, backendHandler,
 }) => {
+  test.slow(); // Over 10 seconds of real time even on an idle computer.
   schoolHandler.respond = fakeTimetable("Software Engineering");
   const server: { failure?: number } = { failure: 500 };
   backendHandler.respond = fakeEmptyTigerSync(server);
