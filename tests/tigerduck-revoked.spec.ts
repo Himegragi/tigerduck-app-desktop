@@ -275,7 +275,9 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
       const reach = globalThis.fetch;
       globalThis.fetch = (input, init) => {
         if (!Reflect.get(globalThis, "backendDown") || !String(input).includes("/v4/")) return reach(input, init);
-        Reflect.set(globalThis, "refused", Number(Reflect.get(globalThis, "refused") ?? 0) + 1);
+        if (String(input).includes("/v4/auth/refresh")) {
+          Reflect.set(globalThis, "refused", Number(Reflect.get(globalThis, "refused") ?? 0) + 1);
+        }
         return reach(nowhere, init);
       };
     }, `http://127.0.0.1:${port}/`);
@@ -285,7 +287,10 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
     // The access token runs out, and several retries find nothing listening.
     for (let tries = 0; tries < 4; tries++) {
       await advanceMainClock(desktop, tries ? 60_000 : 2 * hour);
-      await delay(300);
+      // The next retry is set only once this one has failed. A sync pass asks for the session, which
+      // waits behind the retry; the first call may only join a pass that asked before it.
+      await syncNow(page);
+      await syncNow(page);
     }
     expect(await desktop.evaluate(() => Reflect.get(globalThis, "refused"))).toBeGreaterThanOrEqual(3);
     backend.refresh = revoked;

@@ -9,6 +9,7 @@ import {
 } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { switchAwayAndBack } from "./fixtures/window-return";
@@ -111,8 +112,7 @@ test("marks made on another device show in the Home assignment list and its cont
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   const startTime = new Date("2026-03-02T09:00:00+08:00");
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  await pausePageClockAt(page, startTime.getTime() + 1_000);
   const tigerSync = fakeTigerSync(new Map([[11, "archived"]]));
   backendHandler.respond = tigerSync.respond;
   await signInToSchool(page);

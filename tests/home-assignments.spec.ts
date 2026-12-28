@@ -6,6 +6,7 @@ import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { assignmentFilter, assignmentTitles, upcomingAssignments } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { fakeStudentId } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -217,8 +218,7 @@ test("returning to the window refreshes the Home assignment list at most once a 
   // Several 1.5-second idle windows of real time add up under load.
   test.slow();
   const startTime = Date.parse("2026-07-01T10:00:00Z");
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime + 1_000);
+  await pausePageClockAt(page, startTime + 1_000);
   const moodleRequests: { at: number }[] = [];
   let moodle = fakeAssignmentSchool();
   schoolHandler.respond = (request, response) => {

@@ -989,7 +989,8 @@ test("a Moodle page with saved content keeps it and notes the failed update for 
     school.refuses = "every sign-in";
     school.passwordPosts = 0;
     // Hold the page's timers, so that only the test moves the note's three seconds on.
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    // Ten seconds of slack: pauseAt fails once real time has passed the requested instant.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
     await page.evaluate(() => {
       let noteTimers = 0;
       window.setTimeout = new Proxy(window.setTimeout, {

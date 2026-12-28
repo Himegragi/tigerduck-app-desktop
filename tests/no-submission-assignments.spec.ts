@@ -3,6 +3,7 @@ import { withDesktop } from "./fixtures/electron";
 import { assignmentFilter, assignmentRow, chooseAssignmentMenuEntry } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -206,8 +207,7 @@ test("assignments without uploads stay incomplete until Moodle displays a grade"
   const options = { ...desktopOptions, testKeystore: "available" as const };
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
-    await page.clock.install({ time });
-    await page.clock.pauseAt(time + 1000);
+    await pausePageClockAt(page, time + 1000);
     await signInToSchool(page);
     const attendance = assignmentRow(page, "Attendance");
     await expect(attendance).toBeVisible();

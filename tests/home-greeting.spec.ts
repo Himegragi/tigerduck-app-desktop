@@ -5,6 +5,7 @@ import { changeEndpoint, otherBackend, tigerDuckMeta } from "./fixtures/backend-
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
@@ -38,8 +39,7 @@ test("Home displays the Mac vector's weighted Taipei greeting from the public ba
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.clock.install({ time: Date.parse(morning) - 1000 });
-    await page.clock.pauseAt(morning);
+    await pausePageClockAt(page, morning);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
     await skipStartupLogin(page, "Skip for now");
@@ -79,9 +79,7 @@ test("Home never draws a rule outside ISO weekdays and keeps the other rules", a
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    // A minute of slack: pauseAt fails if real time has already passed the requested instant.
-    await page.clock.install({ time: Date.parse(morning) - 60_000 });
-    await page.clock.pauseAt(morning);
+    await pausePageClockAt(page, morning);
     await skipStartupLogin(page, "Skip for now");
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
@@ -159,8 +157,7 @@ test("Home falls back to the built-in greeting when a rule has an empty end date
   const beforeMorning = Date.parse(morning) - 60_000;
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.clock.install({ time: beforeMorning - 1000 });
-    await page.clock.pauseAt(beforeMorning);
+    await pausePageClockAt(page, beforeMorning);
     await skipStartupLogin(page, "Skip for now");
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
@@ -191,8 +188,7 @@ test("changing the app language updates the greeting and uses built-in text when
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await skipStartupLogin(page, "Skip for now");
-    await page.clock.install({ time: "2026-12-02T06:58:59+08:00" });
-    await page.clock.pauseAt("2026-12-02T06:59:00+08:00");
+    await pausePageClockAt(page, "2026-12-02T06:59:00+08:00");
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
     await expect(greeting).toHaveText("en1");
@@ -233,8 +229,7 @@ test("a Friday greeting stays across Taipei midnight and ends on the minute", as
     await skipStartupLogin(page, "Skip for now");
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
-    await page.clock.install({ time: "2026-12-04T23:58:59+08:00" });
-    await page.clock.pauseAt("2026-12-04T23:59:00+08:00");
+    await pausePageClockAt(page, "2026-12-04T23:59:00+08:00");
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
     await expect(greeting).toHaveText("en4");
@@ -283,8 +278,7 @@ test("Home keeps a revalidated greeting offline until seven days after the 304",
       const page = await desktop.firstWindow();
       await skipStartupLogin(page, "Skip for now");
       const now = Date.parse(time);
-      await page.clock.install({ time: now - 1000 });
-      await page.clock.pauseAt(now);
+      await pausePageClockAt(page, now);
       await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
       const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();
       await expect(greeting).toHaveText("en1");
@@ -319,8 +313,7 @@ test("Home rejects missing translations without replacing or renewing the last v
 
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.clock.install({ time: Date.parse(morning) - 1000 });
-    await page.clock.pauseAt(morning);
+    await pausePageClockAt(page, morning);
     await skipStartupLogin(page, "Skip for now");
     await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
     const greeting = page.getByRole("main").getByRole("heading", { level: 2 }).first();

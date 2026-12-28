@@ -5,6 +5,7 @@ import {
 import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
@@ -54,8 +55,7 @@ test("Incomplete includes new assignments whose submission status Moodle did not
 test("a partial refresh shows changed assignments and keeps their last known submission status", async ({
   page, backendHandler, schoolHandler,
 }) => {
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime + 1_000);
+  await pausePageClockAt(page, startTime + 1_000);
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
@@ -78,8 +78,7 @@ test("refreshing assignments after Moodle expires signs in again and uses the ne
   schoolHandler.respond = fakeAssignmentSchool();
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
-    await page.clock.install({ time: startTime });
-    await page.clock.pauseAt(startTime + 1_000);
+    await pausePageClockAt(page, startTime + 1_000);
     const login = await signInToSchool(page);
     await assignmentFilter(page, "All").click();
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);

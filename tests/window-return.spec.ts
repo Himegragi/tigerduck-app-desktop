@@ -3,6 +3,7 @@ import type { RequestListener } from "node:http";
 import { assignmentFilter, assignmentTitles, expectAssignmentMenu } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { pausePageClockAt } from "./fixtures/page-clock";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
@@ -46,8 +47,7 @@ function fakeTigerSync(
 test("returning to the window shows a mark another device just made", async ({
   page, backendHandler, schoolHandler,
 }) => {
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  await pausePageClockAt(page, startTime.getTime() + 1_000);
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
   const state: { revision: number; phoneMark?: string } = { revision: 1 };
   const requests: { at: number; path: string }[] = [];
@@ -68,8 +68,7 @@ test("returning to the window shows a mark another device just made", async ({
 test("one return to the window checks TigerSync once", async ({
   page, desktop, backendHandler, schoolHandler,
 }) => {
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  await pausePageClockAt(page, startTime.getTime() + 1_000);
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
   const requests: { at: number; path: string }[] = [];
   backendHandler.respond = fakeTigerSync({ revision: 1 }, requests);
@@ -100,8 +99,7 @@ test("switching back and forth quickly checks TigerSync once every 10 seconds", 
 }) => {
   // Several 1.5-second idle windows of real time add up under load.
   test.slow();
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  await pausePageClockAt(page, startTime.getTime() + 1_000);
   schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
   const state: { revision: number; holdRevision?: Promise<void> } = { revision: 1 };
   const requests: { at: number; path: string }[] = [];
@@ -151,8 +149,7 @@ test("returning to the window refreshes Moodle assignments at most once a minute
 }) => {
   // Several 1.5-second idle windows of real time add up under load.
   test.slow();
-  await page.clock.install({ time: startTime });
-  await page.clock.pauseAt(startTime.getTime() + 1_000);
+  await pausePageClockAt(page, startTime.getTime() + 1_000);
   const moodleRequests: { at: number }[] = [];
   let moodle = fakeAssignmentSchool();
   schoolHandler.respond = (request, response) => {
