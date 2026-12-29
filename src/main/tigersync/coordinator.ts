@@ -50,7 +50,7 @@ function noteSettingsError(account: SyncAccount, error: unknown) {
 
 export class TigerSyncCoordinator {
   private pending?: { controller: AbortController; result: Promise<void> };
-  private requested = false;
+  private requested?: "manual" | "scheduled";
   private reported?: { session: SchoolSession; preferences: string };
   private lastApplyReport?: { session: SchoolSession; code: SyncApplyFailureCode | null; at: number };
   /**
@@ -112,7 +112,7 @@ export class TigerSyncCoordinator {
 
   cancel() {
     this.pending?.controller.abort();
-    this.requested = false;
+    this.requested = undefined;
   }
 
   resetConflict() {
@@ -181,8 +181,14 @@ export class TigerSyncCoordinator {
   async request(followUpIfBusy = true, scheduled = false) {
     if (this.isPaused() || this.stopped) return;
     if (this.pending) {
+      // The pending pass may have started before the scheduled poll came due and used
+      // authorization that has since expired. Run the scheduled poll after that pass.
+      if (scheduled) {
+        this.requested = "scheduled";
+        return;
+      }
       if (followUpIfBusy || this.pending.controller.signal.aborted) {
-        this.requested = true;
+        this.requested ??= "manual";
         return;
       }
       return this.pending.result;
@@ -214,10 +220,9 @@ export class TigerSyncCoordinator {
       return { error: net.isOnline() ? "failed" : "offline", detail: describeSyncError(failures[0]) };
     }).finally(() => {
       this.pending = undefined;
-      if (this.requested) {
-        this.requested = false;
-        void this.request();
-      }
+      const requested = this.requested;
+      this.requested = undefined;
+      if (requested) void this.request(true, requested === "scheduled");
     }).then(() => {});
     this.pending = { controller, result };
     return result;
@@ -270,7 +275,7 @@ export class TigerSyncCoordinator {
           await this.settings.finishChecks(session.studentId, checked, account.isCurrent);
           // The course pass held back ignores during the check. Flush any queued choice now,
           // even if the revision hasn't changed.
-          if (account.isCurrent() && checked.includes("sync_assignments")) this.requested = true;
+          if (account.isCurrent() && checked.includes("sync_assignments")) this.requested ??= "manual";
         },
       };
       const coursesChanged = () => this.windows.broadcast(IPC_CHANNELS.coursesSynced);

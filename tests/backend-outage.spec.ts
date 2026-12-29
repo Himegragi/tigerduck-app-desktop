@@ -137,7 +137,14 @@ test("confirmed remote revocation removes unsent display choices kept through a 
   schoolHandler.respond = fakeAssignmentSchool();
   const service = fakeEmptyTigerSync({}, fakeTeachingTerm);
   let refreshes = 0;
-  backendHandler.respond = (request, response) => {
+  let holdDisplayRead = false;
+  const displayRead = Promise.withResolvers<void>();
+  const releaseDisplayRead = Promise.withResolvers<void>();
+  backendHandler.respond = async (request, response) => {
+    if (holdDisplayRead && request.url === "/v4/settings/schedule_display" && request.method === "GET") {
+      displayRead.resolve();
+      await releaseDisplayRead.promise;
+    }
     if (request.url !== "/v4/auth/refresh") return service(request, response);
     request.resume();
     if (++refreshes === 1) return response.writeHead(503).end();
@@ -148,8 +155,16 @@ test("confirmed remote revocation removes unsent display choices kept through a 
     expect(await signIn(page)).toMatchObject({ ok: true, passwordSaved: true });
     const sync = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
     await expect.poll(sync).toMatchObject({ state: "ok", syncing: false });
-    await advanceMainClock(desktop, 3_600_000);
-    await expect.poll(() => refreshes).toBe(1);
+    holdDisplayRead = true;
+    const inFlight = page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    try {
+      await displayRead.promise;
+      await advanceMainClock(desktop, 3_600_000);
+      await expect.poll(() => refreshes).toBe(1);
+    } finally {
+      releaseDisplayRead.resolve();
+      await inFlight;
+    }
     await expect.poll(sync).toMatchObject({ state: "failed", syncing: false });
     const choices = () => page.evaluate(() => window.tigerDuck.getDeviceSettings());
     await page.evaluate(() => window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", true));
