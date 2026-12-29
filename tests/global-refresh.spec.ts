@@ -149,7 +149,7 @@ test("Ctrl+R on Home refreshes everything while the dot spins, without reloading
 
   // A mark made while TigerSync is down waits on this device until the next sync sends it.
   servers.tigerSyncDown = true;
-  await (await openAssignmentMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Mark complete" }).click();
+  await (await openAssignmentMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Ignore" }).click();
   await expect(syncStatus(page)).toHaveAccessibleDescription("Failed");
   await quiet(servers.settlingRequests);
   servers.tigerSyncDown = false;

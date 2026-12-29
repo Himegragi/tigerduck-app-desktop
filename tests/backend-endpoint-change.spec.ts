@@ -16,7 +16,7 @@ import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuck
 import { switchAwayAndBack } from "./fixtures/window-return";
 import { openSettings, signInFromSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
+import { fakeMarkRecordingTigerSync, ignoreAssignment, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 // Like the Mac app (ADR 0022, DebugEndpointViewModel, EndpointChangeSignOut): moving to another
 // backend asks first and signs out before the new address is used, so the login token issued by
@@ -192,7 +192,7 @@ test.describe("確認視窗列出登出會造成的影響", () => {
     schoolHandler.respond = fakeAssignmentSchool();
     backendHandler.respond = fakeMarkRecordingTigerSync().respond;
     await signInWithTigerSyncOff(page);
-    await markComplete(page, "Graph traversal");
+    await ignoreAssignment(page, "Graph traversal");
     const settings = await otherSettings(desktop, page);
 
     await saveEndpoint(settings, `${other.origin}/v4`);
@@ -209,8 +209,8 @@ test.describe("確認視窗列出登出會造成的影響", () => {
     const tigerSync = fakeMarkRecordingTigerSync();
     backendHandler.respond = tigerSync.respond;
     await signIn(page);
-    await markComplete(page, "Graph traversal");
-    await expect.poll(() => tigerSync.sent).toEqual(["locally_completed"]);
+    await ignoreAssignment(page, "Graph traversal");
+    await expect.poll(() => tigerSync.sent).toEqual(["archived"]);
     await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
     const settings = await otherSettings(desktop, page);
 

@@ -7,14 +7,14 @@ import { assignmentFilter, assignmentTitles, upcomingAssignments } from "./fixtu
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { pausePageClockAt } from "./fixtures/page-clock";
-import { fakeStudentId } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 import { signOutInSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
-async function setMark(page: Page, id: number, mark: "archived" | "locally_completed" | null) {
+async function setMark(page: Page, id: number, mark: "archived" | null) {
   await page.evaluate(([id, mark]) => window.tigerDuck.setAssignmentPersonalMark(id, mark), [id, mark] as const);
 }
 
@@ -41,14 +41,11 @@ test("Home lists incomplete, all and ignored assignments from Moodle work and pe
   await assignmentFilter(page, "Ignored").click();
   await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
 
-  await setMark(page, 11, "locally_completed");
+  await setMark(page, 11, "archived");
   await assignmentFilter(page, "Incomplete").click();
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
   await expect(assignmentTitles(page)).toHaveCount(0);
   await assignmentFilter(page, "Ignored").click();
-  await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
-
-  await setMark(page, 11, "archived");
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await assignmentFilter(page, "All").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
@@ -153,10 +150,28 @@ test("Home assignment rows show the course, status and due time like the Mac app
   await expect(graph).toContainText("Overdue", { timeout: 1500 });
   await expect(graph).toContainText("7/4 18:30");
 
-  await setMark(page, 11, "locally_completed");
-  await expect(graph).toContainText("Mark as complete");
   await setMark(page, 11, "archived");
   await expect(graph).toContainText("Ignored");
+});
+
+test("Ignored becomes available with the first ignore and switches to All after the last undo", async ({
+  page, backendHandler, schoolHandler,
+}) => {
+  backendHandler.respond = fakeTeachingTerm;
+  schoolHandler.respond = fakeAssignmentSchool();
+  const login = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, false),
+    [fakeStudentId, fakePassword] as const);
+  expect(login.ok).toBe(true);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  const ignored = assignmentFilter(page, "Ignored");
+  await expect(ignored).toHaveCount(0);
+  await setMark(page, 11, "archived");
+  await ignored.evaluate((button) => (button as HTMLButtonElement).click());
+  await expect(ignored).toHaveAttribute("aria-pressed", "true");
+  await setMark(page, 11, null);
+  await expect(ignored).toHaveCount(0);
+  await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
 });
 
 test("the Home assignment filter stays selected when the student leaves Home and comes back", async ({
@@ -165,12 +180,14 @@ test("the Home assignment filter stays selected when the student leaves Home and
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  await setMark(page, 11, "archived");
   await assignmentFilter(page, "Ignored").click();
 
   await page.getByRole("navigation").getByRole("button", { name: "Announcements", exact: true }).click();
   await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
   await expect(assignmentFilter(page, "Ignored")).toHaveAttribute("aria-pressed", "true");
-  await expect(upcomingAssignments(page).getByText("No ignored assignments", { exact: true })).toBeVisible();
+  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 });
 
 test("a failed course override read leaves the Home list unconfirmed until Retry", async ({

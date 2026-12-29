@@ -22,7 +22,7 @@ import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { AssignmentMarkConflictItem, SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -90,8 +90,6 @@ export const IPC_CHANNELS = {
   confirmTigerSyncOff: "tigersync:confirm-off",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
-  getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
-  resolveAssignmentMarkConflict: "tigersync:resolve-assignment-mark-conflict",
   requestTigerSync: "tigersync:request",
   getSyncStatus: "sync-status:get",
   syncStatusChanged: "sync-status:changed",
@@ -174,9 +172,6 @@ export interface DesktopApi {
   /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
-  /** Assignment marks another device changed over a different mark here (Home asks). */
-  getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
-  resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
   requestTigerSync(joinRunning?: boolean): Promise<void>;
   /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
   getSyncStatus(): Promise<SyncStatus>;

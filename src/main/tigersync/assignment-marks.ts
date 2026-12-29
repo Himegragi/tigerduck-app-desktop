@@ -1,9 +1,7 @@
-import {
-  isAssignmentPersonalMark, type AssignmentPersonalMark, type AssignmentPersonalMarks,
-} from "../../shared/assignment-personal-marks";
+import type { AssignmentPersonalMark, AssignmentPersonalMarks } from "../../shared/assignment-personal-marks";
 import { isAssignmentComplete, type Assignment } from "../../shared/assignments";
 import type { TigerSyncCategory } from "../../shared/tigersync";
-import { AssignmentPersonalMarkStore, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
+import { AssignmentPersonalMarkStore, isIgnoredMark, withMark, type AssignmentMarkEdit } from "../assignments/assignment-personal-marks";
 import type { Assignments } from "../assignments/assignments";
 import type { SchoolSession } from "../school/school-login";
 import { moodleOrigin } from "../school/school-http";
@@ -17,13 +15,12 @@ function assignmentId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-function serverMark(value: unknown) {
+function serverMark(value: unknown): AssignmentPersonalMark | null | undefined {
   if (value === "none") return null;
-  if (value === "ignored") return "archived";
-  if (isAssignmentPersonalMark(value)) return value;
+  if (isIgnoredMark(value)) return "archived";
 }
 
-function snapshotMarks(snapshot: Record<string, unknown>): AssignmentPersonalMarks {
+function snapshotMarks(snapshot: Record<string, unknown>) {
   const { assignments, assignment_overrides: overrides } = snapshot;
   if (!Array.isArray(assignments) || !Array.isArray(overrides)) throw new Error("Invalid TigerSync assignment snapshot");
   const moodleIds = new Map<number, number>();
@@ -42,12 +39,12 @@ function snapshotMarks(snapshot: Record<string, unknown>): AssignmentPersonalMar
     if (mark === undefined) throw new Error("Invalid TigerSync assignment mark");
     const stamp = typeof row.local_status_hlc === "number" ? row.local_status_hlc : 0;
     const previous = stamps.get(id) ?? -1;
-    if (stamp < previous || (stamp === previous && marks[id] === "archived" && mark === "locally_completed")) continue;
+    if (stamp < previous) continue;
     stamps.set(id, stamp);
     if (mark === null) delete marks[id];
     else marks[id] = mark;
   }
-  return marks;
+  return { marks, known: new Set(stamps.keys()) };
 }
 
 function assignmentUpload(assignment: Assignment) {
@@ -68,21 +65,9 @@ function missingAssignment(error: unknown) {
 
 const category = "sync_assignments" satisfies TigerSyncCategory;
 
-export interface DifferingMark {
-  id: number;
-  local: AssignmentPersonalMark;
-  server: AssignmentPersonalMark;
-}
-
-interface MarkConflict {
-  session: SchoolSession;
-  // Re-enable choices apply to the whole category. Ordinary conflicts apply only to these marks.
-  marks?: DifferingMark[];
-}
-
 export class AssignmentMarkSync {
-  private pendingConflict?: MarkConflict;
-  private answer?: MarkConflict & { keepLocal: boolean; answeredAt: string };
+  private pendingConflict?: SchoolSession;
+  private answer?: { session: SchoolSession; keepLocal: boolean; answeredAt: string };
 
   constructor(
     private readonly client: TigerSyncClient,
@@ -90,25 +75,14 @@ export class AssignmentMarkSync {
     private readonly store: AssignmentPersonalMarkStore,
   ) {}
 
+  /** Only re-enabling assignment sync can require a choice between two sets of ignores. */
   conflict(session: SchoolSession) {
-    return this.pendingConflict?.session === session ? this.pendingConflict : undefined;
+    return this.pendingConflict === session;
   }
 
-  /** The category-wide difference found after assignment sync was switched back on. */
-  reenableConflict(session: SchoolSession) {
-    const conflict = this.conflict(session);
-    return conflict && !conflict.marks;
-  }
-
-  /** Marks another device changed while this device held a different mark. */
-  differingMarks(session: SchoolSession) {
-    return this.conflict(session)?.marks;
-  }
-
-  resolve(session: SchoolSession, keepLocal: boolean, reenable: boolean) {
-    const conflict = this.conflict(session);
-    if (!conflict || !conflict.marks !== reenable) return;
-    this.answer = { ...conflict, keepLocal, answeredAt: new Date().toISOString() };
+  resolve(session: SchoolSession, keepLocal: boolean) {
+    if (!this.conflict(session)) return;
+    this.answer = { session, keepLocal, answeredAt: new Date().toISOString() };
     this.pendingConflict = undefined;
   }
 
@@ -121,11 +95,7 @@ export class AssignmentMarkSync {
     { session, account, reenabled, finishChecks }: SyncPass, changed: () => void,
   ) {
     checkSyncAccount(account);
-    const conflict = this.conflict(session);
-    if (conflict) {
-      if (conflict.marks) await this.sendEdits(session, account, changed);
-      return;
-    }
+    if (this.conflict(session)) return;
     const previous = await this.store.readState(account.studentId, account.isCurrent);
     checkSyncAccount(account);
     const checking = reenabled.includes(category);
@@ -134,68 +104,54 @@ export class AssignmentMarkSync {
       ({ entity_type }) => entity_type === "assignment_override" || entity_type === "assignment", checking || !!answer);
     checkSyncAccount(account);
     if (snapshot || revision !== previous.revision) {
-      const remote = snapshot && snapshotMarks(snapshot);
-      const editedAt = new Date().toISOString();
-      let nextConflict: MarkConflict | undefined;
+      const overrides = snapshot && snapshotMarks(snapshot);
+      let needsChoice = false;
       checkSyncAccount(account);
       await this.store.update(account.studentId, (current) => {
         if (!account.isCurrent()) return;
-        if (!remote) return { ...current, revision };
+        if (!overrides) return { ...current, revision };
+        const remote = overrides.marks;
         const ids = new Set([...Object.keys(remote), ...Object.keys(current.marks)]);
         const differences = [...ids].map(Number).filter((id) => remote[id] !== current.marks[id]);
-        if (checking && current.revision !== undefined && !answer && differences.length) {
-          nextConflict = { session };
+        if (checking && !answer && differences.length) {
+          needsChoice = true;
           return;
         }
         const marks = { ...remote };
         const pending = { ...current.pending };
         if (answer?.keepLocal) {
-          for (const id of answer.marks?.map((mark) => mark.id) ?? differences) {
+          for (const id of differences) {
             if (!pending[id] || pending[id].editedAt <= answer.answeredAt) {
               pending[id] = { mark: current.marks[id] ?? null, editedAt: answer.answeredAt };
             }
           }
-        } else if (answer && !answer.marks) {
+        } else if (answer) {
           for (const [id, edit] of Object.entries(pending)) {
             if (edit.editedAt <= answer.answeredAt) delete pending[id];
           }
-        } else if (current.revision === undefined && Object.keys(remote).length === 0) {
-          // Migrate pre-sync local marks into an empty cloud account.
-          for (const [id, mark] of Object.entries(current.marks)) {
-            if (mark) pending[id] ??= { mark, editedAt };
-          }
         }
+        // A pre-sync mark has no edit time. Keep it locally until an explicit server
+        // value (including none), a new edit or a re-enable decision supersedes it.
+        const legacy = current.revision === undefined ? Object.keys(current.marks) : current.localOnly;
+        const localOnly = answer ? undefined : legacy?.filter((id) => !pending[id] && !overrides.known.has(Number(id)));
+        for (const id of localOnly ?? []) marks[Number(id)] = "archived";
         for (const [id, { mark }] of Object.entries(pending)) {
           if (mark === null) delete marks[Number(id)];
           else marks[Number(id)] = mark;
         }
-        if (!answer) {
-          const differingMarks = differences.flatMap((id) => {
-            const local = current.marks[id];
-            const server = remote[id];
-            return local && server && !pending[id] ? [{ id, local, server }] : [];
-          });
-          if (differingMarks.length) {
-            nextConflict = { session, marks: differingMarks };
-            for (const { id, local } of differingMarks) marks[id] = local;
-            // Re-read this snapshot on relaunch if the choice has not been made.
-            return { ...current, marks, pending };
-          }
-        }
-        return { marks, pending, revision };
+        return { marks, pending, revision, localOnly: localOnly?.length ? localOnly : undefined };
       });
       checkSyncAccount(account);
-      if (nextConflict) {
-        this.pendingConflict = nextConflict;
+      if (needsChoice) {
+        this.pendingConflict = session;
         changed();
-        if (this.conflict(session)?.marks) await this.sendEdits(session, account, changed);
         return;
       }
       if (checking) await finishChecks([category]);
       checkSyncAccount(account);
       if (this.answer === answer) this.answer = undefined;
       noteSyncApplied(account);
-      if (remote && account.isCurrent()) changed();
+      if (overrides && account.isCurrent()) changed();
     }
     await this.sendEdits(session, account, changed);
   }
