@@ -25,7 +25,7 @@ test("a retired app version asks the student to update from the TigerDuck websit
   });
 
   await signInAndShowBulletins(page);
-  const alert = page.getByRole("alertdialog", { name: "Update Required" });
+  const alert = page.getByRole("alertdialog", { name: "Update required" });
   await expect(alert).toBeVisible({ timeout: 3000 });
   await expect(alert).toContainText(
     "This version of TigerDuck can no longer connect to the server. Update to the latest version to keep syncing.",
@@ -43,7 +43,7 @@ test("only the main window asks to update, not the settings window", async ({ de
   });
 
   await signInAndShowBulletins(page);
-  const alert = page.getByRole("alertdialog", { name: "Update Required" });
+  const alert = page.getByRole("alertdialog", { name: "Update required" });
   await expect(alert).toBeVisible({ timeout: 3000 });
 
   const opened = desktop.waitForEvent("window");
@@ -79,7 +79,7 @@ for (const [reason, body] of [
     bulletinHandler.respond = (_request, response) => respondJson(response, 410, body);
 
     await signInAndShowBulletins(page);
-    await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 3000 });
+    await expect(page.getByRole("alertdialog", { name: "Update required" })).toBeVisible({ timeout: 3000 });
   });
 }
 
@@ -114,7 +114,7 @@ test("after Got it the app stays usable and later retirements do not ask again",
   };
 
   await signInAndShowBulletins(page);
-  const alert = page.getByRole("alertdialog", { name: "Update Required" });
+  const alert = page.getByRole("alertdialog", { name: "Update required" });
   await alert.getByRole("button", { name: "Got it", exact: true }).click({ timeout: 3000 });
   await expect(alert).toHaveCount(0);
 
@@ -151,6 +151,6 @@ for (const { request, retires, signsOut } of [
 
     await expect(await signInToSchool(page)).toHaveCount(0);
     if (signsOut) await signOutInSettings(desktop, page);
-    await expect(page.getByRole("alertdialog", { name: "Update Required" })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("alertdialog", { name: "Update required" })).toBeVisible({ timeout: 5000 });
   });
 }

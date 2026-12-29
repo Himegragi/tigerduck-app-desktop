@@ -2101,7 +2101,7 @@ test("a course display name applies to every meeting and can be restored to its 
   await page.getByRole("menuitem", { name: "重新命名" }).click();
   const chineseEditor = page.getByRole("dialog", { name: "重新命名" });
   await expect(chineseEditor.getByRole("textbox")).toHaveValue("Software Lab");
-  await chineseEditor.getByRole("button", { name: "回復預設" }).click();
+  await chineseEditor.getByRole("button", { name: "回復預設值" }).click();
   await expect(page.getByRole("table").getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
   await settings.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
@@ -2214,7 +2214,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
     await openCourseEditor(course);
     const editor = page.getByRole("dialog", { name: "Rename" });
-    await expect(editor.getByRole("button", { name: "Revert to default" })).toHaveCount(0);
+    await expect(editor.getByRole("button", { name: "Reset to default" })).toHaveCount(0);
     await editor.getByRole("button", { name: "Cancel" }).click();
     await openCourseEditor(course, "Edit color");
     await expect(page.getByRole("dialog").getByRole("button", { name: "Reset" })).toBeDisabled();
@@ -2354,12 +2354,12 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   const settings = await openSettings(desktop, page, "tigersync");
   const master = settings.getByRole("switch", { name: "Sync course information" });
   await expect(master).toBeChecked();
-  const allCourses = settings.getByRole("switch", { name: "All courses" });
+  const classTableSync = settings.getByRole("switch", { name: "Class table" });
   const names = settings.getByRole("switch", { name: "Custom course names" });
   const colors = settings.getByRole("switch", { name: "Course colours" });
-  await expect(allCourses).toBeChecked();
-  await expect(names).toBeChecked();
-  await expect(colors).toBeChecked();
+  await expect(classTableSync).toBeChecked();
+  await expect(names).toHaveCount(0);
+  await expect(colors).toHaveCount(0);
   await expect(settings.getByRole("switch", { name: "Assignments", exact: true })).toBeChecked();
   await master.click();
   await expect.poll(() => preferences.at(-1)).toMatchObject({ cloud_sync_enabled: false });
@@ -2383,18 +2383,18 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await master.click();
   await expect.poll(() => syncRequests).toContain("GET /v4/sync?since_revision=1&limit=100");
   await expect.poll(() => syncRequests.slice(before)).toContain("GET /v4/sync/full");
-  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  const conflict = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
   await expect(conflict).toHaveAccessibleDescription(
     "Sync was re-enabled and your local data differs from the server: Custom names: different on server",
   );
   expect(syncRequests.some((path) => path.startsWith("PATCH /v4/sync"))).toBe(false);
-  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await conflict.getByRole("button", { name: "Use server", exact: true }).click();
   await expect(conflict).toBeHidden();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
 });
 
-test("Use Local resets the term and reuploads school courses without creating hides", async ({
+test("Use local resets the term and reuploads school courses without creating hides", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
@@ -2441,11 +2441,11 @@ test("Use Local resets the term and reuploads school courses without creating hi
   remoteOnly = true;
   const uploadsBefore = uploads.length;
   await master.click();
-  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  const conflict = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
   await expect(conflict).toHaveAccessibleDescription(
     "Sync was re-enabled and your local data differs from the server: Courses: 1 server-only",
   );
-  await conflict.getByRole("button", { name: "Use Local", exact: true }).click();
+  await conflict.getByRole("button", { name: "Use local", exact: true }).click();
   await expect(conflict).toBeHidden();
   await expect.poll(() => uploads.length).toBeGreaterThan(uploadsBefore);
   expect(mutations).toEqual(["/v4/sync/courses?semester=1232&age_ms=0"]);
@@ -2657,9 +2657,9 @@ test("reassigning a known Moodle course restores its Moodle color offline", asyn
   }, testInfo, options);
 });
 
-for (const scenario of ["round trip through TigerSync", "stay local with All courses off", "follow remote deletion", "toggle off after upload",
+for (const scenario of ["round trip through TigerSync", "stay local with Class table off", "follow remote deletion", "toggle off after upload",
   "survive a pull while the upload is pending"]) {
-  const enabled = scenario !== "stay local with All courses off";
+  const enabled = scenario !== "stay local with Class table off";
   test(`manually added courses ${scenario}`, async ({
     page, desktop, schoolHandler, backendHandler, desktopOptions,
   }, testInfo) => {
@@ -2672,7 +2672,8 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
     let rejectAdd = scenario === "survive a pull while the upload is pending";
     const removes: string[] = [];
     let revisions = 0;
-    let allCourses = true;
+    let settingsReads = 0;
+    let classTableSync = true;
     backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
       const path = new URL(request.url!, "http://localhost").pathname;
       const reply = (value: unknown) =>
@@ -2695,12 +2696,16 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
         revisions++;
         return reply({ revision });
       }
+      if (path === "/v4/settings/schedule_display") {
+        if (request.method === "GET") settingsReads++;
+        return reply({ revision: 1, document: {} });
+      }
       if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks).toString());
         if (path.endsWith("/preferences")) {
-          allCourses = body.sync_courses;
+          classTableSync = body.sync_courses;
           return reply({});
         }
         uploads.push(body);
@@ -2714,8 +2719,8 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
     await signIn(page);
     if (!enabled) {
       const settings = await openSettings(desktop, page, "tigersync");
-      await settings.getByRole("switch", { name: "All courses" }).click();
-      await expect.poll(() => allCourses).toBe(false);
+      await settings.getByRole("switch", { name: "Class table" }).click();
+      await expect.poll(() => classTableSync).toBe(false);
       await settings.close();
     }
     await page.getByRole("button", { name: "Add course", exact: true }).click();
@@ -2742,9 +2747,11 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
     await page.keyboard.press("Escape");
     await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
     if (!enabled) {
-      const before = revisions;
+      const before = { settingsReads, revisions };
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
-      await expect.poll(() => revisions).toBeGreaterThan(before);
+      await expect.poll(() => settingsReads).toBeGreaterThan(before.settingsReads);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(revisions).toBe(before.revisions);
       expect(JSON.stringify(uploads)).not.toContain(number);
       expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
       return;
@@ -2783,7 +2790,7 @@ for (const scenario of ["round trip through TigerSync", "stay local with All cou
 }
 
 for (const enabled of [true, false]) {
-  test(`deleting a current course persists with All courses ${enabled ? "on" : "off"}`, async ({
+  test(`deleting a current course persists with Class table ${enabled ? "on" : "off"}`, async ({
     page, desktop, schoolHandler, backendHandler,
   }) => {
     schoolHandler.respond = fakeTimetable("Geometry", { extraCourses: [
@@ -2791,7 +2798,8 @@ for (const enabled of [true, false]) {
     ] });
     const deletes: string[] = [];
     let revisions = 0;
-    let allCourses = true;
+    let settingsReads = 0;
+    let classTableSync = true;
     backendHandler.respond = withFakeTigerDuckLogin(async (req, res) => {
       const url = new URL(req.url!, "http://localhost");
       const reply = (value: unknown) => res.writeHead(200).end(JSON.stringify(value));
@@ -2802,11 +2810,15 @@ for (const enabled of [true, false]) {
       if (url.pathname.endsWith("/preferences")) {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(chunk);
-        allCourses = JSON.parse(Buffer.concat(chunks).toString()).sync_courses;
+        classTableSync = JSON.parse(Buffer.concat(chunks).toString()).sync_courses;
       }
       if (url.pathname.endsWith("/revision")) {
         revisions++;
         return reply({ revision: 1 });
+      }
+      if (url.pathname === "/v4/settings/schedule_display") {
+        if (req.method === "GET") settingsReads++;
+        return reply({ revision: 1, document: {} });
       }
       if (url.pathname.endsWith("/full")) return reply({ current_revision: 1, courses: [], course_overrides: [],
         assignments: [], assignment_overrides: [] });
@@ -2815,8 +2827,8 @@ for (const enabled of [true, false]) {
     await signIn(page);
     if (!enabled) {
       const settings = await openSettings(desktop, page, "tigersync");
-      await settings.getByRole("switch", { name: "All courses" }).click();
-      await expect.poll(() => allCourses).toBe(false);
+      await settings.getByRole("switch", { name: "Class table" }).click();
+      await expect.poll(() => classTableSync).toBe(false);
       await settings.close();
     }
     const course = page.getByRole("button", { name: /^Geometry/ });
@@ -2826,9 +2838,14 @@ for (const enabled of [true, false]) {
     await page.reload();
     await openClassTable(page);
     await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
-    const before = revisions;
+    const before = { settingsReads, revisions };
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect.poll(() => revisions).toBeGreaterThan(before);
+    if (enabled) await expect.poll(() => revisions).toBeGreaterThan(before.revisions);
+    else {
+      await expect.poll(() => settingsReads).toBeGreaterThan(before.settingsReads);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(revisions).toBe(before.revisions);
+    }
     await expect(course).toHaveCount(0);
     if (enabled) {
       await expect.poll(() => deletes).toEqual([expect.stringMatching(
@@ -2911,8 +2928,8 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
       await mkdir(dirname(progress), { recursive: true });
       const data = {
         owner: createHash("sha256").update(fakeStudentId).digest("hex"),
-        revision: namesFirst ? undefined : 1, courseIgnoresRead: true, manualDeletesReconciled: true,
-        synced: mixedHistory ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
+        revision: 1, courseIgnoresRead: true, manualDeletesReconciled: true,
+        synced: mixedHistory || namesFirst ? ["sync_courses", "sync_course_names"] : ["sync_courses"],
         terms: { [semester]: { courses: [], hidden: [courseNo], dropped: {} } },
       };
       await writeFile(progress, JSON.stringify({ lastUpdatedAt: new Date(Date.parse(old) + 1000).toISOString(), data }));
@@ -2954,10 +2971,10 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
     await withDesktop(async app => {
       const page = await app.firstWindow();
       await signIn(page);
-      await expect.poll(() => pulls).toBeGreaterThan(0);
       if (namesFirst) {
-        await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.synced)
-          .toContain("sync_course_names");
+        // The previous version already ran a names-only pass. This version keeps both fields paused.
+        await expect(page.evaluate(() => window.tigerDuck.getTigerSyncPreferences()))
+          .resolves.toMatchObject({ sync_courses: false, sync_course_names: false, sync_course_colors: false });
         await page.evaluate(async ({ semester, editManual }) => {
           const api = window.tigerDuck;
           if (editManual) {
@@ -2970,6 +2987,7 @@ for (const scenario of ["old pending add age", "confirmed legacy hide", "unconfi
         await expect.poll(async () => JSON.parse(await readFile(progress, "utf8")).data.terms[semester].courses)
           .toHaveLength(1);
       }
+      await expect.poll(() => pulls).toBeGreaterThan(0);
       if (ageTest) {
         await expect.poll(() => ages.length).toBe(2);
         expect(Math.min(...ages)).toBeGreaterThanOrEqual(24 * 60 * 60_000);

@@ -1,6 +1,6 @@
 import { net } from "electron";
 import { IPC_CHANNELS } from "../../shared/desktop-api";
-import { syncEnabled } from "../../shared/tigersync";
+import { classTablePreferences, syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
 import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
@@ -25,6 +25,11 @@ import type { SyncPass } from "./sync-pass";
 const syncInterval = 60_000;
 // Mac's RevisionPollSchedule.failureCap: each failed pass doubles the wait, up to five minutes.
 const failureCap = 5 * 60_000;
+
+/** Report the effective class-table choice while retaining the student's assignment switch locally. */
+function devicePreferences(preferences: TigerSyncPreferences) {
+  return { ...preferences, sync_assignments: preferences.sync_courses && preferences.sync_assignments };
+}
 
 /**
  * Settles a failed settings step of a pass (the device preferences write or a settings
@@ -149,13 +154,11 @@ export class TigerSyncCoordinator {
     await this.resumeBackend(session, account);
     const patch: Partial<TigerSyncPreferences> = which === "tigerSync"
       ? { cloud_sync_enabled: false }
-      : which === "courses"
-        ? { sync_courses: false, sync_course_colors: false }
-        : { sync_courses: false, sync_course_colors: false, sync_course_names: false };
+      : classTablePreferences(false);
     const merged: TigerSyncPreferences = { ...preferences, ...patch };
     const field = which === "tigerSync" ? "cloud_sync_enabled" : "sync_courses";
     const answer = await this.client.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {
-      method: "PATCH", body: () => merged,
+      method: "PATCH", body: () => devicePreferences(merged),
     });
     checkSyncAccount(account);
     if (answer[field] !== false) {
@@ -197,6 +200,14 @@ export class TigerSyncCoordinator {
     // says nothing about the server.
     const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
       if (!failures || !account.isCurrent()) return null;
+      // A missing authorization during renewal, transport failure or server outage can also
+      // interrupt an existing session. Local conflicts and storage errors are separate.
+      if (failures.some(error => error instanceof TigerSyncNotSignedIn || error instanceof TigerSyncTransportError ||
+          (error instanceof TigerSyncError && error.status >= 500))) {
+        this.status.setBackendError("backend-unavailable");
+      } else if (!failures.length) {
+        this.status.setBackendError(undefined);
+      }
       // Like Mac, an offline try is not a failed one.
       if (!failures.length || net.isOnline()) this.settle(failures.length > 0, scheduled);
       if (!failures.length) return { ok: true };
@@ -236,7 +247,7 @@ export class TigerSyncCoordinator {
       if (this.reported?.session !== session || this.reported.preferences !== value) {
         try {
           await this.client.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {
-            method: "PATCH", body: () => preferences,
+            method: "PATCH", body: () => devicePreferences(preferences),
           });
           checkSyncAccount(account);
           this.reported = { session, preferences: value };
@@ -255,11 +266,21 @@ export class TigerSyncCoordinator {
       checkSyncAccount(account);
       const pass: SyncPass = {
         session, account, reenabled, applyReport,
-        finishChecks: (checked) => this.settings.finishChecks(session.studentId, checked, account.isCurrent),
+        finishChecks: async (checked) => {
+          await this.settings.finishChecks(session.studentId, checked, account.isCurrent);
+          // The course pass held back ignores during the check. Flush any queued choice now,
+          // even if the revision hasn't changed.
+          if (account.isCurrent() && checked.includes("sync_assignments")) this.requested = true;
+        },
       };
+      const coursesChanged = () => this.windows.broadcast(IPC_CHANNELS.coursesSynced);
+      // While the assignment check is pending, only the joint decision may touch course ignores.
+      const coursePreferences = reenabled.includes("sync_assignments")
+        ? { ...preferences, sync_assignments: false } : preferences;
       const outcomes = await Promise.allSettled([
-        this.courses.sync(pass, preferences, () => this.windows.broadcast(IPC_CHANNELS.coursesSynced)),
-        syncEnabled(preferences, "sync_assignments") ? this.marks.sync(pass, () => this.notifyAssignmentMarks()) : undefined,
+        this.courses.sync(pass, coursePreferences, coursesChanged),
+        syncEnabled(preferences, "sync_assignments")
+          ? this.marks.sync(pass, () => this.notifyAssignmentMarks(), this.courses, coursesChanged) : undefined,
         this.scheduleDisplay?.sync(session, account, preferences.cloud_sync_enabled),
         this.penPalsDocument?.sync(session, account, preferences.cloud_sync_enabled),
         // Pen pals read while TigerSync and course sync are both on (#216); its failures stay
@@ -327,8 +348,10 @@ export class TigerSyncCoordinator {
   private async resumeBackend(session: SchoolSession, account: SyncAccount) {
     const moodleToken = await this.school.heldMoodleToken(session);
     checkSyncAccount(account);
-    if (moodleToken) await this.backend.resume({ studentId: session.studentId, moodleToken }, account.isCurrent);
+    if (!moodleToken) return;
+    const error = await this.backend.resume({ studentId: session.studentId, moodleToken }, account.isCurrent);
     checkSyncAccount(account);
+    if (error) this.status.setBackendError(error);
   }
 
   /**

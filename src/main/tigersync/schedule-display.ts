@@ -180,7 +180,7 @@ export function isOwnedScheduleDisplay(value: unknown): value is OwnedScheduleDi
 
 /**
  * What the device keeps of the `schedule_display` document, and what it shows. Like the Mac
- * app's account keys it is kept outside the personal caches: it stays through a sign-out for
+ * app's account keys it is kept outside the personal caches: it stays through a voluntary sign-out for
  * the same student's return, unsent changes included, and is forgotten when another student
  * signs in (`DisplayChoicesOwner`). It is never adopted across accounts.
  */
@@ -199,6 +199,15 @@ export class ScheduleDisplayStore {
   async localDocument(owner: string): Promise<ScheduleDisplayDocument> {
     const saved = await this.savedFor(owner);
     return saved ? parseScheduleDisplay(saved.document) : emptyDocument;
+  }
+
+  /** #262: a remote sign-out also discards edits that would otherwise sync on the next sign-in. */
+  async forgetRevoked(studentId: string) {
+    const saved = await this.cache.read();
+    if (saved && saved.data.owner !== accountCacheKey(studentId)) return;
+    // Reset the device copy first. Without a document, adoptOwner seeds from these values.
+    await this.deviceSettings.applyScheduleDisplay(effectiveValues(emptyDocument));
+    await this.cache.clear();
   }
 
   /**
@@ -221,9 +230,7 @@ export class ScheduleDisplayStore {
       await this.cache.update((previous) =>
         previous?.owner === stored.owner ? { owner, document: {}, unsent: false } : undefined, undefined, isCurrent);
       if (!isCurrent()) throw new Error("School session changed");
-      const defaults = {} as Record<ScheduleDisplaySettingKey, boolean>;
-      for (const key of scheduleDisplaySettingKeys) defaults[key] = defaultDeviceSettings[key];
-      await this.deviceSettings.applyScheduleDisplay(defaults);
+      await this.deviceSettings.applyScheduleDisplay(effectiveValues(emptyDocument));
       return;
     }
     const current = this.deviceSettings.get();

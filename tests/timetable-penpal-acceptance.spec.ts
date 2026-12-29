@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "./fixtures/network";
 import { fakeTimetable } from "./fixtures/timetable";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeTigerDuckSession } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 const output = process.env.TIGERDUCK_217_EVIDENCE;
 const ownId = "B00015990";
@@ -30,8 +31,16 @@ for (const [name, languages, dialogName, navLabel, addTable] of [
 
     test.beforeEach(async ({ page, backendHandler, schoolHandler }) => {
       schoolHandler.respond = fakeTimetable("Software Engineering", { studentIds: [ownId] });
-      backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+      const backend = fakeEmptyTigerSync();
+      backendHandler.respond = (req, res) => {
+        if (req.url !== "/v4/auth/login") return backend(req, res);
+        req.resume();
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+          ...fakeTigerDuckSession, user: { ...fakeTigerDuckSession.user, student_id: ownId },
+        }));
+      };
       await expect(await signInToSchool(page, { studentId: ownId })).toHaveCount(0);
+      await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
       await page.getByRole("navigation").getByRole("button", { name: navLabel, exact: true }).click();
     });
 

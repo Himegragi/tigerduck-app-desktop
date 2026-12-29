@@ -4,8 +4,9 @@ import type { Page } from "@playwright/test";
 import { fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 test("every source locale supplies the five guidance strings with the expected arguments", async () => {
   const built = JSON.parse(await readFile("dist/main/localizations.json", "utf8"));
@@ -76,8 +77,9 @@ for (const copy of [
       page, schoolHandler, backendHandler,
     }) => {
       schoolHandler.respond = fakeSchoolLogin({ portalPage: directory, englishPortalPage: directory });
-      backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+      backendHandler.respond = fakeEmptyTigerSync();
       await expect(await signInToSchool(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
       await page.getByRole("navigation").getByRole("button", { name: copy.more, exact: true }).click();
       await page.getByRole("button", { name: copy.system, exact: true }).click();
       const main = page.getByRole("main");
@@ -111,7 +113,7 @@ for (const copy of [
         }
         return course.respond(request, response);
       };
-      backendHandler.respond = fakeTeachingTerm;
+      backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
       await desktop.evaluate(({ shell }) => {
         const actions: string[] = [];
         Reflect.set(shell, "guidanceActions", actions);
@@ -121,6 +123,7 @@ for (const copy of [
       });
       const actions = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "guidanceActions") as string[]);
       await signInToSchool(page);
+      await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
       await page.getByRole("navigation").getByRole("button", { name: copy.timetable, exact: true }).click();
       await page.getByRole("button", { name: /^Networks/ }).first().click();
       await page.getByRole("button", { name: copy.forums }).click();

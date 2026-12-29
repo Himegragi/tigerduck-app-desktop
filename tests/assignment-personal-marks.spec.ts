@@ -333,11 +333,11 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await revisitHome(page);
   await assignmentFilter(page, "Ignored").click();
   await expectAssignmentMenu(page, "Graph traversal", ignored);
-  await expect(page.getByRole("alertdialog", { name: "Sync Conflict" })).toBeHidden();
+  await expect(page.getByRole("alertdialog", { name: "Sync conflict" })).toBeHidden();
 });
 
 for (const keepLocal of [false, true]) {
-  test(`assignment sync stays off until re-enabled and applies ${keepLocal ? "Use Local" : "Use Server"}`, async ({
+  test(`assignment sync stays off until re-enabled and applies ${keepLocal ? "Use local" : "Use server"}`, async ({
     desktop, page, backendHandler, schoolHandler,
   }) => {
     schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
@@ -393,14 +393,14 @@ for (const keepLocal of [false, true]) {
     expect(patches).toEqual([]);
 
     await syncAssignments.click();
-    const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const conflict = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     await expect(conflict).toHaveAccessibleDescription(
       "Sync was re-enabled and your local data differs from the server: Assignment status: different on server",
     );
     await settings.keyboard.press("Escape");
     await expect(conflict).toBeVisible();
     expect(patches).toEqual([]);
-    await conflict.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
+    await conflict.getByRole("button", { name: keepLocal ? "Use local" : "Use server", exact: true }).click();
     await expect(conflict).toBeHidden();
 
     if (keepLocal) {

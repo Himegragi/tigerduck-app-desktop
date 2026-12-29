@@ -19,6 +19,8 @@ If `shared` is accepted, put the agreed keys in alphabetical order in each upstr
 
 ## Owner screenshots
 
+The English and Traditional Chinese password and sharing prompts were recaptured with successful device registration. The password examples at `57636d8b90d08022bd68cf273536dc59bd0ab4ad` also load a sample timetable and assignment. The sharing examples at `0e6a4b7d35f57d2f202083233efb1eb7be70237c` show the #249 and #250 controls with the #251 catalog. The sign-out and pairing prompts are unchanged.
+
 Use the password-store notice and failed sign-out in `tests/account-copy-acceptance.spec.ts`, the pairing-code scan in `tests/timetable-penpal-acceptance.spec.ts`, and the sharing confirmation in `tests/pen-pal-sync-off.spec.ts`. The capture variables are `TIGERDUCK_253_EVIDENCE`, `TIGERDUCK_217_EVIDENCE`, and `T218_CAPTURES` respectively. Each scenario uses mock accounts and services.
 
 | Trigger | English | Traditional Chinese |

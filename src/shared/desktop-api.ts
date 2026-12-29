@@ -22,7 +22,7 @@ import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences, TigerSyncSwitch } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -158,7 +158,7 @@ export type SchoolLoginResult =
 
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
-  setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  setTigerSyncPreferences(patch: Partial<Pick<TigerSyncPreferences, TigerSyncSwitch>>): Promise<TigerSyncPreferences>;
   /**
    * Whether turning sync off on this device pauses the student's pen pals, from the backend's
    * `last_sharing_device`; `null` when the backend did not say (#218). Asking is then required.

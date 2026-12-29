@@ -128,8 +128,7 @@ function parseRoster(rows: unknown[], tombstones: unknown[]) {
 }
 
 interface OverrideField {
-  category: TigerSyncCategory;
-  conflictsWithEmptyServerValue: boolean;
+  category: "sync_course_names" | "sync_course_colors";
   get(course: CourseOverride | undefined): CourseOverrideField | undefined;
   set(course: CourseOverride, value: CourseOverrideField): void;
   decode(row: Record<string, unknown>): [unknown, unknown];
@@ -140,7 +139,6 @@ interface OverrideField {
 function localizedName(locale: CourseLanguage): OverrideField {
   return {
     category: "sync_course_names",
-    conflictsWithEmptyServerValue: true,
     get: (course) => course?.names[locale],
     set: (course, value) => { course.names[locale] = value; },
     decode: ({ custom_names: names, custom_names_hlc: clocks }) => [
@@ -157,7 +155,6 @@ const fields: OverrideField[] = [
   localizedName("zh"),
   {
     category: "sync_course_colors",
-    conflictsWithEmptyServerValue: false,
     get: (course) => course?.color,
     set: (course, value) => { course.color = value; },
     decode: (row) => [typeof row.color_hex === "string" ? row.color_hex.toLowerCase() : row.color_hex, row.color_hex_hlc],
@@ -186,8 +183,7 @@ function findConflicts(
       const category = field.category;
       const localValue = field.get(local[key])?.value ?? null;
       const remoteValue = field.get(pulled[key])?.value ?? null;
-      if (checked.includes(category) && localValue !== remoteValue &&
-          (field.conflictsWithEmptyServerValue || remoteValue !== null)) categories.add(category);
+      if (checked.includes(category) && localValue !== remoteValue) categories.add(category);
     }
   }
   let localOnlyCourses = 0;
@@ -297,6 +293,39 @@ export class CourseSync {
     return { data: { semester, courses: [...available.values()] }, lastUpdatedAt: school?.lastUpdatedAt ?? saved.lastUpdatedAt };
   }
 
+  /** Prepare the course half of the assignment decision without changing it before the answer. */
+  async checkAssignmentIgnores(snapshot: Record<string, unknown>) {
+    if (!Array.isArray(snapshot.course_overrides)) throw new Error("Invalid TigerSync course snapshot");
+    const ignored = new Set<string>();
+    for (const row of snapshot.course_overrides as unknown[]) {
+      if (!isRecord(row)) throw new Error("Invalid TigerSync course override");
+      // Older backends omit this field. They cannot tell us which ignores to clear.
+      if (typeof row.ignore_assignments !== "boolean") return;
+      const key = rowKey(row);
+      if (key && row.ignore_assignments) ignored.add(key);
+    }
+    const local = await this.overrides.read();
+    const keys = new Set([...Object.keys(local).filter(key => local[key].ignoreAssignments !== undefined), ...ignored]);
+    return {
+      differ: [...keys].some(key => !!local[key]?.ignoreAssignments !== ignored.has(key)),
+      apply: (session: SchoolSession, account: SyncAccount, answer?: { keepLocal: boolean; answeredAt: string }) =>
+        this.overrides.update(session, account.isCurrent, courses => {
+          for (const key of keys) {
+            const course = courses[key] ??= { names: {} };
+            if (course.ignoreAssignmentsPendingAt &&
+                (!answer || course.ignoreAssignmentsPendingAt > answer.answeredAt)) continue;
+            if (answer?.keepLocal && !!course.ignoreAssignments !== ignored.has(key)) {
+              course.ignoreAssignments ??= false;
+              course.ignoreAssignmentsPendingAt = answer.answeredAt;
+              continue;
+            }
+            course.ignoreAssignments = ignored.has(key);
+            delete course.ignoreAssignmentsPendingAt;
+          }
+        }),
+    };
+  }
+
   async sync(
     { session, account, reenabled, finishChecks, applyReport }: SyncPass,
     preferences: TigerSyncPreferences, changed: () => void,
@@ -304,14 +333,14 @@ export class CourseSync {
     checkSyncAccount(account);
     const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
       .filter((category) => syncEnabled(preferences, category));
-    // With All courses off, only course names sync: the roster stays on this device, as on Mac.
     const roster = categories.includes("sync_courses");
     if (!roster) applyReport.rosterUpload = "settled";
     if (!categories.length) return;
     const pending = this.conflict(session);
     if (pending) {
       const available = { ...preferences };
-      for (const category of pending.categories) available[category] = false;
+      // The comparison has not committed yet, even for fields that matched.
+      for (const category of reenabled) available[category] = false;
       await this.sendEdits(session, account, available, changed);
       return;
     }
@@ -352,7 +381,9 @@ export class CourseSync {
         pulled[key] = course;
       }
       const answer = this.answer?.session === session ? this.answer : undefined;
-      const priorChecks = checked.filter((category) => previous?.synced?.includes(category));
+      // A legacy switch may have been off since installation. Even without a
+      // previous successful field sync, a local override can differ from the cloud.
+      const priorChecks = checked.filter((category) => category !== "sync_courses" || previous?.synced?.includes(category));
       if (priorChecks.length && !answer) {
         const local = await this.overrides.read();
         checkSyncAccount(account);
@@ -381,7 +412,7 @@ export class CourseSync {
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
-          if (hasCourseIgnores && roster && !course.ignoreAssignmentsPendingAt) {
+          if (hasCourseIgnores && syncEnabled(preferences, "sync_assignments") && !course.ignoreAssignmentsPendingAt) {
             course.ignoreAssignments = pulled[key]?.ignoreAssignments;
           }
           for (const field of fields) {
@@ -398,6 +429,9 @@ export class CourseSync {
               } else {
                 field.set(course, value ?? { value: null, editedAt: receivedAt, synced: true });
               }
+            } else if (local && checked.includes(field.category) && local.value === (value?.value ?? null)) {
+              // The full comparison already acknowledged this previously local-only edit.
+              field.set(course, value ?? { ...local, synced: true });
             } else if (value && (!local || local.synced)) {
               field.set(course, value);
             } else if (!value && local?.synced) {
@@ -519,7 +553,7 @@ export class CourseSync {
     const courses = await this.overrides.read();
     checkSyncAccount(account);
     for (const [key, course] of Object.entries(courses)) {
-      if (course.ignoreAssignmentsPendingAt && syncEnabled(preferences, "sync_courses")) {
+      if (course.ignoreAssignmentsPendingAt && syncEnabled(preferences, "sync_assignments")) {
         const reply = await this.patchOverride(account, key,
           { ignore_assignments: course.ignoreAssignments }, course.ignoreAssignmentsPendingAt);
         if (reply) {

@@ -252,7 +252,7 @@ test("renaming a pen pal here stamps the document, clearing restores the backend
   await choosePerson(page, "Penny");
 
   await page.getByRole("button", { name: "More actions" }).click();
-  await expect(page.getByRole("menuitem", { name: "Delete user" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Remove class table" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await renameShown(page, "Plymouth");

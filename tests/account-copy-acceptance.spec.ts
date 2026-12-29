@@ -2,10 +2,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
+import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+import { fakeTimetable } from "./fixtures/timetable";
 
 async function capture(page: Page, filename: string) {
   const output = process.env.TIGERDUCK_253_EVIDENCE;
@@ -27,12 +29,19 @@ for (const [locale, passwordNotice, signOutNotice] of [
     test("explains unavailable password storage and a failed sign-out", async ({
       desktopOptions, schoolHandler, backendHandler,
     }, testInfo) => {
-      schoolHandler.respond = fakeSchoolLogin();
-      backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+      const school = fakeTimetable("Networks", {
+        term: "1142", courseNo: "CS200001", language: locale === "en" ? "en" : "zh",
+      });
+      const moodle = fakeAssignmentSchool({ graphDueAt: Math.floor(Date.now() / 1000) + 172_800 });
+      schoolHandler.respond = (req, res) => req.url?.startsWith("/webservice/") ? moodle(req, res) : school(req, res);
+      backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
       await withDesktop(async (desktop) => {
         const page = await desktop.firstWindow();
         await expect(await signInToSchool(page)).toHaveCount(0);
         await expect(page.getByText(passwordNotice, { exact: true })).toBeVisible();
+        await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
+        await expect(page.getByText("Graph traversal", { exact: true })).toBeVisible();
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.getCachedTimetable())).toBeDefined();
         await capture(page, `password-storage-${locale}.png`);
 
         // A directory at the cache file path makes local sign-out cleanup fail.
