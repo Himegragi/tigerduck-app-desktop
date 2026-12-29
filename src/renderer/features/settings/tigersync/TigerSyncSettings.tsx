@@ -186,7 +186,11 @@ function TigerSyncSwitches() {
                   {control("sync_course_names", messages.cloud_sync_custom_course_names)}
                 </fieldset>
               )}
-              {control("sync_assignments", messages.cloud_sync_assignments)}
+              {preferences.sync_courses && (
+                <div className="tigersync-assignments">
+                  {control("sync_assignments", messages.cloud_sync_assignments, busy || !!reading)}
+                </div>
+              )}
             </>
           )}
         </>

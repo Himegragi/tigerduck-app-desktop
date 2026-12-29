@@ -297,6 +297,39 @@ export class CourseSync {
     return { data: { semester, courses: [...available.values()] }, lastUpdatedAt: school?.lastUpdatedAt ?? saved.lastUpdatedAt };
   }
 
+  /** Prepare the course half of the assignment decision without changing it before the answer. */
+  async checkAssignmentIgnores(snapshot: Record<string, unknown>) {
+    if (!Array.isArray(snapshot.course_overrides)) throw new Error("Invalid TigerSync course snapshot");
+    const ignored = new Set<string>();
+    for (const row of snapshot.course_overrides as unknown[]) {
+      if (!isRecord(row)) throw new Error("Invalid TigerSync course override");
+      // Older backends omit this field. They cannot tell us which ignores to clear.
+      if (typeof row.ignore_assignments !== "boolean") return;
+      const key = rowKey(row);
+      if (key && row.ignore_assignments) ignored.add(key);
+    }
+    const local = await this.overrides.read();
+    const keys = new Set([...Object.keys(local).filter(key => local[key].ignoreAssignments !== undefined), ...ignored]);
+    return {
+      differ: [...keys].some(key => !!local[key]?.ignoreAssignments !== ignored.has(key)),
+      apply: (session: SchoolSession, account: SyncAccount, answer?: { keepLocal: boolean; answeredAt: string }) =>
+        this.overrides.update(session, account.isCurrent, courses => {
+          for (const key of keys) {
+            const course = courses[key] ??= { names: {} };
+            if (course.ignoreAssignmentsPendingAt &&
+                (!answer || course.ignoreAssignmentsPendingAt > answer.answeredAt)) continue;
+            if (answer?.keepLocal && !!course.ignoreAssignments !== ignored.has(key)) {
+              course.ignoreAssignments ??= false;
+              course.ignoreAssignmentsPendingAt = answer.answeredAt;
+              continue;
+            }
+            course.ignoreAssignments = ignored.has(key);
+            delete course.ignoreAssignmentsPendingAt;
+          }
+        }),
+    };
+  }
+
   async sync(
     { session, account, reenabled, finishChecks, applyReport }: SyncPass,
     preferences: TigerSyncPreferences, changed: () => void,
@@ -381,7 +414,7 @@ export class CourseSync {
       await this.overrides.update(session, isCurrent, (courses) => {
         for (const key of new Set([...Object.keys(courses), ...Object.keys(pulled)])) {
           const course = courses[key] ??= { names: {} };
-          if (hasCourseIgnores && roster && !course.ignoreAssignmentsPendingAt) {
+          if (hasCourseIgnores && syncEnabled(preferences, "sync_assignments") && !course.ignoreAssignmentsPendingAt) {
             course.ignoreAssignments = pulled[key]?.ignoreAssignments;
           }
           for (const field of fields) {
@@ -519,7 +552,7 @@ export class CourseSync {
     const courses = await this.overrides.read();
     checkSyncAccount(account);
     for (const [key, course] of Object.entries(courses)) {
-      if (course.ignoreAssignmentsPendingAt && syncEnabled(preferences, "sync_courses")) {
+      if (course.ignoreAssignmentsPendingAt && syncEnabled(preferences, "sync_assignments")) {
         const reply = await this.patchOverride(account, key,
           { ignore_assignments: course.ignoreAssignments }, course.ignoreAssignmentsPendingAt);
         if (reply) {

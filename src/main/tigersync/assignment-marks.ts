@@ -9,6 +9,7 @@ import type { SchoolSession } from "../school/school-login";
 import { moodleOrigin } from "../school/school-http";
 import { isRecord } from "../timetable/course-selection";
 import { checkSyncAccount, editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
+import type { CourseSync } from "./courses";
 
 import { noteSyncApplied } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
@@ -119,6 +120,7 @@ export class AssignmentMarkSync {
 
   async sync(
     { session, account, reenabled, finishChecks }: SyncPass, changed: () => void,
+    courses: CourseSync, coursesChanged: () => void,
   ) {
     checkSyncAccount(account);
     const conflict = this.conflict(session);
@@ -135,6 +137,7 @@ export class AssignmentMarkSync {
     checkSyncAccount(account);
     if (snapshot || revision !== previous.revision) {
       const remote = snapshot && snapshotMarks(snapshot);
+      const ignores = checking && snapshot ? await courses.checkAssignmentIgnores(snapshot) : undefined;
       const editedAt = new Date().toISOString();
       let nextConflict: MarkConflict | undefined;
       checkSyncAccount(account);
@@ -143,7 +146,7 @@ export class AssignmentMarkSync {
         if (!remote) return { ...current, revision };
         const ids = new Set([...Object.keys(remote), ...Object.keys(current.marks)]);
         const differences = [...ids].map(Number).filter((id) => remote[id] !== current.marks[id]);
-        if (checking && current.revision !== undefined && !answer && differences.length) {
+        if (checking && current.revision !== undefined && !answer && (differences.length || ignores?.differ)) {
           nextConflict = { session };
           return;
         }
@@ -190,6 +193,11 @@ export class AssignmentMarkSync {
         changed();
         if (this.conflict(session)?.marks) await this.sendEdits(session, account, changed);
         return;
+      }
+      if (ignores) {
+        await ignores.apply(session, account, answer);
+        checkSyncAccount(account);
+        coursesChanged();
       }
       if (checking) await finishChecks([category]);
       checkSyncAccount(account);
