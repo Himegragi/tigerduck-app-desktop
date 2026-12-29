@@ -44,6 +44,19 @@ test("draft and full CI each run one quality profile on the selected checkout", 
   assert.equal(step.run, 'node scripts/check-quality.mjs "$PROFILE"');
 });
 
+test("draft and full PR builds compare the selected resource pins with the PR base", () => {
+  const { steps } = jobs.build;
+  const check = steps.find(step => step.run?.includes("resource-updates.mjs"));
+  assert.ok(check, "PR builds must check resource updates");
+  assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(check.run, 'node scripts/resource-updates.mjs "$BASE_SHA"');
+  const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+  assert.ok(steps.indexOf(checkout) < steps.indexOf(check));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(checkout.with.submodules, "recursive");
+});
+
 test("the CI result requires all applicable jobs and lets documentation skip both", () => {
   // Use Git for Windows' Bash instead of the WSL launcher on PATH.
   const bash = process.platform === "win32"

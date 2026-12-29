@@ -43,12 +43,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
           submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Check pinned resource updates
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/resource-updates.mjs "$BASE_SHA"
       - if: needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full'
         env:
           PROFILE: ${{ needs.route.outputs.mode }}

@@ -15,7 +15,7 @@
     "test": "npm run build && npm run build:test && playwright test",
     "test:affected": "node scripts/test-affected.mjs",
     "test:handoff": "node scripts/test-handoff.mjs",
-    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/check-quality.test.mjs scripts/ci-route.test.mjs",
+    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/check-quality.test.mjs scripts/ci-route.test.mjs scripts/resource-updates.test.mjs",
     "check:resources": "node scripts/check-resources.mjs",
     "check:architecture": "eslint --config scripts/eslint/architecture.mjs src",
     "test:contract": "playwright test --config playwright.contract.config.ts",

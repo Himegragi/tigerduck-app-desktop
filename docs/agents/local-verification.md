@@ -52,3 +52,11 @@ The command requires a clean checkout with initialized submodules at their recor
 Selection compares HEAD with the merge base. Changes under `src/preload/` or `src/shared/`, or to `src/renderer/desktop-api.d.ts`, `src/main/renderer-session.ts` or `src/main/desktop-windows.ts`, add `tests/renderer-boundary.spec.ts`. The shared directory includes DTOs used in the desktop API. Supply exact suite paths and explicitly include every affected suite when shared test fixtures change. The command rejects additional Playwright filters so they cannot exclude the boundary suite.
 
 Add `--list` immediately before the base to print the selection without building, or `--dev` to build and run while developing. Both include staged, unstaged and untracked paths in the selection. Use the default clean run for handoff evidence.
+
+## Shared resource pull requests
+
+Dependabot checks `app-translation` and `name-abbr` weekly from the default branch and proposes each changed gitlink in its own pull request. The **Check pinned resource updates** step in CI lists the base and candidate pins with the affected behavior and checks. The pull request's **Checks** tab links to the workflow summary and the Windows and Linux results.
+
+Before adopting a translation pin, review the catalog changes and remove temporary desktop entries once the upstream catalog supplies the same key and purpose across source locales. For abbreviation pins, review the course and classroom changes alongside the timetable tests, which include lookups that preserve the original text. Require passing desktop CI and maintainer review before merging. A failed candidate can be corrected in its pull request or closed while the default branch retains its established pin. The Mac 4.2.17 feature baseline continues to be the release comparison point.
+
+Run `node --test scripts/resource-updates.test.mjs` to rehearse resource checks with local candidates. From a candidate checkout, `node scripts/resource-updates.mjs <full-base-SHA>` prints the same pin summary and runs the resource-specific checks.
