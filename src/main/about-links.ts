@@ -1,12 +1,15 @@
 import type { AboutLink } from "../shared/about-links";
 
-// The Apple app's AppURLs and SourceRepository URLs, which its Mac About and TigerSync tabs open.
+// Keep desktop feedback and source together when the repository moves to the organization.
+const desktopRepository = "https://github.com/Himegragi/tigerduck-app-desktop";
+
 export const aboutLinkUrls: Readonly<Record<AboutLink, string>> = {
-  "feedback": "https://github.com/tigerduck-app/tigerduck-app/issues",
+  "feedback": `${desktopRepository}/issues`,
   "privacy-policy": "https://tigerduck.app/privacy-policy",
   "delete-account": "https://tigerduck.app/delete-account",
   "learn-more-tigersync": "https://tigerduck.app/tigersync",
   "source-organization": "https://github.com/tigerduck-app",
+  "source-desktop": desktopRepository,
   "source-apple": "https://github.com/tigerduck-app/tigerduck-app",
   "source-android": "https://github.com/tigerduck-app/tigerduck-app-android",
   "source-translation": "https://github.com/tigerduck-app/app-translation",
