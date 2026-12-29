@@ -33,6 +33,12 @@ Call `.github/workflows/full-verification.yml` as a reusable workflow from the f
 
 Each platform runs `npm run verify:ci -- <evidence-directory> <head>`. This uses the local full-run verifier, checks the selected checkout SHA before installing dependencies, and configures the Electron sandbox on the hosted Linux runner after installation. The final job downloads both platform records and invokes `verify:ready` at that same SHA. Rerun all jobs to produce both platform records within the same workflow attempt.
 
+## CI failure evidence
+
+Each Windows and Linux CI attempt uploads its own `playwright-<os>-<run>-attempt-<attempt>` progress artifact. The JSON lines show the commit, platform, test names, worker, retry, status, duration and any reported failure lines in the test's source file. Compare start and end events for each test and worker to see what was still running when a job stopped. A missing run-end event means the reporter did not finish. The workflow step also streams the same events, so check its log if cancellation prevents the upload. Failures before Playwright starts appear in the workflow step log.
+
+The artifact uses test metadata and omits test output, error bodies, screenshots and traces. Keep personal data and credentials out of test names. Save the original attempt when diagnosing a failure and compare it with the separate artifact from the rerun. The desktop suites for backend switching and session revocation use mock services. Live contracts run separately with `npm run test:contract`.
+
 ## Ticket handoff
 
 From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.

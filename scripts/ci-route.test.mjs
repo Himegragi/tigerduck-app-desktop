@@ -10,6 +10,20 @@ import { load } from "js-yaml";
 
 const { jobs } = load(readFileSync(".github/workflows/ci.yml", "utf8"));
 
+test("both full verification runners retain progress for failed and interrupted attempts", () => {
+  const workflow = load(readFileSync(jobs.checks.uses, "utf8"));
+  const { steps, strategy } = Object.values(workflow.jobs).find(job =>
+    job.steps.some(step => step.run?.includes("npm run verify:ci")));
+  assert.deepEqual(strategy.matrix.os, ["windows-2025", "ubuntu-24.04"]);
+  const verify = steps.find(step => step.run?.includes("npm run verify:ci"));
+  const progress = verify.env.TIGERDUCK_CI_PROGRESS;
+  assert.ok(progress, "verification must stream progress");
+  const upload = steps.find(step => step.uses?.startsWith("actions/upload-artifact@") && step.with.path === progress);
+  assert.equal(upload.if, "always()");
+  assert.ok(steps.indexOf(upload) > steps.indexOf(verify));
+  assert.equal(upload.with.name, "playwright-${{ matrix.os }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}");
+});
+
 test("full CI verifies the PR head or the commit selected for manual dispatch", () => {
   const full = Object.values(jobs).filter(job => job.uses === "./.github/workflows/full-verification.yml");
   assert.equal(full.length, 1);
