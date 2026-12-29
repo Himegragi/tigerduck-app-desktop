@@ -135,6 +135,8 @@ function applyCourseIgnore(
   answer?: { keepLocal: boolean; answeredAt: string },
 ) {
   if (decision === undefined) return;
+  // Use Server also accepts an undated clear for a listed course in the comparison.
+  if (decision === "resend" && answer?.keepLocal === false) decision = false;
   if (decision === "resend") {
     if (course.ignoreAssignments) course.ignoreAssignmentsPendingAt ??= new Date().toISOString();
     return;

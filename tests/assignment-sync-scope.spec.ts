@@ -43,14 +43,18 @@ function assignmentServer() {
     if (path === "/v4/sync/full") return reply({
       current_revision: phone.revision, assignments: [],
       courses: phone.covered ? [
-        { id: 100, course_key: "client:1142:CS100001", course_name: "Algorithms", schedule_json: { 1: ["1"] } },
+        {
+          id: 100, semester: "1142", course_no: "CS100001", course_key: "client:1142:CS100001",
+          course_name: "Algorithms", schedule_json: { 1: ["1"] },
+        },
         { id: phone.networksId, semester: "1142", course_no: "CS200001", course_name: "Networks", schedule_json: { 2: ["1"] } },
         ...phone.addCourse ? [{
-          course_key: "client:1142:CS300001", course_name: "Phone course", schedule_json: { 3: ["3"] },
+          semester: "1142", course_no: "CS300001", course_key: "client:1142:CS300001", course_name: "Phone course", schedule_json: { 3: ["3"] },
         }] : [],
       ] : [],
       course_overrides: [{
-        course_key: courseKey, ignore_assignments: phone.legacy ? undefined : phone.course,
+        semester: "1142", course_no: "CS200001", course_key: courseKey,
+        ignore_assignments: phone.legacy ? undefined : phone.course,
         ignore_assignments_updated_at: !phone.legacy && phone.dated ? "2026-10-01T00:00:00Z" : undefined,
       }],
       assignment_overrides: [{ moodle_assignment_id: 11, local_status: phone.mark }],
@@ -469,4 +473,34 @@ test("a second student does not inherit a paused switch or either queued ignore"
   await expect(settings.getByRole("switch", { name: "Assignments" })).toBeChecked();
   await expect(settings.getByRole("alertdialog")).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("Use Server for an individual difference also resolves the listed undated course", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer();
+  phone.course = true;
+  backendHandler.respond = respond;
+  const { settings, assignments } = await pauseAfterSyncedIgnore(desktop, page, preferences);
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+  expect(writes).toEqual([]);
+  phone.mark = "archived";
+  phone.course = false;
+  phone.dated = false;
+  phone.revision++;
+  await assignments.click();
+  await expect(assignments).toBeChecked();
+  await sync(page);
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict" });
+  await expect(conflict).toBeVisible();
+  expect(writes).toEqual([]);
+  await conflict.getByRole("button", { name: "Use Server" }).click();
+  await sync(page);
+  await expect(conflict).toHaveCount(0);
+  expect.soft(writes, "no PATCH on the pass applying Use Server").toEqual([]);
+  await expect.soft(assignmentTitles(page)).toHaveText([titles[1]]);
+  await sync(page);
+  expect.soft(writes, "no course PATCH after Use Server").toEqual([]);
+  await expect(assignmentTitles(page)).toHaveText([titles[1]]);
 });
