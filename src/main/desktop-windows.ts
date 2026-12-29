@@ -26,6 +26,7 @@ export class DesktopWindows {
     const window = new BrowserWindow({
       show: false,
       title: this.title(),
+      ...(process.platform === "linux" && { icon: join(__dirname, "icon.png") }),
       ...sizes[page],
       webPreferences: {
         preload: join(__dirname, "../preload/index.cjs"),

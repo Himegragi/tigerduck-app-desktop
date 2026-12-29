@@ -12,7 +12,8 @@ import { relevantCourses } from "./assignment-courses";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, record } from "./assignment-http";
 
 export interface SavedAssignments {
-  items: Assignment[];
+  // Older snapshots only have the display number, which can be an alias for a cross-listed course.
+  items: (Assignment & { moodleCourseId?: number })[];
   // Complete and legacy snapshots use the cache timestamp. Partial snapshots can predate the first complete round.
   lastCompleteAt?: string | null;
   weeklyStarts?: Record<number, number>;
@@ -50,7 +51,7 @@ export function isCourseAssignmentList(value: unknown): value is CourseMoodleAss
 function validAssignment(item: unknown): item is Assignment {
   if (!object(item)) return false;
   const { submission } = item;
-  return id(item.id) && id(item.cmid) &&
+  return id(item.id) && id(item.cmid) && (item.moodleCourseId === undefined || id(item.moodleCourseId)) &&
     typeof item.title === "string" && typeof item.courseNo === "string" &&
     typeof item.courseName === "string" && savedDate(item.dueAt) && savedDate(item.cutoffAt) &&
     (item.noSubmissions === undefined || typeof item.noSubmissions === "boolean") &&
@@ -74,7 +75,7 @@ export function isSavedAssignments(value: unknown): value is SavedAssignments {
 function assignmentRows(value: unknown, courses: ReturnType<typeof relevantCourses>["relevant"]) {
   const response = record(value);
   if (!Array.isArray(response.courses)) throw new AssignmentRequestError();
-  const rows = new Map<number, Assignment>();
+  const rows = new Map<number, SavedAssignments["items"][number]>();
   for (const entry of response.courses) {
     const { id: courseId, assignments } = record(entry);
     if (!id(courseId) || !Array.isArray(assignments)) throw new AssignmentRequestError();
@@ -85,7 +86,7 @@ function assignmentRows(value: unknown, courses: ReturnType<typeof relevantCours
       if (!id(assignmentId) || !id(cmid) || typeof name !== "string") throw new AssignmentRequestError();
       const noSubmissions = takesNoSubmissions(nosubmissions);
       rows.set(assignmentId, {
-        ...course, id: assignmentId, cmid, title: name, noSubmissions, dueAt: date(duedate),
+        ...course, moodleCourseId: courseId, id: assignmentId, cmid, title: name, noSubmissions, dueAt: date(duedate),
         cutoffAt: noSubmissions ? null : date(cutoffdate), submission: null,
       });
     }
@@ -180,6 +181,17 @@ export class Assignments {
       controller.abort();
       if (this.running?.refresh === refresh) this.running = undefined;
     }
+  }
+
+  /** A first visit can already show the records Home saved for this Moodle course. */
+  async cachedForCourse(session: SchoolSession, key: string): Promise<CourseMoodleAssignment[]> {
+    const saved = (await this.cache(session.studentId).read())?.data;
+    const courseId = saved?.moodleCourseIds?.[key];
+    if (!saved || !courseId) return [];
+    return saved.items.filter(item => item.moodleCourseId !== undefined
+      ? item.moodleCourseId === courseId
+      : saved.semester && saved.semester + item.courseNo === key)
+      .map(({ cmid, title, dueAt, submission }) => ({ cmid, title, dueAt, submission }));
   }
 
   /** A course's saved list with the statuses read since, as Mac takes them from its own assignment store. */

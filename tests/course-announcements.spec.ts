@@ -506,6 +506,100 @@ for (const schedule of replySchedules)
   }, info, options);
 });
 
+for (const scenario of [
+  { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
+  { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
+]) test(scenario.name + " after an offline restart with a newer overview", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const view = heldResponse();
+  let views = 0;
+  let offline = false;
+  let count = 1;
+  let unread = 1;
+  let labUnread = 1;
+  schoolHandler.respond = async (req, res) => {
+    if (offline && req.url?.includes("mod_forum_")) return req.destroy();
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: unread }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions"))
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: 0 },
+        ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 0 }] : []),
+      ] }));
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      views++;
+      await view.hold();
+      labUnread = 0;
+      unread = scenario.remaining;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  const overview = (page: Page) => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  let overviewAt: string | undefined;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*1/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    try {
+      await page.getByRole("button", { name: /Lab/ }).click();
+      await view.requested;
+      count = 5;
+      labUnread = scenario.labUnread;
+      const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+      expect(list.data?.map(row => row.unread)).toEqual([scenario.labUnread, 0]);
+      const latest = await overview(page);
+      expect(latest.data).toMatchObject({ count: 5, unread: 1 });
+      overviewAt = latest.snapshotAt;
+      offline = true;
+    } finally {
+      view.release();
+    }
+    // The next list read waits for the acknowledgement and its writes.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+    await entry.click();
+    await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*5/ });
+    await entry.click();
+    for (const name of [/Updated lab/, /Office hours/]) {
+      const row = page.getByRole("button", { name });
+      await expect(row).toBeVisible();
+      await expect(row.getByLabel("Unread")).toHaveCount(0);
+    }
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeVisible();
+    await expect(entry.getByLabel("Unread")).toHaveCount(scenario.remaining);
+    expect(await overview(page)).toMatchObject({ snapshotAt: overviewAt, data: { count: 5, unread: scenario.remaining } });
+
+    offline = false;
+    for (const total of [6, 7]) {
+      await page.keyboard.press("Escape");
+      count = total;
+      unread = total === 6 ? 0 : 1;
+      await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const refreshed = page.getByRole("button", { name: new RegExp("Announcements.*" + total) });
+      await expect(refreshed).toBeVisible();
+      await expect(refreshed.getByLabel("Unread")).toHaveCount(unread);
+      expect(views).toBe(1);
+    }
+  }, info, options);
+});
+
 test("opening an announcement reaches Moodle when the list cache cannot be read", async ({
   page, schoolHandler, backendHandler,
 }, info) => {

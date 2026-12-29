@@ -33,7 +33,7 @@ function forumSchool() {
     else answer();
   };
   return {
-    respond, state,
+    respond, state, course,
     count: (name: string) => asked.filter(item => item === name).length,
     release() {
       state.hold = "";
@@ -55,6 +55,38 @@ async function openForum(page: Page, forum: RegExp) {
 
 const discussion = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /Discussion 9/ });
 const back = (page: Page) => page.keyboard.press("Escape");
+
+test("only the first successful read marks a thread after repeated load failures", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const school = forumSchool();
+  schoolHandler.respond = school.respond;
+  backendHandler.respond = fakeTeachingTerm;
+  const panel = await openForum(page, /Lab forum/);
+  school.state.fail = posts;
+  await discussion(page).click();
+  const retry = panel.getByRole("button", { name: "Retry" });
+  for (const attempt of [1, 2]) {
+    await expect.poll(() => school.count(posts)).toBe(attempt);
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(retry).toBeEnabled();
+    expect(school.count(view)).toBe(0);
+    if (attempt === 2) school.state.fail = "";
+    await retry.click();
+  }
+  await expect(panel).toContainText("Reply body 1");
+  await expect.poll(() => school.count(view)).toBe(1);
+  school.course.state.revision++;
+  await page.keyboard.press("Control+r");
+  await expect(panel).toContainText("Reply body 2");
+  await back(page);
+  await expect(discussion(page)).not.toContainText("Unread");
+  expect(school.count(posts)).toBe(4);
+  expect(school.count(view)).toBe(1);
+  await discussion(page).click();
+  await expect.poll(() => school.count(view)).toBe(2);
+  expect(school.count(posts)).toBe(5);
+});
 
 test("another forum opened while a thread's view is still being sent shows its discussions", async ({
   page, schoolHandler, backendHandler,

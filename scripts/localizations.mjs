@@ -52,13 +52,16 @@ export async function loadCatalogLabels() {
   return catalogs.flat();
 }
 
-export async function generateLocalizations() {
+export async function generateLocalizations({ checkPendingRetirement = false } = {}) {
   const source = "app-translation/source";
   const files = await readdir(source).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     throw new Error("Translation source is missing. Run git submodule update --init --recursive.");
   });
   const pending = await readJson(pendingSource);
+  const upstreamPendingKeys = new Set(
+    [...pendingDesktopKeys, ...Object.values(pending).flatMap(Object.keys)].filter((key) => translationKeys.includes(key)),
+  );
   const catalogs = new Map();
   for (const file of files.filter((name) => name.endsWith(".json"))) {
     const locale = file.slice(0, -5);
@@ -71,7 +74,7 @@ export async function generateLocalizations() {
       for (const [key, value] of Object.entries(pending[locale] ?? {})) {
         const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
         if (shippedKey !== undefined && allowedDuplicateTranslations.has(`${locale}:${key}:${shippedKey}`)) continue;
-        if (shippedKey !== undefined) {
+        if (shippedKey !== undefined && shippedKey !== key) {
           const language = locale === "en" ? "English" : locale;
           throw new Error(`Pending ${language} translation ${key} duplicates shipped translation ${shippedKey}`);
         }
@@ -82,6 +85,7 @@ export async function generateLocalizations() {
       const sharedKey = key === "feature_information_system" && (locale === "zh-Hant" || locale === "zh-Hans")
         ? "settings_account_ntust_system" : key;
       const shipped = appleKeys.has(key) ? apple?.[key] : shared?.[sharedKey];
+      if (typeof shipped !== "string" || !shipped.trim()) upstreamPendingKeys.delete(key);
       const value = pendingDesktopKeys.has(key)
         ? shipped ?? pending[locale]?.[key] ?? pending.en?.[key]
         : shipped;
@@ -110,6 +114,9 @@ export async function generateLocalizations() {
   }
   if (!locales.has(systemFallbackLocale)) {
     throw new Error(`Missing system fallback locale ${systemFallbackLocale}`);
+  }
+  if (checkPendingRetirement && upstreamPendingKeys.size) {
+    throw new Error(`Retire temporary translations now supplied by upstream: ${[...upstreamPendingKeys].join(", ")}`);
   }
 
   return Object.fromEntries(locales);

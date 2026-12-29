@@ -33,6 +33,12 @@ Call `.github/workflows/full-verification.yml` as a reusable workflow from the f
 
 Each platform runs `npm run verify:ci -- <evidence-directory> <head>`. This uses the local full-run verifier, checks the selected checkout SHA before installing dependencies, and configures the Electron sandbox on the hosted Linux runner after installation. The final job downloads both platform records and invokes `verify:ready` at that same SHA. Rerun all jobs to produce both platform records within the same workflow attempt.
 
+## CI failure evidence
+
+Each Windows and Linux CI attempt uploads its own `playwright-<os>-<run>-attempt-<attempt>` progress artifact. The JSON lines show the commit, platform, test names, worker, retry, status, duration and any reported failure lines in the test's source file. Compare start and end events for each test and worker to see what was still running when a job stopped. A missing run-end event means the reporter did not finish. The workflow step also streams the same events, so check its log if cancellation prevents the upload. Failures before Playwright starts appear in the workflow step log.
+
+The artifact uses test metadata and omits test output, error bodies, screenshots and traces. Keep personal data and credentials out of test names. Save the original attempt when diagnosing a failure and compare it with the separate artifact from the rerun. The desktop suites for backend switching and session revocation use mock services. Live contracts run separately with `npm run test:contract`.
+
 ## Ticket handoff
 
 From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.
@@ -46,3 +52,11 @@ The command requires a clean checkout with initialized submodules at their recor
 Selection compares HEAD with the merge base. Changes under `src/preload/` or `src/shared/`, or to `src/renderer/desktop-api.d.ts`, `src/main/renderer-session.ts` or `src/main/desktop-windows.ts`, add `tests/renderer-boundary.spec.ts`. The shared directory includes DTOs used in the desktop API. Supply exact suite paths and explicitly include every affected suite when shared test fixtures change. The command rejects additional Playwright filters so they cannot exclude the boundary suite.
 
 Add `--list` immediately before the base to print the selection without building, or `--dev` to build and run while developing. Both include staged, unstaged and untracked paths in the selection. Use the default clean run for handoff evidence.
+
+## Shared resource pull requests
+
+Dependabot checks `app-translation` and `name-abbr` weekly from the default branch and proposes each changed gitlink in its own pull request. The **Check pinned resource updates** step in CI lists the base and candidate pins with the affected behavior and checks. The pull request's **Checks** tab links to the workflow summary and the Windows and Linux results.
+
+Before adopting a translation pin, review the catalog changes and remove temporary desktop entries once the upstream catalog supplies the same key and purpose across source locales. For abbreviation pins, review the course and classroom changes alongside the timetable tests, which include lookups that preserve the original text. Require passing desktop CI and maintainer review before merging. A failed candidate can be corrected in its pull request or closed while the default branch retains its established pin. The Mac 4.2.17 feature baseline continues to be the release comparison point.
+
+Run `node --test scripts/resource-updates.test.mjs` to rehearse resource checks with local candidates. From a candidate checkout, `node scripts/resource-updates.mjs <full-base-SHA>` prints the same pin summary and runs the resource-specific checks.

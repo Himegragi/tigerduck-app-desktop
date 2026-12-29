@@ -1,8 +1,10 @@
 {
   "name": "tigerduck-desktopapp",
   "productName": "TigerDuck",
+  "desktopName": "tigerduck-desktopapp.desktop",
   "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "dist/main/index.cjs",
   "engines": {
     "node": ">=24"
@@ -14,7 +16,7 @@
     "test": "npm run build && npm run build:test && playwright test",
     "test:affected": "node scripts/test-affected.mjs",
     "test:handoff": "node scripts/test-handoff.mjs",
-    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/check-quality.test.mjs scripts/ci-route.test.mjs",
+    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/check-quality.test.mjs scripts/ci-route.test.mjs scripts/resource-updates.test.mjs scripts/greptile.test.mjs scripts/verify-release.test.mjs",
     "check:resources": "node scripts/check-resources.mjs",
     "check:architecture": "eslint --config scripts/eslint/architecture.mjs src",
     "test:contract": "playwright test --config playwright.contract.config.ts",
@@ -25,7 +27,8 @@
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win",
     "verify:local": "node scripts/verify-local.mjs run",
     "verify:ci": "node scripts/verify-local.mjs ci",
-    "verify:ready": "node scripts/verify-local.mjs ready"
+    "verify:ready": "node scripts/verify-local.mjs ready",
+    "verify:release": "node scripts/verify-release.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12",

@@ -8,6 +8,7 @@ export const aboutLinks = [
   "delete-account",
   "learn-more-tigersync",
   "source-organization",
+  "source-desktop",
   "source-apple",
   "source-android",
   "source-translation",

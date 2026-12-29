@@ -2,37 +2,93 @@
   "bg": {
     "desktop_backend_unavailable": "TigerDuck временно не е достъпен. Все още можете да проверявате разписанието си, заданията в Moodle и оценките си. TigerSync ще опита отново автоматично.",
     "bulletin_sign_in_required_message": "Влезте, за да видите бюлетините",
-    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
+    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново.",
+    "desktop_pen_pal_pair_on_phone": "Сдвоете се с приятел по кореспонденция от телефона си",
+    "desktop_school_password_not_saved": "Този компютър не може да запази сигурно паролата ви за училище. Въведете я отново, когато училищната ви сесия изтече.",
+    "desktop_sync_off_pen_pals_message": "Споделянето на учебния график с всички приятели по кореспонденция ще бъде поставено на пауза. Сдвояванията ще се запазят.",
+    "information_system_no_results": "Няма резултати",
+    "information_system_no_results_hint": "Проверете правописа или опитайте с друго търсене.",
+    "information_system_no_results_query": "Няма резултати за „%1$s“",
+    "desktop_forum_reply_hint": "Тук можете да четете дискусиите. За да отговорите, щракнете с десния бутон върху дискусия и изберете „%1$s“.",
+    "desktop_show_in_folder": "Показване в папката"
   },
   "bn": {
     "desktop_backend_unavailable": "TigerDuck সাময়িকভাবে অনুপলব্ধ। আপনি এখনও আপনার ক্লাসের সময়সূচি, Moodle অ্যাসাইনমেন্ট ও ফলাফল দেখতে পারবেন। TigerSync স্বয়ংক্রিয়ভাবে আবার চেষ্টা করবে।",
     "bulletin_sign_in_required_message": "বুলেটিন দেখতে সাইন ইন করুন",
-    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
+    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।",
+    "desktop_pen_pal_pair_on_phone": "এর বদলে ফোনে পত্রমিত্রের সঙ্গে জুটি বাঁধুন",
+    "desktop_school_password_not_saved": "এই কম্পিউটার আপনার স্কুলের পাসওয়ার্ড নিরাপদে সংরক্ষণ করতে পারে না। স্কুলের সাইন-ইনের মেয়াদ শেষ হলে পাসওয়ার্ডটি আবার লিখতে হবে।",
+    "desktop_sync_off_pen_pals_message": "সব পত্রমিত্রের সঙ্গে ক্লাসের সময়সূচি শেয়ার করা সাময়িকভাবে বন্ধ থাকবে। জুটিগুলো বজায় থাকবে।",
+    "information_system_no_results": "কোনো ফলাফল নেই",
+    "information_system_no_results_hint": "বানান পরীক্ষা করুন বা অন্য কিছু খুঁজুন।",
+    "information_system_no_results_query": "“%1$s” এর জন্য কোনো ফলাফল নেই",
+    "desktop_forum_reply_hint": "এখানে আলোচনা পড়তে পারেন। উত্তর দিতে আলোচনায় ডান-ক্লিক করে “%1$s” বেছে নিন।",
+    "desktop_show_in_folder": "ফোল্ডারে দেখান"
   },
   "ca": {
     "desktop_backend_unavailable": "TigerDuck no està disponible temporalment. Encara pots consultar l’horari, les tasques de Moodle i les notes. TigerSync ho tornarà a provar automàticament.",
     "bulletin_sign_in_required_message": "Inicia la sessió per veure els butlletins",
-    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
+    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar.",
+    "desktop_pen_pal_pair_on_phone": "Emparella’t amb els amics per correspondència des del mòbil",
+    "desktop_school_password_not_saved": "Aquest ordinador no pot desar de manera segura la contrasenya del centre. L’hauràs de tornar a introduir quan caduqui la sessió del centre.",
+    "desktop_sync_off_pen_pals_message": "Es posarà en pausa la compartició de l’horari amb tots els amics per correspondència. Els emparellaments es mantindran.",
+    "information_system_no_results": "Cap resultat",
+    "information_system_no_results_hint": "Comprova l’ortografia o prova de fer una altra cerca.",
+    "information_system_no_results_query": "Cap resultat per a «%1$s»",
+    "desktop_forum_reply_hint": "Aquí pots llegir els debats. Per respondre, fes clic amb el botó dret en un debat i tria «%1$s».",
+    "desktop_show_in_folder": "Mostra a la carpeta"
   },
   "cs": {
     "desktop_backend_unavailable": "TigerDuck je dočasně nedostupný. Rozvrh, úkoly v Moodle a známky si můžete zobrazit i nadále. TigerSync to automaticky zkusí znovu.",
     "bulletin_sign_in_required_message": "Pro zobrazení bulletinů se přihlaste",
-    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
+    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu.",
+    "desktop_pen_pal_pair_on_phone": "Spárujte se s přáteli na dopisování v telefonu",
+    "desktop_school_password_not_saved": "Tento počítač nedokáže bezpečně uložit školní heslo. Až platnost přihlášení ke škole vyprší, budete ho muset zadat znovu.",
+    "desktop_sync_off_pen_pals_message": "Sdílení rozvrhu se všemi přáteli na dopisování se pozastaví. Spárování zůstanou zachována.",
+    "information_system_no_results": "Nebyly nalezeny žádné výsledky",
+    "information_system_no_results_hint": "Zkontrolujte pravopis nebo zkuste hledat něco jiného.",
+    "information_system_no_results_query": "Pro „%1$s“ nebyly nalezeny žádné výsledky",
+    "desktop_forum_reply_hint": "Zde si můžete číst diskuse. Chcete-li odpovědět, klikněte na diskusi pravým tlačítkem a zvolte „%1$s“.",
+    "desktop_show_in_folder": "Zobrazit ve složce"
   },
   "da": {
     "desktop_backend_unavailable": "TigerDuck er midlertidigt utilgængelig. Du kan stadig se dit skema, dine Moodle-opgaver og dine karakterer. TigerSync prøver automatisk igen.",
     "bulletin_sign_in_required_message": "Log ind for at se bulletiner",
-    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
+    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen.",
+    "desktop_pen_pal_pair_on_phone": "Brug i stedet din telefon til at danne par med pennevenner",
+    "desktop_school_password_not_saved": "Denne computer kan ikke gemme din skoleadgangskode sikkert. Du skal indtaste den igen, når dit skolelogin udløber.",
+    "desktop_sync_off_pen_pals_message": "Deling af skemaet med alle pennevenner sættes på pause. I forbliver parret.",
+    "information_system_no_results": "Ingen søgeresultater",
+    "information_system_no_results_hint": "Tjek stavningen, eller prøv en ny søgning.",
+    "information_system_no_results_query": "Ingen resultater for “%1$s”",
+    "desktop_forum_reply_hint": "Her kan du læse diskussioner. For at svare skal du højreklikke på en diskussion og vælge “%1$s”.",
+    "desktop_show_in_folder": "Vis i mappe"
   },
   "de": {
     "desktop_backend_unavailable": "TigerDuck ist vorübergehend nicht verfügbar. Du kannst weiterhin deinen Stundenplan, deine Moodle-Aufgaben und deine Noten einsehen. TigerSync versucht es automatisch erneut.",
     "bulletin_sign_in_required_message": "Zum Anzeigen der Bulletins anmelden",
-    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
+    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut.",
+    "desktop_pen_pal_pair_on_phone": "Kopple dich stattdessen auf deinem Handy mit Brieffreunden",
+    "desktop_school_password_not_saved": "Dieser Computer kann dein Schulpasswort nicht sicher speichern. Du musst es erneut eingeben, wenn deine Schulanmeldung abläuft.",
+    "desktop_sync_off_pen_pals_message": "Das Teilen des Stundenplans mit allen Brieffreunden wird pausiert. Eure Kopplungen bleiben bestehen.",
+    "information_system_no_results": "Keine Ergebnisse",
+    "information_system_no_results_hint": "Prüfe die Schreibweise oder versuche eine neue Suche.",
+    "information_system_no_results_query": "Keine Ergebnisse für „%1$s“",
+    "desktop_forum_reply_hint": "Hier kannst du Diskussionen lesen. Klicke zum Antworten mit der rechten Maustaste auf eine Diskussion und wähle „%1$s“.",
+    "desktop_show_in_folder": "Im Ordner anzeigen"
   },
   "el": {
     "desktop_backend_unavailable": "Το TigerDuck δεν είναι προσωρινά διαθέσιμο. Μπορείτε ακόμα να δείτε το πρόγραμμα μαθημάτων, τις εργασίες στο Moodle και τους βαθμούς σας. Το TigerSync θα προσπαθήσει ξανά αυτόματα.",
     "bulletin_sign_in_required_message": "Συνδεθείτε για να δείτε τις ανακοινώσεις",
-    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
+    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά.",
+    "desktop_pen_pal_pair_on_phone": "Χρησιμοποιήστε το κινητό σας για σύζευξη με φίλους αλληλογραφίας",
+    "desktop_school_password_not_saved": "Αυτός ο υπολογιστής δεν μπορεί να αποθηκεύσει με ασφάλεια τον σχολικό κωδικό πρόσβασής σας. Θα χρειαστεί να τον εισαγάγετε ξανά όταν λήξει η σχολική σύνδεση.",
+    "desktop_sync_off_pen_pals_message": "Η κοινή χρήση του ωρολογίου προγράμματος με όλους τους φίλους αλληλογραφίας θα τεθεί σε παύση. Οι συζεύξεις θα διατηρηθούν.",
+    "information_system_no_results": "Δεν βρέθηκαν αποτελέσματα",
+    "information_system_no_results_hint": "Ελέγξτε την ορθογραφία ή δοκιμάστε μια νέα αναζήτηση.",
+    "information_system_no_results_query": "Δεν βρέθηκαν αποτελέσματα για «%1$s»",
+    "desktop_forum_reply_hint": "Εδώ μπορείτε να διαβάσετε τις συζητήσεις. Για να απαντήσετε, κάντε δεξί κλικ σε μια συζήτηση και επιλέξτε «%1$s».",
+    "desktop_show_in_folder": "Εμφάνιση στον φάκελο"
   },
   "en": {
     "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and grades. TigerSync will retry automatically.",
@@ -52,207 +108,535 @@
   "en-GB": {
     "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and marks. TigerSync will retry automatically.",
     "bulletin_sign_in_required_message": "Sign in to view bulletins",
-    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again.",
+    "desktop_pen_pal_pair_on_phone": "Pair pen pals on your phone instead",
+    "desktop_school_password_not_saved": "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
+    "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired.",
+    "information_system_no_results": "No Results",
+    "information_system_no_results_hint": "Check the spelling or try a new search.",
+    "information_system_no_results_query": "No Results for “%1$s”",
+    "desktop_forum_reply_hint": "Read discussions here. To reply, right-click a discussion and choose %1$s.",
+    "desktop_show_in_folder": "Show in folder"
   },
   "es": {
     "desktop_backend_unavailable": "TigerDuck no está disponible temporalmente. Puedes seguir consultando tu horario, las tareas de Moodle y tus calificaciones. TigerSync volverá a intentarlo automáticamente.",
     "bulletin_sign_in_required_message": "Inicia sesión para ver los boletines",
-    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
+    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",
+    "desktop_pen_pal_pair_on_phone": "Usa el móvil para vincularte con amigos por correspondencia",
+    "desktop_school_password_not_saved": "Este ordenador no puede guardar de forma segura tu contraseña del centro educativo. Tendrás que volver a introducirla cuando caduque tu sesión del centro.",
+    "desktop_sync_off_pen_pals_message": "Se pausará el uso compartido del horario de clases con todos tus amigos por correspondencia. Los vínculos se mantendrán.",
+    "information_system_no_results": "Sin resultados",
+    "information_system_no_results_hint": "Comprueba la ortografía o prueba con otra búsqueda.",
+    "information_system_no_results_query": "Sin resultados para «%1$s»",
+    "desktop_forum_reply_hint": "Aquí puedes leer los debates. Para responder, haz clic con el botón derecho en un debate y elige «%1$s».",
+    "desktop_show_in_folder": "Mostrar en la carpeta"
   },
   "et": {
     "desktop_backend_unavailable": "TigerDuck pole ajutiselt saadaval. Saad endiselt vaadata tunniplaani, Moodle’i ülesandeid ja hindeid. TigerSync proovib automaatselt uuesti.",
     "bulletin_sign_in_required_message": "Bülletäänide vaatamiseks logige sisse",
-    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
+    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti.",
+    "desktop_pen_pal_pair_on_phone": "Kasuta kirjasõpradega sidumiseks telefoni",
+    "desktop_school_password_not_saved": "See arvuti ei saa su kooli parooli turvaliselt salvestada. Kui kooli sisselogimine aegub, pead parooli uuesti sisestama.",
+    "desktop_sync_off_pen_pals_message": "Tunniplaani jagamine kõigi kirjasõpradega peatatakse ajutiselt. Sidumised jäävad alles.",
+    "information_system_no_results": "Tulemusi pole",
+    "information_system_no_results_hint": "Kontrolli õigekirja või proovi uut otsingut.",
+    "information_system_no_results_query": "Päringule „%1$s“ ei leitud tulemusi",
+    "desktop_forum_reply_hint": "Siin saad arutelusid lugeda. Vastamiseks paremklõpsa arutelul ja vali „%1$s“.",
+    "desktop_show_in_folder": "Näita kaustas"
   },
   "fi": {
     "desktop_backend_unavailable": "TigerDuck on tilapäisesti poissa käytöstä. Voit silti tarkistaa lukujärjestyksesi, Moodle-tehtäväsi ja arvosanasi. TigerSync yrittää automaattisesti uudelleen.",
     "bulletin_sign_in_required_message": "Kirjaudu sisään nähdäksesi tiedotteet",
-    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
+    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen.",
+    "desktop_pen_pal_pair_on_phone": "Muodosta yhteys kirjeystäviin puhelimella",
+    "desktop_school_password_not_saved": "Tämä tietokone ei voi tallentaa koulusalasanaasi turvallisesti. Sinun on syötettävä se uudelleen, kun koulun kirjautuminen vanhenee.",
+    "desktop_sync_off_pen_pals_message": "Lukujärjestyksen jakaminen kaikille kirjeystäville keskeytetään. Yhteydet säilyvät.",
+    "information_system_no_results": "Ei tuloksia",
+    "information_system_no_results_hint": "Tarkista oikeinkirjoitus tai kokeile uutta hakua.",
+    "information_system_no_results_query": "Ei tuloksia haulle ”%1$s”",
+    "desktop_forum_reply_hint": "Täällä voit lukea keskusteluja. Voit vastata napsauttamalla keskustelua hiiren oikealla painikkeella ja valitsemalla ”%1$s”.",
+    "desktop_show_in_folder": "Näytä kansiossa"
   },
   "fil": {
     "desktop_backend_unavailable": "Pansamantalang hindi magamit ang TigerDuck. Makikita mo pa rin ang iskedyul ng klase, mga takdang-aralin sa Moodle at mga marka mo. Awtomatikong susubok muli ang TigerSync.",
     "bulletin_sign_in_required_message": "Mag-sign in para makita ang mga bulletin",
-    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
+    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit.",
+    "desktop_pen_pal_pair_on_phone": "Sa telepono ka na lang makipag-pair sa mga pen pal",
+    "desktop_school_password_not_saved": "Hindi ligtas na mase-save ng computer na ito ang password mo sa paaralan. Kailangan mo itong ilagay muli kapag nag-expire ang pag-sign in mo sa paaralan.",
+    "desktop_sync_off_pen_pals_message": "Pansamantalang hihinto ang pagbabahagi ng iskedyul ng klase sa lahat ng pen pal. Mananatili ang mga pairing ninyo.",
+    "information_system_no_results": "Walang resulta",
+    "information_system_no_results_hint": "Suriin ang baybay o gumamit ng ibang salita sa paghahanap.",
+    "information_system_no_results_query": "Walang resulta para sa “%1$s”",
+    "desktop_forum_reply_hint": "Mababasa mo rito ang mga talakayan. Para tumugon, i-right-click ang talakayan at piliin ang “%1$s”.",
+    "desktop_show_in_folder": "Ipakita sa folder"
   },
   "fr": {
     "desktop_backend_unavailable": "TigerDuck est temporairement indisponible. Vous pouvez toujours consulter votre emploi du temps, vos devoirs Moodle et vos notes. TigerSync réessaiera automatiquement.",
     "bulletin_sign_in_required_message": "Connectez-vous pour voir les bulletins",
-    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
+    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez.",
+    "desktop_pen_pal_pair_on_phone": "Utilisez votre téléphone pour vous jumeler à des correspondants",
+    "desktop_school_password_not_saved": "Cet ordinateur ne peut pas enregistrer votre mot de passe scolaire de façon sécurisée. Vous devrez le saisir à nouveau lorsque votre session scolaire expirera.",
+    "desktop_sync_off_pen_pals_message": "Le partage de l’emploi du temps avec tous vos correspondants sera mis en pause. Les jumelages seront conservés.",
+    "information_system_no_results": "Aucun résultat trouvé",
+    "information_system_no_results_hint": "Vérifiez l’orthographe ou lancez une nouvelle recherche.",
+    "information_system_no_results_query": "Aucun résultat pour « %1$s »",
+    "desktop_forum_reply_hint": "Vous pouvez lire les discussions ici. Pour répondre, faites un clic droit sur une discussion et choisissez « %1$s ».",
+    "desktop_show_in_folder": "Afficher dans le dossier"
   },
   "gu": {
     "desktop_backend_unavailable": "TigerDuck હમણાં ઉપલબ્ધ નથી. તમે હજી પણ તમારું સમયપત્રક, Moodle અસાઇનમેન્ટ અને ગુણ જોઈ શકો છો. TigerSync આપમેળે ફરી પ્રયાસ કરશે.",
     "bulletin_sign_in_required_message": "બુલેટિન જોવા માટે સાઇન ઇન કરો",
-    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
+    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો.",
+    "desktop_pen_pal_pair_on_phone": "પત્રમિત્રો સાથે જોડાવા માટે તેના બદલે તમારો ફોન વાપરો",
+    "desktop_school_password_not_saved": "આ કમ્પ્યુટર તમારો શાળાનો પાસવર્ડ સુરક્ષિત રીતે સાચવી શકતું નથી. શાળાનું સાઇન-ઇન સમાપ્ત થાય ત્યારે તમારે પાસવર્ડ ફરી દાખલ કરવો પડશે.",
+    "desktop_sync_off_pen_pals_message": "બધા પત્રમિત્રો સાથે વર્ગનું સમયપત્રક શેર કરવાનું થોભશે. જોડાણો જળવાઈ રહેશે.",
+    "information_system_no_results": "કોઈ પરિણામ મળ્યું નથી",
+    "information_system_no_results_hint": "જોડણી તપાસો અથવા બીજું કંઈક શોધો.",
+    "information_system_no_results_query": "“%1$s” માટે કોઈ પરિણામ મળ્યું નથી",
+    "desktop_forum_reply_hint": "અહીં તમે ચર્ચાઓ વાંચી શકો છો. જવાબ આપવા માટે ચર્ચા પર જમણું ક્લિક કરો અને “%1$s” પસંદ કરો.",
+    "desktop_show_in_folder": "ફોલ્ડરમાં બતાવો"
   },
   "hi": {
     "desktop_backend_unavailable": "TigerDuck फ़िलहाल उपलब्ध नहीं है। आप अब भी अपनी समय-सारणी, Moodle असाइनमेंट और अंक देख सकते हैं। TigerSync अपने आप फिर से कोशिश करेगा।",
     "bulletin_sign_in_required_message": "बुलेटिन देखने के लिए साइन इन करें",
-    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
+    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।",
+    "desktop_pen_pal_pair_on_phone": "पत्र-मित्रों से जुड़ने के लिए अपने फ़ोन का इस्तेमाल करें",
+    "desktop_school_password_not_saved": "यह कंप्यूटर आपका स्कूल पासवर्ड सुरक्षित रूप से सहेज नहीं सकता। स्कूल साइन-इन की समय सीमा खत्म होने पर आपको पासवर्ड फिर से डालना होगा।",
+    "desktop_sync_off_pen_pals_message": "सभी पत्र-मित्रों के साथ कक्षा की समय-सारणी साझा करना रुक जाएगा। आपके जोड़े बने रहेंगे।",
+    "information_system_no_results": "कोई नतीजा नहीं मिला",
+    "information_system_no_results_hint": "वर्तनी जाँचें या कुछ और खोजें।",
+    "information_system_no_results_query": "“%1$s” के लिए कोई नतीजा नहीं मिला",
+    "desktop_forum_reply_hint": "यहाँ आप चर्चाएँ पढ़ सकते हैं। जवाब देने के लिए किसी चर्चा पर राइट-क्लिक करें और “%1$s” चुनें।",
+    "desktop_show_in_folder": "फ़ोल्डर में दिखाएँ"
   },
   "hr": {
     "desktop_backend_unavailable": "TigerDuck je privremeno nedostupan. I dalje možete pregledavati raspored, zadatke na platformi Moodle i ocjene. TigerSync će automatski pokušati ponovno.",
     "bulletin_sign_in_required_message": "Prijavite se za prikaz obavijesti",
-    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
+    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno.",
+    "desktop_pen_pal_pair_on_phone": "Za uparivanje s prijateljima za dopisivanje upotrijebite telefon",
+    "desktop_school_password_not_saved": "Ovo računalo ne može sigurno spremiti vašu školsku lozinku. Morat ćete je ponovno unijeti kad školska prijava istekne.",
+    "desktop_sync_off_pen_pals_message": "Dijeljenje rasporeda nastave sa svim prijateljima za dopisivanje privremeno će se zaustaviti. Uparivanja će ostati.",
+    "information_system_no_results": "Nema rezultata pretraživanja",
+    "information_system_no_results_hint": "Provjerite pravopis ili pokušajte s drugim pojmom.",
+    "information_system_no_results_query": "Nema rezultata za „%1$s”",
+    "desktop_forum_reply_hint": "Ovdje možete čitati rasprave. Za odgovor desnom tipkom miša kliknite raspravu i odaberite „%1$s”.",
+    "desktop_show_in_folder": "Prikaži u mapi"
   },
   "hu": {
     "desktop_backend_unavailable": "A TigerDuck átmenetileg nem érhető el. Az órarendedet, a Moodle-feladataidat és a jegyeidet továbbra is megnézheted. A TigerSync automatikusan újrapróbálkozik.",
     "bulletin_sign_in_required_message": "Jelentkezz be a hirdetmények megtekintéséhez",
-    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
+    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra.",
+    "desktop_pen_pal_pair_on_phone": "A telefonodon párosítsd a levelezőtársaidat",
+    "desktop_school_password_not_saved": "Ez a számítógép nem tudja biztonságosan menteni az iskolai jelszavadat. Amikor lejár az iskolai bejelentkezésed, újra meg kell adnod.",
+    "desktop_sync_off_pen_pals_message": "Az órarend megosztása az összes levelezőtárssal szünetelni fog. A párosítások megmaradnak.",
+    "information_system_no_results": "Nincs eredmény",
+    "information_system_no_results_hint": "Ellenőrizd a helyesírást, vagy próbálj másra keresni.",
+    "information_system_no_results_query": "Nincs találat erre: „%1$s”",
+    "desktop_forum_reply_hint": "Itt elolvashatod a beszélgetéseket. A válaszadáshoz kattints jobb gombbal egy beszélgetésre, majd válaszd a „%1$s” menüpontot.",
+    "desktop_show_in_folder": "Megjelenítés a mappában"
   },
   "id": {
     "desktop_backend_unavailable": "TigerDuck sementara tidak tersedia. Anda masih bisa melihat jadwal kuliah, tugas Moodle, dan nilai. TigerSync akan mencoba lagi secara otomatis.",
     "bulletin_sign_in_required_message": "Masuk untuk melihat buletin",
-    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
+    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi.",
+    "desktop_pen_pal_pair_on_phone": "Gunakan ponsel untuk terhubung dengan sahabat pena",
+    "desktop_school_password_not_saved": "Komputer ini tidak dapat menyimpan kata sandi sekolah dengan aman. Anda perlu memasukkannya kembali saat sesi masuk sekolah berakhir.",
+    "desktop_sync_off_pen_pals_message": "Berbagi jadwal kelas dengan semua sahabat pena akan dijeda. Hubungan dengan mereka tetap ada.",
+    "information_system_no_results": "Hasil tidak ditemukan",
+    "information_system_no_results_hint": "Periksa ejaan atau coba pencarian lain.",
+    "information_system_no_results_query": "Tidak ada hasil untuk “%1$s”",
+    "desktop_forum_reply_hint": "Anda dapat membaca diskusi di sini. Untuk membalas, klik kanan diskusi lalu pilih “%1$s”.",
+    "desktop_show_in_folder": "Tampilkan di folder"
   },
   "is": {
     "desktop_backend_unavailable": "TigerDuck er ekki í boði eins og er. Þú getur enn skoðað stundatöfluna þína, verkefni í Moodle og einkunnir. TigerSync reynir sjálfkrafa aftur.",
     "bulletin_sign_in_required_message": "Skráðu þig inn til að sjá tilkynningar",
-    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
+    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur.",
+    "desktop_pen_pal_pair_on_phone": "Paraðu þig við pennavini í símanum í staðinn",
+    "desktop_school_password_not_saved": "Þessi tölva getur ekki vistað skólalykillorðið þitt á öruggan hátt. Þú þarft að slá það inn aftur þegar innskráningin í skólakerfið rennur út.",
+    "desktop_sync_off_pen_pals_message": "Hlé verður gert á deilingu stundaskrár með öllum pennavinum. Paranirnar haldast.",
+    "information_system_no_results": "Ekkert fannst",
+    "information_system_no_results_hint": "Athugaðu stafsetninguna eða reyndu aðra leit.",
+    "information_system_no_results_query": "Ekkert fannst fyrir „%1$s“",
+    "desktop_forum_reply_hint": "Hér geturðu lesið umræður. Til að svara skaltu hægrismella á umræðu og velja „%1$s“.",
+    "desktop_show_in_folder": "Sýna í möppu"
   },
   "it": {
     "desktop_backend_unavailable": "TigerDuck non è temporaneamente disponibile. Puoi ancora consultare l’orario delle lezioni, i compiti su Moodle e i voti. TigerSync riproverà automaticamente.",
     "bulletin_sign_in_required_message": "Accedi per vedere gli avvisi",
-    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
+    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova.",
+    "desktop_pen_pal_pair_on_phone": "Usa il telefono per abbinarti agli amici di penna",
+    "desktop_school_password_not_saved": "Questo computer non può salvare in modo sicuro la password della scuola. Dovrai inserirla di nuovo quando scadrà la sessione scolastica.",
+    "desktop_sync_off_pen_pals_message": "La condivisione dell’orario delle lezioni con tutti gli amici di penna sarà sospesa. Gli abbinamenti rimarranno attivi.",
+    "information_system_no_results": "Nessun risultato trovato",
+    "information_system_no_results_hint": "Controlla l’ortografia o prova una nuova ricerca.",
+    "information_system_no_results_query": "Nessun risultato per “%1$s”",
+    "desktop_forum_reply_hint": "Qui puoi leggere le discussioni. Per rispondere, fai clic con il pulsante destro su una discussione e scegli “%1$s”.",
+    "desktop_show_in_folder": "Mostra nella cartella"
   },
   "ja": {
     "desktop_backend_unavailable": "現在 TigerDuck に接続できません。時間割、Moodle の課題、成績は引き続き確認できます。TigerSync は自動的に再試行します。",
     "bulletin_sign_in_required_message": "お知らせを見るにはサインインしてください",
-    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
+    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。",
+    "desktop_pen_pal_pair_on_phone": "ペンパルとのペアリングはスマートフォンで行ってください",
+    "desktop_school_password_not_saved": "このコンピューターでは学校のパスワードを安全に保存できません。学校のサインインの有効期限が切れたら、パスワードを再入力してください。",
+    "desktop_sync_off_pen_pals_message": "すべてのペンパルとの時間割の共有を一時停止します。ペアリングは維持されます。",
+    "information_system_no_results": "結果がありません",
+    "information_system_no_results_hint": "入力内容を確認するか、別のキーワードで検索してください。",
+    "information_system_no_results_query": "「%1$s」の検索結果はありません",
+    "desktop_forum_reply_hint": "ここでディスカッションを読めます。返信するには、ディスカッションを右クリックして「%1$s」を選択してください。",
+    "desktop_show_in_folder": "フォルダーに表示"
   },
   "kk": {
     "desktop_backend_unavailable": "TigerDuck уақытша қолжетімсіз. Сабақ кестесін, Moodle тапсырмаларын және бағаларыңызды әлі де көре аласыз. TigerSync автоматты түрде қайталап көреді.",
     "bulletin_sign_in_required_message": "Хабарландыруларды көру үшін кіріңіз",
-    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
+    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз.",
+    "desktop_pen_pal_pair_on_phone": "Хат достарыңызбен жұптасу үшін телефонды пайдаланыңыз",
+    "desktop_school_password_not_saved": "Бұл компьютер мектеп құпиясөзін қауіпсіз сақтай алмайды. Мектеп жүйесіндегі сеанс аяқталғанда, құпиясөзді қайта енгізу керек.",
+    "desktop_sync_off_pen_pals_message": "Сабақ кестесін барлық хат достарымен бөлісу уақытша тоқтайды. Жұптар сақталады.",
+    "information_system_no_results": "Нәтиже жоқ",
+    "information_system_no_results_hint": "Емлені тексеріңіз немесе басқа сөзді іздеп көріңіз.",
+    "information_system_no_results_query": "«%1$s» бойынша нәтиже жоқ",
+    "desktop_forum_reply_hint": "Мұнда талқылауларды оқи аласыз. Жауап беру үшін талқылауды тінтуірдің оң жақ түймесімен басып, «%1$s» тармағын таңдаңыз.",
+    "desktop_show_in_folder": "Қалтада көрсету"
   },
   "kn": {
     "desktop_backend_unavailable": "TigerDuck ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ವೇಳಾಪಟ್ಟಿ, Moodle ಅಸೈನ್‌ಮೆಂಟ್‌ಗಳು ಮತ್ತು ಅಂಕಗಳನ್ನು ಈಗಲೂ ನೋಡಬಹುದು. TigerSync ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುತ್ತದೆ.",
     "bulletin_sign_in_required_message": "ಬುಲೆಟಿನ್‌ಗಳನ್ನು ನೋಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ",
-    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
+    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "desktop_pen_pal_pair_on_phone": "ಪತ್ರಮಿತ್ರರೊಂದಿಗೆ ಜೋಡಿಯಾಗಲು ನಿಮ್ಮ ಫೋನ್ ಬಳಸಿ",
+    "desktop_school_password_not_saved": "ಈ ಕಂಪ್ಯೂಟರ್ ನಿಮ್ಮ ಶಾಲೆಯ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಶಾಲೆಯ ಸೈನ್ ಇನ್ ಅವಧಿ ಮುಗಿದಾಗ ಅದನ್ನು ಮತ್ತೆ ನಮೂದಿಸಬೇಕು.",
+    "desktop_sync_off_pen_pals_message": "ಎಲ್ಲಾ ಪತ್ರಮಿತ್ರರೊಂದಿಗೆ ತರಗತಿ ವೇಳಾಪಟ್ಟಿಯನ್ನು ಹಂಚಿಕೊಳ್ಳುವುದನ್ನು ವಿರಾಮಗೊಳಿಸಲಾಗುತ್ತದೆ. ಜೋಡಣೆಗಳು ಉಳಿಯುತ್ತವೆ.",
+    "information_system_no_results": "ಯಾವುದೇ ಫಲಿತಾಂಶಗಳಿಲ್ಲ",
+    "information_system_no_results_hint": "ಕಾಗುಣಿತ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಬೇರೆ ಪದವನ್ನು ಹುಡುಕಿ.",
+    "information_system_no_results_query": "“%1$s” ಗೆ ಯಾವುದೇ ಫಲಿತಾಂಶಗಳಿಲ್ಲ",
+    "desktop_forum_reply_hint": "ಇಲ್ಲಿ ಚರ್ಚೆಗಳನ್ನು ಓದಬಹುದು. ಉತ್ತರಿಸಲು ಚರ್ಚೆಯ ಮೇಲೆ ಬಲ ಕ್ಲಿಕ್ ಮಾಡಿ ಮತ್ತು “%1$s” ಆಯ್ಕೆಮಾಡಿ.",
+    "desktop_show_in_folder": "ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ತೋರಿಸಿ"
   },
   "ko": {
     "desktop_backend_unavailable": "일시적으로 TigerDuck에 연결할 수 없습니다. 시간표, Moodle 과제, 성적은 계속 확인할 수 있습니다. TigerSync가 자동으로 다시 시도합니다.",
     "bulletin_sign_in_required_message": "공지를 보려면 로그인하세요",
-    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
+    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.",
+    "desktop_pen_pal_pair_on_phone": "펜팔 연결은 휴대전화에서 해 주세요",
+    "desktop_school_password_not_saved": "이 컴퓨터에서는 학교 비밀번호를 안전하게 저장할 수 없습니다. 학교 로그인 세션이 만료되면 비밀번호를 다시 입력해야 합니다.",
+    "desktop_sync_off_pen_pals_message": "모든 펜팔과의 시간표 공유가 일시 중지됩니다. 펜팔 연결은 유지됩니다.",
+    "information_system_no_results": "검색 결과 없음",
+    "information_system_no_results_hint": "맞춤법을 확인하거나 다른 검색어를 입력하세요.",
+    "information_system_no_results_query": "‘%1$s’에 대한 검색 결과 없음",
+    "desktop_forum_reply_hint": "여기에서 토론을 읽을 수 있습니다. 답글을 쓰려면 토론을 마우스 오른쪽 버튼으로 클릭하고 ‘%1$s’를 선택하세요.",
+    "desktop_show_in_folder": "폴더에 표시"
   },
   "lt": {
     "desktop_backend_unavailable": "TigerDuck laikinai nepasiekiama. Vis tiek galite peržiūrėti tvarkaraštį, Moodle užduotis ir pažymius. TigerSync automatiškai bandys dar kartą.",
     "bulletin_sign_in_required_message": "Prisijunkite, kad matytumėte biuletenius",
-    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
+    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą.",
+    "desktop_pen_pal_pair_on_phone": "Su susirašinėjimo draugais susiekite paskyras telefone",
+    "desktop_school_password_not_saved": "Šiame kompiuteryje negalima saugiai išsaugoti jūsų mokyklos slaptažodžio. Kai baigsis prisijungimo prie mokyklos sistemos seansas, turėsite jį įvesti iš naujo.",
+    "desktop_sync_off_pen_pals_message": "Dalijimasis pamokų tvarkaraščiu su visais susirašinėjimo draugais bus pristabdytas. Susiejimai išliks.",
+    "information_system_no_results": "Rezultatų nėra",
+    "information_system_no_results_hint": "Patikrinkite rašybą arba pabandykite ieškoti kitaip.",
+    "information_system_no_results_query": "Pagal užklausą „%1$s“ rezultatų nėra",
+    "desktop_forum_reply_hint": "Čia galite skaityti diskusijas. Norėdami atsakyti, dešiniuoju pelės mygtuku spustelėkite diskusiją ir pasirinkite „%1$s“.",
+    "desktop_show_in_folder": "Rodyti aplanke"
   },
   "lv": {
     "desktop_backend_unavailable": "TigerDuck īslaicīgi nav pieejams. Joprojām varat skatīt nodarbību sarakstu, Moodle uzdevumus un atzīmes. TigerSync automātiski mēģinās vēlreiz.",
     "bulletin_sign_in_required_message": "Piesakieties, lai skatītu biļetenus",
-    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
+    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz.",
+    "desktop_pen_pal_pair_on_phone": "Lai savienotos pārī ar vēstuļu draugiem, izmantojiet tālruni",
+    "desktop_school_password_not_saved": "Šajā datorā nevar droši saglabāt jūsu skolas paroli. Kad beigsies skolas pieteikšanās sesija, parole būs jāievada vēlreiz.",
+    "desktop_sync_off_pen_pals_message": "Stundu saraksta kopīgošana ar visiem vēstuļu draugiem tiks apturēta. Pāru savienojumi saglabāsies.",
+    "information_system_no_results": "Nav rezultātu",
+    "information_system_no_results_hint": "Pārbaudiet pareizrakstību vai mēģiniet meklēt ko citu.",
+    "information_system_no_results_query": "Vaicājumam “%1$s” nav rezultātu",
+    "desktop_forum_reply_hint": "Šeit varat lasīt diskusijas. Lai atbildētu, ar peles labo pogu noklikšķiniet uz diskusijas un izvēlieties “%1$s”.",
+    "desktop_show_in_folder": "Rādīt mapē"
   },
   "ml": {
     "desktop_backend_unavailable": "TigerDuck താൽക്കാലികമായി ലഭ്യമല്ല. നിങ്ങളുടെ ടൈംടേബിൾ, Moodle അസൈൻമെന്റുകൾ, മാർക്കുകൾ എന്നിവ തുടർന്നും കാണാം. TigerSync സ്വയമേവ വീണ്ടും ശ്രമിക്കും.",
     "bulletin_sign_in_required_message": "ബുള്ളറ്റിനുകൾ കാണാൻ സൈൻ ഇൻ ചെയ്യുക",
-    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
+    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
+    "desktop_pen_pal_pair_on_phone": "തൂലികാസുഹൃത്തുക്കളുമായി ജോടിയാകാൻ പകരം ഫോൺ ഉപയോഗിക്കുക",
+    "desktop_school_password_not_saved": "ഈ കമ്പ്യൂട്ടറിന് നിങ്ങളുടെ സ്കൂൾ പാസ്‌വേഡ് സുരക്ഷിതമായി സൂക്ഷിക്കാൻ കഴിയില്ല. സ്കൂൾ സൈൻ ഇന്നിന്റെ കാലാവധി കഴിഞ്ഞാൽ പാസ്‌വേഡ് വീണ്ടും നൽകണം.",
+    "desktop_sync_off_pen_pals_message": "എല്ലാ തൂലികാസുഹൃത്തുക്കളുമായും ക്ലാസ് സമയപ്പട്ടിക പങ്കിടുന്നത് താൽക്കാലികമായി നിർത്തും. ജോടികൾ തുടരും.",
+    "information_system_no_results": "ഫലങ്ങളൊന്നുമില്ല",
+    "information_system_no_results_hint": "അക്ഷരവിന്യാസം പരിശോധിക്കുക അല്ലെങ്കിൽ മറ്റൊരു വാക്ക് തിരയുക.",
+    "information_system_no_results_query": "“%1$s” എന്നതിന് ഫലങ്ങളൊന്നുമില്ല",
+    "desktop_forum_reply_hint": "ഇവിടെ ചർച്ചകൾ വായിക്കാം. മറുപടി നൽകാൻ ചർച്ചയിൽ വലത് ക്ലിക്ക് ചെയ്ത് “%1$s” തിരഞ്ഞെടുക്കുക.",
+    "desktop_show_in_folder": "ഫോൾഡറിൽ കാണിക്കുക"
   },
   "mr": {
     "desktop_backend_unavailable": "TigerDuck तात्पुरते उपलब्ध नाही. तुम्ही अजूनही तुमचे वेळापत्रक, Moodle असाइनमेंट आणि गुण पाहू शकता. TigerSync आपोआप पुन्हा प्रयत्न करेल.",
     "bulletin_sign_in_required_message": "बुलेटिन पाहण्यासाठी साइन इन करा",
-    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
+    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा.",
+    "desktop_pen_pal_pair_on_phone": "पत्रमित्रांशी जोडणी करण्यासाठी त्याऐवजी फोन वापरा",
+    "desktop_school_password_not_saved": "हा संगणक तुमचा शाळेचा पासवर्ड सुरक्षितपणे जतन करू शकत नाही. शाळेच्या साइन इनची मुदत संपल्यावर तो पुन्हा एंटर करावा लागेल.",
+    "desktop_sync_off_pen_pals_message": "सर्व पत्रमित्रांसोबत वर्गाचे वेळापत्रक शेअर करणे तात्पुरते थांबेल. जोडण्या कायम राहतील.",
+    "information_system_no_results": "कोणतेही परिणाम नाहीत",
+    "information_system_no_results_hint": "शब्दलेखन तपासा किंवा दुसरा शब्द शोधा.",
+    "information_system_no_results_query": "“%1$s” साठी कोणतेही परिणाम नाहीत",
+    "desktop_forum_reply_hint": "येथे तुम्ही चर्चा वाचू शकता. उत्तर देण्यासाठी चर्चेवर उजवे क्लिक करा आणि “%1$s” निवडा.",
+    "desktop_show_in_folder": "फोल्डरमध्ये दाखवा"
   },
   "ms": {
     "desktop_backend_unavailable": "TigerDuck tidak tersedia buat sementara waktu. Anda masih boleh menyemak jadual kelas, tugasan Moodle dan gred anda. TigerSync akan mencuba lagi secara automatik.",
     "bulletin_sign_in_required_message": "Log masuk untuk melihat buletin",
-    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
+    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi.",
+    "desktop_pen_pal_pair_on_phone": "Gunakan telefon untuk berpasangan dengan sahabat pena",
+    "desktop_school_password_not_saved": "Komputer ini tidak dapat menyimpan kata laluan sekolah anda dengan selamat. Anda perlu memasukkannya semula apabila sesi log masuk sekolah tamat.",
+    "desktop_sync_off_pen_pals_message": "Perkongsian jadual kelas dengan semua sahabat pena akan dijeda. Pasangan sedia ada akan dikekalkan.",
+    "information_system_no_results": "Tiada hasil",
+    "information_system_no_results_hint": "Semak ejaan atau cuba carian baharu.",
+    "information_system_no_results_query": "Tiada hasil untuk “%1$s”",
+    "desktop_forum_reply_hint": "Anda boleh membaca perbincangan di sini. Untuk membalas, klik kanan pada perbincangan dan pilih “%1$s”.",
+    "desktop_show_in_folder": "Tunjukkan dalam folder"
   },
   "nl": {
     "desktop_backend_unavailable": "TigerDuck is tijdelijk niet beschikbaar. Je kunt je rooster, Moodle-opdrachten en cijfers nog steeds bekijken. TigerSync probeert het automatisch opnieuw.",
     "bulletin_sign_in_required_message": "Log in om mededelingen te bekijken",
-    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
+    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw.",
+    "desktop_pen_pal_pair_on_phone": "Koppel penvrienden via je telefoon",
+    "desktop_school_password_not_saved": "Deze computer kan je schoolwachtwoord niet veilig opslaan. Je moet het opnieuw invoeren wanneer je schoolsessie verloopt.",
+    "desktop_sync_off_pen_pals_message": "Het delen van het lesrooster met alle penvrienden wordt gepauzeerd. Jullie blijven gekoppeld.",
+    "information_system_no_results": "Geen zoekresultaten",
+    "information_system_no_results_hint": "Controleer de spelling of probeer een andere zoekopdracht.",
+    "information_system_no_results_query": "Geen resultaten voor ‘%1$s’",
+    "desktop_forum_reply_hint": "Hier kun je discussies lezen. Klik met de rechtermuisknop op een discussie en kies ‘%1$s’ om te reageren.",
+    "desktop_show_in_folder": "Tonen in map"
   },
   "no": {
     "desktop_backend_unavailable": "TigerDuck er midlertidig utilgjengelig. Du kan fortsatt se timeplanen, Moodle-oppgavene og karakterene dine. TigerSync prøver igjen automatisk.",
     "bulletin_sign_in_required_message": "Logg inn for å se kunngjøringer",
-    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
+    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen.",
+    "desktop_pen_pal_pair_on_phone": "Koble deg til brevvenner på telefonen i stedet",
+    "desktop_school_password_not_saved": "Denne datamaskinen kan ikke lagre skolepassordet ditt på en sikker måte. Du må skrive det inn på nytt når skoleinnloggingen utløper.",
+    "desktop_sync_off_pen_pals_message": "Deling av timeplanen med alle brevvenner settes på pause. Dere forblir sammenkoblet.",
+    "information_system_no_results": "Ingen resultater",
+    "information_system_no_results_hint": "Kontroller stavemåten eller prøv et nytt søk.",
+    "information_system_no_results_query": "Ingen resultater for «%1$s»",
+    "desktop_forum_reply_hint": "Her kan du lese diskusjoner. For å svare høyreklikker du på en diskusjon og velger «%1$s».",
+    "desktop_show_in_folder": "Vis i mappe"
   },
   "pa": {
     "desktop_backend_unavailable": "TigerDuck ਕੁਝ ਸਮੇਂ ਲਈ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਤੁਸੀਂ ਹਾਲੇ ਵੀ ਆਪਣੀ ਸਮਾਂ-ਸਾਰਣੀ, Moodle ਅਸਾਈਨਮੈਂਟਾਂ ਅਤੇ ਅੰਕ ਦੇਖ ਸਕਦੇ ਹੋ। TigerSync ਆਪਣੇ ਆਪ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੇਗਾ।",
     "bulletin_sign_in_required_message": "ਬੁਲੇਟਿਨ ਦੇਖਣ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ",
-    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
+    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "desktop_pen_pal_pair_on_phone": "ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਜੋੜੀ ਬਣਾਉਣ ਲਈ ਆਪਣਾ ਫ਼ੋਨ ਵਰਤੋ",
+    "desktop_school_password_not_saved": "ਇਹ ਕੰਪਿਊਟਰ ਤੁਹਾਡਾ ਸਕੂਲ ਪਾਸਵਰਡ ਸੁਰੱਖਿਅਤ ਢੰਗ ਨਾਲ ਸੰਭਾਲ ਨਹੀਂ ਸਕਦਾ। ਸਕੂਲ ਦੇ ਸਾਈਨ ਇਨ ਦੀ ਮਿਆਦ ਮੁੱਕਣ ’ਤੇ ਤੁਹਾਨੂੰ ਪਾਸਵਰਡ ਫਿਰ ਦਰਜ ਕਰਨਾ ਪਵੇਗਾ।",
+    "desktop_sync_off_pen_pals_message": "ਸਾਰੇ ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਕਲਾਸ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਸਾਂਝੀ ਕਰਨੀ ਕੁਝ ਸਮੇਂ ਲਈ ਰੁਕ ਜਾਵੇਗੀ। ਜੋੜੀਆਂ ਬਣੀਆਂ ਰਹਿਣਗੀਆਂ।",
+    "information_system_no_results": "ਕੋਈ ਨਤੀਜਾ ਨਹੀਂ ਮਿਲਿਆ",
+    "information_system_no_results_hint": "ਸ਼ਬਦ-ਜੋੜ ਦੀ ਜਾਂਚ ਕਰੋ ਜਾਂ ਕੁਝ ਹੋਰ ਖੋਜੋ।",
+    "information_system_no_results_query": "“%1$s” ਲਈ ਕੋਈ ਨਤੀਜਾ ਨਹੀਂ ਮਿਲਿਆ",
+    "desktop_forum_reply_hint": "ਤੁਸੀਂ ਇੱਥੇ ਚਰਚਾਵਾਂ ਪੜ੍ਹ ਸਕਦੇ ਹੋ। ਜਵਾਬ ਦੇਣ ਲਈ ਚਰਚਾ ਉੱਤੇ ਸੱਜਾ ਕਲਿੱਕ ਕਰੋ ਅਤੇ “%1$s” ਚੁਣੋ।",
+    "desktop_show_in_folder": "ਫੋਲਡਰ ਵਿੱਚ ਵੇਖਾਓ"
   },
   "pl": {
     "desktop_backend_unavailable": "TigerDuck jest chwilowo niedostępny. Nadal możesz sprawdzać plan zajęć, zadania na platformie Moodle i oceny. TigerSync automatycznie spróbuje ponownie.",
     "bulletin_sign_in_required_message": "Zaloguj się, aby zobaczyć ogłoszenia",
-    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
+    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie.",
+    "desktop_pen_pal_pair_on_phone": "Połącz się z przyjaciółmi korespondencyjnymi za pomocą telefonu",
+    "desktop_school_password_not_saved": "Ten komputer nie może bezpiecznie zapisać hasła szkolnego. Po wygaśnięciu sesji szkolnej trzeba będzie wpisać je ponownie.",
+    "desktop_sync_off_pen_pals_message": "Udostępnianie planu zajęć wszystkim przyjaciołom korespondencyjnym zostanie wstrzymane. Powiązania pozostaną.",
+    "information_system_no_results": "Brak wyników wyszukiwania",
+    "information_system_no_results_hint": "Sprawdź pisownię lub spróbuj wyszukać coś innego.",
+    "information_system_no_results_query": "Brak wyników dla „%1$s”",
+    "desktop_forum_reply_hint": "Tutaj możesz czytać dyskusje. Aby odpowiedzieć, kliknij dyskusję prawym przyciskiem myszy i wybierz „%1$s”.",
+    "desktop_show_in_folder": "Pokaż w folderze"
   },
   "pt-BR": {
     "desktop_backend_unavailable": "O TigerDuck está temporariamente indisponível. Você ainda pode consultar seus horários de aula, tarefas do Moodle e notas. O TigerSync tentará novamente de forma automática.",
     "bulletin_sign_in_required_message": "Entre para ver os avisos",
-    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
+    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente.",
+    "desktop_pen_pal_pair_on_phone": "Use o celular para se conectar com amigos por correspondência",
+    "desktop_school_password_not_saved": "Este computador não pode salvar sua senha escolar com segurança. Você precisará digitá-la novamente quando sua sessão escolar expirar.",
+    "desktop_sync_off_pen_pals_message": "O compartilhamento do horário de aulas com todos os amigos por correspondência será pausado. Os vínculos serão mantidos.",
+    "information_system_no_results": "Nenhum resultado encontrado",
+    "information_system_no_results_hint": "Confira a ortografia ou tente outra busca.",
+    "information_system_no_results_query": "Nenhum resultado para “%1$s”",
+    "desktop_forum_reply_hint": "Você pode ler as discussões aqui. Para responder, clique com o botão direito em uma discussão e escolha “%1$s”.",
+    "desktop_show_in_folder": "Mostrar na pasta"
   },
   "pt-PT": {
     "desktop_backend_unavailable": "O TigerDuck está temporariamente indisponível. Pode continuar a consultar o horário, os trabalhos do Moodle e as notas. O TigerSync voltará a tentar automaticamente.",
     "bulletin_sign_in_required_message": "Inicia sessão para ver os avisos",
-    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
+    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente.",
+    "desktop_pen_pal_pair_on_phone": "Usa o telemóvel para te ligares aos amigos por correspondência",
+    "desktop_school_password_not_saved": "Este computador não consegue guardar a tua palavra-passe escolar em segurança. Terás de a introduzir novamente quando a tua sessão escolar expirar.",
+    "desktop_sync_off_pen_pals_message": "A partilha do horário de aulas com todos os amigos por correspondência ficará em pausa. As ligações serão mantidas.",
+    "information_system_no_results": "Sem resultados de pesquisa",
+    "information_system_no_results_hint": "Verifique a ortografia ou tente uma nova pesquisa.",
+    "information_system_no_results_query": "Sem resultados para «%1$s»",
+    "desktop_forum_reply_hint": "Pode ler as discussões aqui. Para responder, clique com o botão direito do rato numa discussão e escolha «%1$s».",
+    "desktop_show_in_folder": "Mostrar na pasta"
   },
   "ro": {
     "desktop_backend_unavailable": "TigerDuck este temporar indisponibil. Îți poți consulta în continuare orarul, temele din Moodle și notele. TigerSync va încerca din nou automat.",
     "bulletin_sign_in_required_message": "Autentifică-te pentru a vedea buletinele",
-    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
+    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou.",
+    "desktop_pen_pal_pair_on_phone": "Folosește telefonul pentru asocierea cu prietenii de corespondență",
+    "desktop_school_password_not_saved": "Acest computer nu poate salva în siguranță parola ta de la școală. Va trebui să o introduci din nou când expiră sesiunea școlară.",
+    "desktop_sync_off_pen_pals_message": "Partajarea orarului cu toți prietenii de corespondență va fi întreruptă temporar. Asocierile vor rămâne valabile.",
+    "information_system_no_results": "Nu s-au găsit rezultate",
+    "information_system_no_results_hint": "Verifică ortografia sau încearcă o altă căutare.",
+    "information_system_no_results_query": "Nu s-au găsit rezultate pentru „%1$s”",
+    "desktop_forum_reply_hint": "Aici poți citi discuțiile. Pentru a răspunde, fă clic dreapta pe o discuție și alege „%1$s”.",
+    "desktop_show_in_folder": "Afișează în dosar"
   },
   "ru": {
     "desktop_backend_unavailable": "Сервис TigerDuck временно недоступен. Вы по-прежнему можете просматривать расписание, задания в Moodle и оценки. TigerSync автоматически повторит попытку.",
     "bulletin_sign_in_required_message": "Войдите, чтобы просматривать объявления",
-    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
+    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз.",
+    "desktop_pen_pal_pair_on_phone": "Свяжитесь с друзьями по переписке через телефон",
+    "desktop_school_password_not_saved": "Этот компьютер не может безопасно сохранить ваш школьный пароль. Когда сеанс входа в школьную систему истечёт, пароль придётся ввести снова.",
+    "desktop_sync_off_pen_pals_message": "Общий доступ к расписанию занятий для всех друзей по переписке будет приостановлен. Связи с ними сохранятся.",
+    "information_system_no_results": "Нет результатов",
+    "information_system_no_results_hint": "Проверьте правописание или измените запрос.",
+    "information_system_no_results_query": "Нет результатов по запросу «%1$s»",
+    "desktop_forum_reply_hint": "Здесь можно читать обсуждения. Чтобы ответить, щёлкните правой кнопкой мыши по обсуждению и выберите «%1$s».",
+    "desktop_show_in_folder": "Показать в папке"
   },
   "sk": {
     "desktop_backend_unavailable": "TigerDuck je dočasne nedostupný. Naďalej si môžete pozrieť rozvrh, úlohy v Moodle a známky. TigerSync to automaticky skúsi znova.",
     "bulletin_sign_in_required_message": "Na zobrazenie oznamov sa prihláste",
-    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
+    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",
+    "desktop_pen_pal_pair_on_phone": "Na spárovanie s priateľmi na dopisovanie použite telefón",
+    "desktop_school_password_not_saved": "Tento počítač nedokáže bezpečne uložiť vaše školské heslo. Po vypršaní školského prihlásenia ho budete musieť zadať znova.",
+    "desktop_sync_off_pen_pals_message": "Zdieľanie rozvrhu so všetkými priateľmi na dopisovanie sa pozastaví. Spárovania zostanú zachované.",
+    "information_system_no_results": "Nenašli sa žiadne výsledky",
+    "information_system_no_results_hint": "Skontrolujte pravopis alebo skúste vyhľadať niečo iné.",
+    "information_system_no_results_query": "Žiadne výsledky pre „%1$s“",
+    "desktop_forum_reply_hint": "Tu si môžete prečítať diskusie. Ak chcete odpovedať, kliknite pravým tlačidlom myši na diskusiu a vyberte „%1$s“.",
+    "desktop_show_in_folder": "Zobraziť v priečinku"
   },
   "sl": {
     "desktop_backend_unavailable": "TigerDuck začasno ni na voljo. Še vedno si lahko ogledate urnik, naloge v sistemu Moodle in ocene. TigerSync bo samodejno poskusil znova.",
     "bulletin_sign_in_required_message": "Za ogled obvestil se prijavite",
-    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
+    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova.",
+    "desktop_pen_pal_pair_on_phone": "Za povezovanje z dopisnimi prijatelji uporabite telefon",
+    "desktop_school_password_not_saved": "Ta računalnik ne more varno shraniti vašega šolskega gesla. Ko šolska prijava poteče, ga boste morali znova vnesti.",
+    "desktop_sync_off_pen_pals_message": "Deljenje urnika z vsemi dopisnimi prijatelji bo začasno ustavljeno. Povezave bodo ostale.",
+    "information_system_no_results": "Ni rezultatov",
+    "information_system_no_results_hint": "Preverite črkovanje ali poskusite z drugim iskalnim izrazom.",
+    "information_system_no_results_query": "Ni rezultatov za »%1$s«",
+    "desktop_forum_reply_hint": "Tukaj lahko berete razprave. Če želite odgovoriti, z desno tipko miške kliknite razpravo in izberite »%1$s«.",
+    "desktop_show_in_folder": "Pokaži v mapi"
   },
   "sr": {
     "desktop_backend_unavailable": "TigerDuck је привремено недоступан. И даље можете да видите распоред, задатке на платформи Moodle и оцене. TigerSync ће аутоматски покушати поново.",
     "bulletin_sign_in_required_message": "Пријавите се да бисте видели огласе",
-    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
+    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново.",
+    "desktop_pen_pal_pair_on_phone": "Упарите се са пријатељима за дописивање преко телефона",
+    "desktop_school_password_not_saved": "Овај рачунар не може безбедно да сачува школску лозинку. Мораћете поново да је унесете када истекне пријава на школски систем.",
+    "desktop_sync_off_pen_pals_message": "Дељење распореда часова са свим пријатељима за дописивање биће паузирано. Упаривања остају.",
+    "information_system_no_results": "Нема резултата претраге",
+    "information_system_no_results_hint": "Проверите правопис или покушајте са другом претрагом.",
+    "information_system_no_results_query": "Нема резултата за „%1$s“",
+    "desktop_forum_reply_hint": "Овде можете читати дискусије. Да бисте одговорили, кликните десним тастером миша на дискусију и изаберите „%1$s“.",
+    "desktop_show_in_folder": "Прикажи у фасцикли"
   },
   "sv": {
     "desktop_backend_unavailable": "TigerDuck är tillfälligt otillgängligt. Du kan fortfarande se ditt schema, dina Moodle-uppgifter och dina betyg. TigerSync försöker igen automatiskt.",
     "bulletin_sign_in_required_message": "Logga in för att se meddelanden",
-    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
+    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen.",
+    "desktop_pen_pal_pair_on_phone": "Använd telefonen för att parkoppla med brevvänner",
+    "desktop_school_password_not_saved": "Den här datorn kan inte spara ditt skollösenord på ett säkert sätt. Du behöver ange det igen när din skolinloggning upphör.",
+    "desktop_sync_off_pen_pals_message": "Delningen av schemat med alla brevvänner pausas. Parkopplingarna behålls.",
+    "information_system_no_results": "Inga resultat",
+    "information_system_no_results_hint": "Kontrollera stavningen eller prova en ny sökning.",
+    "information_system_no_results_query": "Inga resultat för ”%1$s”",
+    "desktop_forum_reply_hint": "Här kan du läsa diskussioner. Om du vill svara högerklickar du på en diskussion och väljer ”%1$s”.",
+    "desktop_show_in_folder": "Visa i mapp"
   },
   "ta": {
     "desktop_backend_unavailable": "TigerDuck தற்காலிகமாகக் கிடைக்கவில்லை. உங்கள் வகுப்பு அட்டவணை, Moodle பணிகள் மற்றும் மதிப்பெண்களை இப்போதும் பார்க்கலாம். TigerSync தானாகவே மீண்டும் முயலும்.",
     "bulletin_sign_in_required_message": "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்",
-    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
+    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்.",
+    "desktop_pen_pal_pair_on_phone": "பேனா நண்பர்களுடன் இணைவதற்கு உங்கள் கைப்பேசியைப் பயன்படுத்தவும்",
+    "desktop_school_password_not_saved": "இந்தக் கணினியால் உங்கள் பள்ளிக் கடவுச்சொல்லைப் பாதுகாப்பாகச் சேமிக்க முடியாது. பள்ளி உள்நுழைவு காலாவதியானதும் அதை மீண்டும் உள்ளிட வேண்டும்.",
+    "desktop_sync_off_pen_pals_message": "அனைத்துக் பேனா நண்பர்களுடனும் வகுப்பு அட்டவணையைப் பகிர்வது இடைநிறுத்தப்படும். இணைப்புகள் தொடரும்.",
+    "information_system_no_results": "முடிவுகள் எதுவும் இல்லை",
+    "information_system_no_results_hint": "எழுத்துப்பிழை உள்ளதா எனச் சரிபார்க்கவும் அல்லது வேறு சொல்லைத் தேடவும்.",
+    "information_system_no_results_query": "“%1$s” என்பதற்கான முடிவுகள் எதுவும் இல்லை",
+    "desktop_forum_reply_hint": "இங்கே விவாதங்களைப் படிக்கலாம். பதிலளிக்க, விவாதத்தில் வலது கிளிக் செய்து “%1$s” என்பதைத் தேர்ந்தெடுக்கவும்.",
+    "desktop_show_in_folder": "கோப்புறையில் காட்டு"
   },
   "te": {
     "desktop_backend_unavailable": "TigerDuck తాత్కాలికంగా అందుబాటులో లేదు. మీరు ఇప్పటికీ మీ తరగతుల షెడ్యూల్, Moodle అసైన్‌మెంట్‌లు, గ్రేడ్‌లను చూడవచ్చు. TigerSync స్వయంచాలకంగా మళ్లీ ప్రయత్నిస్తుంది.",
     "bulletin_sign_in_required_message": "బులెటిన్లను చూడటానికి సైన్ ఇన్ చేయండి",
-    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
+    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.",
+    "desktop_pen_pal_pair_on_phone": "కలం స్నేహితులతో జతకట్టడానికి మీ ఫోన్‌ను ఉపయోగించండి",
+    "desktop_school_password_not_saved": "ఈ కంప్యూటర్ మీ పాఠశాల పాస్‌వర్డ్‌ను సురక్షితంగా సేవ్ చేయలేదు. పాఠశాల సైన్ ఇన్ గడువు ముగిసినప్పుడు దాన్ని మళ్లీ నమోదు చేయాలి.",
+    "desktop_sync_off_pen_pals_message": "కలం స్నేహితులందరితో తరగతి సమయపట్టికను పంచుకోవడం తాత్కాలికంగా ఆగుతుంది. జతలు కొనసాగుతాయి.",
+    "information_system_no_results": "ఫలితాలు లేవు",
+    "information_system_no_results_hint": "అక్షరక్రమాన్ని తనిఖీ చేయండి లేదా వేరే పదంతో వెతకండి.",
+    "information_system_no_results_query": "“%1$s” కోసం ఫలితాలు లేవు",
+    "desktop_forum_reply_hint": "ఇక్కడ చర్చలను చదవవచ్చు. ప్రత్యుత్తరం ఇవ్వడానికి చర్చపై కుడి క్లిక్ చేసి “%1$s” ఎంచుకోండి.",
+    "desktop_show_in_folder": "ఫోల్డర్‌లో చూపించు"
   },
   "th": {
     "desktop_backend_unavailable": "TigerDuck ไม่พร้อมใช้งานชั่วคราว คุณยังดูตารางเรียน งานใน Moodle และผลการเรียนได้ TigerSync จะลองอีกครั้งโดยอัตโนมัติ",
     "bulletin_sign_in_required_message": "เข้าสู่ระบบเพื่อดูประกาศ",
-    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
+    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง",
+    "desktop_pen_pal_pair_on_phone": "ใช้โทรศัพท์เพื่อจับคู่กับเพื่อนทางจดหมาย",
+    "desktop_school_password_not_saved": "คอมพิวเตอร์เครื่องนี้ไม่สามารถบันทึกรหัสผ่านของสถานศึกษาได้อย่างปลอดภัย คุณจะต้องป้อนรหัสผ่านอีกครั้งเมื่อเซสชันเข้าสู่ระบบของสถานศึกษาหมดอายุ",
+    "desktop_sync_off_pen_pals_message": "ระบบจะพักการแชร์ตารางเรียนกับเพื่อนทางจดหมายทุกคนไว้ชั่วคราว การจับคู่จะยังคงอยู่",
+    "information_system_no_results": "ไม่พบผลลัพธ์",
+    "information_system_no_results_hint": "ตรวจสอบการสะกดคำหรือลองค้นหาใหม่",
+    "information_system_no_results_query": "ไม่พบผลลัพธ์สำหรับ “%1$s”",
+    "desktop_forum_reply_hint": "อ่านการสนทนาได้ที่นี่ หากต้องการตอบกลับ ให้คลิกขวาที่การสนทนาแล้วเลือก “%1$s”",
+    "desktop_show_in_folder": "แสดงในโฟลเดอร์"
   },
   "tr": {
     "desktop_backend_unavailable": "TigerDuck geçici olarak kullanılamıyor. Ders programınızı, Moodle ödevlerinizi ve notlarınızı hâlâ görebilirsiniz. TigerSync otomatik olarak yeniden deneyecek.",
     "bulletin_sign_in_required_message": "Bültenleri görmek için giriş yapın",
-    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
+    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene.",
+    "desktop_pen_pal_pair_on_phone": "Mektup arkadaşlarınla eşleşmek için telefonunu kullan",
+    "desktop_school_password_not_saved": "Bu bilgisayar okul şifreni güvenli bir şekilde kaydedemiyor. Okul oturumunun süresi dolduğunda şifreni yeniden girmen gerekecek.",
+    "desktop_sync_off_pen_pals_message": "Ders programını tüm mektup arkadaşlarınla paylaşma işlemi duraklatılacak. Eşleşmeler korunacak.",
+    "information_system_no_results": "Sonuç bulunamadı",
+    "information_system_no_results_hint": "Yazımı kontrol edin veya yeni bir arama yapın.",
+    "information_system_no_results_query": "“%1$s” için sonuç bulunamadı",
+    "desktop_forum_reply_hint": "Tartışmaları burada okuyabilirsiniz. Yanıtlamak için bir tartışmaya sağ tıklayıp “%1$s” seçeneğini seçin.",
+    "desktop_show_in_folder": "Klasörde göster"
   },
   "uk": {
     "desktop_backend_unavailable": "Сервіс TigerDuck тимчасово недоступний. Ви й далі можете переглядати розклад, завдання в Moodle та оцінки. TigerSync автоматично повторить спробу.",
     "bulletin_sign_in_required_message": "Увійдіть, щоб переглядати оголошення",
-    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
+    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз.",
+    "desktop_pen_pal_pair_on_phone": "Для створення пари з друзями за листуванням скористайтеся телефоном",
+    "desktop_school_password_not_saved": "Цей комп’ютер не може безпечно зберегти ваш шкільний пароль. Після завершення сеансу в шкільній системі вам потрібно буде ввести його знову.",
+    "desktop_sync_off_pen_pals_message": "Спільний доступ до розкладу занять для всіх друзів за листуванням буде призупинено. Пари збережуться.",
+    "information_system_no_results": "Немає результатів",
+    "information_system_no_results_hint": "Перевірте правопис або спробуйте інший запит.",
+    "information_system_no_results_query": "Немає результатів за запитом «%1$s»",
+    "desktop_forum_reply_hint": "Тут можна читати обговорення. Щоб відповісти, клацніть обговорення правою кнопкою миші й виберіть «%1$s».",
+    "desktop_show_in_folder": "Показати в папці"
   },
   "vi": {
     "desktop_backend_unavailable": "TigerDuck tạm thời không khả dụng. Bạn vẫn có thể xem thời khóa biểu, bài tập trên Moodle và điểm số. TigerSync sẽ tự động thử lại.",
     "bulletin_sign_in_required_message": "Đăng nhập để xem thông báo",
-    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
+    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại.",
+    "desktop_pen_pal_pair_on_phone": "Hãy dùng điện thoại để ghép đôi với bạn qua thư",
+    "desktop_school_password_not_saved": "Máy tính này không thể lưu an toàn mật khẩu trường học của bạn. Bạn cần nhập lại mật khẩu khi phiên đăng nhập vào trường hết hạn.",
+    "desktop_sync_off_pen_pals_message": "Việc chia sẻ thời khóa biểu với tất cả bạn qua thư sẽ tạm dừng. Các cặp vẫn được giữ nguyên.",
+    "information_system_no_results": "Không tìm thấy kết quả",
+    "information_system_no_results_hint": "Kiểm tra chính tả hoặc thử tìm kiếm bằng từ khóa khác.",
+    "information_system_no_results_query": "Không có kết quả cho “%1$s”",
+    "desktop_forum_reply_hint": "Bạn có thể đọc các cuộc thảo luận tại đây. Để trả lời, hãy nhấp chuột phải vào cuộc thảo luận và chọn “%1$s”.",
+    "desktop_show_in_folder": "Hiển thị trong thư mục"
   },
   "yue-HK": {
     "desktop_backend_unavailable": "暫時連唔到 TigerDuck。你仍然可以睇課表、Moodle 功課同成績。TigerSync 會自動再試。",
     "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
-    "desktop_sign_out_failed": "未能完成登出。請再試一次。"
+    "desktop_sign_out_failed": "未能完成登出。請再試一次。",
+    "desktop_pen_pal_pair_on_phone": "請用手機配對筆友",
+    "desktop_school_password_not_saved": "呢部電腦無法安全儲存你嘅學校密碼。學校登入過期之後，你要重新輸入密碼。",
+    "desktop_sync_off_pen_pals_message": "將會暫停同所有筆友分享課表，配對關係會保留。",
+    "information_system_no_results": "冇結果",
+    "information_system_no_results_hint": "請檢查拼字，或者試吓用其他字眼搜尋。",
+    "information_system_no_results_query": "搵唔到「%1$s」嘅結果",
+    "desktop_forum_reply_hint": "你可以喺度睇討論串。想回覆嘅話，請喺討論串上面撳滑鼠右鍵，再揀「%1$s」。",
+    "desktop_show_in_folder": "喺資料夾顯示"
   },
   "zh-Hans": {
     "desktop_backend_unavailable": "暂时无法连接 TigerDuck。你仍可查看课表、Moodle 作业和成绩。TigerSync 会自动重试。",
@@ -262,7 +646,12 @@
     "bulletin_sign_in_required_message": "尚未登录，无法查看公告",
     "desktop_show_in_folder": "在文件夹中显示",
     "desktop_school_password_not_saved": "这台电脑无法安全保存你的学校密码。学校登录过期时，你需要重新输入密码。",
-    "desktop_sign_out_failed": "未能完成退出登录，请重试。"
+    "desktop_sign_out_failed": "未能完成退出登录，请重试。",
+    "desktop_pen_pal_pair_on_phone": "请改用手机配对笔友",
+    "information_system_no_results": "没有结果",
+    "information_system_no_results_hint": "请检查拼写或尝试其他搜索词。",
+    "information_system_no_results_query": "没有与“%1$s”匹配的结果",
+    "desktop_forum_reply_hint": "可在这里阅读讨论。要回复，请右键点击讨论，选择“%1$s”。"
   },
   "zh-Hant": {
     "desktop_backend_unavailable": "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。",

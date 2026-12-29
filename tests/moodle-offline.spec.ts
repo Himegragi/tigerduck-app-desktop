@@ -97,12 +97,17 @@ for (const action of ["sign out", "change account"] as const) {
       } else {
         const nextId = "OTHER-STUDENT";
         schoolHandler.respond = fakeTimetable("Second student's course", {
+          term: "1142", courseNo: "CS200001",
           selectionCookie: "selection=renewed", studentIds: [fakeStudentId, nextId],
         });
         await page.getByRole("button", { name: "Refresh", exact: true }).click();
         await page.getByRole("button", { name: "Sign in again", exact: true }).click();
         await signInToSchool(page, { studentId: nextId });
-        await expect(page.getByRole("button", { name: /^Second student's course/ }).first()).toBeVisible();
+        await page.getByRole("button", { name: /^Second student's course/ }).first().click();
+        const second = page.getByRole("dialog", { name: "Second student's course" });
+        await expect(second).toBeVisible();
+        await expect(second.getByRole("button", { name: /^Assignments/ })).toHaveCount(0);
+        await expect(second).not.toContainText("Lab instructions");
       }
       expect(await retainsInstructions()).toBe(false);
     }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });

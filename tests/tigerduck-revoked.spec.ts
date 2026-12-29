@@ -260,7 +260,10 @@ for (const next of ["another student", "nobody"] as const) {
   });
 }
 
-test("an unreachable backend does not use up the refresh, so a revocation is still heard afterwards", async ({
+for (const [restoredAnswer, title] of [
+  ["healthy", "an unreachable backend resumes syncing when the connection returns"],
+  ["revoked", "an unreachable backend does not use up the refresh, so a revocation is still heard afterwards"],
+] as const) test(title, async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
@@ -296,11 +299,32 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
       await syncNow(page);
     }
     expect(await desktop.evaluate(() => Reflect.get(globalThis, "refused"))).toBeGreaterThanOrEqual(3);
-    backend.refresh = revoked;
+    expect(await studentId(page)).toBe(fakeStudentId);
+    expect(backend.refreshes).toEqual([]);
+    expect(backend.logins).toBe(1);
+
+    if (restoredAnswer === "revoked") backend.refresh = revoked;
     await desktop.evaluate(() => { Reflect.set(globalThis, "backendDown", false); });
     await advanceMainClock(desktop, 60_000);
+    if (restoredAnswer === "healthy") {
+      await syncNow(page);
+      await expect.poll(() => backend.synced).toContain("renewed-access-1");
+      await syncNow(page);
+      expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+      expect(backend.logins).toBe(1);
+      expect(await studentId(page)).toBe(fakeStudentId);
+      return;
+    }
     await expect(await loginScreen(page)).toBeVisible();
+    expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
     expect(backend.logins).toBe(1);
+
+    const syncedBefore = backend.synced.length;
+    backend.refresh = undefined;
+    await signIn(desktop);
+    await expect.poll(() => backend.synced.length).toBeGreaterThan(syncedBefore);
+    expect(backend.logins).toBe(2);
+    expect(await studentId(page)).toBe(fakeStudentId);
   }, testInfo, options);
 });
 

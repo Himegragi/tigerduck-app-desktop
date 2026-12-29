@@ -23,7 +23,7 @@ import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { moodleFailureMessage } from "./moodle-failure-message";
-import { refreshAssignments } from "../../window-return";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
 import { MoodleFirstLoadFailure } from "./MoodleFirstLoadFailure";
@@ -49,6 +49,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [member, setMember] = useState<CourseMember>();
   const memberOrigin = useRef<HTMLButtonElement>(null);
   const [forum, setForum] = useState<CourseForum>();
+  const [forumQuery, setForumQuery] = useState("");
   const [discussion, setDiscussion] = useState<ForumDiscussion>();
   const discussionOrigin = useRef<HTMLButtonElement>(null);
   const openRow = useRef(discussion);
@@ -99,7 +100,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             error = refresh.error;
           }
         } else {
-          // Read any sooner, the list would go without the statuses until its next scheduled refresh.
+          // The opening read brings the submission statuses for the course list.
           await opening.current;
         }
         const result = await api.getCourseMoodleAssignments(...args);
@@ -172,13 +173,16 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const savedProfile = useCallback(() => api.getSavedMoodlePage("profiles", semester, courseNo, memberId!) as
     Promise<Pick<MoodlePageResult<MemberProfile>, "data" | "snapshotAt">>, [api, semester, courseNo, memberId]);
   const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000, false, savedProfile);
-  const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000,
-    false, saved.assignments);
+  const assignmentsPage = useMoodlePage(reads.assignments, ready, false, 300_000, false, saved.assignments);
+  useWindowReturn(useCallback(() => {
+    if (ready && page === "assignments" && assignmentsDueOnReturn()) void assignmentsPage.refresh("return");
+  }, [ready, page, assignmentsPage.refresh]));
   const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums", 300_000, false, saved.forums);
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews, 300_000, false, saved.news);
   const newsCountPage = useMoodlePage(reads.newsCount, ready, overview, 300_000, false, saved.newsCount);
   const summaryPage = useMoodlePage(reads.summary, ready, overview, 300_000, false, saved.summary);
   const pendingView = useRef<Promise<void>>(Promise.resolve());
+  const sentView = useRef(false);
   const forumId = forum?.id;
   const readDiscussions = useCallback(async () => {
     await pendingView.current;
@@ -204,7 +208,9 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const viewedDiscussion = page === "posts" && !posts.error && !posts.awaitingRead && posts.data?.length
     ? discussion?.id : undefined;
   useEffect(() => {
-    if (!viewedDiscussion) return;
+    // Refreshes, including recovery after a failed refresh, are still the same opening.
+    if (sentView.current || !viewedDiscussion) return;
+    sentView.current = true;
     const view = forum ? api.markDiscussionViewed(viewedDiscussion, semester, courseNo, forum.id)
       : api.markDiscussionViewed(viewedDiscussion);
     pendingView.current = Promise.allSettled([pendingView.current, view]).then(() => {});
@@ -215,7 +221,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
       if (rows && !rows.some(row => row.unread)) forumsPage.updateData(held => held.some(row => row.id === forumId && row.unread)
         ? held.map(row => row.id === forumId ? { ...row, unread: false } : row) : held);
     }, () => {});
-  }, [api, viewedDiscussion, posts.data]);
+  }, [api, viewedDiscussion]);
   const assignments = assignmentsPage.data ?? cached;
   const sections = materialsPage.data?.sections ?? [];
   const [folderId, setFolderId] = useState<number>();
@@ -267,6 +273,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
     return () => { active = false; };
   }, [courseNo, semester]);
   function openForum(selected: CourseForum) {
+    setForumQuery("");
     setForum(selected);
     setPage("discussions");
   }
@@ -418,8 +425,13 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             <span>{item.count}</span>{item.unread && <small>{messages.bulletin_unread_dot_label}</small>}
           </button>)}</div>}
         {page === "discussions" && !failedToLoad && <ForumDiscussions rows={discussions.data}
+          query={forumQuery} setQuery={setForumQuery}
           failed={refreshError === "session-expired" && discussions.data === undefined} retry={discussions.refresh}
-          selected={discussion?.id} origin={discussionOrigin} open={row => { setDiscussion(row); setPage("posts"); }} />}
+          selected={discussion?.id} origin={discussionOrigin} open={row => {
+            sentView.current = false;
+            setDiscussion(row);
+            setPage("posts");
+          }} />}
         {page === "posts" && forum && discussion && <>
           {threadPosts && <DiscussionPosts posts={threadPosts} downloads={downloads} semester={semester}
             courseNo={courseNo} source={{ forumId: forum.id, discussionId: discussion.id }} />}
