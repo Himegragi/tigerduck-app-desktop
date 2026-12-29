@@ -24,13 +24,9 @@ Each check installs the unsigned build, verifies the version and architecture of
 
 ## Public GitHub Releases
 
-Releases are published in this public code repository, `Himegragi/tigerduck-app-desktop`.
+After the repository transfer and feed cutover, [prepare the draft](verify-release.md#prepare-the-draft-after-transfer) for the reviewed SHA. Check both standalone `.exe` files, their `.exe.blockmap` files, `latest-x64.yml`, `latest-arm64.yml` and the [Linux assets](linux.md#release-handoff) against the draft receipt. Confirm the [Windows](windows-download.zh-TW.md) and [Linux](linux-download.zh-TW.md) installation instructions appear in the release notes.
 
-For each approved release:
-
-1. Build from the reviewed commit and record its SHA with the two verified CI artifacts.
-2. Prepare a draft GitHub Release whose `v<version>` tag targets the reviewed commit. Attach both standalone `.exe` files with their `.exe.blockmap` files and the generated `latest-x64.yml` and `latest-arm64.yml` manifests. Attach the [Linux assets](linux.md#release-handoff) to the same release. Include the [Windows](windows-download.zh-TW.md) and [Linux](linux-download.zh-TW.md) installation instructions in the release notes.
-3. Publish the complete release as the latest stable release, not as a prerelease. Verify the installers, AppImage, and manifests can be downloaded signed out of GitHub. Keep the builder-generated asset names and bytes so the paths and SHA-512 checksums in the manifests match.
+The project owner decides when to publish the complete draft as the latest stable release. Verify the installers, AppImage and manifests can be downloaded signed out of GitHub.
 
 The first version ships unsigned. Resolve code signing before broader promotion.
 

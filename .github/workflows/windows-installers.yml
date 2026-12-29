@@ -7,6 +7,9 @@ on:
       head:
         type: string
         required: true
+      candidate:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,12 +41,15 @@ jobs:
       - run: npm run package:win -- nsis:${{ matrix.arch }}
       - run: ./tests/windows-installer.ps1 -Architecture ${{ matrix.arch }}
       - run: node tests/packaged-updates.mjs
+      - if: inputs.candidate
+        run: node scripts/release-draft.mjs record windows-${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
-          name: tigerduck-windows-${{ matrix.arch }}
+          name: ${{ inputs.candidate && format('candidate-{0}-windows-{1}', github.run_attempt, matrix.arch) || format('tigerduck-windows-{0}', matrix.arch) }}
           path: |
             artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe
             artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe.blockmap
             artifacts/windows/latest-${{ matrix.arch }}.yml
+            artifacts/windows/provenance.json
           if-no-files-found: error
           compression-level: 0
