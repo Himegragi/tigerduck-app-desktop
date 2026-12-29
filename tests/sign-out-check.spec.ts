@@ -2,7 +2,7 @@ import { fakeAssignmentSchool } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signOutButton } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
-import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff, upcomingAssignments } from "./fixtures/tigersync-marks";
+import { fakeMarkRecordingTigerSync, ignoreAssignment, signInWithTigerSyncOff, upcomingAssignments } from "./fixtures/tigersync-marks";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -15,7 +15,7 @@ test("Sign out asks first when a mark is not synced with TigerSync, and Cancel k
   schoolHandler.respond = fakeAssignmentSchool();
   backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signInWithTigerSyncOff(page);
-  await markComplete(page, "Graph traversal");
+  await ignoreAssignment(page, "Graph traversal");
 
   const signOut = await signOutButton(desktop, page);
   const settings = signOut.page();
@@ -38,7 +38,7 @@ test("confirming Sign out signs out and deletes the marks TigerSync did not hold
   schoolHandler.respond = fakeAssignmentSchool();
   backendHandler.respond = fakeMarkRecordingTigerSync().respond;
   await signInWithTigerSyncOff(page);
-  await markComplete(page, "Graph traversal");
+  await ignoreAssignment(page, "Graph traversal");
 
   const signOut = await signOutButton(desktop, page);
   const settings = signOut.page();
@@ -60,8 +60,8 @@ test("Sign out signs out at once when TigerSync holds every mark", async ({
   const tigerSync = fakeMarkRecordingTigerSync();
   backendHandler.respond = tigerSync.respond;
   await expect(await signInToSchool(page)).toHaveCount(0);
-  await markComplete(page, "Graph traversal");
-  await expect.poll(() => tigerSync.sent).toEqual(["locally_completed"]);
+  await ignoreAssignment(page, "Graph traversal");
+  await expect.poll(() => tigerSync.sent).toEqual(["archived"]);
   // The mark counts as synced once TigerSync's reply is saved.
   await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
 

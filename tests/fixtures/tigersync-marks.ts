@@ -44,10 +44,10 @@ export function upcomingAssignments(page: Page) {
   return page.getByRole("region", { name: "Upcoming Assignments", exact: true });
 }
 
-export async function markComplete(page: Page, title: string) {
+export async function ignoreAssignment(page: Page, title: string) {
   await upcomingAssignments(page).getByRole("button", { name: new RegExp(`^${title}`) }).click({ button: "right" });
   await page.getByRole("menu", { name: title, exact: true })
-    .getByRole("menuitem", { name: "Mark complete", exact: true }).click();
+    .getByRole("menuitem", { name: "Ignore", exact: true }).click();
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
 }
 

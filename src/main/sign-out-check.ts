@@ -148,7 +148,7 @@ export class SignOutCheck {
           await this.penPalPreferences?.unsentFor(session.studentId).catch(() => true) || unsent("sync_courses", Object.values(courses).some(course => !!course.ignoreAssignmentsPendingAt)) ||
           unsent("sync_course_names", names.some(({ synced }) => !synced)) ||
           unsent("sync_course_colors", colors.some(({ synced }) => !synced)) ||
-          unsent("sync_assignments", Object.keys(markState.pending).length > 0),
+          unsent("sync_assignments", Object.keys(markState.pending).length > 0 || !!markState.localOnly?.length),
       }];
     } catch {
       // A check that cannot read the data must not let the sign-out delete it without asking.

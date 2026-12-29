@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountCacheKey } from "../src/main/account-cache-key";
 import { IPC_CHANNELS } from "../src/shared/desktop-api";
@@ -10,16 +10,17 @@ import {
 } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings, signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+import { signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 // The personal-mark store and its TigerSync exchange, driven from Home's assignment list.
 
 test.use({ systemLanguages: ["en-US"] });
 
-const unmarked = ["Open in Moodle", "Mark complete", "Ignore"];
-const completed = ["Open in Moodle", "Undo mark as complete"];
+const unmarked = ["Open in Moodle", "Ignore"];
 const ignored = ["Open in Moodle", "Undo ignore"];
 const openOnly = ["Open in Moodle"];
 
@@ -27,6 +28,228 @@ async function signInAndShowAll(page: Page) {
   await signInToSchool(page);
   await assignmentFilter(page, "All").click();
 }
+
+test("legacy marks survive failed replacements with sync off and migrate once across offline launches", async ({
+  desktopOptions, backendHandler, schoolHandler,
+}, testInfo) => {
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "assignment-marks");
+  const file = join(directory, "marks.json");
+  const owner = accountCacheKey(fakeStudentId);
+  const other = accountCacheKey("SECOND-STUDENT");
+  const original = JSON.stringify({
+    data: { [owner]: { 11: "locally_completed", 15: "archived" }, [other]: { 31: "locally_completed" } },
+    lastUpdatedAt: "2025-09-05T00:00:00Z",
+  });
+  await mkdir(directory, { recursive: true });
+  await writeFile(file, original);
+  const checkLists = async (page: Page) => {
+    await expect(assignmentTitles(page)).toHaveText(["Group network report"]);
+    await assignmentFilter(page, "Ignored").click();
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    await expectAssignmentMenu(page, "Graph traversal", ignored);
+  };
+
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await desktop.evaluate(({ app }, file) => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const rename = fs.rename;
+      let failures = 0;
+      Reflect.set(app, "failedReplacements", () => failures);
+      fs.rename = async (from, to) => {
+        if (to !== file) return rename(from, to);
+        failures++;
+        throw Object.assign(new Error("Disk full"), { code: "ENOSPC" });
+      };
+    }, file);
+    await signInWithTigerSyncOff(page);
+    await checkLists(page);
+    await revisitHome(page);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    expect(await desktop.evaluate(({ app }) => Reflect.get(app, "failedReplacements")())).toBeGreaterThanOrEqual(2);
+    expect(await readFile(file, "utf8")).toBe(original);
+  }, testInfo, options);
+
+  backendHandler.respond = schoolHandler.respond = (request) => request.destroy();
+  await withDesktop(async (desktop) => checkLists(await desktop.firstWindow()), testInfo, options);
+  const converted = await readFile(file, "utf8");
+  expect(JSON.parse(converted).data).toEqual({
+    [owner]: { marks: { 11: "archived", 15: "archived" }, pending: {} },
+    [other]: { 31: "locally_completed" },
+  });
+  await withDesktop(async (desktop) => checkLists(await desktop.firstWindow()), testInfo, options);
+  expect(await readFile(file, "utf8")).toBe(converted);
+});
+
+test("queued legacy choices keep their ages and revision, accept newer phone replies and upload only once", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "assignment-marks");
+  const file = join(directory, "marks.json");
+  const owner = accountCacheKey(fakeStudentId);
+  const other = accountCacheKey("SECOND-STUDENT");
+  const now = Date.UTC(2026, 2, 2);
+  const saved = {
+    marks: { 11: "locally_completed", 15: "archived" },
+    pending: {
+      11: { mark: "locally_completed", editedAt: "2026-03-01T23:59:00.000Z" },
+      31: { mark: null, editedAt: "2026-03-01T23:59:30.000Z" },
+    },
+    revision: 7,
+  };
+  const untouched = { marks: {}, pending: { 51: saved.pending[11] }, revision: 9 };
+  await mkdir(directory, { recursive: true });
+  await writeFile(file, JSON.stringify({
+    data: { [owner]: saved, [other]: untouched }, lastUpdatedAt: new Date(now).toISOString(),
+  }));
+  const patches: unknown[] = [];
+  const pulls: string[] = [];
+  const backend = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  backendHandler.respond = async (request, response) => {
+    const { pathname, searchParams } = new URL(request.url!, "http://localhost");
+    const reply = (body: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (pathname === "/v4/sync/revision") return reply({ revision: 8 });
+    if (pathname === "/v4/sync") {
+      pulls.push(searchParams.get("since_revision")!);
+      return reply({ returned_until_revision: 8, has_more: false, changes: [] });
+    }
+    if (pathname === "/v4/sync/full") return reply({
+      current_revision: 8, courses: [], course_overrides: [], assignments: [], assignment_overrides: [],
+    });
+    const match = pathname.match(/^\/v4\/sync\/assignments\/(\d+)\/override$/);
+    if (!match) return backend(request, response);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    patches.push({ id: Number(match[1]), ...JSON.parse(Buffer.concat(chunks).toString()) });
+    return reply({ applied: false, local_status: match[1] === "11" ? "none" : "locally_completed" });
+  };
+  await withDesktop(async (desktop) => {
+    const page = await desktop.firstWindow();
+    await page.waitForLoadState();
+    const login = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, true),
+      [fakeStudentId, fakePassword] as const);
+    expect(login.ok).toBe(true);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(pulls).toEqual(["7"]);
+    expect(patches).toEqual([
+      { id: 11, local_status: "archived", age_ms: 60_000 },
+      { id: 31, local_status: "none", age_ms: 30_000 },
+    ]);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(patches).toHaveLength(2);
+    expect(await page.evaluate(() => window.tigerDuck.getAssignmentPersonalMarks())).toEqual({ 15: "archived", 31: "archived" });
+    expect(JSON.parse(await readFile(file, "utf8")).data).toEqual({
+      [owner]: { marks: { 15: "archived", 31: "archived" }, pending: {}, revision: 8 },
+      [other]: untouched,
+    });
+
+    // Switching students performs the normal sign-out. Neither the old marks nor
+    // an edit from the previous profile may appear in the new session.
+    const second = "SECOND-STUDENT";
+    const loginSchool = fakeSchoolLogin({ studentIds: [second] });
+    const moodle = fakeAssignmentSchool({ reportSubmitted: false });
+    schoolHandler.respond = (req, res) => req.url?.startsWith("/webservice/") ? moodle(req, res) : loginSchool(req, res);
+    const firstBackend = backendHandler.respond;
+    backendHandler.respond = (req, res) => {
+      if (req.url !== "/v4/auth/login") return firstBackend(req, res);
+      req.resume();
+      return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        ...fakeTigerDuckSession, user: { ...fakeTigerDuckSession.user, student_id: second },
+      }));
+    };
+    const next = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, false),
+      [second, fakePassword] as const);
+    expect(next).toMatchObject({ ok: true, studentId: second });
+    expect(await page.evaluate(() => window.tigerDuck.getAssignmentPersonalMarks())).toEqual({});
+    expect(patches).toHaveLength(2);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: now });
+});
+
+test("pre-sync ignores stay local through unrelated pulls until another device explicitly clears them", async ({
+  page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "assignment-marks");
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "marks.json"), JSON.stringify({
+    data: { [accountCacheKey(fakeStudentId)]: { 11: "locally_completed", 31: "archived" } },
+    lastUpdatedAt: "2025-09-05T00:00:00Z",
+  }));
+  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  const backend = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  let revision = 1;
+  const writes: string[] = [];
+  backendHandler.respond = (request, response) => {
+    const { pathname } = new URL(request.url!, "http://localhost");
+    const reply = (body: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (pathname === "/v4/sync/revision") return reply({ revision });
+    if (pathname === "/v4/sync") return response.writeHead(409, { "content-type": "application/json" })
+      .end(JSON.stringify({ error: "sync_revision_expired" }));
+    if (pathname === "/v4/sync/full") return reply({
+      current_revision: revision, courses: [], course_overrides: [], assignments: [],
+      assignment_overrides: revision === 1 ? [] : [
+        { moodle_assignment_id: 15, local_status: "ignored" },
+        ...revision === 3 ? [
+          { moodle_assignment_id: 11, local_status: "none", local_status_hlc: 9 },
+          { moodle_assignment_id: 11, local_status: "locally_completed", local_status_hlc: 4 },
+        ] : [],
+      ],
+    });
+    if (pathname.startsWith("/v4/sync/assignments/")) {
+      writes.push(pathname);
+      return reply({ applied: true, local_status: "archived" });
+    }
+    return backend(request, response);
+  };
+  const sync = () => page.evaluate(async () => {
+    // Join any pass already in flight (including Home's refresh), then pull this revision.
+    await window.tigerDuck.requestTigerSync(true);
+    await window.tigerDuck.requestTigerSync(true);
+    return window.tigerDuck.getAssignmentPersonalMarks();
+  });
+  const login = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, true),
+    [fakeStudentId, fakePassword] as const);
+  expect(login.ok).toBe(true);
+  expect(await sync()).toEqual({ 11: "archived", 31: "archived" });
+  expect(writes).toEqual([]);
+  revision++;
+  expect(await sync()).toEqual({ 11: "archived", 15: "archived", 31: "archived" });
+  revision++;
+  expect(await sync()).toEqual({ 15: "archived", 31: "archived" });
+  expect(writes).toEqual([]);
+});
+
+test("enabling sync for pre-sync marks asks about real differences even before the first revision", async ({
+  page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "assignment-marks");
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "marks.json"), JSON.stringify({
+    data: { [accountCacheKey(fakeStudentId)]: { 11: "locally_completed" } },
+    lastUpdatedAt: "2025-09-05T00:00:00Z",
+  }));
+  schoolHandler.respond = fakeAssignmentSchool();
+  backendHandler.respond = fakeEmptyTigerSync({}, fakeTeachingTerm);
+  const login = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, false),
+    [fakeStudentId, fakePassword] as const);
+  expect(login.ok).toBe(true);
+  expect(await page.evaluate(() => window.tigerDuck.getAssignmentPersonalMarks())).toEqual({ 11: "archived" });
+  await page.evaluate(async () => {
+    await window.tigerDuck.setTigerSyncPreferences({ cloud_sync_enabled: true });
+    await window.tigerDuck.requestTigerSync(true);
+    await window.tigerDuck.requestTigerSync(true);
+  });
+  expect(await page.evaluate(() => window.tigerDuck.getTigerSyncConflict()))
+    .toMatchObject({ categories: ["sync_assignments"] });
+  await page.evaluate(async () => {
+    await window.tigerDuck.resolveTigerSyncConflict(false);
+    await window.tigerDuck.requestTigerSync(true);
+  });
+  expect(await page.evaluate(() => window.tigerDuck.getAssignmentPersonalMarks())).toEqual({});
+});
 
 test("TigerSync exchanges personal marks and leaves formal Moodle status intact", async ({
   page, backendHandler, schoolHandler,
@@ -70,7 +293,7 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
       return reply(200, { upserted: 1 });
     }
     sent = body;
-    if (rejectEdit) return reply(200, { local_status: "archived", applied: false, local_status_hlc: 200 });
+    if (rejectEdit) return reply(200, { local_status: "none", applied: false, local_status_hlc: 200 });
     return reply(200, { local_status: body.local_status, applied: true, local_status_hlc: 100 });
   });
   await signInAndShowAll(page);
@@ -80,42 +303,37 @@ test("TigerSync exchanges personal marks and leaves formal Moodle status intact"
   await expectAssignmentMenu(page, "Group network report", openOnly);
   await expectAssignmentMenu(page, "Graph traversal", unmarked);
 
-  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
-  await expect.poll(() => sent).toEqual({ local_status: "locally_completed", age_ms: expect.any(Number) });
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Ignore");
+  await expect.poll(() => sent).toEqual({ local_status: "archived", age_ms: expect.any(Number) });
   expect(uploaded).toEqual([expect.objectContaining({
     moodle_assignment_id: 11,
     title: "Graph traversal",
     moodle_url: "https://moodle2.ntust.edu.tw/mod/assign/view.php?id=1011",
     is_submitted: false,
   })]);
-  await expect(assignmentRow(page, "Graph traversal").getByText("Mark as complete", { exact: true })).toBeVisible();
+  await expect(assignmentRow(page, "Graph traversal").getByText("Ignored", { exact: true })).toBeVisible();
   await expect(assignmentRow(page, "Group network report").getByText("Submitted", { exact: true })).toBeVisible();
   await assignmentFilter(page, "Incomplete").click();
   await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
   await assignmentFilter(page, "All").click();
 
-  await chooseAssignmentMenuEntry(page, "Graph traversal", "Undo mark as complete");
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Undo ignore");
   await expect.poll(() => sent).toEqual({ local_status: "none", age_ms: expect.any(Number) });
   await expectAssignmentMenu(page, "Graph traversal", unmarked);
 
   // The server keeps a newer mark from another device instead of this edit.
   rejectEdit = true;
-  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
-  await expectAssignmentMenu(page, "Graph traversal", ignored);
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Ignore");
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await expectAssignmentMenu(page, "Graph traversal", unmarked);
 
   phoneMark = "locally_completed";
   phoneAssignmentId = 11;
   revision++;
-  // The Mac app asks about marks changed on another device on Home.
   await revisitHome(page);
-  const conflict = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
-  await expect(conflict).toHaveAccessibleDescription(
-    "Some items differ between this device and the server: • Assignment: Graph traversal Local: Ignored → Server: Completed",
-  );
-  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
-  await expect(conflict).toBeHidden();
-  await assignmentFilter(page, "All").click();
-  await expectAssignmentMenu(page, "Graph traversal", completed);
+  await assignmentFilter(page, "Ignored").click();
+  await expectAssignmentMenu(page, "Graph traversal", ignored);
+  await expect(page.getByRole("alertdialog", { name: "Sync Conflict" })).toBeHidden();
 });
 
 for (const keepLocal of [false, true]) {
@@ -168,8 +386,7 @@ for (const keepLocal of [false, true]) {
     await revisitHome(page);
     await assignmentFilter(page, "All").click();
     await chooseAssignmentMenuEntry(page, "Graph traversal", "Undo ignore");
-    await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
-    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Graph traversal", unmarked);
     await expectAssignmentMenu(page, "Group network report", unmarked);
     await openSettings(desktop, page, "tigersync");
     await expect(syncAssignments).not.toBeChecked();
@@ -180,25 +397,31 @@ for (const keepLocal of [false, true]) {
     await expect(conflict).toHaveAccessibleDescription(
       "Sync was re-enabled and your local data differs from the server: Assignment status: different on server",
     );
+    await settings.keyboard.press("Escape");
+    await expect(conflict).toBeVisible();
     expect(patches).toEqual([]);
     await conflict.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
     await expect(conflict).toBeHidden();
 
     if (keepLocal) {
-      await expect.poll(() => patches).toEqual([{ id: 11, mark: "locally_completed" }, { id: 31, mark: "none" }]);
+      await expect.poll(() => patches).toEqual([{ id: 11, mark: "none" }, { id: 31, mark: "none" }]);
     }
     await revisitHome(page);
     await assignmentFilter(page, "All").click();
-    await expectAssignmentMenu(page, "Graph traversal", keepLocal ? completed : ignored);
+    await expectAssignmentMenu(page, "Graph traversal", keepLocal ? unmarked : ignored);
     await expectAssignmentMenu(page, "Group network report", keepLocal ? unmarked : ignored);
-    if (!keepLocal) expect(patches).toEqual([]);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(patches).toEqual(keepLocal ? [{ id: 11, mark: "none" }, { id: 31, mark: "none" }] : []);
   });
 }
 
 test("a synced course ignore removes personal marks from the menu until the course is unignored", async ({
   page, backendHandler, schoolHandler,
 }, testInfo) => {
-  schoolHandler.respond = fakeAssignmentSchool({ reportSubmitted: false });
+  schoolHandler.respond = fakeAssignmentSchool({
+    reportSubmitted: false,
+    extraAlgorithmAssignments: [{ id: 12, cmid: 1012, name: "Individual exercise", duedate: 0, nosubmissions: 0 }],
+  });
   let ignoredCourse = true;
   let revision = 1;
   // The pre-upgrade cache knows the revision but has never pulled course ignores.
@@ -223,7 +446,7 @@ test("a synced course ignore removes personal marks from the menu until the cour
       courses: [],
       course_overrides: [{ course_key: "client:1142:CS100001", ignore_assignments: ignoredCourse }],
       assignments: [],
-      assignment_overrides: [],
+      assignment_overrides: [{ moodle_assignment_id: 12, local_status: "locally_completed" }],
     });
     return fakeTeachingTerm(request, response);
   });
@@ -234,7 +457,8 @@ test("a synced course ignore removes personal marks from the menu until the cour
   await assignmentFilter(page, "Ignored").click();
   await expect(assignmentRow(page, "Graph traversal").getByText("Ignored", { exact: true })).toBeVisible();
   await expectAssignmentMenu(page, "Graph traversal", openOnly);
-  await expect(page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(11, "locally_completed")))
+  await expectAssignmentMenu(page, "Individual exercise", openOnly);
+  await expect(page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(11, "archived")))
     .rejects.toThrow("Course assignments are ignored");
 
   ignoredCourse = false;
@@ -243,6 +467,9 @@ test("a synced course ignore removes personal marks from the menu until the cour
   await assignmentFilter(page, "Incomplete").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
   await expectAssignmentMenu(page, "Graph traversal", unmarked);
+  await assignmentFilter(page, "Ignored").click();
+  await expect(assignmentTitles(page)).toHaveText(["Individual exercise"]);
+  await expectAssignmentMenu(page, "Individual exercise", ignored);
 });
 
 test("a failed course override reload keeps ignored assignments ignored until Retry", async ({
@@ -406,7 +633,7 @@ test("TigerSync registers a graded assignment as complete when sending a queued 
   });
   await signInAndShowAll(page);
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-  await chooseAssignmentMenuEntry(page, "Participation", "Mark complete");
+  await chooseAssignmentMenuEntry(page, "Participation", "Ignore");
   await expect.poll(() => blocked).toBeGreaterThan(0);
 
   assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
@@ -462,9 +689,9 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await signInAndShowAll(page);
-    await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
+    await chooseAssignmentMenuEntry(page, "Graph traversal", "Ignore");
     await chooseAssignmentMenuEntry(page, "Group network report", "Ignore");
-    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Graph traversal", ignored);
     await expectAssignmentMenu(page, "Group network report", ignored);
   }, testInfo, options);
 
@@ -472,9 +699,9 @@ test("unsent marks survive relaunch and sync for their own assignments", async (
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     await assignmentFilter(page, "All").click();
-    await expectAssignmentMenu(page, "Graph traversal", completed);
+    await expectAssignmentMenu(page, "Graph traversal", ignored);
     await expectAssignmentMenu(page, "Group network report", ignored);
-    await expect.poll(() => uploadedMarks).toEqual({ 11: "locally_completed", 31: "archived" });
+    await expect.poll(() => uploadedMarks).toEqual({ 11: "archived", 31: "archived" });
   }, testInfo, options);
 });
 
@@ -484,8 +711,8 @@ test("signing out clears personal marks even while edits are being saved", async
   backendHandler.respond = fakeTeachingTerm;
   schoolHandler.respond = fakeAssignmentSchool();
   await signInAndShowAll(page);
-  await chooseAssignmentMenuEntry(page, "Graph traversal", "Mark complete");
-  await expectAssignmentMenu(page, "Graph traversal", completed);
+  await chooseAssignmentMenuEntry(page, "Graph traversal", "Ignore");
+  await expectAssignmentMenu(page, "Graph traversal", ignored);
 
   // The mark never reached TigerSync, so Sign out asks first; the sign-out starts when it is confirmed.
   const signOut = await signOutButton(desktop, page);

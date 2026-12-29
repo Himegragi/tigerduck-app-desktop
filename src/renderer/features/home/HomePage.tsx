@@ -1,6 +1,5 @@
 import { Fragment } from "react";
 import { LoginRequired, type SchoolPageProps } from "../../components/LoginRequired";
-import { AssignmentMarkConflictAlert } from "./AssignmentMarkConflictAlert";
 import { HomeAssignments } from "./HomeAssignments";
 import { HomeCourseCards } from "./HomeCourseCards";
 import { HomeGreeting } from "./HomeGreeting";
@@ -16,7 +15,6 @@ export function HomePage({ studentId, onLogin }: SchoolPageProps) {
         <Fragment key={studentId}>
           <HomeCourseCards />
           <HomeAssignments />
-          <AssignmentMarkConflictAlert />
         </Fragment>
       )}
     </div>

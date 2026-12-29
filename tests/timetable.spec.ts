@@ -254,6 +254,51 @@ test("historical timetable retries a disconnected transcript and keeps its roste
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
 });
 
+test("refresh joins a recovered historical transcript while its course details are still loading", async ({
+  desktopOptions, schoolHandler,
+}, testInfo) => {
+  const school = fakeTimetable("Current", { historical: true });
+  const updated = fakeTimetable("Current", { historical: true, secondHistoricalCourse: true });
+  const details = Promise.withResolvers<void>();
+  let loadingDetails = false;
+  let reads = 0;
+  let changed = false;
+  schoolHandler.respond = async (request, response) => {
+    if (request.url === "/StuScoreQueryServ/StuScoreQuery/DisplayAll") {
+      reads += 1;
+      if (reads === 1) return response.destroy();
+    }
+    if (reads === 2 && request.url === "/QueryCourse/api//courses" && !loadingDetails) {
+      loadingDetails = true;
+      await details.promise;
+    }
+    return (changed ? updated : school)(request, response);
+  };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+    try {
+      await openHistoricalSemester(page);
+      await expect.poll(() => mainClockWaits(desktop)).toContain(1000);
+      expect(reads).toBe(1);
+      // Let the retry win the race with Refresh, but keep the semester load in flight.
+      await advanceMainClock(desktop, 1000);
+      await expect.poll(() => loadingDetails).toBe(true);
+      await expect(page.getByRole("status").filter({ hasText: "Loading 122-2" })).toBeVisible();
+      await refresh.click();
+    } finally {
+      details.resolve();
+    }
+    await expect(page.getByRole("button", { name: /Algorithms/ })).toContainText("IB-201");
+    expect(reads).toBe(2);
+
+    changed = true;
+    await refresh.click();
+    await expect(page.getByRole("button", { name: /^Systems/ })).toBeVisible();
+    expect(reads).toBe(3);
+  }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 11, 13) });
+});
+
 test("a failed historical query replaces its loading state with the refresh error", async ({ page, schoolHandler }) => {
   const school = fakeTimetable("Software Engineering", { historical: true });
   const gate = Promise.withResolvers<void>();

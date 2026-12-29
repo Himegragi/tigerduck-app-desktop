@@ -10,7 +10,7 @@ import type { CourseMember } from "../shared/course-members";
 import type { ForumFileSource } from "../shared/course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
-import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
+import { isAssignmentComplete, type AssignmentError, type AssignmentRefresh, type CourseMoodleAssignment } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
@@ -882,7 +882,7 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
     const courses = courseSync.conflict(session);
-    if (!assignmentMarkSync.reenableConflict(session)) return courses;
+    if (!assignmentMarkSync.conflict(session)) return courses;
     return {
       localOnlyCourses: courses?.localOnlyCourses ?? 0,
       serverOnlyCourses: courses?.serverOnlyCourses ?? 0,
@@ -895,27 +895,7 @@ export function registerDesktopIpc(
       throw new Error("Invalid TigerSync conflict answer");
     }
     courseSync.resolve(session, args[0]);
-    assignmentMarkSync.resolve(session, args[0], true);
-    void tigerSync.request();
-  });
-  windows.handle(IPC_CHANNELS.getAssignmentMarkConflict, async (args) => {
-    const session = school.getSession();
-    if (args.length !== 0 || !session) throw new Error("Invalid assignment mark conflict request");
-    const marks = assignmentMarkSync.differingMarks(session);
-    if (!marks) return undefined;
-    // The Mac app names an assignment it no longer knows by its ID.
-    const items = await Promise.all(marks.map(async (mark) => ({
-      ...mark, title: (await assignments.find(mark.id, session))?.title ?? `ID ${mark.id}`,
-    })));
-    if (school.getSession() !== session) throw new Error("School session changed");
-    return items;
-  });
-  windows.handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (args) => {
-    const session = school.getSession();
-    if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
-      throw new Error("Invalid assignment mark conflict answer");
-    }
-    assignmentMarkSync.resolve(session, args[0], false);
+    assignmentMarkSync.resolve(session, args[0]);
     void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.requestTigerSync, (args) => {
@@ -1714,6 +1694,7 @@ export function registerDesktopIpc(
     }
     const assignment = await assignments.findWithSemester(id, session);
     if (!assignment) throw new Error("Assignment unavailable");
+    if (isAssignmentComplete(assignment.item)) throw new Error("Assignment already complete");
     const semester = assignment.semester ?? await teachingTerms.current();
     if (school.getSession() !== session) throw new Error("School session changed");
     const overrides = await courseOverrides.read();
