@@ -4,14 +4,58 @@ on:
   push:
     branches:
       - main
-      - 'spec/**'
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  route:
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - id: route
+        run: node scripts/ci-route.mjs "$GITHUB_EVENT_NAME" < "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  build:
+    name: Basic build
+    needs: route
+    if: needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - if: needs.route.outputs.mode == 'draft'
+        run: npm run typecheck
+      - if: needs.route.outputs.mode == 'draft'
+        run: npm run lint
+      - run: npm run build
+
   checks:
+    needs: route
+    if: needs.route.outputs.mode == 'full'
     name: Checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
@@ -54,3 +98,29 @@ jobs:
           path: test-results/**/error-context.md
           if-no-files-found: ignore
           retention-days: 1
+
+  result:
+    name: >-
+      ${{ github.event_name == 'push' && 'Main CI result' ||
+          github.event_name == 'workflow_dispatch' && 'Manual CI result' ||
+          github.event.pull_request.draft && 'Draft CI result' || 'CI result' }}
+    needs: [route, build, checks]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      MODE: ${{ needs.route.outputs.mode }}
+      ROUTE_RESULT: ${{ needs.route.result }}
+      BUILD_RESULT: ${{ needs.build.result }}
+      CHECKS_RESULT: ${{ needs.checks.result }}
+    steps:
+      - name: Verify the selected work succeeded
+        run: |
+          printf 'CI mode: %s; routing: %s; build: %s; full checks: %s\n' \
+            "$MODE" "$ROUTE_RESULT" "$BUILD_RESULT" "$CHECKS_RESULT"
+          test "$ROUTE_RESULT" = success
+          case "$MODE" in
+            docs) echo 'Documentation-only change. Build and test checks are inapplicable.' ;;
+            draft|main) test "$BUILD_RESULT" = success ;;
+            full) test "$CHECKS_RESULT" = success ;;
+            *) exit 1 ;;
+          esac
