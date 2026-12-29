@@ -20,8 +20,11 @@ CI result reports each platform's selection and requires every selected job to
 pass its existing installer or launch checks and local update test.
 
 Changing a PR's base branch recomputes scope for the same head. Title and body
-edits leave verification in progress. Screenshots under `docs/acceptance/` count
-as documentation. Shared packaging assets still select all three targets.
+edits leave verification in progress. CI counts a screenshot as documentation
+when its `.png` file sits directly in the `before` or `after` folder under
+`docs/acceptance/<spec number>/<ticket number>/`. For example,
+`docs/acceptance/238/254/after/en-US-query.png` qualifies. Shared packaging assets
+still select all three targets.
 
 For a rehearsal, run **Release package verification** at the selected
 ref or call `release-packages.yml` with its full SHA as `head`. It always runs
