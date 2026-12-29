@@ -3,9 +3,10 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { fakeSchoolLogin, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeSchoolLogin } from "./fixtures/school-login";
 import { signOutButton } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 
 async function capture(page: Page, filename: string) {
   const output = process.env.TIGERDUCK_253_EVIDENCE;
@@ -28,11 +29,12 @@ for (const [locale, passwordNotice, signOutNotice] of [
       desktopOptions, schoolHandler, backendHandler,
     }, testInfo) => {
       schoolHandler.respond = fakeSchoolLogin();
-      backendHandler.respond = withFakeTigerDuckLogin((_request, response) => response.writeHead(404).end());
+      backendHandler.respond = fakeEmptyTigerSync();
       await withDesktop(async (desktop) => {
         const page = await desktop.firstWindow();
         await expect(await signInToSchool(page)).toHaveCount(0);
         await expect(page.getByText(passwordNotice, { exact: true })).toBeVisible();
+        await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
         await capture(page, `password-storage-${locale}.png`);
 
         // A directory at the cache file path makes local sign-out cleanup fail.

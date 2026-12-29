@@ -79,7 +79,7 @@ test("對方不是 TigerDuck 後端或連不上時拒絕儲存並說明原因", 
 
   await saveEndpoint(settings, "api.example.com/v4");
   await expect(change.getByRole("alert"))
-    .toHaveText("這不是有效的網址，請包含通訊協定，例如 https://api.example.com/v3");
+    .toHaveText("這不是有效的網址，請包含通訊協定，例如 https://api.example.com/v4");
   await expect(change.getByRole("status")).toHaveText("");
   await expect(effective).toContainText(`${backendOrigin}/v4`);
 });
@@ -89,7 +89,7 @@ test("公開網址必須用 HTTPS，區域網路與本機位址可以用 HTTP", 
   await skipStartupLogin(page);
   const settings = await openOtherSettings(desktop, page);
   const change = settings.getByRole("region", { name: "更改端點" });
-  await expect(change).toContainText("除了私有 IP 範圍，僅允許 HTTPS");
+  await expect(change).toContainText("除了私有 IP 範圍，僅允許 HTTPS。");
 
   // Alternate the two answers, so each check is seen to replace the previous message.
   const insecure = "這個位址必須使用 https。";

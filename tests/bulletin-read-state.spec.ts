@@ -232,7 +232,7 @@ test("一併標為已讀只影響列表目前顯示的公告", async ({ bulletin
   await expect(page.getByRole("listitem")).toHaveCount(0);
   await expect(markAll).toBeDisabled();
 
-  await page.getByRole("button", { name: "清除選取 (1)" }).click();
+  await page.getByRole("button", { name: "清除選取（1）" }).click();
   await expect(page.getByRole("button", { name: /校園講座/ })).toHaveAccessibleDescription("未讀");
   await expect(page.getByRole("listitem")).toHaveCount(1);
 });

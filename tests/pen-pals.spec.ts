@@ -221,9 +221,9 @@ test("pen pals appear beside imported tables with live school courses and owner 
   await expect.poll(async () => tile.evaluate(element => getComputedStyle(element).backgroundColor))
     .toBe("rgba(211, 84, 0, 0.4)");
 
-  // A pen pal offers rename (the #219 document) but no local delete-user; pairing ends on the backend.
+  // A pen pal offers rename (the #219 document) but no local class table removal; pairing ends on the backend.
   await page.getByRole("button", { name: "More actions" }).click();
-  await expect(page.getByRole("menuitem", { name: "Delete user" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Remove class table" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -316,7 +316,7 @@ test("paused and frozen pen pals keep their last read table marked, and turning 
   await expect(page.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
 });
 
-test("an imported copy stays separate from pen pals and keeps its own delete", async ({
+test("removing an imported class table leaves pen pals paired", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const state = twoPenPalBackend();
@@ -344,10 +344,20 @@ test("an imported copy stays separate from pen pals and keeps its own delete", a
   expect(people.find(person => person.nickname === "Penny")?.penPal).toBeDefined();
 
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete user" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  const remove = page.getByRole("menuitem", { name: "Remove class table", exact: true });
+  await expect(remove).toBeVisible();
+  await remove.click();
+  const confirmation = page.getByRole("alertdialog", { name: "Remove class table Alex?", exact: true });
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await remove.click();
+  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(confirmation).toBeHidden();
   people = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
   expect(people.map(person => person.nickname).sort()).toEqual(["Hana", "Penny"]);
+  expect(people.map(person => person.penPal?.pairingId).sort()).toEqual([pennyId, hanaId]);
+  expect(state.requests.filter(request => request.method !== "GET")).toEqual([]);
 });
 
 test("signing out clears pen pals, and a late class-table answer does not leak to the next account", async ({

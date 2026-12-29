@@ -7,22 +7,13 @@ const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "
 const pendingDesktopKeys = new Set([
   // #262: "Login failed" makes a student who can still use the school services retry a valid password.
   "desktop_backend_unavailable",
-  // Mac's app-translation 97a46d12 already ships this key.
-  "bulletin_sign_in_required_message",
-  // Mac's app-translation 97a46d12 already ships these keys (#218); the desktop message
-  // below is desktop-only owner wording (sharing pauses, pairing remains), not Mac's.
-  "action_turn_off", "sync_off_pen_pals_title", "desktop_sync_off_pen_pals_message",
+  // The owner-approved #218 message makes clear that pausing sharing preserves the pairing.
+  "desktop_sync_off_pen_pals_message",
   "desktop_show_in_folder", "desktop_forum_reply_hint", "desktop_school_password_not_saved", "desktop_sign_out_failed",
   // The Mac prompt names the Mac app; on Windows and Linux the student must be sent to their phone instead.
   "desktop_pen_pal_pair_on_phone",
   // SwiftUI supplies these strings to the Mac app through ContentUnavailableView.search.
   "information_system_no_results", "information_system_no_results_hint", "information_system_no_results_query",
-]);
-// Only these exact duplicates of unrelated shipped strings are allowed: the older pin
-// carries the same words for another feature. Everything else must differ.
-const allowedDuplicateTranslations = new Set([
-  "en:action_turn_off:first_trigger_flip_to_library_turn_off",
-  "zh-Hant:action_turn_off:settings_sync_status_off",
 ]);
 const pendingSource = new URL("./pending-desktop-translations.json", import.meta.url);
 
@@ -73,7 +64,6 @@ export async function generateLocalizations({ checkPendingRetirement = false } =
       }
       for (const [key, value] of Object.entries(pending[locale] ?? {})) {
         const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
-        if (shippedKey !== undefined && allowedDuplicateTranslations.has(`${locale}:${key}:${shippedKey}`)) continue;
         if (shippedKey !== undefined && shippedKey !== key) {
           const language = locale === "en" ? "English" : locale;
           throw new Error(`Pending ${language} translation ${key} duplicates shipped translation ${shippedKey}`);

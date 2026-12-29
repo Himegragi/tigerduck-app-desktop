@@ -38,6 +38,7 @@ function backend(state: BackendState) {
         ...(etag ? { etag } : {}),
       }).end(JSON.stringify(value));
     };
+    if (url.pathname === "/v4/devices/register") return json(fakeDeviceRegistration);
     if (url.pathname === "/v4/settings/schedule_display" || url.pathname === "/v4/settings/pen_pals") {
       // A never-written settings document (schedule_display #206, pen_pals #219) reads as
       // empty on the Mac backend: 404 with this error code, not a bare 404.
@@ -70,7 +71,7 @@ function backend(state: BackendState) {
     }
     if (url.pathname === "/v4/sync/revision") return json({ revision: 1 });
     if (url.pathname === "/v4/sync/full") {
-      return json({ current_revision: 1, roster_requests: [], courses: [], course_overrides: [], assignments: [] });
+      return json({ current_revision: 1, roster_requests: [], courses: [], course_overrides: [], assignments: [], assignment_overrides: [] });
     }
     if (url.pathname === "/v4/sync/courses/upload") return json({ accepted_keys: [] });
     if (url.pathname === "/v4/pen-pals") {
@@ -141,6 +142,7 @@ async function shot(page: Page, name: string) {
 
 async function signInWithPenPal(page: Page) {
   await expect(await signInToSchool(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).device.registered)).toBe(true);
   const text = await messages(page) as Record<string, string>;
   await page.getByRole("navigation").getByRole("button", { name: text.feature_class_table, exact: true }).click();
 }
@@ -527,7 +529,6 @@ for (const locale of ["zh-Hant", "en-US"]) {
       const other = backend(state);
       let updated = false;
       backendHandler.respond = (request, response) => {
-        if (request.url === "/v4/devices/register") return response.end(JSON.stringify(fakeDeviceRegistration));
         if (request.url !== "/v4/sync/full") return other(request, response);
         response.end(JSON.stringify({
           current_revision: 1, courses: [], assignments: [], assignment_overrides: [],

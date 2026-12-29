@@ -111,7 +111,7 @@ test("改成同一個後端的另一種寫法時直接儲存，不詢問也不�
   const change = await saveEndpoint(settings, `${backendOrigin}/v3/`);
   await expect(change.getByRole("status")).toHaveText("已儲存。");
   await expect(await endpointChangeAlert(settings)).toHaveCount(0);
-  await expect(change.getByRole("button", { name: "重設為預設值", exact: true })).toBeEnabled();
+  await expect(change.getByRole("button", { name: "回復預設值", exact: true })).toBeEnabled();
   await expect(await loginScreen(page)).toHaveCount(0);
 });
 
@@ -147,7 +147,7 @@ test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ deskt
   });
 });
 
-test("重設為預設值前先詢問，確認後登出並回到預設位址", async ({
+test("回復預設值前先詢問，確認後登出並回到預設位址", async ({
   desktop, page, backendHandler, schoolHandler, backendOrigin,
 }) => {
   const defaultToken = "default-backend-access-token";
@@ -167,7 +167,7 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
   await skipStartupLogin(page);
   let settings = await otherSettings(desktop, page);
   const change = await endpointChangeSection(settings);
-  const reset = change.getByRole("button", { name: "重設為預設值", exact: true });
+  const reset = change.getByRole("button", { name: "回復預設值", exact: true });
   await expect(reset).toBeDisabled();
 
   // Signed out, the alert still asks, with nothing more to say.

@@ -107,7 +107,7 @@ test("sidebar customizations survive relaunch and Scores can still be opened fro
     // Skipping sign-in opens the unpinned Announcements inside More.
     await main.getByRole("button", { name: "Back", exact: true }).click();
     await main.getByRole("region", { name: "Academic" }).getByRole("button", { name: "Scores", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Academic Record");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Academic record");
 
     const settings = await openSidebarSettings(desktop, page);
     await expect(pinnedList(settings).getByRole("listitem")).toHaveText(edited);

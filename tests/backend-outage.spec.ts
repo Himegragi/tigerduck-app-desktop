@@ -62,7 +62,7 @@ test("a TigerDuck login outage leaves school services available even without a p
 
 for (const [language, notice, ignored] of [
   ["en-US", unavailable, "Ignored"],
-  ["zh-TW", "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。", "已忽略"],
+  ["zh-TW", "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。", "忽略"],
 ]) {
   test(`an ignored assignment survives a second login failure and syncs once on recovery (${language})`, async ({
     desktopOptions, schoolHandler, backendHandler,

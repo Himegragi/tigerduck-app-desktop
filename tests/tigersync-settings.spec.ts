@@ -47,8 +47,8 @@ test("the TigerSync links open the TigerSync, privacy policy and delete account 
   const settings = await openSettings(desktop, page, "tigersync");
   await expect(settings.getByRole("switch", { name: "Essential information", exact: true })).toBeChecked();
   await settings.getByRole("button", { name: "Learn more about TigerSync", exact: true }).click();
-  await settings.getByRole("button", { name: "Privacy Policy", exact: true }).click();
-  await settings.getByRole("button", { name: "Delete Account", exact: true }).click();
+  await settings.getByRole("button", { name: "Privacy policy", exact: true }).click();
+  await settings.getByRole("button", { name: "Delete account", exact: true }).click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpened"))).toEqual([
     "https://tigerduck.app/tigersync",
     "https://tigerduck.app/privacy-policy",
@@ -115,7 +115,7 @@ test("Class table pauses course names and colours together until conflict resolu
   await rename(page, /^Phone Name/, "Desktop Name");
   await expect.poll(() => events).toContain("name zh Desktop Name");
   await openCourseEditor(table.getByRole("button", { name: /^Desktop Name/ }).first());
-  await page.getByRole("button", { name: "Revert to default" }).click();
+  await page.getByRole("button", { name: "Reset to default" }).click();
   await expect.poll(() => ({ ...aliases })).toEqual({ en: "", zh: "" });
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
 
@@ -149,9 +149,9 @@ test("Class table pauses course names and colours together until conflict resolu
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await openSettings(desktop, page, "tigersync");
   await courses.click();
-  await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
+  await expect(settings.getByRole("heading", { name: "Sync conflict", exact: true })).toBeVisible();
   expect(events.slice(before)).toEqual(["preferences courses:true names:true colours:true"]);
-  await settings.getByRole("button", { name: "Use Local", exact: true }).click();
+  await settings.getByRole("button", { name: "Use local", exact: true }).click();
   await expect.poll(() => events).toContain("name en Held Name");
   await expect.poll(() => events).toContain("colour #da5514");
 });

@@ -83,7 +83,7 @@ test("a lost full TigerSync response retries the read and manual refresh applies
     await assignmentFilter(page, "Ignored").click();
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const progress = page.getByRole("status", { name: "Sync status", exact: true });
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const alert = page.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
     await expect(refresh).toBeEnabled();
 
@@ -171,7 +171,7 @@ for (const hold of ["neither", "course", "moodle"] as const) test(`TigerSync rep
     await page.keyboard.press("Escape");
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const alert = page.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     let focus = 0;
     await page.exposeFunction("observeFocus", () => { focus++; });
     await page.evaluate(() => window.addEventListener("focus", () => Reflect.get(window, "observeFocus")()));
@@ -207,7 +207,7 @@ for (const equivalent of ["locally_completed", "ignored"]) {
     tigerSync.changeOnPhone(11, equivalent);
     await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
     expect(tigerSync.full.requests).toBeGreaterThan(baseline);
-    await expect(page.getByRole("alertdialog", { name: "Sync Conflict" })).toHaveCount(0);
+    await expect(page.getByRole("alertdialog", { name: "Sync conflict" })).toHaveCount(0);
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
     const afterPull = tigerSync.full.requests;
     const conflict = await page.evaluate(async () => {
