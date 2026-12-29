@@ -43,9 +43,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - if: runner.os == 'Windows'
-        run: npm test
+        run: npm test -- --reporter=list
       - if: runner.os == 'Linux'
-        run: bash scripts/verify-linux.sh npm test
+        run: bash scripts/verify-linux.sh npm test -- --reporter=list
       - name: Save Windows test failure context
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
