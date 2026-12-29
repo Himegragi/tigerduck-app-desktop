@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeDeviceRegistration, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
 import { openCourseEditor, fakeTimetable, timetableCourseNo, timetableSemester } from "./fixtures/timetable";
@@ -71,6 +71,7 @@ test("Class table pauses course names and colours together until conflict resolu
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown> : {};
+    if (url.pathname === "/v4/devices/register") return json(fakeDeviceRegistration);
     if (url.pathname.endsWith("/preferences")) {
       events.push(`preferences courses:${body.sync_courses} names:${body.sync_course_names} colours:${body.sync_course_colors}`);
       return json({});
