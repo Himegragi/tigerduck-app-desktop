@@ -8,6 +8,9 @@ on:
       - .github/workflows/windows-installers.yml
       - .gitmodules
       - app-translation
+      - name-abbr
+      - LICENSE
+      - NOTICE
       - package*.json
       - packaging/windows.yml
       - scripts/**

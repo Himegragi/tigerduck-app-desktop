@@ -5,6 +5,9 @@ files:
   - dist/main/**
   - dist/preload/**
   - dist/renderer/**
+extraResources:
+  - LICENSE
+  - NOTICE
 publish:
   provider: generic
   url: https://github.com/Himegragi/tigerduck-app-desktop/releases/latest/download/

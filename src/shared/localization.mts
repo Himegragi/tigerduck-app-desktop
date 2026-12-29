@@ -530,6 +530,7 @@ export const translationKeys = [
   "sign_in_change_account_title",
   "sign_in_password",
   "sign_in_student_id",
+  "source_code_picker_current_app_badge",
   "source_code_picker_org_description",
   "source_code_picker_repo_android_description",
   "source_code_picker_repo_apple_description",

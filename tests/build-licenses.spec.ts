@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type TestInfo } from "@playwright/test";
@@ -42,6 +42,21 @@ async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean
 function build(project: string) {
   return spawnSync(process.execPath, [resolve("scripts/build.mjs")], { cwd: project, encoding: "utf8" });
 }
+
+test("the desktop build identifies the source of each bundled shared resource", async () => {
+  const catalog = JSON.parse(await readFile("dist/main/licenses.json", "utf8"));
+  for (const [path, license] of [["app-translation", "AGPL-3.0"], ["name-abbr", "MIT"]]) {
+    const pinned = spawnSync("git", ["rev-parse", `HEAD:${path}`], { encoding: "utf8" });
+    expect(pinned.status).toBe(0);
+    expect(catalog.packages).toContainEqual(expect.objectContaining({
+      identity: path,
+      license,
+      revision: pinned.stdout.trim(),
+      url: `https://github.com/tigerduck-app/${path}/tree/${pinned.stdout.trim()}`,
+      texts: expect.arrayContaining([expect.objectContaining({ file: "LICENSE" })]),
+    }));
+  }
+});
 
 // Playwright requires a destructured fixtures parameter.
 // eslint-disable-next-line no-empty-pattern
@@ -90,6 +105,23 @@ test("the licence check recovers when a bundled package is added to the inventor
   const lock = JSON.parse(await readFile(lockPath, "utf8"));
   lock.packages["node_modules/extra"] = manifest;
   await writeFile(lockPath, JSON.stringify(lock));
+
+  // A successful build records the Git revisions of the shared resources.
+  for (const resource of ["app-translation", "name-abbr", "."]) {
+    const cwd = resolve(project, resource);
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.name=Build fixture",
+      "-c", "user.email=build-fixture@example.invalid",
+      ...args,
+    ], { cwd, stdio: "pipe" });
+    git("init", "--quiet");
+    if (resource === ".") {
+      git("-c", "advice.addEmbeddedRepo=false", "add", "--", "app-translation", "name-abbr");
+    } else {
+      git("add", "--", ".");
+    }
+    git("commit", "--quiet", "-m", "Pin fixture sources");
+  }
   const fixed = build(project);
   expect(fixed.status, fixed.stderr).toBe(0);
   expect(fixed.stdout).toContain("Bundled licence inventory — passed");

@@ -11,6 +11,45 @@ import Reporter from "./verification-reporter.mjs";
 import { installDependencies, snapshot, suitePassed, validateEvidence, verificationEnv } from "./verification.mjs";
 
 const sha = "a".repeat(40);
+
+test("CI diagnostics preserve progress before cancellation without copying private failure context", t => {
+  const reportPath = path.join(fixture(t), "progress.jsonl");
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import Reporter from "./scripts/verification-reporter.mjs";
+    const reporter = new Reporter();
+    const title = name => ({
+      titlePath: () => ["desktop", "backend.spec.ts", name],
+      location: { file: "/private-path/backend.spec.ts", line: 10 },
+    });
+    reporter.onBegin({}, { allTests: () => [title("switch backend"), title("recover session")] });
+    reporter.onTestBegin(title("switch backend"), { retry: 0, workerIndex: 1 });
+    reporter.onTestEnd(title("switch backend"), {
+      retry: 0, workerIndex: 1, duration: 275, status: "failed",
+      errors: [{ message: "private-token", location: { file: "/private-path/backend.spec.ts", line: 18 } }],
+      stdout: ["private-student"],
+    });
+    reporter.onTestBegin(title("recover session"), { retry: 0, workerIndex: 1 });
+  `], { encoding: "utf8", env: verificationEnv({
+    ...process.env, TIGERDUCK_CI_PROGRESS: reportPath, GITHUB_SHA: "b".repeat(40),
+    GITHUB_RUN_ID: "42", GITHUB_RUN_ATTEMPT: "2",
+  }, "fixture", path.join(fixture(t), "suite.json"), sha) });
+  assert.equal(run.status, 0, run.stderr);
+  const raw = readFileSync(reportPath, "utf8");
+  assert.doesNotMatch(raw, /private-token|private-student|private-path/);
+  assert.equal(run.stdout, raw);
+  const events = raw.trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(events.map(event => event.event), ["run-start", "test-start", "test-end", "test-start"]);
+  assert.deepEqual(events[0], {
+    event: "run-start", sha, platform: process.platform, runId: "42", attempt: "2",
+    at: events[0].at, total: 2,
+  });
+  assert.ok(Number.isFinite(Date.parse(events[0].at)));
+  assert.equal(events[2].status, "failed");
+  assert.equal(events[2].durationMs, 275);
+  assert.deepEqual(events[2].failureLines, [18]);
+  assert.equal(events[3].title, "desktop > backend.spec.ts > recover session");
+});
+
 const linuxSkips = [
   "desktop > school-password.spec.ts > Windows encrypts the school password, uses it after restart, and deletes it on sign-out",
   "desktop > tigerduck-login.spec.ts > a lost refresh response is retried once and TigerSync recovers through a fresh exchange",

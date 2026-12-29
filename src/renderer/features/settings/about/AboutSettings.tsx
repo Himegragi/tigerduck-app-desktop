@@ -14,12 +14,10 @@ const links: readonly { label: TranslationKey; open: () => Promise<void> }[] = [
   { label: "settings_delete_account", open: () => window.tigerDuck.openAboutLink("delete-account") },
 ];
 
-/**
- * Mac's source list (SourceRepository.organization, then SourceRepository.all). It names the
- * TigerDuck public repos only, so no row is "the current app" on the desktop.
- */
+/** As on Mac, show the organization first, followed by the current app and the other projects. */
 const repositories: readonly { link: AboutLink; slug: string; description: TranslationKey }[] = [
   { link: "source-organization", slug: "tigerduck-app", description: "source_code_picker_org_description" },
+  { link: "source-desktop", slug: "tigerduck-app-desktop", description: "source_code_picker_current_app_badge" },
   { link: "source-apple", slug: "tigerduck-app", description: "source_code_picker_repo_apple_description" },
   { link: "source-android", slug: "tigerduck-app-android", description: "source_code_picker_repo_android_description" },
   { link: "source-translation", slug: "app-translation", description: "source_code_picker_repo_translation_description" },
@@ -91,7 +89,9 @@ export function AboutSettings() {
                   <button type="button" className="about-repository" onClick={() => open(() => window.tigerDuck.openAboutLink(link))}>
                     <span>
                       <span className="about-repository-slug">{slug}</span>
-                      <span className="about-repository-description">{messages[description]}</span>
+                      <span className={link === "source-desktop" ? "about-current-app" : "about-repository-description"}>
+                        {messages[description]}
+                      </span>
                     </span>
                     <ArrowUpRight size={14} aria-hidden="true" />
                   </button>

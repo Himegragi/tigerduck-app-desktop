@@ -10,6 +10,20 @@ import { load } from "js-yaml";
 
 const { jobs } = load(readFileSync(".github/workflows/ci.yml", "utf8"));
 
+test("both full verification runners retain progress for failed and interrupted attempts", () => {
+  const workflow = load(readFileSync(jobs.checks.uses, "utf8"));
+  const { steps, strategy } = Object.values(workflow.jobs).find(job =>
+    job.steps.some(step => step.run?.includes("npm run verify:ci")));
+  assert.deepEqual(strategy.matrix.os, ["windows-2025", "ubuntu-24.04"]);
+  const verify = steps.find(step => step.run?.includes("npm run verify:ci"));
+  const progress = verify.env.TIGERDUCK_CI_PROGRESS;
+  assert.ok(progress, "verification must stream progress");
+  const upload = steps.find(step => step.uses?.startsWith("actions/upload-artifact@") && step.with.path === progress);
+  assert.equal(upload.if, "always()");
+  assert.ok(steps.indexOf(upload) > steps.indexOf(verify));
+  assert.equal(upload.with.name, "playwright-${{ matrix.os }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}");
+});
+
 test("full CI verifies the PR head or the commit selected for manual dispatch", () => {
   const full = Object.values(jobs).filter(job => job.uses === "./.github/workflows/full-verification.yml");
   assert.equal(full.length, 1);
@@ -28,6 +42,19 @@ test("draft and full CI each run one quality profile on the selected checkout", 
   assert.equal(step.if, "needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full'");
   assert.equal(step.env.PROFILE, "${{ needs.route.outputs.mode }}");
   assert.equal(step.run, 'node scripts/check-quality.mjs "$PROFILE"');
+});
+
+test("draft and full PR builds compare the selected resource pins with the PR base", () => {
+  const { steps } = jobs.build;
+  const check = steps.find(step => step.run?.includes("resource-updates.mjs"));
+  assert.ok(check, "PR builds must check resource updates");
+  assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(check.run, 'node scripts/resource-updates.mjs "$BASE_SHA"');
+  const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+  assert.ok(steps.indexOf(checkout) < steps.indexOf(check));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(checkout.with.submodules, "recursive");
 });
 
 test("the CI result requires all applicable jobs and lets documentation skip both", () => {
@@ -103,6 +130,11 @@ test("PR verification uses the complete diff and current draft state", (context)
   const docs = commit("Documentation");
   route("pull_request", pr(base, docs, false), "docs", cwd);
   route("pull_request", pr(base, docs, true), "docs", cwd);
+
+  writeFileSync(join(cwd, "README.en.md"), "English documentation");
+  const english = commit("English README");
+  route("pull_request", pr(docs, english, false), "docs", cwd);
+  route("pull_request", pr(docs, english, true), "docs", cwd);
 
   writeFileSync(join(cwd, "runtime.js"), "export {};");
   const mixed = commit("Code and documentation together");

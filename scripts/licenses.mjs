@@ -10,6 +10,7 @@
 // is installed at another version than the lockfile pins, declares no licence, or ships no licence
 // file without a reason recorded below.
 
+import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -17,7 +18,7 @@ import { URL } from "node:url";
 
 // Shipped packages that publish no licence file, and what the list says instead.
 const withoutLicenseFile = {
-  "lazy-val": "Declares the MIT licence in its package.json but publishes no licence file.",
+  "lazy-val@1.0.5": "The published package names Vladimir Krivosheev as author and declares the MIT licence in package.json. It includes no licence file.",
 };
 
 // Ships with the app without being one of its npm dependencies.
@@ -34,8 +35,7 @@ const translations = {
   name: "app-translation",
   license: "AGPL-3.0",
   url: "https://github.com/tigerduck-app/app-translation",
-  note: "TigerDuck's interface text, shipped as localizations.json. Published separately from the app, "
-    + "so there is no released version to name.",
+  note: "TigerDuck's interface text, shipped as localizations.json.",
 };
 
 const licenseFile = /^(licen[cs]e|copying)(\.(md|txt))?$/i;
@@ -112,7 +112,7 @@ async function packageEntry({ identity, dir, expectedVersion, name, note, firstP
   if (!declared) throw new Error(`${label} ships with the app but declares no licence`);
 
   const { texts, licenses } = await licenseTexts(dir, label);
-  const missingNote = withoutLicenseFile[manifest?.name];
+  const missingNote = withoutLicenseFile[`${manifest?.name}@${manifest?.version}`];
   if (licenses.length === 0 && !missingNote) {
     throw new Error(`${label} ships with the app but has no LICENSE or COPYING file in ${dir}`);
   }
@@ -135,6 +135,8 @@ async function packageEntry({ identity, dir, expectedVersion, name, note, firstP
 /** The licence list for the packages the app ships, read from package-lock.json and node_modules. */
 export async function generateLicenses() {
   const lock = await readJson("package-lock.json");
+  const electronVersion = lock.packages?.["node_modules/electron"]?.version;
+  if (!electronVersion) throw new Error("package-lock.json does not pin the Electron runtime");
   const shipped = [];
   for (const [path, entry] of Object.entries(lock.packages ?? {})) {
     if (!path.startsWith("node_modules/") || entry.dev || entry.link) continue;
@@ -146,7 +148,7 @@ export async function generateLicenses() {
 
   const packages = await Promise.all([
     ...shipped.map(packageEntry),
-    packageEntry(runtime),
+    packageEntry({ ...runtime, expectedVersion: electronVersion }),
     packageEntry({
       identity: "name-abbr", dir: "name-abbr", name: "name-abbr", license: "MIT",
       url: "https://github.com/tigerduck-app/name-abbr", firstParty: true,
@@ -156,6 +158,19 @@ export async function generateLicenses() {
   packages.sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })
     || (a.version ?? "").localeCompare(b.version ?? "", "en", { numeric: true }));
   return { packages };
+}
+
+/** Record the checkout revisions that supplied the shared data in the build. */
+export function recordSharedResourceSources(catalog) {
+  for (const item of catalog.packages.filter(({ firstParty }) => firstParty)) {
+    const revision = execFileSync("git", ["-C", item.identity, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const pinned = execFileSync("git", ["rev-parse", `HEAD:${item.identity}`], { encoding: "utf8" }).trim();
+    if (revision !== pinned) {
+      throw new Error(`${item.identity} is at ${revision}, but the desktop commit pins ${pinned}. Run git submodule update --init --recursive.`);
+    }
+    item.revision = revision;
+    item.url = `${item.url}/tree/${revision}`;
+  }
 }
 
 /**

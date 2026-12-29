@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 
 function isDocumentation(path) {
-  return /^(?:README|CODING_STANDARDS|GLOSSARY)\.md$/.test(path) ||
+  return /^(?:README(?:\.en)?|CODING_STANDARDS|GLOSSARY)\.md$/.test(path) ||
     (path.startsWith("docs/") && path.endsWith(".md"));
 }
 
