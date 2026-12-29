@@ -12,7 +12,9 @@ Pass `-- nsis:x64` or `-- nsis:arm64` to build one installer.
 The **Windows installers** GitHub Actions workflow builds and smoke-tests each architecture and keeps the two installers as workflow artifacts.
 Once the workflow is on the default branch, maintainers can dispatch it from Actions and select the ref to build.
 
-Before releasing, run the smoke test on clean, interactive Windows 10 and Windows 11 machines for each native architecture.
+For the first release, verify Windows 11 x64 locally and in CI, and Windows 11 ARM64 in native ARM64 CI. Repeat the affected checks after installer changes. Windows 10 remains supported. Its first-release checks may be deferred. Until tested, disclose this on both the [download page](windows-download.zh-TW.md) and in the [release notes](v1.0.0.md).
+
+For local verification, use a clean, interactive Windows 11 machine with the matching native architecture.
 Copy the corresponding installer into `artifacts/windows/` in the checkout used to build it and run the matching command.
 
 ```powershell
@@ -21,6 +23,12 @@ powershell.exe -NoProfile -File tests/windows-installer.ps1 -Architecture arm64
 ```
 
 Each check installs the unsigned build, verifies the version and architecture of the installed executable, opens and closes TigerDuck, and removes it using its uninstaller.
+
+## Release runners
+
+PRs and standalone package rehearsals use `windows-2025` for x64 and `windows-11-arm` for ARM64. For **Prepare a desktop release draft**, the organization must provide the Actions variable `WINDOWS_11_X64_RUNNER` with a single label for an approved, clean, interactive Windows 11 x64 runner with native PowerShell 7. Scope access to the transferred repository and its trusted release workflow. Keep the runner unavailable to PR workflows. Confirm the runner is online before dispatch.
+
+Missing configuration stops preflight. The candidate jobs check the Windows edition and native architecture before checkout. If a check fails, confirm the label and machine with the organization administrator and rerun the entire release workflow at the reviewed SHA. Retain the OS and architecture log with the install and update results.
 
 ## Public GitHub Releases
 

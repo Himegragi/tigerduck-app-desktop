@@ -27,6 +27,14 @@ jobs:
   preflight:
     runs-on: ubuntu-24.04
     steps:
+      - name: Check the Windows 11 release runner label
+        env:
+          WINDOWS_11_X64_RUNNER: ${{ vars.WINDOWS_11_X64_RUNNER }}
+        run: |
+          if [[ ! "$WINDOWS_11_X64_RUNNER" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+            echo "::error::Set WINDOWS_11_X64_RUNNER to the approved Windows 11 x64 runner label in the organization. See docs/releases/windows.md."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

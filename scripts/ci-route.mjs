@@ -4,7 +4,9 @@ import process from "node:process";
 
 function isDocumentation(path) {
   return /^(?:README(?:\.en)?|CODING_STANDARDS|GLOSSARY)\.md$/.test(path) ||
-    (path.startsWith("docs/") && path.endsWith(".md"));
+    (path.startsWith("docs/") && path.endsWith(".md")) ||
+    // Match the screenshot exception in check-utf8.mjs.
+    /^docs\/acceptance\/\d+\/\d+\/(?:before|after)\/[^/]+\.png$/.test(path);
 }
 
 function packageScope(path) {

@@ -8,7 +8,11 @@ import { test } from "node:test";
 import { URL, fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-const { jobs } = load(readFileSync(".github/workflows/ci.yml", "utf8"));
+const { jobs, on, concurrency } = load(readFileSync(".github/workflows/ci.yml", "utf8"));
+// Use Git for Windows' Bash instead of the WSL launcher on PATH.
+const bash = process.platform === "win32"
+  ? join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "../../../bin/bash.exe")
+  : "bash";
 
 test("both full verification runners retain progress for failed and interrupted attempts", () => {
   const workflow = load(readFileSync(jobs.checks.uses, "utf8"));
@@ -58,12 +62,8 @@ test("draft and full PR builds compare the selected resource pins with the PR ba
 });
 
 test("the CI result requires all applicable jobs and lets documentation skip build, tests and packages", () => {
-  // Use Git for Windows' Bash instead of the WSL launcher on PATH.
-  const bash = process.platform === "win32"
-    ? join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "../../../bin/bash.exe")
-    : "bash";
   const { needs, env, steps } = jobs.result;
-  assert.equal(jobs.result.if, "${{ !cancelled() }}");
+  assert.equal(jobs.result.if, "${{ !cancelled() && needs.route.result != 'skipped' }}");
   for (const job of ["route", "build", "checks", "windows", "linux"]) assert.ok(needs.includes(job));
   function verdict(mode, build, checks, route = "success", packages = {}) {
     const values = {
@@ -135,6 +135,67 @@ test("PR package verification checks the selected head and release verification 
   }
 });
 
+test("only reviewed manual releases in the organization select the configured Windows 11 x64 runner", () => {
+  const release = load(readFileSync(".github/workflows/release-draft.yml", "utf8"));
+  const { preflight } = release.jobs;
+  const config = preflight.steps.find(step => step.env?.WINDOWS_11_X64_RUNNER);
+  assert.ok(config, "check the Windows 11 x64 runner configuration before scheduling release jobs");
+  assert.equal(config.env.WINDOWS_11_X64_RUNNER, "${{ vars.WINDOWS_11_X64_RUNNER }}");
+  for (const label of ["", " ", "approved-desktop-x64"]) {
+    const check = spawnSync(bash, ["-e", "-c", config.run], {
+      env: { ...process.env, WINDOWS_11_X64_RUNNER: label }, encoding: "utf8",
+    });
+    assert.ifError(check.error);
+    if (label.trim()) assert.equal(check.status, 0, check.stderr);
+    else {
+      assert.equal(check.status, 1);
+      assert.match(check.stdout + check.stderr, /WINDOWS_11_X64_RUNNER.*Windows 11 x64/);
+    }
+  }
+
+  const windows = load(readFileSync(jobs.windows.uses, "utf8"));
+  assert.equal(windows.on.workflow_call.inputs.candidate.default, false);
+  assert.equal(jobs.windows.with.candidate, undefined);
+  const { build } = windows.jobs;
+  assert.equal(build.if, "inputs.candidate != true || (github.event_name == 'workflow_dispatch' && " +
+    "github.repository == 'tigerduck-app/tigerduck-app-desktop' && github.event.inputs.reviewed_sha == github.sha && inputs.head == github.sha)");
+  assert.equal(build["runs-on"], "${{ matrix.runner }}");
+  assert.deepEqual(build.strategy.matrix.include, [
+    { arch: "x64", runner: "${{ !inputs.candidate && 'windows-2025' || vars.WINDOWS_11_X64_RUNNER }}" },
+    { arch: "arm64", runner: "windows-11-arm" },
+  ]);
+});
+
+test("Windows candidates reject Server, Windows 10 and non-native runners before checkout", () => {
+  const { steps } = load(readFileSync(jobs.windows.uses, "utf8")).jobs.build;
+  const guard = steps[0];
+  assert.equal(guard.if, "inputs.candidate", "check the candidate host before checkout");
+  assert.equal(guard.env.TARGET_ARCH, "${{ matrix.arch }}");
+  assert.equal(guard.shell, "pwsh");
+  assert.match(guard.run, /Get-CimInstance Win32_OperatingSystem/);
+  assert.match(guard.run, /RuntimeInformation\]::OSArchitecture/);
+  if (process.platform !== "win32") return;
+
+  const native = process.arch;
+  for (const [caption, product, build, target, status] of [
+    ["Windows 11 Pro", 1, 26100, native, 0],
+    ["Windows Server 2025", 3, 26100, native, 1],
+    ["Windows 10 Pro", 1, 19045, native, 1],
+    ["Windows 11 Pro", 1, 26100, native === "x64" ? "arm64" : "x64", 1],
+  ]) {
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
+      function Get-CimInstance {
+        [pscustomobject]@{ Caption = '${caption}'; ProductType = ${product}; BuildNumber = ${build} }
+      }
+      ${guard.run}`], {
+      encoding: "utf8", env: { ...process.env, RUNNER_OS: "Windows", TARGET_ARCH: target },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, status, result.stderr);
+    if (status) assert.match(result.stderr, /native Windows 11/);
+  }
+});
+
 function route(eventName, event, expected, cwd, packages) {
   const script = fileURLToPath(new URL("./ci-route.mjs", import.meta.url));
   const result = spawnSync(process.execPath, [script, eventName], {
@@ -158,7 +219,7 @@ test("a push to main selects a build", () => {
   route("push", { ref: "refs/heads/main" }, "main", undefined, [false, false]);
 });
 
-test("PR verification uses the complete diff and current draft state", (context) => {
+function repository(context) {
   const cwd = mkdtempSync(join(tmpdir(), "tigerduck-ci-route-"));
   context.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", [
@@ -173,6 +234,49 @@ test("PR verification uses the complete diff and current draft state", (context)
 
   git("init", "--quiet");
   const base = commit("Base");
+  return { cwd, git, commit, pr, base };
+}
+
+test("PR retargets reroute the same head while metadata edits leave the active result alone", context => {
+  const { cwd, commit, pr, base } = repository(context);
+  writeFileSync(join(cwd, "runtime.js"), "export {};");
+  const oldBase = commit("Runtime change on former target");
+  writeFileSync(join(cwd, "README.md"), "Help");
+  const head = commit("Documentation");
+  route("pull_request", pr(oldBase, head, false), "docs", cwd, [false, false]);
+  const changes = { base: { ref: { from: "previous" }, sha: { from: oldBase } } };
+  route("pull_request", { action: "edited", changes, ...pr(base, head, false) }, "full", cwd, [true, true]);
+  route("pull_request", { action: "edited", changes, ...pr(base, head, true) }, "draft", cwd, [false, false]);
+
+  assert.ok(on.pull_request.types.includes("edited"), "subscribe to base edits");
+  const relevant = "github.event.action != 'edited' || github.event.changes.base";
+  assert.equal(jobs.route.if, relevant);
+  assert.ok(concurrency.group.includes(`github.event_name == 'pull_request' && (${relevant}) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id)`));
+  assert.ok(jobs.result.name.includes("github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit'"));
+});
+
+test("acceptance screenshots count as documentation without hiding shared package inputs", context => {
+  const { cwd, commit, pr, base } = repository(context);
+  for (const phase of ["before", "after"]) {
+    const dir = join(cwd, "docs/acceptance/237/240", phase);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "desktop.png"), "Screenshot");
+  }
+  const screenshot = commit("Acceptance screenshot");
+  route("pull_request", pr(base, screenshot, false), "docs", cwd, [false, false]);
+  route("pull_request", pr(base, screenshot, true), "docs", cwd, [false, false]);
+
+  for (const path of ["docs/acceptance/237/240/icon.png", "docs/acceptance/237/240/data.json", "docs/icon.png"]) {
+    writeFileSync(join(cwd, path), "Shared resource");
+    const resource = commit(path);
+    route("pull_request", pr(screenshot, resource, false), "full", cwd, [true, true]);
+    route("pull_request", pr(base, resource, false), "full", cwd, [true, true]);
+    rmSync(join(cwd, path));
+  }
+});
+
+test("PR verification uses the complete diff and current draft state", (context) => {
+  const { cwd, git, commit, pr, base } = repository(context);
   mkdirSync(join(cwd, "docs"));
   writeFileSync(join(cwd, "docs", "help.md"), "Help");
   const docs = commit("Documentation");
