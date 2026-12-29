@@ -25,7 +25,7 @@ export function classTablePreferences(enabled: boolean) {
   return { sync_courses: enabled, sync_course_names: enabled, sync_course_colors: enabled };
 }
 
+/** Pausing the class table suspends assignments without changing the saved choice. */
 export function syncEnabled(preferences: TigerSyncPreferences, category: TigerSyncCategory) {
-  return preferences.cloud_sync_enabled && preferences[category] &&
-    (category === "sync_assignments" || preferences.sync_courses);
+  return preferences.cloud_sync_enabled && preferences.sync_courses && preferences[category];
 }

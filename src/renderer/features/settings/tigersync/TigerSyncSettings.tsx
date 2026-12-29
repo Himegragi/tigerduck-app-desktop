@@ -135,12 +135,14 @@ function TigerSyncSwitches() {
                   }} />
                 {messages.cloud_sync_class_table}
               </label>
-              <label>
-                <input type="checkbox" role="switch" checked={preferences.sync_assignments}
-                  disabled={reading !== undefined}
-                  onChange={(event) => void change({ sync_assignments: event.target.checked })} />
-                {messages.cloud_sync_assignments}
-              </label>
+              {preferences.sync_courses && (
+                <label>
+                  <input type="checkbox" role="switch" checked={preferences.sync_assignments}
+                    disabled={reading !== undefined}
+                    onChange={(event) => void change({ sync_assignments: event.target.checked })} />
+                  {messages.cloud_sync_assignments}
+                </label>
+              )}
             </fieldset>
           )}
         </>

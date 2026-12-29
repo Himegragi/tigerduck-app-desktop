@@ -7,6 +7,7 @@ import type { SchoolSession } from "../school/school-login";
 import { moodleOrigin } from "../school/school-http";
 import { isRecord } from "../timetable/course-selection";
 import { checkSyncAccount, editAge, TigerSyncClient, TigerSyncError, type SyncAccount } from "./client";
+import type { CourseSync } from "./courses";
 
 import { noteSyncApplied } from "./sync-apply-report";
 import type { SyncPass } from "./sync-pass";
@@ -93,6 +94,7 @@ export class AssignmentMarkSync {
 
   async sync(
     { session, account, reenabled, finishChecks }: SyncPass, changed: () => void,
+    courses: CourseSync, coursesChanged: () => void,
   ) {
     checkSyncAccount(account);
     if (this.conflict(session)) return;
@@ -105,6 +107,7 @@ export class AssignmentMarkSync {
     checkSyncAccount(account);
     if (snapshot || revision !== previous.revision) {
       const overrides = snapshot && snapshotMarks(snapshot);
+      const ignores = checking && snapshot ? await courses.checkAssignmentIgnores(snapshot) : undefined;
       let needsChoice = false;
       checkSyncAccount(account);
       await this.store.update(account.studentId, (current) => {
@@ -113,7 +116,7 @@ export class AssignmentMarkSync {
         const remote = overrides.marks;
         const ids = new Set([...Object.keys(remote), ...Object.keys(current.marks)]);
         const differences = [...ids].map(Number).filter((id) => remote[id] !== current.marks[id]);
-        if (checking && !answer && differences.length) {
+        if (checking && !answer && (differences.length || ignores?.differ)) {
           needsChoice = true;
           return;
         }
@@ -146,6 +149,11 @@ export class AssignmentMarkSync {
         this.pendingConflict = session;
         changed();
         return;
+      }
+      if (ignores) {
+        await ignores.apply(session, account, answer);
+        checkSyncAccount(account);
+        coursesChanged();
       }
       if (checking) await finishChecks([category]);
       checkSyncAccount(account);
