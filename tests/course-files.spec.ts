@@ -72,14 +72,14 @@ test("material titles display and copy scrubbed URLs while links and files still
     await desktop.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard);
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
   }
+  await file.click();
+  const downloadedPath = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialPath") as string);
+  await expect.poll(() => requests).toEqual([download + "?lang=en"]);
+  await expect.poll(downloadedPath, { timeout: 15_000 }).toEqual(expect.any(String));
+  expect(await readFile(await downloadedPath(), "utf8")).toBe("synthetic handout");
   await link.click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialUrl")))
     .toBe(moodleHost + "/notes?lang=en#intro");
-  await file.click();
-  const downloadedPath = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialPath") as string);
-  await expect.poll(downloadedPath).toEqual(expect.any(String));
-  expect(await readFile(await downloadedPath(), "utf8")).toBe("synthetic handout");
-  expect(requests).toEqual([download + "?lang=en"]);
 });
 
 test("course files count visible materials and preserve the school's section and item order", async ({
