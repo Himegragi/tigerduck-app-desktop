@@ -27,6 +27,12 @@ npm run verify:ready -- <evidence-directory> <current-PR-head-SHA>
 
 Readiness checks both platform records and their run-specific suite reports. It requires zero Windows skips and exactly the two Linux skips for Windows DPAPI coverage. It prints the verified records when both passes observe the same completed attempts. Retry if an attempt changed during the check. Run `npm run test:verifier` for the evidence, concurrency and affected selection regressions.
 
+## Full verification in CI
+
+Call `.github/workflows/full-verification.yml` as a reusable workflow from the full-check job. Set its `head` input to the full PR head SHA for PR runs or to the selected commit SHA for manual and release runs. The caller controls when full verification applies.
+
+Each platform runs `npm run verify:ci -- <evidence-directory> <head>`. This uses the local full-run verifier, checks the selected checkout SHA before installing dependencies, and configures the Electron sandbox on the hosted Linux runner after installation. The final job downloads both platform records and invokes `verify:ready` at that same SHA. Rerun all jobs to produce both platform records within the same workflow attempt.
+
 ## Ticket handoff
 
 From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.
