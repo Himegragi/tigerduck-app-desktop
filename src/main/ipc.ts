@@ -1172,9 +1172,11 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCachedCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const key = moodleCourseKey(args);
-    if (!session) return [];
-    const saved = await courseAssignmentCache(session.studentId, key).read();
-    return school.getSession() === session ? saved?.data ?? [] : [];
+    if (!session || clearingMoodle) return [];
+    const generation = moodleGeneration;
+    const saved = await courseAssignmentCache(session.studentId, key).read().catch(() => undefined);
+    const items = saved?.data ?? await assignments.cachedForCourse(session, key);
+    return school.getSession() === session && generation === moodleGeneration ? items : [];
   });
   // Order observations even when multiple responses arrive in the same millisecond.
   let observationTime = 0;
