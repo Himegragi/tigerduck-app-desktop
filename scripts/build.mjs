@@ -40,6 +40,7 @@ await checked("Bundled licence inventory", () =>
 
 await Promise.all([
   copyFile("src/renderer/index.html", `${outdir}/renderer/index.html`),
+  copyFile("packaging/icons/256x256.png", `${outdir}/main/icon.png`),
   writeFile(`${outdir}/main/localizations.json`, JSON.stringify(localizations)),
   writeFile(`${outdir}/main/licenses.json`, JSON.stringify(licenses)),
 ]);
