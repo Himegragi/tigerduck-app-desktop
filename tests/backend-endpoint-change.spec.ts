@@ -193,9 +193,10 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
   expect(defaultBackend.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
 
   await signIn(page);
+  // This sign-in leaves TigerSync off, but the new session still registers the device.
   await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
   await expect.poll(() => defaultBackend.requests.some(({ path, headers }) =>
-    path.startsWith("/v4/sync/") && headers.authorization === `Bearer ${defaultToken}`)).toBe(true);
+    path === "/v4/devices/register" && headers.authorization === `Bearer ${defaultToken}`)).toBe(true);
   expect(defaultBackend.requests.filter(({ path }) => path === "/v4/auth/login")).toHaveLength(1);
   expect(defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(false);
 });
