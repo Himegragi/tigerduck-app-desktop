@@ -33,18 +33,50 @@ function spells(written: string, name: string) {
 export function withoutCredentials(url: URL) {
   url.username = url.password = "";
   if (!isMoodle(url)) return url;
-  const parameters = url.search.slice(1).split("&");
+  const search = withoutCredentialQuery(url.search);
+  if (search !== url.search) url.search = search;
+  const path = withoutCredentialPath(url.pathname);
+  if (path !== url.pathname) url.pathname = path;
+  return url;
+}
+
+function withoutCredentialQuery(query: string) {
+  const parameters = query.slice(1).split("&");
   const kept = parameters.filter(parameter =>
     !["token", "wstoken"].some(name => spells(parameter.split("=")[0], name)));
-  if (kept.length !== parameters.length) url.search = kept.join("&");
-  const segments = url.pathname.split("/");
+  if (kept.length === parameters.length) return query;
+  return kept.length ? "?" + kept.join("&") : "";
+}
+
+function withoutCredentialPath(path: string) {
+  const segments = path.split("/");
   for (let index = 0; index < segments.length - 1; index++) {
     if (spells(segments[index], "wstoken")) segments.splice(index--, 2);
     else if (spells(segments[index], "tokenpluginfile.php")) segments.splice(index, 2, "pluginfile.php");
   }
-  const path = segments.join("/");
-  if (path !== url.pathname) url.pathname = path;
-  return url;
+  return segments.join("/");
+}
+
+/** Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text. */
+export function withoutCredentialsInText(text: string) {
+  return text.replace(/https?:\/\/[^\s<>"'`，。！？；：「」『』（）]+/gi, written => {
+    let address = written.replace(/[.,;:!?]+$/, "");
+    // A closing bracket belongs to the URL only if the URL itself contains its opening bracket.
+    while (address.endsWith(")") || address.endsWith("]")) {
+      const closing = address.at(-1)!;
+      const opening = closing === ")" ? "(" : "[";
+      if (address.split(closing).length <= address.split(opening).length) break;
+      address = address.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    }
+    const url = URL.parse(address);
+    const parts = /^(https?:\/\/)([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(address);
+    if (!url || !parts) return written;
+    const [, scheme, authority, path, query = "", hash = ""] = parts;
+    const host = authority.slice(authority.lastIndexOf("@") + 1);
+    const suffix = hash + written.slice(address.length);
+    if (!isMoodle(url)) return scheme + host + path + query + suffix;
+    return scheme + host + withoutCredentialPath(path) + withoutCredentialQuery(query) + suffix;
+  });
 }
 
 /** A link to Moodle without the credentials written into it, and served as the browser's session opens it. */

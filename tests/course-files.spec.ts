@@ -1,9 +1,86 @@
+import { readFile } from "node:fs/promises";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
+
+test("material titles display and copy scrubbed URLs while links and files still open", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const moodleHost = "https://moodle2.ntust.edu.tw";
+  const original = `Read (${moodleHost}/notes?token=synthetic-one&amp;lang=en#intro), then ${moodleHost}/next?x=%20&amp;%2577stoken=synthetic-two!`;
+  const visible = `Read (${moodleHost}/notes?lang=en#intro), then ${moodleHost}/next?x=%20!`;
+  const clean = `Keep ${moodleHost}/notes?q=a%20b#intro, and https://example.edu/?token=public.`;
+  const writtenFile = `Handout (${moodleHost}/tokenpluginfile.php/synthetic-key/3/notes.pdf#page=2)`;
+  const handout = `Handout (${moodleHost}/pluginfile.php/3/notes.pdf#page=2)`;
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const download = "/webservice/pluginfile.php/3/notes.pdf";
+  const requests: string[] = [];
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.searchParams.get("wsfunction") === "core_course_get_contents") {
+      return response.end(JSON.stringify([{ id: 1, name: original, modules: [
+        { id: 2, instance: 2, name: clean, modname: "url", contents: [
+          { type: "url", fileurl: moodleHost + "/notes?token=synthetic-link&lang=en#intro" },
+        ] },
+      ] }, { id: 2, name: writtenFile, modules: [
+        { id: 3, instance: 3, name: writtenFile, modname: "resource", contents: [
+          { type: "file", filename: "notes.pdf", fileurl: moodleHost + download + "?wstoken=synthetic-file&lang=en" },
+        ] },
+      ] }]));
+    }
+    if (url.pathname === download) {
+      requests.push(url.pathname + url.search);
+      request.resume();
+      return response.end("synthetic handout");
+    }
+    return url.pathname.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await desktop.evaluate(({ shell }) => {
+    shell.openExternal = async url => { Reflect.set(shell, "openedMaterialUrl", url); };
+    shell.openPath = async path => { Reflect.set(shell, "openedMaterialPath", path); return ""; };
+  });
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: "Materials 2" }).click();
+  const materials = page.getByRole("dialog", { name: "Materials" });
+  const heading = materials.getByRole("heading", { level: 3 }).first();
+  const fileHeading = materials.getByRole("heading", { level: 3, name: handout, exact: true });
+  await expect(heading).toBeVisible();
+  await expect(heading).toHaveText(visible);
+  const link = materials.getByRole("button", { name: clean, exact: true });
+  const file = materials.getByRole("button", { name: handout, exact: true });
+  await expect(link).toBeVisible();
+  await expect(file).toBeVisible();
+  const previousClipboard = await desktop.evaluate(({ clipboard }) => clipboard.readText());
+  try {
+    await page.bringToFront();
+    for (const [label, text] of [[heading, visible], [link, clean], [fileHeading, handout]] as const) {
+      await label.evaluate(element => {
+        const selection = window.getSelection()!;
+        selection.selectAllChildren(element);
+      });
+      await page.keyboard.press("Control+c");
+      await expect.poll(() => desktop.evaluate(({ clipboard }) => clipboard.readText())).toBe(text);
+    }
+  } finally {
+    await desktop.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  }
+  await file.click();
+  const downloadedPath = () => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialPath") as string);
+  await expect.poll(() => requests).toEqual([download + "?lang=en"]);
+  await expect.poll(downloadedPath, { timeout: 15_000 }).toEqual(expect.any(String));
+  expect(await readFile(await downloadedPath(), "utf8")).toBe("synthetic handout");
+  await link.click();
+  await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialUrl")))
+    .toBe(moodleHost + "/notes?lang=en#intro");
+});
 
 test("course files count visible materials and preserve the school's section and item order", async ({
   schoolOrigin, desktop, page, schoolHandler, backendHandler,

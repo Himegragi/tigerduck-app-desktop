@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
-import { parseFragment } from "parse5";
 import type { CourseMaterial, CourseMaterialSection, MoodleFile } from "../shared/course-materials";
 import { syllabusWebsite } from "../shared/course-syllabus";
 import { AssignmentMoodleClient, AssignmentRequestError } from "./assignments/assignment-http";
-import { moodleLinkUrl, withoutCredentials } from "./moodle-text";
-import { textContent } from "./school/school-forms";
+import { moodleLinkUrl, plain, withoutCredentials, withoutCredentialsInText } from "./moodle-text";
 import { isRecord } from "./timetable/course-selection";
 
 /**
@@ -37,11 +35,17 @@ export function savedFiles(files: MoodleFile[]) {
 
 /** Materials as saved by any version, addressed as they are read now. */
 export function savedMaterials(sections: CourseMaterialSection[]) {
-  return sections.map(section => ({ ...section, materials: section.materials.map(material => ({
-    ...material,
-    ...material.url && { url: moodleLinkUrl(new URL(material.url)).href },
-    ...material.files && { files: savedFiles(material.files) },
-  })) }));
+  return sections.map(section => ({
+    ...section,
+    name: withoutCredentialsInText(section.name),
+    materials: section.materials.map(material => ({
+      ...material,
+      name: withoutCredentialsInText(material.name),
+      ...material.folderFiles && { folderFiles: material.folderFiles.map(withoutCredentialsInText) },
+      ...material.url && { url: moodleLinkUrl(new URL(material.url)).href },
+      ...material.files && { files: savedFiles(material.files) },
+    })),
+  }));
 }
 
 export function moodleFile(value: unknown) {
@@ -55,7 +59,7 @@ export function moodleFile(value: unknown) {
 }
 
 function title(value: unknown) {
-  return typeof value === "string" ? textContent(parseFragment(value)).trim() : "";
+  return withoutCredentialsInText(plain(value));
 }
 
 function material(value: unknown): CourseMaterial[] {
@@ -70,7 +74,7 @@ function material(value: unknown): CourseMaterial[] {
   const files = contents.filter(content => content.type === "file").flatMap(moodleFile);
   if (!files.length) return [];
   if (value.modname === "resource") return [{ ...entry, module: "resource", files: files.slice(0, 1) }];
-  return value.modname === "folder" ? [{ ...entry, module: "folder", files, folderFiles: files.map(file => file.name) }] : [];
+  return value.modname === "folder" ? [{ ...entry, module: "folder", files, folderFiles: files.map(file => withoutCredentialsInText(file.name)) }] : [];
 }
 
 export async function courseMaterials(client: AssignmentMoodleClient, courseId: number): Promise<CourseMaterialSection[]> {
