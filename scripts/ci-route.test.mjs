@@ -131,6 +131,11 @@ test("PR verification uses the complete diff and current draft state", (context)
   route("pull_request", pr(base, docs, false), "docs", cwd);
   route("pull_request", pr(base, docs, true), "docs", cwd);
 
+  writeFileSync(join(cwd, "README.en.md"), "English documentation");
+  const english = commit("English README");
+  route("pull_request", pr(docs, english, false), "docs", cwd);
+  route("pull_request", pr(docs, english, true), "docs", cwd);
+
   writeFileSync(join(cwd, "runtime.js"), "export {};");
   const mixed = commit("Code and documentation together");
   route("pull_request", pr(base, mixed, true), "draft", cwd);

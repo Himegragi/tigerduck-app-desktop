@@ -2,6 +2,7 @@
 
 Desktop versions start at `1.0.0` and are independent of mobile versions.
 Use the version in `package.json` for the build and `v<version>` for its public release tag.
+[Verify the reviewed commit, version, tag and update notes](verify-release.md) before packaging a stable release for either platform.
 
 ## Build and verify
 
