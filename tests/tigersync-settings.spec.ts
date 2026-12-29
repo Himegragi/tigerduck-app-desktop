@@ -56,13 +56,14 @@ test("the TigerSync links open the TigerSync, privacy policy and delete account 
   ]);
 });
 
-test("Custom course names switch and sync on their own while All courses is off", async ({
+test("Class table pauses course names and colours together until conflict resolution", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
   const courseKey = `client:${timetableSemester}:${timetableCourseNo}`;
   const events: string[] = [];
   let revision = 1;
+  let color = "#3164b8";
   const aliases = { zh: "Phone Name", en: "Older English alias" };
   backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -71,7 +72,7 @@ test("Custom course names switch and sync on their own while All courses is off"
     for await (const chunk of request) chunks.push(chunk);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown> : {};
     if (url.pathname.endsWith("/preferences")) {
-      events.push(`preferences courses:${body.sync_courses} names:${body.sync_course_names}`);
+      events.push(`preferences courses:${body.sync_courses} names:${body.sync_course_names} colours:${body.sync_course_colors}`);
       return json({});
     }
     if (url.pathname === "/v4/sync/revision") return json({ revision });
@@ -84,7 +85,7 @@ test("Custom course names switch and sync on their own while All courses is off"
       // The server asks for the roster on every pass, so a pass that may upload it does.
       roster_requests: [timetableSemester],
       courses: [],
-      course_overrides: [{ course_key: courseKey, custom_names: aliases, custom_names_hlc: { en: 1000000, zh: 2000000 } }],
+      course_overrides: [{ course_key: courseKey, color_hex: color, custom_names: aliases, custom_names_hlc: { en: 1000000, zh: 2000000 } }],
       assignments: [],
       assignment_overrides: [],
     });
@@ -97,7 +98,11 @@ test("Custom course names switch and sync on their own while All courses is off"
         events.push(`name ${body.locale} ${body.custom_name}`);
         aliases[body.locale] = body.custom_name;
       }
-      return json({ custom_names: aliases, custom_names_hlc: { en: 1000000, zh: 2000000 }, applied: ["custom_name"] });
+      if (typeof body.color_hex === "string") {
+        color = body.color_hex;
+        events.push("colour " + color);
+      }
+      return json({ color_hex: color, custom_names: aliases, custom_names_hlc: { en: 1000000, zh: 2000000 }, applied: ["custom_name"] });
     }
     response.writeHead(404).end();
   });
@@ -107,29 +112,8 @@ test("Custom course names switch and sync on their own while All courses is off"
   await expect(table.getByRole("button", { name: /^Phone Name/ }).first()).toBeVisible();
   await expect.poll(() => events).toContain("roster upload");
 
-  const settings = await openSettings(desktop, page, "tigersync");
-  const allCourses = settings.getByRole("switch", { name: "All courses" });
-  const colors = settings.getByRole("switch", { name: "Course colours" });
-  const names = settings.getByRole("switch", { name: "Custom course names" });
-  await allCourses.click();
-  await expect(allCourses).not.toBeChecked();
-  await expect(colors).toBeDisabled();
-  await expect(names).toBeEnabled();
-  await expect(names).toBeChecked();
-  await expect.poll(() => events.at(-1)).toBe("preferences courses:false names:true");
-  const uploads = events.filter((event) => event === "roster upload").length;
-
-  // Names still come from the server and go to it.
-  revision = 2;
-  aliases.zh = "Phone Follow-up";
-  await page.getByRole("button", { name: "Class table", exact: true }).click();
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
-  await expect(table.getByRole("button", { name: /^Phone Follow-up/ }).first()).toBeVisible();
-  await rename(page, /^Phone Follow-up/, "Desktop Name");
+  await rename(page, /^Phone Name/, "Desktop Name");
   await expect.poll(() => events).toContain("name zh Desktop Name");
-  // The pass that sent the name pulled a roster request first, yet the roster stays on this device.
-  expect(events.filter((event) => event === "roster upload")).toHaveLength(uploads);
-
   await openCourseEditor(table.getByRole("button", { name: /^Desktop Name/ }).first());
   await page.getByRole("button", { name: "Revert to default" }).click();
   await expect.poll(() => ({ ...aliases })).toEqual({ en: "", zh: "" });
@@ -141,25 +125,33 @@ test("Custom course names switch and sync on their own while All courses is off"
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(table.getByRole("button", { name: /^After restore/ })).toHaveCount(3);
 
-  // With the names switch off too, a renamed course stays on this device until names sync again.
-  await openSettings(desktop, page, "tigersync");
-  await names.click();
-  // As on Mac, nothing is left in Synced content, so its switches fold away.
-  await expect(names).toBeHidden();
-  const syncedContent = settings.getByRole("switch", { name: "Synced content" });
-  await expect(syncedContent).not.toBeChecked();
-  await expect.poll(() => events.at(-1)).toBe("preferences courses:false names:false");
-  await rename(page, /^After restore/, "Held Name");
+  const settings = await openSettings(desktop, page, "tigersync");
+  const content = settings.getByRole("group", { name: "Synced content" });
+  await expect(content).toBeVisible();
+  await expect(settings.getByRole("switch", { name: /Synced content|Custom course names|Course colours/ })).toHaveCount(0);
+  const courses = content.getByRole("switch", { name: "Class table" });
+  await courses.click();
+  await expect(courses).not.toBeChecked();
+  await expect.poll(() => events.at(-1)).toBe("preferences courses:false names:false colours:false");
+  const before = events.length;
+  aliases.en = "Phone Follow-up";
+  color = "#26a269";
+  revision++;
+  await page.getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-
+  await expect(table.getByRole("button", { name: /^After restore/ }).first())
+    .toHaveCSS("border-inline-start-color", "rgb(49, 100, 184)");
+  await rename(page, /^After restore/, "Held Name");
+  await openCourseEditor(table.getByRole("button", { name: /^Held Name/ }).first(), "Edit color");
+  const editor = page.getByRole("dialog", { name: "Edit color" });
+  await editor.getByLabel("Custom color").fill("#da5514");
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await openSettings(desktop, page, "tigersync");
-  await syncedContent.click();
-  await expect(names).toBeChecked();
+  await courses.click();
   await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
+  expect(events.slice(before)).toEqual(["preferences courses:true names:true colours:true"]);
   await settings.getByRole("button", { name: "Use Local", exact: true }).click();
   await expect.poll(() => events).toContain("name en Held Name");
-  const turnedOn = events.indexOf("preferences courses:true names:true", events.indexOf("preferences courses:false names:false"));
-  expect(turnedOn).toBeGreaterThan(-1);
-  expect(events.indexOf("name en Held Name")).toBeGreaterThan(turnedOn);
+  await expect.poll(() => events).toContain("colour #da5514");
 });

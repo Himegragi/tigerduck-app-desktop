@@ -304,7 +304,6 @@ export class CourseSync {
     checkSyncAccount(account);
     const categories = (["sync_courses", "sync_course_names", "sync_course_colors"] as const)
       .filter((category) => syncEnabled(preferences, category));
-    // With All courses off, only course names sync: the roster stays on this device, as on Mac.
     const roster = categories.includes("sync_courses");
     if (!roster) applyReport.rosterUpload = "settled";
     if (!categories.length) return;

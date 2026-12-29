@@ -858,7 +858,7 @@ export function registerDesktopIpc(
     const [which] = args;
     const session = school.getSession();
     if (args.length !== 1 || !session || signingOut || writingSyncPreferences ||
-        (which !== "tigerSync" && which !== "syncedContent" && which !== "courses")) {
+        (which !== "tigerSync" && which !== "courses")) {
       throw new Error("Invalid confirmed TigerSync turn-off");
     }
     writingSyncPreferences = true;

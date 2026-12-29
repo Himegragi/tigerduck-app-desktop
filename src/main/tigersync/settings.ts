@@ -1,6 +1,6 @@
 import { accountCacheKey } from "../account-cache-key";
 import {
-  defaultTigerSyncPreferences, syncEnabled, tigerSyncSwitches, type TigerSyncCategory, type TigerSyncPreferences,
+  classTablePreferences, defaultTigerSyncPreferences, syncEnabled, tigerSyncFields, type TigerSyncCategory, type TigerSyncPreferences,
 } from "../../shared/tigersync";
 import type { LocalCache } from "../local-cache";
 import { isRecord } from "../timetable/course-selection";
@@ -13,9 +13,9 @@ interface OwnedPreferences {
 
 export function isTigerSyncPreferences(value: unknown): value is OwnedPreferences {
   return isRecord(value) && typeof value.owner === "string" &&
-    isRecord(value.value) && tigerSyncSwitches.every((key) => typeof (value.value as Record<string, unknown>)[key] === "boolean") &&
+    isRecord(value.value) && tigerSyncFields.every((key) => typeof (value.value as Record<string, unknown>)[key] === "boolean") &&
     Array.isArray(value.reenabled) && value.reenabled.every((key: unknown) =>
-      tigerSyncSwitches.some((category) => category !== "cloud_sync_enabled" && category === key));
+      tigerSyncFields.some((category) => category !== "cloud_sync_enabled" && category === key));
 }
 
 export class TigerSyncSettings {
@@ -33,9 +33,9 @@ export class TigerSyncSettings {
     return this.cache.update((saved) => {
       if (!isCurrent()) return undefined;
       const previous = saved?.owner === owner ? saved.value : defaultTigerSyncPreferences;
-      const value = { ...previous, ...patch };
+      const value = { ...previous, ...patch, ...classTablePreferences(patch.sync_courses ?? previous.sync_courses) };
       const reenabled = new Set(saved?.owner === owner ? saved.reenabled : []);
-      for (const category of tigerSyncSwitches) {
+      for (const category of tigerSyncFields) {
         if (category === "cloud_sync_enabled") continue;
         if (!syncEnabled(value, category)) reenabled.delete(category);
         else if (!syncEnabled(previous, category)) reenabled.add(category);
