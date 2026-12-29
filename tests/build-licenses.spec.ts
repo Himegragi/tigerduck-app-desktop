@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type TestInfo } from "@playwright/test";
@@ -105,6 +105,23 @@ test("the licence check recovers when a bundled package is added to the inventor
   const lock = JSON.parse(await readFile(lockPath, "utf8"));
   lock.packages["node_modules/extra"] = manifest;
   await writeFile(lockPath, JSON.stringify(lock));
+
+  // A successful build records the Git revisions of the shared resources.
+  for (const resource of ["app-translation", "name-abbr", "."]) {
+    const cwd = resolve(project, resource);
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.name=Build fixture",
+      "-c", "user.email=build-fixture@example.invalid",
+      ...args,
+    ], { cwd, stdio: "pipe" });
+    git("init", "--quiet");
+    if (resource === ".") {
+      git("-c", "advice.addEmbeddedRepo=false", "add", "--", "app-translation", "name-abbr");
+    } else {
+      git("add", "--", ".");
+    }
+    git("commit", "--quiet", "-m", "Pin fixture sources");
+  }
   const fixed = build(project);
   expect(fixed.status, fixed.stderr).toBe(0);
   expect(fixed.stdout).toContain("Bundled licence inventory — passed");
