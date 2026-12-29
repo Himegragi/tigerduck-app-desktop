@@ -7,7 +7,8 @@
 在 Windows x64 的 Electron 測試版使用模擬學校、Moodle 和 TigerSync。畫面中的學生、課程、筆友和裝置資料均為測試資料。模擬後端接受裝置註冊，TigerSync 連結畫面可見註冊成功。更新提示另由模擬後端回覆版本已停用。
 
 - 更新前的桌面版為 `a2171cbe92a6aa2c951175430891f04d8fc7ec10`，翻譯為 `9c3731a5087a51d62ff83887e0a8ebfb70e986bf`。
-- 更新後的桌面版為 `cbae2b615e33ca2f5f73b602121c81263ad64ddd`，採用[官方翻譯 526fc579](https://github.com/tigerduck-app/app-translation/tree/526fc57990187dd0534c391243b5ab39eb88ad86)。
+- 最初更新後的桌面版為 `cbae2b615e33ca2f5f73b602121c81263ad64ddd`，採用[官方翻譯 526fc579](https://github.com/tigerduck-app/app-translation/tree/526fc57990187dd0534c391243b5ab39eb88ad86)。
+- 合併 #249、#250 後，以 `0e6a4b7d35f57d2f202083233efb1eb7be70237c` 重拍兩種語言的 TigerSync 設定、連結、暫停分享和作業同步衝突共八張。模擬後端確認裝置註冊成功。課名與顏色隨「課表」同步，開啟「課表」後才顯示「作業」。其餘畫面沿用原對照。
 - 在 Alex 的匯入副本選擇移除，取消後仍顯示 Alex。再次選擇並確認後只移除 Alex。自動化測試另以兩位筆友驗證配對識別碼都保留，筆友服務只收到讀取請求。
 - [Mac 4.2.17 工具列](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Platform/Mac/MacClassTableToolbar.swift#L97-L125)依[課表類型](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Features/ClassTable/Sharing/ClassTableSwitcher.swift#L117-L134)分開處理移除副本與結束配對。[確認框](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Features/ClassTable/Components/ClassTablePersonDialogs.swift#L20-L41)使用 `class_table_remove_confirm`、暱稱、`action_remove` 與 `action_cancel`。[確認移除副本後](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Features/ClassTable/ShownPersonModel.swift#L65-L79)依副本識別碼移除。這次只更新用詞，結束配對另案處理。
 - [公告登入提示](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Platform/Mac/MacBulletinsView.swift#L119-L124)沿用 Mac 的鍵。[Mac 關閉同步](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Features/Settings/Components/SyncOffQuestion.swift#L119-L130)以 `sync_off_title` 代入開關名稱。桌面版沿用已收錄的 `sync_off_pen_pals_title`，繁中與英文的標題及參數相同。保留 [#218 的暫停分享說明](../../222/218/README.md)，讓學生知道配對仍在。[Mac 筆友配對提示](https://github.com/tigerduck-app/tigerduck-app/blob/792ed2c80d52b644b22dc8e9cf93227036018a3e/swift/TigerDuck/Features/ClassTable/Sharing/ClassTableImportModel.swift#L298-L304)提及 Mac，桌面版沿用 [#217 的手機配對提示](../../222/217/README.md)。
@@ -15,8 +16,8 @@
 ## 相容性
 
 - 更新前後檢查 `src` 和 `scripts`，四個舊鍵 `assignment_mark_complete`、`assignment_mark_complete_undo`、`desktop_assignment_mark_complete`、`sync_conflict_status_completed` 都沒有使用者。
-- 移除暫存的 `action_turn_off`、`bulletin_sign_in_required_message`、`sync_off_pen_pals_title`。其餘九個暫存鍵的 70 筆既有譯文逐筆相符，其他語系缺漏另案補齊。
-- 正式版與測試版產生相同的 63 個語系，含 51 個來源與 13 個別名對應，其中 `no` 對應自己。逐一比對 551 個不同鍵的 28,101 筆格式參數。唯一變動為匯入副本確認框的 `%1$s` 改成 `%1$@`，仍只代入一次暱稱。兩種語言的實際結果見下表。
+- 移除暫存的 `action_turn_off`、`bulletin_sign_in_required_message`、`sync_off_pen_pals_title`。保留 #253、#254 補齊的九個鍵和 #262 的連線提示，共十個暫存鍵、510 筆明確譯文。
+- 正式版與測試版產生相同的 63 個語系，含 51 個來源與 13 個別名對應，其中 `no` 對應自己。逐一比對 整合後 550 個不同鍵的 28,050 筆格式參數。唯一變動為匯入副本確認框的 `%1$s` 改成 `%1$@`，仍只代入一次暱稱。兩種語言的實際結果見下表。
 - Windows 與 Linux 共用課表和歷年成績的快捷鍵處理。逐一檢查 51 個來源語系的三個提示，共 153 筆，皆可由 ⌘R 轉為 Ctrl+R。下方歷年成績畫面取自 Windows。
 
 ## 畫面對照
