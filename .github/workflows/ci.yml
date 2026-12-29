@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       mode: ${{ steps.route.outputs.mode }}
+      windows: ${{ steps.route.outputs.windows }}
+      linux: ${{ steps.route.outputs.linux }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,7 +76,7 @@ jobs:
       ${{ github.event_name == 'push' && 'Main CI result' ||
           github.event_name == 'workflow_dispatch' && 'Manual CI result' ||
           github.event.pull_request.draft && 'Draft CI result' || 'CI result' }}
-    needs: [route, build, checks]
+    needs: [route, build, checks, windows, linux]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     env:
@@ -82,12 +84,26 @@ jobs:
       ROUTE_RESULT: ${{ needs.route.result }}
       BUILD_RESULT: ${{ needs.build.result }}
       CHECKS_RESULT: ${{ needs.checks.result }}
+      WINDOWS_SELECTED: ${{ needs.route.outputs.windows }}
+      LINUX_SELECTED: ${{ needs.route.outputs.linux }}
+      WINDOWS_RESULT: ${{ needs.windows.result }}
+      LINUX_RESULT: ${{ needs.linux.result }}
     steps:
       - name: Verify the selected work succeeded
         run: |
           printf 'CI mode: %s; routing: %s; build: %s; full checks: %s\n' \
             "$MODE" "$ROUTE_RESULT" "$BUILD_RESULT" "$CHECKS_RESULT"
           test "$ROUTE_RESULT" = success
+          verify_package() {
+            printf '%s package verification: selected=%s, result=%s\n' "$1" "$2" "$3"
+            case "$2" in
+              true) test "$3" = success ;;
+              false) test "$3" = skipped ;;
+              *) return 1 ;;
+            esac
+          }
+          verify_package 'Windows x64 and ARM64' "$WINDOWS_SELECTED" "$WINDOWS_RESULT"
+          verify_package 'Linux x64' "$LINUX_SELECTED" "$LINUX_RESULT"
           case "$MODE" in
             docs) echo 'Documentation-only change. Build and test checks are inapplicable.' ;;
             draft|main) test "$BUILD_RESULT" = success ;;
@@ -97,3 +113,17 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+
+  windows:
+    needs: route
+    if: needs.route.outputs.mode == 'full' && needs.route.outputs.windows == 'true'
+    uses: ./.github/workflows/windows-installers.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  linux:
+    needs: route
+    if: needs.route.outputs.mode == 'full' && needs.route.outputs.linux == 'true'
+    uses: ./.github/workflows/linux-appimage.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -2,35 +2,17 @@ name: Windows installers
 
 on:
   workflow_dispatch:
-  pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
-    paths:
-      - .github/workflows/windows-installers.yml
-      - .gitmodules
-      - app-translation
-      - name-abbr
-      - LICENSE
-      - NOTICE
-      - package*.json
-      - packaging/windows.yml
-      - packaging/icon.ico
-      - packaging/icons/**
-      - scripts/**
-      - src/**
-      - tests/windows-installer.ps1
-      - tests/packaged-updates.mjs
-      - tests/fixtures/about-version.mts
+  workflow_call:
+    inputs:
+      head:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-concurrency:
-  group: windows-installers-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Windows ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -45,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.head || github.sha }}
           persist-credentials: false
           submodules: recursive
       - uses: actions/setup-node@v7
