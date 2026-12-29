@@ -5,7 +5,9 @@ import process from "node:process";
 import { TextDecoder } from "node:util";
 
 const acceptanceScreenshot = /^docs\/acceptance\/\d+\/\d+\/(?:before|after)\/[^/]+\.png$/;
+const packagingPng = /^packaging\/(?:icon-source\.png|icons\/\d+x\d+\.png)$/;
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const icoSignature = Buffer.from([0x00, 0x00, 0x01, 0x00]);
 
 const index = execFileSync("git", ["ls-files", "--stage", "-z"], { encoding: "utf8" });
 const files = [];
@@ -29,7 +31,9 @@ for (const { oid, path } of files) {
   const bytes = batch.subarray(newline + 1, end);
   offset = end + 1;
 
-  if (acceptanceScreenshot.test(path) && bytes.subarray(0, pngSignature.length).equals(pngSignature)) continue;
+  if ((acceptanceScreenshot.test(path) || packagingPng.test(path)) &&
+      bytes.subarray(0, pngSignature.length).equals(pngSignature)) continue;
+  if (path === "packaging/icon.ico" && bytes.subarray(0, icoSignature.length).equals(icoSignature)) continue;
 
   const prefix = bytes.length >= 2 && bytes.readUInt16BE(0);
   if (prefix === 0xfffe || prefix === 0xfeff) {

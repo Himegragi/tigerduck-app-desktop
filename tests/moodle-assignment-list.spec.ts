@@ -1,11 +1,120 @@
 import { withDesktop } from "./fixtures/electron";
+import { assignmentFilter, assignmentRow, chooseAssignmentMenuEntry } from "./fixtures/home-assignments";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { quiet } from "./fixtures/window-return";
+import { quiet, switchAwayAndBack } from "./fixtures/window-return";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
+
+test("a first course opening shows only its saved assignments while Moodle is still answering", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let moodle = fakeAssignmentSchool();
+  const held: (() => void)[] = [];
+  let holding = false;
+  schoolHandler.respond = (request, response) => {
+    if (!request.url?.startsWith("/webservice/")) return roster(request, response);
+    if (holding && request.url.includes("mod_assign_get_assignments")) held.push(() => void moodle(request, response));
+    else return moodle(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await assignmentRow(page, "Graph traversal").waitFor();
+  await page.clock.install();
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.clock.fastForward(300_000);
+  holding = true;
+  moodle = fakeAssignmentSchool({ reportTitle: "Revised report" });
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const course = page.getByRole("dialog", { name: "Networks" });
+  await expect(course).toBeVisible();
+  await expect.poll(() => held.length).toBe(1);
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  try {
+    const entry = course.getByRole("button", { name: "Assignments 1" });
+    await expect(entry).toBeVisible();
+    await entry.click();
+    await expect(list.getByRole("button", { name: /^Group network report/ })).toContainText("Submitted");
+    await expect(list).not.toContainText("Graph traversal");
+    expect(held).toHaveLength(1);
+  } finally {
+    holding = false;
+    held.forEach(answer => answer());
+  }
+  await expect(list.getByRole("button", { name: /^Revised report/ })).toContainText("Submitted");
+  await expect(list).not.toContainText("Group network report");
+});
+
+test("the assignment list redraws once a minute from each opening without polling Moodle", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const start = Math.ceil(Date.now() / 60_000) * 60_000 + 40_000;
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001",
+    extraCourses: [{ courseNo: "CS100001", courseName: "Algorithms", node: "T1", room: "TR-101" }],
+  });
+  const moodle = fakeAssignmentSchool({
+    reportDueAt: start / 1000 + 10, reportSubmitted: false, graphDueAt: start / 1000 + 140,
+    extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Next lab", duedate: start / 1000 + 70, nosubmissions: 0 }],
+  });
+  const reads: { at: number }[] = [];
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("mod_assign_get_")) reads.push({ at: Date.now() });
+    return request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await assignmentRow(page, "Graph traversal").waitFor();
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  const entry = page.getByRole("button", { name: "Assignments 2" });
+  await entry.waitFor();
+  await quiet(reads);
+  await page.clock.install({ time: start - 10_000 });
+  await page.clock.pauseAt(start);
+  await entry.click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  const first = list.getByRole("button").filter({ hasNotText: "Back" }).first();
+  const report = list.getByRole("button", { name: /^Group network report/ });
+  const lab = list.getByRole("button", { name: /^Next lab/ });
+  await expect(first).toContainText("Group network report");
+  await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
+  await quiet(reads);
+  reads.length = 0;
+  await page.clock.fastForward(59_999);
+  await expect(report).not.toContainText("Overdue");
+  await page.clock.fastForward(1);
+  await expect(report).toContainText("Overdue");
+  await expect(first).toContainText("Next lab");
+  await quiet(reads);
+  expect(reads).toHaveLength(0);
+
+  await page.keyboard.press("Escape");
+  await page.clock.fastForward(5_000);
+  await entry.click();
+  await page.clock.fastForward(55_000);
+  await expect(lab).not.toContainText("Overdue");
+  await page.clock.fastForward(5_000);
+  await expect(lab).toContainText("Overdue");
+  await quiet(reads);
+  expect(reads).toHaveLength(0);
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Algorithms/ }).first().click();
+  await page.getByRole("button", { name: "Assignments 1" }).click();
+  await expect(list).not.toContainText("Next lab");
+  const graph = list.getByRole("button", { name: /^Graph traversal/ });
+  await expect(graph).toBeVisible();
+  await quiet(reads);
+  reads.length = 0;
+  await page.clock.fastForward(60_000);
+  await expect(graph).toContainText("Overdue");
+  await quiet(reads);
+  expect(reads).toHaveLength(0);
+});
 
 test("Moodle lists all assignments for the selected course and returns to its details", async ({
   desktop, page, schoolOrigin, schoolHandler, backendHandler,
@@ -90,7 +199,7 @@ for (const read of ["load", "refresh"]) {
 test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, schoolHandler, backendHandler }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const extraNetworkAssignments: { id: number; cmid: number; name: string; duedate: number; nosubmissions: number }[] = [];
-  const moodle = fakeAssignmentSchool({ extraNetworkAssignments });
+  let moodle = fakeAssignmentSchool({ reportTitle: "Saved report" });
   const requests: string[] = [];
   schoolHandler.respond = (request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -100,6 +209,9 @@ test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, sch
   // Only the school's requests are counted: TigerSync and others ask the backend on their own at any time.
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
+  await assignmentRow(page, "Graph traversal").waitFor();
+  // Distinguish the opening reply from the saved report before counting manual refresh requests.
+  moodle = fakeAssignmentSchool({ extraNetworkAssignments });
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
@@ -123,7 +235,7 @@ test("Ctrl+R refreshes only the open Moodle assignment list", async ({ page, sch
   schoolHandler.respond = online;
 });
 
-test("a scheduled course refresh shows the fresh grade when another status is dropped", async ({
+test("returning to the course shows the fresh grade when another status is dropped", async ({
   page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
@@ -160,6 +272,7 @@ test("a scheduled course refresh shows the fresh grade when another status is dr
   droppedAssignmentStatuses.add(31);
   assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
   await page.clock.fastForward(60_000);
+  await switchAwayAndBack(page);
   await expect(participation).toContainText("Submitted");
   await expect(report).toContainText("Submitted");
   await expect(alert).toHaveCount(0);
@@ -184,6 +297,8 @@ test("a course opened while its assignments are still being read shows their sta
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   // Long enough for the course to read whatever it does not hold back.
   await page.waitForTimeout(1000);
+  await expect(page.getByRole("dialog", { name: "Networks" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Assignments/ })).toHaveCount(0);
   holding = false;
   held.forEach(answer => answer());
   await page.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" }).click();
@@ -193,7 +308,7 @@ test("a course opened while its assignments are still being read shows their sta
 
 for (const dropStatus of [false, true]) {
   const scenario = dropStatus ? "after a partial status round" : "after a successful status round";
-  test(`a scheduled course refresh keeps displayed rows when the follow-up list drops ${scenario}`, async ({
+  test(`returning to a course keeps displayed rows when the follow-up list drops ${scenario}`, async ({
     page, schoolHandler, backendHandler,
   }) => {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
@@ -215,7 +330,7 @@ for (const dropStatus of [false, true]) {
       if (!url.pathname.startsWith("/webservice/")) return roster(request, response);
       const method = url.searchParams.get("wsfunction");
       if (observeFollowUp && method === "mod_assign_get_submission_status") sawStatusRequest = true;
-      // The scheduled refresh reads the bulk list before statuses. The next list read is the follow-up.
+      // Returning reads the bulk list before statuses. The next list read is the follow-up.
       if (sawStatusRequest && method === "mod_assign_get_assignments") {
         sawStatusRequest = false;
         followUpReads++;
@@ -228,6 +343,8 @@ for (const dropStatus of [false, true]) {
     };
     backendHandler.respond = fakeTeachingTerm;
     await signInToSchool(page);
+    await chooseAssignmentMenuEntry(page, "Participation", "Ignore");
+    await expect(assignmentRow(page, "Participation")).toHaveCount(0);
     await page.clock.install();
     await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
@@ -250,6 +367,7 @@ for (const dropStatus of [false, true]) {
     dropFollowUp = true;
     for (const attempt of [1, 2]) {
       await page.clock.fastForward(60_000);
+      await switchAwayAndBack(page, 2);
       await expect.poll(() => followUpReads).toBe(attempt);
       await page.waitForTimeout(1000);
       await expect(alert).toHaveCount(0);
@@ -261,6 +379,7 @@ for (const dropStatus of [false, true]) {
     dropFollowUp = false;
     droppedAssignmentStatuses.clear();
     await page.clock.fastForward(60_000);
+    await switchAwayAndBack(page, 2);
     await expect(participation).toContainText("Submitted");
     await expect(report).toContainText("Submitted");
     await expect(alert).toHaveCount(0);
@@ -268,29 +387,37 @@ for (const dropStatus of [false, true]) {
 
     assignmentStatus.set(32, { feedback: { gradefordisplay: "" } });
     await page.clock.fastForward(60_000);
+    await switchAwayAndBack(page, 2);
     await expect.poll(() => followUpReads).toBe(4);
     await expect(participation).toBeVisible();
     await expect(participation).not.toContainText("Submitted");
     await expect(alert).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("navigation").getByRole("button", { name: "Home", exact: true }).click();
+    await assignmentFilter(page, "Ignored").click();
+    await expect(assignmentRow(page, "Participation")).toContainText("Ignored");
   });
 }
 
-test("the open assignment list refreshes after a minute and keeps its rows on failure", async ({
+test("the open assignment list refreshes on return after a minute and keeps its rows on failure", async ({
   page, schoolHandler, backendHandler,
 }) => {
   test.slow(); // Over 10 seconds of real time even on an idle computer.
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
-  let moodle = fakeAssignmentSchool();
+  let moodle = fakeAssignmentSchool({ reportTitle: "Saved report" });
   let failing = false;
   const requests: { at: number }[] = [];
   schoolHandler.respond = (request, response) => {
     if (!request.url?.startsWith("/webservice/")) return roster(request, response);
     if (request.url.includes("mod_assign_get_assignments")) requests.push({ at: Date.now() });
-    if (failing) return response.writeHead(503).end();
+    if (failing && request.url.includes("mod_assign_get_assignments")) return response.writeHead(503).end();
     return moodle(request, response);
   };
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
+  await assignmentRow(page, "Graph traversal").waitFor();
+  moodle = fakeAssignmentSchool();
   await page.clock.install();
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
@@ -298,6 +425,7 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   await entry.click();
   const list = page.getByRole("dialog", { name: "Assignments" });
   const row = list.getByRole("button", { name: /Updated report/ });
+  await expect(list.getByRole("button", { name: /Group network report/ })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
   await page.clock.fastForward(30_000);
   moodle = fakeAssignmentSchool({ reportTitle: "Manually refreshed" });
@@ -309,18 +437,23 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   await quiet(requests);
   expect(requests).toHaveLength(afterManual);
   await page.clock.fastForward(30_000);
+  await switchAwayAndBack(page);
   await expect(row).toBeVisible();
   await expect(row).not.toContainText(/Submitted/i);
 
   failing = true;
+  const beforeFailure = requests.length;
   await page.clock.fastForward(60_000);
-  // The scheduled refresh first waits through the shared Moodle assignment retry intervals.
+  await switchAwayAndBack(page);
+  // A quiet interval can fall between retries. Wait for the original request and all three retries.
+  await expect.poll(() => requests.length - beforeFailure, { timeout: 25_000 }).toBe(4);
   await quiet(requests);
   await expect(list.getByRole("alert")).toHaveCount(0);
   await expect(row).toBeVisible();
   failing = false;
   moodle = fakeAssignmentSchool({ reportTitle: "Recovered report" });
   await page.clock.fastForward(60_000);
+  await switchAwayAndBack(page);
   await expect(list.getByRole("button", { name: /Recovered report/ })).toBeVisible();
 
   const afterRecovery = requests.length;
@@ -347,6 +480,8 @@ test("the open assignment list refreshes after a minute and keeps its rows on fa
   expect(requests).toHaveLength(afterLeaving);
   moodle = fakeAssignmentSchool({ reportTitle: "Reopened report" });
   await entry.click();
+  await expect(list.getByRole("button", { name: /Back in focus/ })).toBeVisible();
+  await switchAwayAndBack(page);
   await expect(list.getByRole("button", { name: /Reopened report/ })).toBeVisible();
 });
 

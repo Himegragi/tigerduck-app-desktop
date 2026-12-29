@@ -114,6 +114,7 @@ export function registerDesktopIpc(
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school, transientReads);
+  let syllabusQuery = new CourseQuery(endpoints.school);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const scoreHistory = new SchoolScoreHistory(school,
     personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
@@ -288,6 +289,7 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    syllabusQuery = new CourseQuery(endpoints.school);
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
@@ -327,6 +329,7 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    syllabusQuery = new CourseQuery(endpoints.school);
     // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
     // sign-in: before the new student is published or any backend sync uses the account, the
     // previous student's choices are forgotten (this student's own choices are kept).
@@ -1172,9 +1175,11 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCachedCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const key = moodleCourseKey(args);
-    if (!session) return [];
-    const saved = await courseAssignmentCache(session.studentId, key).read();
-    return school.getSession() === session ? saved?.data ?? [] : [];
+    if (!session || clearingMoodle) return [];
+    const generation = moodleGeneration;
+    const saved = await courseAssignmentCache(session.studentId, key).read().catch(() => undefined);
+    const items = saved?.data ?? await assignments.cachedForCourse(session, key);
+    return school.getSession() === session && generation === moodleGeneration ? items : [];
   });
   // Order observations even when multiple responses arrive in the same millisecond.
   let observationTime = 0;
@@ -1406,7 +1411,9 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
+      const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
+      let clearedRefreshedPost = false;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
@@ -1418,6 +1425,7 @@ export function registerDesktopIpc(
             ambiguous = { snapshotAt: storedAt, unread: row.unread };
             return;
           }
+          clearedRefreshedPost = opened.unread === 1 && row.unread === 1;
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
         summary = announcementSummary(updated);
@@ -1438,8 +1446,14 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       if (summary && live && current())
-        await newsCount.update(session.studentId, key, (_, overviewAt) =>
-          !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
+        await newsCount.update(session.studentId, key, (overview, overviewAt) => {
+          if (!current()) return;
+          if (!overviewAt || overviewAt <= snapshotAt) return summary;
+          // A newer overview may include discussions outside the list. Clear only
+          // the last unread post seen in both lists while the view was pending.
+          if (overviewAt < acknowledgedAt && clearedRefreshedPost && summary?.unread === 0 && overview?.unread === 1)
+            return { ...overview, unread: 0 };
+        }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return;
     }
     throw new AssignmentRequestError("session-expired");
@@ -1508,12 +1522,13 @@ export function registerDesktopIpc(
     url.searchParams.set("id", String(id));
     await shell.openExternal(url.href);
   });
-  const courseQuery = new CourseQuery(endpoints.school);
-  windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
+  windows.handle(IPC_CHANNELS.getCourseSyllabus, async ([semester, number]) => {
     if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
       throw new Error("Invalid course syllabus request");
     }
-    return courseQuery.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    const query = syllabusQuery;
+    const result = await query.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    return query === syllabusQuery ? result : undefined;
   });
   windows.handle(IPC_CHANNELS.openCourseWebsite, ([href]) => {
     const url = syllabusWebsite(href);

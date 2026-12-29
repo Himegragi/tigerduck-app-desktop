@@ -1,6 +1,7 @@
 {
   "name": "tigerduck-desktopapp",
   "productName": "TigerDuck",
+  "desktopName": "tigerduck-desktopapp.desktop",
   "version": "1.0.0",
   "private": true,
   "license": "AGPL-3.0-only",

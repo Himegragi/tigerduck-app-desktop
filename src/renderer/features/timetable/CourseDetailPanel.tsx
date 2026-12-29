@@ -23,7 +23,7 @@ import { MoodleAssignmentList } from "./MoodleAssignmentList";
 import type { CourseSyllabus } from "../../../shared/course-syllabus";
 import { useLocalization } from "../../localization";
 import { moodleFailureMessage } from "./moodle-failure-message";
-import { refreshAssignments } from "../../window-return";
+import { assignmentsDueOnReturn, refreshAssignments, useWindowReturn } from "../../window-return";
 import { CourseSyllabusView } from "./CourseSyllabusView";
 import { MoodleRefreshFailureNote } from "./MoodleRefreshFailureNote";
 import { MoodleFirstLoadFailure } from "./MoodleFirstLoadFailure";
@@ -99,7 +99,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
             error = refresh.error;
           }
         } else {
-          // Read any sooner, the list would go without the statuses until its next scheduled refresh.
+          // The opening read brings the submission statuses for the course list.
           await opening.current;
         }
         const result = await api.getCourseMoodleAssignments(...args);
@@ -172,8 +172,10 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const savedProfile = useCallback(() => api.getSavedMoodlePage("profiles", semester, courseNo, memberId!) as
     Promise<Pick<MoodlePageResult<MemberProfile>, "data" | "snapshotAt">>, [api, semester, courseNo, memberId]);
   const profilePage = useMoodlePage(readProfile, page === "profile", page === "profile", 1_800_000, false, savedProfile);
-  const assignmentsPage = useMoodlePage(reads.assignments, ready, page === "assignments", 60_000,
-    false, saved.assignments);
+  const assignmentsPage = useMoodlePage(reads.assignments, ready, false, 300_000, false, saved.assignments);
+  useWindowReturn(useCallback(() => {
+    if (ready && page === "assignments" && assignmentsDueOnReturn()) void assignmentsPage.refresh("return");
+  }, [ready, page, assignmentsPage.refresh]));
   const forumsPage = useMoodlePage(reads.forums, ready, overview || page === "forums", 300_000, false, saved.forums);
   const newsPage = useMoodlePage(reads.news, showsNews, showsNews, 300_000, false, saved.news);
   const newsCountPage = useMoodlePage(reads.newsCount, ready, overview, 300_000, false, saved.newsCount);

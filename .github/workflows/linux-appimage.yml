@@ -14,6 +14,7 @@ on:
       - NOTICE
       - package*.json
       - packaging/linux.yml
+      - packaging/icons/**
       - scripts/**
       - src/**
       - tests/linux-appimage.*
