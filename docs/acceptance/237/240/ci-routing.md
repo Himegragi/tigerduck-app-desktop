@@ -3,15 +3,17 @@
 | Event | Expected jobs |
 | --- | --- |
 | Push to a development or integration branch | PR checks only if there is a corresponding PR event |
-| Draft opened, reopened, updated or converted back to draft | Basic build with typecheck, lint and translation validation during `npm run build` |
-| Reviewable PR opened, reopened, updated or marked ready | Windows and Linux full verification |
+| Draft opened, reopened, updated or converted back to draft | Draft quality checks, including a production build |
+| Reviewable PR opened, reopened, updated or marked ready | Full quality checks and Windows and Linux full verification |
 | Documentation-only PR in either state | Routing and an explicit successful result |
-| Manual CI dispatch | Windows and Linux full verification |
+| Manual CI dispatch | Full quality checks and Windows and Linux full verification |
 | Push to `main` | Basic build and translation validation |
 
 The route job exposes `needs.route.outputs.mode` as `draft`, `full`, `docs` or `main`. Consumers of `full` that apply only to PRs also check `github.event_name`. PR routing uses the event base and head SHAs and the complete merge-base diff. Markdown under `docs/` and the named root Markdown files in the router are eligible for the documentation shortcut. Changes outside that set run the appropriate checks, including moves from code to documentation. An empty diff runs the applicable checks.
 
 `CI result` summarizes the selected work for reviewable PRs. Drafts report `Draft CI result`. The check for applicable installer targets and its merge policy are covered by #244 and #245. During integration the existing standalone installer workflows retain their path filters and skip builds in draft PRs. Review status changes re-evaluate those workflows.
+
+For full runs the result requires both the [full quality profile](../../../agents/pr-quality.md) and the [desktop verification verdict](../../../agents/local-verification.md#full-verification-in-ci). Both use the PR head SHA or the selected manual dispatch commit. A skipped or failed required job blocks success.
 
 ## Hosted acceptance
 
