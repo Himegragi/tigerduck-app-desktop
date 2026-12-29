@@ -409,6 +409,10 @@ for (const postTiming of ["already active", "started and finished during the rea
         await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
       }
       await navigation.getByRole("button", { name: "Home", exact: true }).click();
+      // Home asks for a refresh as it shows the saved list, and the round trip ends after main has it.
+      // Failed before that, the held read would not be the one Home joins, and Home would start another.
+      await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+      await page.evaluate(() => window.tigerDuck.getSchoolStudentId());
       await readStarted.promise;
       failRead.resolve();
       if (postTiming === "already active") {
