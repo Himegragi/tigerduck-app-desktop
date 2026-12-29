@@ -654,11 +654,13 @@ test("sync apply report: a conflict deferred for the student is reported only af
 
     const settings = await openSettings(desktop, page, "tigersync");
     const assignments = settings.getByRole("switch", { name: "Assignments", exact: true });
-    await assignments.uncheck();
+    await assignments.click();
+    await expect(assignments).not.toBeChecked();
     await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
     phoneMarks.delete(11);
     revision++;
-    await assignments.check();
+    await assignments.click();
+    await expect(assignments).toBeChecked();
     const alert = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
     await expect(alert).toBeVisible();
     await expect(titles).toHaveText(["Graph traversal"]);
