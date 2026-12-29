@@ -1750,6 +1750,8 @@ test("a late response for the school roster cannot replace changes after a manua
   await signIn(page);
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table).toContainText("IB-555");
+  // A refresh shares a course-change request still in flight, so let the sign-in requests finish first.
+  await quiet(queries);
   try {
     hold = true;
     await switchAwayAndBack(page);
