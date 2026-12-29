@@ -25,7 +25,7 @@ Can students tell that Class table includes course colours and custom names, and
 
 ## Reference
 
-Windows Electron with synthetic school and TigerSync services. The original desktop revision is `8f6912e008c63c9ba0b7cfde1e4c61fc65fda9e1`. The Mac reference is 4.2.17 at `792ed2c80d52b644b22dc8e9cf93227036018a3e`, under `swift/TigerDuck/`.
+Windows Electron with synthetic school and TigerSync services. The original desktop revision is `8f6912e008c63c9ba0b7cfde1e4c61fc65fda9e1`. The updated captures use desktop revision `8751d1711b83b879deefd7b2b25ce2b6b080e52d` and the two “pausing the class table” cases in `tests/pen-pal-sync-off.spec.ts`. The Mac reference is 4.2.17 at `792ed2c80d52b644b22dc8e9cf93227036018a3e`, under `swift/TigerDuck/`.
 
 - `Platform/Mac/MacTigerSyncSettingsView.swift:25-36,69-83`, `Features/Settings/Components/SyncContentToggles.swift:12-18`, `Stores/Sync/SyncSwitches.swift:5-11` — section, class table switch and conflict actions.
 - `Backend/Push/PushDeviceRequests+Preferences.swift:64-79` and `Backend/Sync/SyncPolicy.swift:18-25,40-50` — course preference fields and pending checks. The desktop keeps the single confirmed preferences request from #218 and includes the two derived fields in that request.
