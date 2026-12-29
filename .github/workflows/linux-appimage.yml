@@ -10,6 +10,7 @@ on:
       - app-translation
       - package*.json
       - packaging/linux.yml
+      - packaging/icons/**
       - scripts/**
       - src/**
       - tests/linux-appimage.*

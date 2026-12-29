@@ -9,6 +9,8 @@ on:
       - app-translation
       - package*.json
       - packaging/windows.yml
+      - packaging/icon.ico
+      - packaging/icons/**
       - scripts/**
       - src/**
       - tests/windows-installer.ps1

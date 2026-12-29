@@ -3,6 +3,7 @@ set -euo pipefail
 
 image=$(realpath "${1:?Usage: bash tests/linux-appimage.sh path/to/TigerDuck.AppImage}")
 test -x "$image"
+icon_sources=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../packaging/icons")
 
 scratch=$(mktemp -d)
 trap 'rm -r -- "$scratch"' EXIT
@@ -11,9 +12,23 @@ trap 'rm -r -- "$scratch"' EXIT
 (
   cd "$scratch"
   "$image" --appimage-extract '*.desktop' >/dev/null
+  "$image" --appimage-extract 'usr/share/icons' >/dev/null
+  "$image" --appimage-extract '.DirIcon' >/dev/null
   desktop=$(find squashfs-root -maxdepth 1 -name '*.desktop')
   grep -Eq '^MimeType=(.*;)?x-scheme-handler/tigerduck(;|$)' "$desktop"
   grep -Eq '^Exec=.* %[uU]( |$)' "$desktop"
+  icon=$(sed -n 's/^Icon=//p' "$desktop")
+  for size in 16 512; do
+    packaged="squashfs-root/usr/share/icons/hicolor/${size}x${size}/apps/$icon.png"
+    if [[ ! -f "$packaged" ]]; then
+      echo "AppImage desktop icon is missing at ${size}x${size}" >&2
+      exit 1
+    fi
+    cmp "$packaged" "$icon_sources/${size}x${size}.png"
+  done
+  cmp squashfs-root/.DirIcon "$icon_sources/512x512.png"
+  desktop_name=$(basename "$desktop" .desktop)
+  grep -Fx "StartupWMClass=$desktop_name" "$desktop"
 )
 
 # Disable service activation so the installed keyring starts only in the second session.

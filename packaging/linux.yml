@@ -14,6 +14,8 @@ protocols:
   - name: TigerDuck timetable share
     schemes: [tigerduck]
 linux:
+  icon: packaging/icons
+  syncDesktopName: true
   target:
     - target: AppImage
       arch: [x64]
