@@ -16,6 +16,18 @@ trap 'rm -r -- "$scratch"' EXIT
   grep -Eq '^Exec=.* %[uU]( |$)' "$desktop"
 )
 
+# Check notices in the distributed image.
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+(
+  cd "$scratch"
+  for file in resources/LICENSE resources/NOTICE LICENSES.chromium.html; do
+    "$image" --appimage-extract "$file" >/dev/null
+    test -s "squashfs-root/$file"
+  done
+  cmp "$repo/LICENSE" squashfs-root/resources/LICENSE
+  cmp "$repo/NOTICE" squashfs-root/resources/NOTICE
+)
+
 # Disable service activation so the installed keyring starts only in the second session.
 cat > "$scratch/session.conf" <<'EOF'
 <busconfig>

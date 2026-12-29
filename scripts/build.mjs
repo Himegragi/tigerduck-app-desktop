@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { argv, env } from "node:process";
 import { build } from "esbuild";
-import { checkBundledPackages, generateLicenses } from "./licenses.mjs";
+import { checkBundledPackages, generateLicenses, recordSharedResourceSources } from "./licenses.mjs";
 import { generateLocalizations } from "./localizations.mjs";
 import { checked } from "./quality-result.mjs";
 
@@ -35,8 +35,10 @@ const bundles = await Promise.all([
     metafile: true,
   }),
 ]);
-await checked("Bundled licence inventory", () =>
-  checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile)), summary);
+await checked("Bundled licence inventory", () => {
+  checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile));
+  recordSharedResourceSources(licenses);
+}, summary);
 
 await Promise.all([
   copyFile("src/renderer/index.html", `${outdir}/renderer/index.html`),
