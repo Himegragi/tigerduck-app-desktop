@@ -283,6 +283,9 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
     }, `http://127.0.0.1:${port}/`);
     await expect(await signInToSchool(page)).toHaveCount(0);
     await expect.poll(() => backend.synced.length).toBeGreaterThan(0);
+    // The first sync ends before the backend goes: a full read that fails in it is tried again after a
+    // second, which never passes on the held clock when the clock was moved before the failure.
+    await syncNow(page);
     await desktop.evaluate(() => { Reflect.set(globalThis, "backendDown", true); });
     // The access token runs out, and several retries find nothing listening.
     for (let tries = 0; tries < 4; tries++) {

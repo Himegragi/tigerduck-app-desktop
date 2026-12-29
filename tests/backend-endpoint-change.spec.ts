@@ -464,9 +464,10 @@ test("改用預設位址後，自訂後端發的登入憑證不會送到預設�
     await page.evaluate(() => window.tigerDuck.requestTigerSync());
     await expect.poll(() => defaultBackend.requests.map(({ path }) => path)).toContain("/v4/auth/login");
     await page.evaluate(() => window.tigerDuck.requestTigerSync());
+    // That request returns at once while a sync runs, so the app stays open until the new session is used.
+    await expect.poll(() => defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(true);
   });
   expect(defaultBackend.requests.filter(({ headers }) => headers.authorization === `Bearer ${otherToken}`)).toEqual([]);
-  expect(defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(true);
 });
 
 test("登出沒能完整完成時，不改用新位址", async ({ desktop, page, backendHandler, schoolHandler, backendOrigin }, testInfo) => {
