@@ -313,7 +313,9 @@ export class TigerSyncCoordinator {
             noteSettingsError(account, outcome.reason);
           }
         }
-        const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session);
+        const marks = outcomes[1];
+        const deferred = !!this.courses.conflict(session) || !!this.marks.conflict(session) ||
+          (marks.status === "fulfilled" && marks.value === "deferred");
         // Recovery at the same revision can finish a pass without reading a new answer.
         if (this.owedApplyReport?.session !== session) this.owedApplyReport = undefined;
         if (this.owedApplyReport) {

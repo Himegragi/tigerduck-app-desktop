@@ -25,7 +25,10 @@ function schoolWithAssignments(studentIds = [fakeStudentId]): RequestListener {
 
 function assignmentServer() {
   const fallback = fakeEmptyTigerSync({}, fakeTeachingTerm);
-  const phone = { revision: 1, course: false, mark: "none", addCourse: false, rejectCourse: false };
+  const phone = {
+    revision: 1, course: false, mark: "none", addCourse: false, rejectCourse: false,
+    legacy: false, incompleteReads: 0,
+  };
   const writes: { path: string; body: unknown }[] = [];
   const preferences: unknown[] = [];
   const respond: RequestListener = async (req, res) => {
@@ -36,12 +39,20 @@ function assignmentServer() {
       res.writeHead(409);
       return reply({ error: "sync_revision_expired" });
     }
+    if (path === "/v4/sync/full" && phone.legacy) phone.incompleteReads++;
     if (path === "/v4/sync/full") return reply({
       current_revision: phone.revision, assignments: [],
-      courses: phone.addCourse ? [{
-        course_key: "client:1142:CS300001", course_name: "Phone course", schedule_json: { 3: ["3"] },
-      }] : [],
-      course_overrides: [{ course_key: courseKey, ignore_assignments: phone.course }],
+      courses: [
+        { course_key: "client:1142:CS100001", course_name: "Algorithms", schedule_json: { 1: ["1"] } },
+        { semester: "1142", course_no: "CS200001", course_name: "Networks", schedule_json: { 2: ["1"] } },
+        ...phone.addCourse ? [{
+          course_key: "client:1142:CS300001", course_name: "Phone course", schedule_json: { 3: ["3"] },
+        }] : [],
+      ],
+      course_overrides: [{
+        course_key: courseKey, ignore_assignments: phone.legacy ? undefined : phone.course,
+        ignore_assignments_updated_at: phone.legacy ? undefined : "2026-10-01T00:00:00Z",
+      }],
       assignment_overrides: [{ moodle_assignment_id: 11, local_status: phone.mark }],
     });
     if (req.method !== "PATCH" || (!path.endsWith("/override") && !path.endsWith("/preferences"))) {
@@ -157,6 +168,46 @@ test("pausing Assignments keeps both ignores local while the class table still u
   await assignmentFilter(page, "Ignored").click();
   await expect(assignmentTitles(page)).toHaveText(titles);
   expect(writes).toEqual([]);
+});
+
+test("a missing course ignore holds the comparison until a dated clear arrives at the same revision", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer();
+  backendHandler.respond = respond;
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(titles);
+  await sync(page);
+  const settings = await openSettings(desktop, page, "tigersync");
+  const assignments = settings.getByRole("switch", { name: "Assignments" });
+  await assignments.click();
+  await expect.poll(() => preferences.at(-1)).toMatchObject({ sync_assignments: false });
+  await ignoreCourse(page);
+  await sync(page);
+  expect(writes).toEqual([]);
+  phone.legacy = true;
+  phone.revision++;
+  await assignments.click();
+  await expect(assignments).toBeChecked();
+  await sync(page);
+  expect(phone.incompleteReads).toBeGreaterThanOrEqual(2);
+  expect(writes).toEqual([]);
+  await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+
+  phone.legacy = false;
+  await sync(page);
+  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict" });
+  await expect(conflict).toBeVisible();
+  expect(writes).toEqual([]);
+  await conflict.getByRole("button", { name: "Use Local" }).click();
+  await expect.poll(() => phone.course).toBe(true);
+  await sync(page);
+  await expect(conflict).toBeHidden();
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+  expect(writes).toEqual([{ path: "/v4/sync/courses/" + courseKey + "/override",
+    body: { ignore_assignments: true, age_ms: expect.any(Number) } }]);
 });
 
 test("a course-only difference survives relaunch and closing Settings until Use Server", async ({

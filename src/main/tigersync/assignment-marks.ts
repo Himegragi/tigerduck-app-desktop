@@ -108,6 +108,9 @@ export class AssignmentMarkSync {
     if (snapshot || revision !== previous.revision) {
       const overrides = snapshot && snapshotMarks(snapshot);
       const ignores = checking && snapshot ? await courses.checkAssignmentIgnores(snapshot) : undefined;
+      // A legacy snapshot cannot settle either half of the joint check. Keep the
+      // saved check (and any answer) so the next pass reads even the same revision.
+      if (checking && !ignores) return "deferred";
       let needsChoice = false;
       checkSyncAccount(account);
       await this.store.update(account.studentId, (current) => {
