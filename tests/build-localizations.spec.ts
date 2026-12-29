@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import pending from "../scripts/pending-desktop-translations.json";
@@ -105,7 +105,6 @@ for (const { label, locale, value, shippedKey } of [
 test("the desktop build localizes account and pen pal notices in every source language", async () => {
   const source = JSON.parse(await readFile("app-translation/config/locales.json", "utf8"));
   const catalogs = JSON.parse(await readFile("dist/main/localizations.json", "utf8"));
-  const { readdir } = await import("node:fs/promises");
   const locales = (await readdir("app-translation/source"))
     .filter((file) => file.endsWith(".json"))
     .map((file) => file.slice(0, -5));
@@ -118,7 +117,10 @@ test("the desktop build localizes account and pen pal notices in every source la
     ]) {
       const value = catalogs[locale][key];
       expect(value, `${locale}: ${key}`).toMatch(/\S/);
-      if (locale !== "en" && locale !== "en-GB") {
+      // The same wording is appropriate in both English source locales.
+      if (locale === "en-GB") {
+        expect(value, `${locale}: ${key}`).toBe(catalogs.en[key]);
+      } else if (locale !== "en") {
         expect(value, `${locale}: ${key}`).not.toBe(catalogs.en[key]);
       }
     }
