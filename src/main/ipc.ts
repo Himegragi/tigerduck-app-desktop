@@ -218,7 +218,7 @@ export function registerDesktopIpc(
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
   // The synced display document is not a personal cache: like the Mac app's account keys it stays
-  // through a sign-out for the same student's return (unsent changes included) and is forgotten
+  // through a voluntary sign-out for the same student's return (unsent changes included) and is forgotten
   // when another student signs in, inside `ScheduleDisplayStore.adoptOwner` — run at the
   // successful school sign-in and at restore, before the account is published or used, so it
   // never waits for the backend or the device registration.
@@ -287,7 +287,8 @@ export function registerDesktopIpc(
 
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
-  async function clearAccount() {
+  async function clearAccount(revokedStudent?: string) {
+    const student = school.getSession()?.studentId;
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
@@ -314,6 +315,9 @@ export function registerDesktopIpc(
     // so a sync pass from the ended session sees itself as no longer current and cannot
     // write the document back behind the clear.
     outcomes.push(...await Promise.allSettled([penPalPreferences.forgetAccount()]));
+    // A refresh may have confirmed revocation while an ordinary sign-out waited for it.
+    const revoked = revokedStudent ?? (student && backend.isRevoked(student) ? student : undefined);
+    if (revoked) outcomes.push(...await Promise.allSettled([scheduleDisplay.forgetRevoked(revoked)]));
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
@@ -375,14 +379,15 @@ export function registerDesktopIpc(
       return undo();
     }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+    syncStatus.setBackendError(backendError);
     const login = backendError ? { ...result, backendError } : result;
     windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
     return login;
   }
 
-  function signOut() {
+  function signOut(revokedStudent?: string) {
     if (signingOut) return signingOut;
-    signingOut = clearAccount().finally(() => {
+    signingOut = clearAccount(revokedStudent).finally(() => {
       signingOut = undefined;
     });
     void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
@@ -395,7 +400,7 @@ export function registerDesktopIpc(
     await typedSignIn;
     const current = school.getSession()?.studentId;
     if (!backend.isRevoked(studentId) || (current !== undefined && current !== studentId)) return;
-    await signOut().catch((error: unknown) => {
+    await signOut(studentId).catch((error: unknown) => {
       // The next launch tries the clear again; no window stays signed in meanwhile.
       windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       throw error;
@@ -410,7 +415,7 @@ export function registerDesktopIpc(
       await backend.settlePendingSignOut();
       return false;
     }
-    await clearAccount().catch((error: unknown) => console.error("Unable to end the revoked session", error));
+    await clearAccount(ended).catch((error: unknown) => console.error("Unable to end the revoked session", error));
     return true;
   }
   backend.onSessionRevoked((studentId) => {
@@ -681,7 +686,7 @@ export function registerDesktopIpc(
       // sign-in screen has already asked when that deletes data not synced with TigerSync.
       const replacing = !!replaced && replaced !== studentId.trim().toUpperCase();
       if (replacing) {
-        const cleared = await clearAccount().then(() => true, () => false);
+        const cleared = await clearAccount(previous ? undefined : replaced).then(() => true, () => false);
         if (!cleared) {
           windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
           return { ok: false, error: "school-unavailable" } as const;
