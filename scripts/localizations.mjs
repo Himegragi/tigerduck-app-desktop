@@ -5,6 +5,8 @@ import { developmentLocale, systemFallbackLocale, translationKeys } from "../src
 const minimumLocales = 60;
 const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "live_activity_status_assignment_short", "settings_sync_toggle_label"]);
 const pendingDesktopKeys = new Set([
+  // #262: "Login failed" makes a student who can still use the school services retry a valid password.
+  "desktop_backend_unavailable",
   // Mac's app-translation 97a46d12 already ships this key.
   "bulletin_sign_in_required_message",
   // Mac's app-translation 97a46d12 already ships these keys (#218); the desktop message

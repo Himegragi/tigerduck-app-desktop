@@ -197,6 +197,14 @@ export class TigerSyncCoordinator {
     // says nothing about the server.
     const result = this.status.track("tigerSync", () => this.pass(session, account), (failures): SyncOutcome => {
       if (!failures || !account.isCurrent()) return null;
+      // A missing authorization during renewal, transport failure or server outage can also
+      // interrupt an existing session. Local conflicts and storage errors are separate.
+      if (failures.some(error => error instanceof TigerSyncNotSignedIn || error instanceof TigerSyncTransportError ||
+          (error instanceof TigerSyncError && error.status >= 500))) {
+        this.status.setBackendError("backend-unavailable");
+      } else if (!failures.length) {
+        this.status.setBackendError(undefined);
+      }
       // Like Mac, an offline try is not a failed one.
       if (!failures.length || net.isOnline()) this.settle(failures.length > 0, scheduled);
       if (!failures.length) return { ok: true };
@@ -327,8 +335,10 @@ export class TigerSyncCoordinator {
   private async resumeBackend(session: SchoolSession, account: SyncAccount) {
     const moodleToken = await this.school.heldMoodleToken(session);
     checkSyncAccount(account);
-    if (moodleToken) await this.backend.resume({ studentId: session.studentId, moodleToken }, account.isCurrent);
+    if (!moodleToken) return;
+    const error = await this.backend.resume({ studentId: session.studentId, moodleToken }, account.isCurrent);
     checkSyncAccount(account);
+    if (error) this.status.setBackendError(error);
   }
 
   /**

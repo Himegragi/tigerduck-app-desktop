@@ -11,13 +11,20 @@ import { featureById, pinnedFeatureIds, type FeatureId } from "./feature-registr
 import { useMessages } from "./localization";
 import { useSchoolAccount } from "./school-account";
 import { Sidebar, type SidebarSelection } from "./Sidebar";
+import { useSyncStatus } from "./sync-status";
 import { syncTigerSyncOnReturn, useWindowReturn } from "./window-return";
 
 const backendErrorKeys: Record<BackendSignInError, TranslationKey> = {
-  "backend-unavailable": "error_sign_in_failed",
+  "backend-unavailable": "desktop_backend_unavailable",
   "moodle-unreachable": "error_moodle_site_maintenance",
   "moodle-verification-failed": "error_moodle_invalid_token",
 };
+
+function BackendNotice() {
+  const error = useSyncStatus()?.backendError;
+  const messages = useMessages();
+  return error ? <p className="school-service-error" role="alert">{messages[backendErrorKeys[error]]}</p> : null;
+}
 
 /** Shows a feature where the sidebar has it, or inside More when it is not pinned, as the Mac app routes. */
 function selectionShowing(id: FeatureId, pinned: readonly FeatureId[]): SidebarSelection {
@@ -55,7 +62,6 @@ export function App() {
   const [signedOutBehindLogin, setSignedOutBehindLogin] = useState(false);
   const [schoolLogin, setSchoolLogin] = useState<SchoolLoginSuccess>();
   const [schoolLoginRevision, setSchoolLoginRevision] = useState(0);
-  const backendError = schoolLogin?.backendError;
   useWindowReturn(syncTigerSyncOnReturn);
 
   useEffect(() => {
@@ -183,9 +189,7 @@ export function App() {
           {schoolLogin?.passwordSaved === false && (
             <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
           )}
-          {studentId && backendError && (
-            <p className="school-login-error" role="alert">{messages[backendErrorKeys[backendError]]}</p>
-          )}
+          {studentId && <BackendNotice key={studentId} />}
           {page()}
         </main>
       </div>

@@ -1,33 +1,41 @@
 {
   "bg": {
+    "desktop_backend_unavailable": "TigerDuck временно не е достъпен. Все още можете да проверявате разписанието си, заданията в Moodle и оценките си. TigerSync ще опита отново автоматично.",
     "bulletin_sign_in_required_message": "Влезте, за да видите бюлетините",
     "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
   },
   "bn": {
+    "desktop_backend_unavailable": "TigerDuck সাময়িকভাবে অনুপলব্ধ। আপনি এখনও আপনার ক্লাসের সময়সূচি, Moodle অ্যাসাইনমেন্ট ও ফলাফল দেখতে পারবেন। TigerSync স্বয়ংক্রিয়ভাবে আবার চেষ্টা করবে।",
     "bulletin_sign_in_required_message": "বুলেটিন দেখতে সাইন ইন করুন",
     "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
   },
   "ca": {
+    "desktop_backend_unavailable": "TigerDuck no està disponible temporalment. Encara pots consultar l’horari, les tasques de Moodle i les notes. TigerSync ho tornarà a provar automàticament.",
     "bulletin_sign_in_required_message": "Inicia la sessió per veure els butlletins",
     "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
   },
   "cs": {
+    "desktop_backend_unavailable": "TigerDuck je dočasně nedostupný. Rozvrh, úkoly v Moodle a známky si můžete zobrazit i nadále. TigerSync to automaticky zkusí znovu.",
     "bulletin_sign_in_required_message": "Pro zobrazení bulletinů se přihlaste",
     "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
   },
   "da": {
+    "desktop_backend_unavailable": "TigerDuck er midlertidigt utilgængelig. Du kan stadig se dit skema, dine Moodle-opgaver og dine karakterer. TigerSync prøver automatisk igen.",
     "bulletin_sign_in_required_message": "Log ind for at se bulletiner",
     "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
   },
   "de": {
+    "desktop_backend_unavailable": "TigerDuck ist vorübergehend nicht verfügbar. Du kannst weiterhin deinen Stundenplan, deine Moodle-Aufgaben und deine Noten einsehen. TigerSync versucht es automatisch erneut.",
     "bulletin_sign_in_required_message": "Zum Anzeigen der Bulletins anmelden",
     "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
   },
   "el": {
+    "desktop_backend_unavailable": "Το TigerDuck δεν είναι προσωρινά διαθέσιμο. Μπορείτε ακόμα να δείτε το πρόγραμμα μαθημάτων, τις εργασίες στο Moodle και τους βαθμούς σας. Το TigerSync θα προσπαθήσει ξανά αυτόματα.",
     "bulletin_sign_in_required_message": "Συνδεθείτε για να δείτε τις ανακοινώσεις",
     "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
   },
   "en": {
+    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and grades. TigerSync will retry automatically.",
     "action_turn_off": "Turn off",
     "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired.",
     "sync_off_pen_pals_title": "Turn off %1$@?",
@@ -42,170 +50,212 @@
     "information_system_no_results_query": "No Results for “%1$s”"
   },
   "en-GB": {
+    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and marks. TigerSync will retry automatically.",
     "bulletin_sign_in_required_message": "Sign in to view bulletins",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
   },
   "es": {
+    "desktop_backend_unavailable": "TigerDuck no está disponible temporalmente. Puedes seguir consultando tu horario, las tareas de Moodle y tus calificaciones. TigerSync volverá a intentarlo automáticamente.",
     "bulletin_sign_in_required_message": "Inicia sesión para ver los boletines",
     "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
   },
   "et": {
+    "desktop_backend_unavailable": "TigerDuck pole ajutiselt saadaval. Saad endiselt vaadata tunniplaani, Moodle’i ülesandeid ja hindeid. TigerSync proovib automaatselt uuesti.",
     "bulletin_sign_in_required_message": "Bülletäänide vaatamiseks logige sisse",
     "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
   },
   "fi": {
+    "desktop_backend_unavailable": "TigerDuck on tilapäisesti poissa käytöstä. Voit silti tarkistaa lukujärjestyksesi, Moodle-tehtäväsi ja arvosanasi. TigerSync yrittää automaattisesti uudelleen.",
     "bulletin_sign_in_required_message": "Kirjaudu sisään nähdäksesi tiedotteet",
     "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
   },
   "fil": {
+    "desktop_backend_unavailable": "Pansamantalang hindi magamit ang TigerDuck. Makikita mo pa rin ang iskedyul ng klase, mga takdang-aralin sa Moodle at mga marka mo. Awtomatikong susubok muli ang TigerSync.",
     "bulletin_sign_in_required_message": "Mag-sign in para makita ang mga bulletin",
     "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
   },
   "fr": {
+    "desktop_backend_unavailable": "TigerDuck est temporairement indisponible. Vous pouvez toujours consulter votre emploi du temps, vos devoirs Moodle et vos notes. TigerSync réessaiera automatiquement.",
     "bulletin_sign_in_required_message": "Connectez-vous pour voir les bulletins",
     "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
   },
   "gu": {
+    "desktop_backend_unavailable": "TigerDuck હમણાં ઉપલબ્ધ નથી. તમે હજી પણ તમારું સમયપત્રક, Moodle અસાઇનમેન્ટ અને ગુણ જોઈ શકો છો. TigerSync આપમેળે ફરી પ્રયાસ કરશે.",
     "bulletin_sign_in_required_message": "બુલેટિન જોવા માટે સાઇન ઇન કરો",
     "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
   },
   "hi": {
+    "desktop_backend_unavailable": "TigerDuck फ़िलहाल उपलब्ध नहीं है। आप अब भी अपनी समय-सारणी, Moodle असाइनमेंट और अंक देख सकते हैं। TigerSync अपने आप फिर से कोशिश करेगा।",
     "bulletin_sign_in_required_message": "बुलेटिन देखने के लिए साइन इन करें",
     "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
   },
   "hr": {
+    "desktop_backend_unavailable": "TigerDuck je privremeno nedostupan. I dalje možete pregledavati raspored, zadatke na platformi Moodle i ocjene. TigerSync će automatski pokušati ponovno.",
     "bulletin_sign_in_required_message": "Prijavite se za prikaz obavijesti",
     "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
   },
   "hu": {
+    "desktop_backend_unavailable": "A TigerDuck átmenetileg nem érhető el. Az órarendedet, a Moodle-feladataidat és a jegyeidet továbbra is megnézheted. A TigerSync automatikusan újrapróbálkozik.",
     "bulletin_sign_in_required_message": "Jelentkezz be a hirdetmények megtekintéséhez",
     "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
   },
   "id": {
+    "desktop_backend_unavailable": "TigerDuck sementara tidak tersedia. Anda masih bisa melihat jadwal kuliah, tugas Moodle, dan nilai. TigerSync akan mencoba lagi secara otomatis.",
     "bulletin_sign_in_required_message": "Masuk untuk melihat buletin",
     "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
   },
   "is": {
+    "desktop_backend_unavailable": "TigerDuck er ekki í boði eins og er. Þú getur enn skoðað stundatöfluna þína, verkefni í Moodle og einkunnir. TigerSync reynir sjálfkrafa aftur.",
     "bulletin_sign_in_required_message": "Skráðu þig inn til að sjá tilkynningar",
     "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
   },
   "it": {
+    "desktop_backend_unavailable": "TigerDuck non è temporaneamente disponibile. Puoi ancora consultare l’orario delle lezioni, i compiti su Moodle e i voti. TigerSync riproverà automaticamente.",
     "bulletin_sign_in_required_message": "Accedi per vedere gli avvisi",
     "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
   },
   "ja": {
+    "desktop_backend_unavailable": "現在 TigerDuck に接続できません。時間割、Moodle の課題、成績は引き続き確認できます。TigerSync は自動的に再試行します。",
     "bulletin_sign_in_required_message": "お知らせを見るにはサインインしてください",
     "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
   },
   "kk": {
+    "desktop_backend_unavailable": "TigerDuck уақытша қолжетімсіз. Сабақ кестесін, Moodle тапсырмаларын және бағаларыңызды әлі де көре аласыз. TigerSync автоматты түрде қайталап көреді.",
     "bulletin_sign_in_required_message": "Хабарландыруларды көру үшін кіріңіз",
     "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
   },
   "kn": {
+    "desktop_backend_unavailable": "TigerDuck ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ವೇಳಾಪಟ್ಟಿ, Moodle ಅಸೈನ್‌ಮೆಂಟ್‌ಗಳು ಮತ್ತು ಅಂಕಗಳನ್ನು ಈಗಲೂ ನೋಡಬಹುದು. TigerSync ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುತ್ತದೆ.",
     "bulletin_sign_in_required_message": "ಬುಲೆಟಿನ್‌ಗಳನ್ನು ನೋಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ",
     "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
   },
   "ko": {
+    "desktop_backend_unavailable": "일시적으로 TigerDuck에 연결할 수 없습니다. 시간표, Moodle 과제, 성적은 계속 확인할 수 있습니다. TigerSync가 자동으로 다시 시도합니다.",
     "bulletin_sign_in_required_message": "공지를 보려면 로그인하세요",
     "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
   },
   "lt": {
+    "desktop_backend_unavailable": "TigerDuck laikinai nepasiekiama. Vis tiek galite peržiūrėti tvarkaraštį, Moodle užduotis ir pažymius. TigerSync automatiškai bandys dar kartą.",
     "bulletin_sign_in_required_message": "Prisijunkite, kad matytumėte biuletenius",
     "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
   },
   "lv": {
+    "desktop_backend_unavailable": "TigerDuck īslaicīgi nav pieejams. Joprojām varat skatīt nodarbību sarakstu, Moodle uzdevumus un atzīmes. TigerSync automātiski mēģinās vēlreiz.",
     "bulletin_sign_in_required_message": "Piesakieties, lai skatītu biļetenus",
     "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
   },
   "ml": {
+    "desktop_backend_unavailable": "TigerDuck താൽക്കാലികമായി ലഭ്യമല്ല. നിങ്ങളുടെ ടൈംടേബിൾ, Moodle അസൈൻമെന്റുകൾ, മാർക്കുകൾ എന്നിവ തുടർന്നും കാണാം. TigerSync സ്വയമേവ വീണ്ടും ശ്രമിക്കും.",
     "bulletin_sign_in_required_message": "ബുള്ളറ്റിനുകൾ കാണാൻ സൈൻ ഇൻ ചെയ്യുക",
     "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
   },
   "mr": {
+    "desktop_backend_unavailable": "TigerDuck तात्पुरते उपलब्ध नाही. तुम्ही अजूनही तुमचे वेळापत्रक, Moodle असाइनमेंट आणि गुण पाहू शकता. TigerSync आपोआप पुन्हा प्रयत्न करेल.",
     "bulletin_sign_in_required_message": "बुलेटिन पाहण्यासाठी साइन इन करा",
     "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
   },
   "ms": {
+    "desktop_backend_unavailable": "TigerDuck tidak tersedia buat sementara waktu. Anda masih boleh menyemak jadual kelas, tugasan Moodle dan gred anda. TigerSync akan mencuba lagi secara automatik.",
     "bulletin_sign_in_required_message": "Log masuk untuk melihat buletin",
     "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
   },
   "nl": {
+    "desktop_backend_unavailable": "TigerDuck is tijdelijk niet beschikbaar. Je kunt je rooster, Moodle-opdrachten en cijfers nog steeds bekijken. TigerSync probeert het automatisch opnieuw.",
     "bulletin_sign_in_required_message": "Log in om mededelingen te bekijken",
     "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
   },
   "no": {
+    "desktop_backend_unavailable": "TigerDuck er midlertidig utilgjengelig. Du kan fortsatt se timeplanen, Moodle-oppgavene og karakterene dine. TigerSync prøver igjen automatisk.",
     "bulletin_sign_in_required_message": "Logg inn for å se kunngjøringer",
     "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
   },
   "pa": {
+    "desktop_backend_unavailable": "TigerDuck ਕੁਝ ਸਮੇਂ ਲਈ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਤੁਸੀਂ ਹਾਲੇ ਵੀ ਆਪਣੀ ਸਮਾਂ-ਸਾਰਣੀ, Moodle ਅਸਾਈਨਮੈਂਟਾਂ ਅਤੇ ਅੰਕ ਦੇਖ ਸਕਦੇ ਹੋ। TigerSync ਆਪਣੇ ਆਪ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੇਗਾ।",
     "bulletin_sign_in_required_message": "ਬੁਲੇਟਿਨ ਦੇਖਣ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ",
     "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
   },
   "pl": {
+    "desktop_backend_unavailable": "TigerDuck jest chwilowo niedostępny. Nadal możesz sprawdzać plan zajęć, zadania na platformie Moodle i oceny. TigerSync automatycznie spróbuje ponownie.",
     "bulletin_sign_in_required_message": "Zaloguj się, aby zobaczyć ogłoszenia",
     "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
   },
   "pt-BR": {
+    "desktop_backend_unavailable": "O TigerDuck está temporariamente indisponível. Você ainda pode consultar seus horários de aula, tarefas do Moodle e notas. O TigerSync tentará novamente de forma automática.",
     "bulletin_sign_in_required_message": "Entre para ver os avisos",
     "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
   },
   "pt-PT": {
+    "desktop_backend_unavailable": "O TigerDuck está temporariamente indisponível. Pode continuar a consultar o horário, os trabalhos do Moodle e as notas. O TigerSync voltará a tentar automaticamente.",
     "bulletin_sign_in_required_message": "Inicia sessão para ver os avisos",
     "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
   },
   "ro": {
+    "desktop_backend_unavailable": "TigerDuck este temporar indisponibil. Îți poți consulta în continuare orarul, temele din Moodle și notele. TigerSync va încerca din nou automat.",
     "bulletin_sign_in_required_message": "Autentifică-te pentru a vedea buletinele",
     "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
   },
   "ru": {
+    "desktop_backend_unavailable": "Сервис TigerDuck временно недоступен. Вы по-прежнему можете просматривать расписание, задания в Moodle и оценки. TigerSync автоматически повторит попытку.",
     "bulletin_sign_in_required_message": "Войдите, чтобы просматривать объявления",
     "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
   },
   "sk": {
+    "desktop_backend_unavailable": "TigerDuck je dočasne nedostupný. Naďalej si môžete pozrieť rozvrh, úlohy v Moodle a známky. TigerSync to automaticky skúsi znova.",
     "bulletin_sign_in_required_message": "Na zobrazenie oznamov sa prihláste",
     "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
   },
   "sl": {
+    "desktop_backend_unavailable": "TigerDuck začasno ni na voljo. Še vedno si lahko ogledate urnik, naloge v sistemu Moodle in ocene. TigerSync bo samodejno poskusil znova.",
     "bulletin_sign_in_required_message": "Za ogled obvestil se prijavite",
     "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
   },
   "sr": {
+    "desktop_backend_unavailable": "TigerDuck је привремено недоступан. И даље можете да видите распоред, задатке на платформи Moodle и оцене. TigerSync ће аутоматски покушати поново.",
     "bulletin_sign_in_required_message": "Пријавите се да бисте видели огласе",
     "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
   },
   "sv": {
+    "desktop_backend_unavailable": "TigerDuck är tillfälligt otillgängligt. Du kan fortfarande se ditt schema, dina Moodle-uppgifter och dina betyg. TigerSync försöker igen automatiskt.",
     "bulletin_sign_in_required_message": "Logga in för att se meddelanden",
     "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
   },
   "ta": {
+    "desktop_backend_unavailable": "TigerDuck தற்காலிகமாகக் கிடைக்கவில்லை. உங்கள் வகுப்பு அட்டவணை, Moodle பணிகள் மற்றும் மதிப்பெண்களை இப்போதும் பார்க்கலாம். TigerSync தானாகவே மீண்டும் முயலும்.",
     "bulletin_sign_in_required_message": "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்",
     "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
   },
   "te": {
+    "desktop_backend_unavailable": "TigerDuck తాత్కాలికంగా అందుబాటులో లేదు. మీరు ఇప్పటికీ మీ తరగతుల షెడ్యూల్, Moodle అసైన్‌మెంట్‌లు, గ్రేడ్‌లను చూడవచ్చు. TigerSync స్వయంచాలకంగా మళ్లీ ప్రయత్నిస్తుంది.",
     "bulletin_sign_in_required_message": "బులెటిన్లను చూడటానికి సైన్ ఇన్ చేయండి",
     "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
   },
   "th": {
+    "desktop_backend_unavailable": "TigerDuck ไม่พร้อมใช้งานชั่วคราว คุณยังดูตารางเรียน งานใน Moodle และผลการเรียนได้ TigerSync จะลองอีกครั้งโดยอัตโนมัติ",
     "bulletin_sign_in_required_message": "เข้าสู่ระบบเพื่อดูประกาศ",
     "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
   },
   "tr": {
+    "desktop_backend_unavailable": "TigerDuck geçici olarak kullanılamıyor. Ders programınızı, Moodle ödevlerinizi ve notlarınızı hâlâ görebilirsiniz. TigerSync otomatik olarak yeniden deneyecek.",
     "bulletin_sign_in_required_message": "Bültenleri görmek için giriş yapın",
     "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
   },
   "uk": {
+    "desktop_backend_unavailable": "Сервіс TigerDuck тимчасово недоступний. Ви й далі можете переглядати розклад, завдання в Moodle та оцінки. TigerSync автоматично повторить спробу.",
     "bulletin_sign_in_required_message": "Увійдіть, щоб переглядати оголошення",
     "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
   },
   "vi": {
+    "desktop_backend_unavailable": "TigerDuck tạm thời không khả dụng. Bạn vẫn có thể xem thời khóa biểu, bài tập trên Moodle và điểm số. TigerSync sẽ tự động thử lại.",
     "bulletin_sign_in_required_message": "Đăng nhập để xem thông báo",
     "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
   },
   "yue-HK": {
+    "desktop_backend_unavailable": "暫時連唔到 TigerDuck。你仍然可以睇課表、Moodle 功課同成績。TigerSync 會自動再試。",
     "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
     "desktop_sign_out_failed": "未能完成登出。請再試一次。"
   },
   "zh-Hans": {
+    "desktop_backend_unavailable": "暂时无法连接 TigerDuck。你仍可查看课表、Moodle 作业和成绩。TigerSync 会自动重试。",
     "action_turn_off": "关闭",
     "desktop_sync_off_pen_pals_message": "将暂停与所有笔友分享课表，配对关系仍会保留。",
     "sync_off_pen_pals_title": "关闭「%1$@」？",
@@ -215,6 +265,7 @@
     "desktop_sign_out_failed": "未能完成退出登录，请重试。"
   },
   "zh-Hant": {
+    "desktop_backend_unavailable": "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。",
     "action_turn_off": "關閉",
     "desktop_sync_off_pen_pals_message": "將暫停與所有筆友分享課表，配對關係仍會保留。",
     "sync_off_pen_pals_title": "關閉「%1$@」？",
