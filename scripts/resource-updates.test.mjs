@@ -86,10 +86,10 @@ test("requires retiring temporary strings when the candidate supplies the key in
   for (const file of readdirSync(source).filter((name) => name.endsWith(".json"))) {
     const path = join(source, file);
     const catalog = JSON.parse(readFileSync(path, "utf8"));
-    catalog.shared.action_turn_off = "Official turn-off action";
+    catalog.shared.desktop_show_in_folder = "Official folder action";
     writeFileSync(path, JSON.stringify(catalog));
   }
   const result = fixture.validate();
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Retire temporary translations now supplied by upstream:.*\baction_turn_off\b/);
+  assert.match(result.stderr, /Retire temporary translations now supplied by upstream:.*\bdesktop_show_in_folder\b/);
 });
