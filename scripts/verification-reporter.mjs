@@ -1,6 +1,38 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import process from "node:process";
+
+function category(message = "") {
+  if (/worker process exited unexpectedly/i.test(message)) return "worker-exit";
+  if (/\b(timeout|TimeoutError|timed out|ETIMEDOUT)\b/i.test(message)) return "timeout";
+  if (/\b(ENOENT|EACCES|EPERM|ENOSPC|EBUSY)\b/.test(message)) return "filesystem";
+  if (/\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EADDRINUSE)\b/.test(message)) return "network";
+  if (/\b(AssertionError|expect\()/.test(message)) return "assertion";
+  if (/\b(SyntaxError|TypeError|ReferenceError)\b/.test(message)) return "runtime";
+  return "unknown";
+}
+
+function sourceLocation({ file, line, column }) {
+  if (!file || !Number.isSafeInteger(line) || line < 1) return;
+  const relative = path.relative(path.resolve(import.meta.dirname, ".."), file).split(path.sep).join("/");
+  if (!/^(?:(?:tests|scripts|src)\/[\w./-]+\.[cm]?[jt]sx?|playwright\.config\.ts)$/.test(relative) || !existsSync(file)) return;
+  return { file: relative, line, column: Number.isSafeInteger(column) && column > 0 ? column : undefined };
+}
+
+// Playwright can supply only a stack for runner errors. Never emit raw frames or error text.
+function diagnostic(error) {
+  let location = error.location && sourceLocation(error.location);
+  if (!location && error.stack) {
+    for (const frame of error.stack.split("\n")) {
+      const match = /^\s*at (?:.* \()?(.+):(\d+):(\d+)\)?$/.exec(frame);
+      if (!match) continue;
+      location = sourceLocation({ file: match[1], line: Number(match[2]), column: Number(match[3]) });
+      if (location) break;
+    }
+  }
+  return { category: category(error.message), ...location };
+}
 
 export default class VerificationReporter {
   progressPath = process.env.TIGERDUCK_CI_PROGRESS;
@@ -50,12 +82,12 @@ export default class VerificationReporter {
       durationMs: result.duration,
       status: result.status,
       failureLines,
+      failures: result.errors.map(diagnostic),
     });
   }
 
-  onError() {
-    // A runner error may contain credentials, response bodies, or personal data.
-    this.progress("runner-error");
+  onError(error) {
+    if (this.progressPath) this.progress("runner-error", { failure: diagnostic(error) });
   }
 
   onEnd(result) {
