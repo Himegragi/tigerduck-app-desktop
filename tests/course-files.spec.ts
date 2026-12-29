@@ -13,6 +13,7 @@ test("material titles display and copy scrubbed URLs while links and files still
   const original = `Read (${moodleHost}/notes?token=synthetic-one&amp;lang=en#intro), then ${moodleHost}/next?x=%20&amp;%2577stoken=synthetic-two!`;
   const visible = `Read (${moodleHost}/notes?lang=en#intro), then ${moodleHost}/next?x=%20!`;
   const clean = `Keep ${moodleHost}/notes?q=a%20b#intro, and https://example.edu/?token=public.`;
+  const writtenFile = `Handout (${moodleHost}/tokenpluginfile.php/synthetic-key/3/notes.pdf#page=2)`;
   const handout = `Handout (${moodleHost}/pluginfile.php/3/notes.pdf#page=2)`;
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
@@ -25,7 +26,8 @@ test("material titles display and copy scrubbed URLs while links and files still
         { id: 2, instance: 2, name: clean, modname: "url", contents: [
           { type: "url", fileurl: moodleHost + "/notes?token=synthetic-link&lang=en#intro" },
         ] },
-        { id: 3, instance: 3, name: `Handout (${moodleHost}/tokenpluginfile.php/synthetic-key/3/notes.pdf#page=2)`, modname: "resource", contents: [
+      ] }, { id: 2, name: writtenFile, modules: [
+        { id: 3, instance: 3, name: writtenFile, modname: "resource", contents: [
           { type: "file", filename: "notes.pdf", fileurl: moodleHost + download + "?wstoken=synthetic-file&lang=en" },
         ] },
       ] }]));
@@ -47,7 +49,8 @@ test("material titles display and copy scrubbed URLs while links and files still
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   await page.getByRole("button", { name: "Materials 2" }).click();
   const materials = page.getByRole("dialog", { name: "Materials" });
-  const heading = materials.getByRole("heading", { level: 3 });
+  const heading = materials.getByRole("heading", { level: 3 }).first();
+  const fileHeading = materials.getByRole("heading", { level: 3, name: handout, exact: true });
   await expect(heading).toBeVisible();
   await expect(heading).toHaveText(visible);
   const link = materials.getByRole("button", { name: clean, exact: true });
@@ -57,7 +60,7 @@ test("material titles display and copy scrubbed URLs while links and files still
   const previousClipboard = await desktop.evaluate(({ clipboard }) => clipboard.readText());
   try {
     await page.bringToFront();
-    for (const [label, text] of [[heading, visible], [link, clean], [file.getByText(handout, { exact: true }), handout]] as const) {
+    for (const [label, text] of [[heading, visible], [link, clean], [fileHeading, handout]] as const) {
       await label.evaluate(element => {
         const selection = window.getSelection()!;
         selection.selectAllChildren(element);
@@ -67,6 +70,7 @@ test("material titles display and copy scrubbed URLs while links and files still
     }
   } finally {
     await desktop.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard);
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
   }
   await link.click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "openedMaterialUrl")))
