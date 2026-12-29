@@ -10,6 +10,8 @@ export interface LicensedPackage {
   identity: string;
   name: string;
   version?: string;
+  /** Git revision for a bundled shared resource. */
+  revision?: string;
   url?: string;
   /** The SPDX expression the package declares. */
   license: string;
@@ -21,7 +23,7 @@ export interface LicensedPackage {
   texts: LicenseText[];
 }
 
-/** The licence list the build writes beside the app (Mac's licenses.json, without an app licence). */
+/** The bundled component catalogue. The desktop licence ships separately. */
 export interface LicenseCatalog {
   packages: LicensedPackage[];
 }

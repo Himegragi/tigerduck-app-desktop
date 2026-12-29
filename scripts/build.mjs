@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { argv } from "node:process";
 import { build } from "esbuild";
-import { checkBundledPackages, generateLicenses } from "./licenses.mjs";
+import { checkBundledPackages, generateLicenses, recordSharedResourceSources } from "./licenses.mjs";
 import { generateLocalizations } from "./localizations.mjs";
 
 const localizations = await generateLocalizations();
@@ -17,6 +17,7 @@ const bundles = await Promise.all([
     outdir,
     outExtension: { ".js": ".cjs" },
     bundle: true,
+    preserveSymlinks: true,
     platform: "node",
     target: "node24",
     external: ["electron", "electron-updater"],
@@ -28,12 +29,14 @@ const bundles = await Promise.all([
     entryPoints: ["src/renderer/index.tsx"],
     outfile: `${outdir}/renderer/index.js`,
     bundle: true,
+    preserveSymlinks: true,
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
     metafile: true,
   }),
 ]);
 checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile));
+recordSharedResourceSources(licenses);
 
 await Promise.all([
   copyFile("src/renderer/index.html", `${outdir}/renderer/index.html`),

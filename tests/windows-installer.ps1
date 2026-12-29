@@ -44,6 +44,17 @@ try {
         throw "Installer did not install TigerDuck (exit $($setup.ExitCode))."
     }
 
+    foreach ($notice in @('LICENSE', 'NOTICE')) {
+        $expected = (Get-FileHash -LiteralPath (Join-Path $repo $notice)).Hash
+        $installed = (Get-FileHash -LiteralPath (Join-Path $installDir "resources/$notice")).Hash
+        if ($installed -ne $expected) {
+            throw "Installed $notice does not match the desktop source."
+        }
+    }
+    if ((Get-Item -LiteralPath (Join-Path $installDir 'LICENSES.chromium.html')).Length -eq 0) {
+        throw 'Installed Chromium notices are empty.'
+    }
+
     $protocol = Get-Item 'HKCU:/Software/Classes/tigerduck'
     $command = (Get-Item 'HKCU:/Software/Classes/tigerduck/shell/open/command').GetValue('')
     if ('URL Protocol' -notin $protocol.GetValueNames() -or $command -ne ('"{0}" -- "%1"' -f $appExe)) {

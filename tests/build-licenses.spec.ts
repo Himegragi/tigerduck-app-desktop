@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, cp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type TestInfo } from "@playwright/test";
 
@@ -42,6 +42,21 @@ async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean
 function build(project: string) {
   return spawnSync(process.execPath, [resolve("scripts/build.mjs")], { cwd: project, encoding: "utf8" });
 }
+
+test("the desktop build identifies the source of each bundled shared resource", async () => {
+  const catalog = JSON.parse(await readFile("dist/main/licenses.json", "utf8"));
+  for (const [path, license] of [["app-translation", "AGPL-3.0"], ["name-abbr", "MIT"]]) {
+    const pinned = spawnSync("git", ["rev-parse", `HEAD:${path}`], { encoding: "utf8" });
+    expect(pinned.status).toBe(0);
+    expect(catalog.packages).toContainEqual(expect.objectContaining({
+      identity: path,
+      license,
+      revision: pinned.stdout.trim(),
+      url: `https://github.com/tigerduck-app/${path}/tree/${pinned.stdout.trim()}`,
+      texts: expect.arrayContaining([expect.objectContaining({ file: "LICENSE" })]),
+    }));
+  }
+});
 
 // Playwright requires a destructured fixtures parameter.
 // eslint-disable-next-line no-empty-pattern

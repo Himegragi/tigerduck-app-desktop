@@ -8,6 +8,9 @@ on:
       - .github/workflows/linux-appimage.yml
       - .gitmodules
       - app-translation
+      - name-abbr
+      - LICENSE
+      - NOTICE
       - package*.json
       - packaging/linux.yml
       - scripts/**
