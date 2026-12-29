@@ -10,8 +10,9 @@
 // is installed at another version than the lockfile pins, declares no licence, or ships no licence
 // file without a reason recorded below.
 
+import { realpathSync } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { URL } from "node:url";
 
 // Shipped packages that publish no licence file, and what the list says instead.
@@ -164,11 +165,16 @@ export async function generateLicenses() {
 export function checkBundledPackages(catalog, metafiles) {
   const listed = new Set(catalog.packages.map(({ identity }) => identity));
   const root = resolve(".");
+  // esbuild follows a node_modules junction. Across Windows drives, relative()
+  // returns an absolute path, so checking for ".." alone misses unlisted inputs.
+  const modules = realpathSync("node_modules");
   for (const metafile of metafiles) {
     for (const input of Object.keys(metafile.inputs)) {
-      const path = relative(root, resolve(input)).split(sep).join("/");
+      const dependency = relative(modules, resolve(input));
+      const local = isAbsolute(dependency) || dependency.startsWith("..");
+      const path = (local ? relative(root, resolve(input)) : join("node_modules", dependency)).split(sep).join("/");
       const match = /^(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(path);
-      if (!match && !path.startsWith("..")) continue;
+      if (!match && !path.startsWith("..") && !isAbsolute(path)) continue;
       const identity = match?.[0].replace(/^node_modules\//, "");
       if (!identity || !listed.has(identity)) {
         throw new Error(`The app bundles ${input}, which is not in the licence list`);
