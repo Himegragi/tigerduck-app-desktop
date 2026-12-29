@@ -80,3 +80,34 @@ test("the build fails when the app bundles a package the licence list does not n
   expect(result.status).toBe(1);
   expect(result.stderr).toMatch(/The app bundles \S*node_modules[/\\]\S+, which is not in the licence list/);
 });
+
+// eslint-disable-next-line no-empty-pattern
+test("the licence check recovers when a bundled package is added to the inventory", async ({}, testInfo) => {
+  const project = await projectShipping(testInfo, { installed: true, licenseFile: true });
+  const extra = resolve(project, "node_modules/extra");
+  await mkdir(extra);
+  const manifest = { name: "extra", version: "1.0.0", license: "MIT" };
+  await Promise.all([
+    writeFile(resolve(extra, "package.json"), JSON.stringify(manifest)),
+    writeFile(resolve(extra, "LICENSE"), "Copyright (c) Fixture"),
+    writeFile(resolve(extra, "index.js"), "console.log('extra');"),
+    writeFile(resolve(project, "src/main/index.ts"), 'import "extra";'),
+    writeFile(resolve(project, "src/preload/index.ts"), ""),
+    writeFile(resolve(project, "src/renderer/index.tsx"), ""),
+  ]);
+  const incomplete = build(project);
+  expect(incomplete.status).toBe(1);
+  expect(incomplete.stderr).toMatch(/extra.*not in the licence list/);
+  expect(incomplete.stdout).toContain("Translations — passed");
+  expect(incomplete.stdout).toContain("Bundled licence inventory — failed");
+
+  const lockPath = resolve(project, "package-lock.json");
+  const lock = JSON.parse(await readFile(lockPath, "utf8"));
+  lock.packages["node_modules/extra"] = manifest;
+  await writeFile(lockPath, JSON.stringify(lock));
+  const fixed = build(project);
+  expect(fixed.status, fixed.stderr).toBe(0);
+  expect(fixed.stdout).toContain("Bundled licence inventory — passed");
+  const inventory = JSON.parse(await readFile(resolve(project, "dist/main/licenses.json"), "utf8"));
+  expect(inventory.packages).toContainEqual(expect.objectContaining(manifest));
+});

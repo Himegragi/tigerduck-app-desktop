@@ -1,11 +1,13 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
-import { argv } from "node:process";
+import { argv, env } from "node:process";
 import { build } from "esbuild";
 import { checkBundledPackages, generateLicenses, recordSharedResourceSources } from "./licenses.mjs";
 import { generateLocalizations } from "./localizations.mjs";
+import { checked } from "./quality-result.mjs";
 
-const localizations = await generateLocalizations();
-const licenses = await generateLicenses();
+const summary = env.TIGERDUCK_BUILD_SUMMARY;
+const localizations = await checked("Translations", generateLocalizations, summary);
+const licenses = await checked("Licence files", generateLicenses, summary);
 
 const testBuild = argv.includes("--test");
 const outdir = testBuild ? "dist-test" : "dist";
@@ -33,8 +35,10 @@ const bundles = await Promise.all([
     metafile: true,
   }),
 ]);
-checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile));
-recordSharedResourceSources(licenses);
+await checked("Bundled licence inventory", () => {
+  checkBundledPackages(licenses, bundles.map(({ metafile }) => metafile));
+  recordSharedResourceSources(licenses);
+}, summary);
 
 await Promise.all([
   copyFile("src/renderer/index.html", `${outdir}/renderer/index.html`),
