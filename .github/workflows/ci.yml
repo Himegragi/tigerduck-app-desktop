@@ -22,12 +22,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
           submodules: recursive
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
+      - name: Check pinned resource updates
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: node scripts/resource-updates.mjs "$BASE_SHA"
       - name: Install Linux display tools
         if: runner.os == 'Linux'
         run: |
@@ -42,6 +49,7 @@ jobs:
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - run: npm run typecheck
       - run: npm run lint
+      - run: node --test scripts/resource-updates.test.mjs
       - if: runner.os == 'Windows'
         run: npm test -- --reporter=list
       - if: runner.os == 'Linux'
