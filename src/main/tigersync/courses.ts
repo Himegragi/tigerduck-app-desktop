@@ -128,8 +128,7 @@ function parseRoster(rows: unknown[], tombstones: unknown[]) {
 }
 
 interface OverrideField {
-  category: TigerSyncCategory;
-  conflictsWithEmptyServerValue: boolean;
+  category: "sync_course_names" | "sync_course_colors";
   get(course: CourseOverride | undefined): CourseOverrideField | undefined;
   set(course: CourseOverride, value: CourseOverrideField): void;
   decode(row: Record<string, unknown>): [unknown, unknown];
@@ -140,7 +139,6 @@ interface OverrideField {
 function localizedName(locale: CourseLanguage): OverrideField {
   return {
     category: "sync_course_names",
-    conflictsWithEmptyServerValue: true,
     get: (course) => course?.names[locale],
     set: (course, value) => { course.names[locale] = value; },
     decode: ({ custom_names: names, custom_names_hlc: clocks }) => [
@@ -157,7 +155,6 @@ const fields: OverrideField[] = [
   localizedName("zh"),
   {
     category: "sync_course_colors",
-    conflictsWithEmptyServerValue: false,
     get: (course) => course?.color,
     set: (course, value) => { course.color = value; },
     decode: (row) => [typeof row.color_hex === "string" ? row.color_hex.toLowerCase() : row.color_hex, row.color_hex_hlc],
@@ -186,8 +183,7 @@ function findConflicts(
       const category = field.category;
       const localValue = field.get(local[key])?.value ?? null;
       const remoteValue = field.get(pulled[key])?.value ?? null;
-      if (checked.includes(category) && localValue !== remoteValue &&
-          (field.conflictsWithEmptyServerValue || remoteValue !== null)) categories.add(category);
+      if (checked.includes(category) && localValue !== remoteValue) categories.add(category);
     }
   }
   let localOnlyCourses = 0;
@@ -310,7 +306,8 @@ export class CourseSync {
     const pending = this.conflict(session);
     if (pending) {
       const available = { ...preferences };
-      for (const category of pending.categories) available[category] = false;
+      // The comparison has not committed yet, even for fields that matched.
+      for (const category of reenabled) available[category] = false;
       await this.sendEdits(session, account, available, changed);
       return;
     }
@@ -351,7 +348,9 @@ export class CourseSync {
         pulled[key] = course;
       }
       const answer = this.answer?.session === session ? this.answer : undefined;
-      const priorChecks = checked.filter((category) => previous?.synced?.includes(category));
+      // A legacy switch may have been off since installation. Even without a
+      // previous successful field sync, a local override can differ from the cloud.
+      const priorChecks = checked.filter((category) => category !== "sync_courses" || previous?.synced?.includes(category));
       if (priorChecks.length && !answer) {
         const local = await this.overrides.read();
         checkSyncAccount(account);
@@ -397,6 +396,9 @@ export class CourseSync {
               } else {
                 field.set(course, value ?? { value: null, editedAt: receivedAt, synced: true });
               }
+            } else if (local && checked.includes(field.category) && local.value === (value?.value ?? null)) {
+              // The full comparison already acknowledged this previously local-only edit.
+              field.set(course, value ?? { ...local, synced: true });
             } else if (value && (!local || local.synced)) {
               field.set(course, value);
             } else if (!value && local?.synced) {

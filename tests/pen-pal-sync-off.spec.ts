@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { desktopProfilePath } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeDeviceRegistration, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -527,6 +527,7 @@ for (const locale of ["zh-Hant", "en-US"]) {
       const other = backend(state);
       let updated = false;
       backendHandler.respond = (request, response) => {
+        if (request.url === "/v4/devices/register") return response.end(JSON.stringify(fakeDeviceRegistration));
         if (request.url !== "/v4/sync/full") return other(request, response);
         response.end(JSON.stringify({
           current_revision: 1, courses: [], assignments: [], assignment_overrides: [],
