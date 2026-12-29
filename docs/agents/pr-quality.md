@@ -13,6 +13,17 @@ if any fail. Each result appears in the log and the GitHub step summary. Rerun
 the same command after correcting the input. The full profile complements the
 [Windows and Linux desktop runs](local-verification.md) and package tests.
 
+When a PR is ready for review, CI verifies both Windows installers for
+Windows-specific changes and the Linux x64 AppImage for Linux-specific changes.
+Shared application, build, and packaging inputs select all three targets. The
+CI result reports each platform's selection and requires every selected job to
+pass its existing installer or launch checks and local update test.
+
+For a release candidate, run **Release package verification** at the candidate
+ref or call `release-packages.yml` with its full SHA as `head`. It always runs
+Windows x64, Windows ARM64, and Linux x64 package verification. Its run is
+independent of PR concurrency and produces workflow artifacts.
+
 - `npm run check:resources` checks both official GitHub sources against
   `.gitmodules` and the checked-out origins. A clean submodule must match the
   gitlink in HEAD. CI obtains those commits during recursive checkout. Locally
