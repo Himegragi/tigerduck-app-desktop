@@ -1,9 +1,16 @@
 import { ExternalLink, FileText } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { CourseMoodleAssignment } from "../../../shared/assignments";
 import { useLocalization } from "../../localization";
 
 export function MoodleAssignmentList({ items }: { items: CourseMoodleAssignment[] }) {
   const { messages, locale } = useLocalization();
+  // Mac's TimelineView redraws due order and badges every minute from opening, even offline.
+  const [, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setMinute(minute => minute + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const now = Date.now();
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
   const rows = [...items].sort((a, b) => {
