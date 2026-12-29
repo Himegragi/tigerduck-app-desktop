@@ -17,7 +17,7 @@ test("course forums summarize discussions and unread posts and support back navi
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const moodle = fakeAssignmentSchool();
   let viewed = false;
-  let viewAttempts = 0;
+  const views: string[] = [];
   let newReply = false;
   let finishPosts: (() => void) | undefined;
   let delayPosts = true;
@@ -47,7 +47,16 @@ test("course forums summarize discussions and unread posts and support back navi
         { discussion: 12, name: "Week one", pinned: false, numunread: 0, numreplies: 0 },
       ] }));
     }
-    if (fields.get("discussionid") === "11") {
+    const id = fields.get("discussionid");
+    if (id === "11" || id === "12") {
+      if (operation === "mod_forum_view_forum_discussion") {
+        views.push(id);
+        if (views.length === 1) return response.end(JSON.stringify({ status: false }));
+        if (id === "11") viewed = true;
+        return response.end(JSON.stringify({ status: true }));
+      }
+      if (id === "12" && operation === "mod_forum_get_discussion_posts")
+        return response.end(JSON.stringify({ posts: [{ id: 25, subject: "Week one", message: "First meeting" }] }));
       if (operation === "mod_forum_get_discussion_posts" && delayPosts) await new Promise<void>(resolve => { finishPosts = resolve; });
       if (operation === "mod_forum_get_discussion_posts") return response.end(JSON.stringify({ posts: [
         ...(newReply ? [{ id: 24, parentid: 17, subject: "Re: Root post", message: "A fresh answer" }] : []),
@@ -56,11 +65,6 @@ test("course forums summarize discussions and unread posts and support back navi
         { id: 22, parentid: 17, subject: "Sibling reply", message: "Another view" },
         { id: 23, parentid: 21, subject: "Nested reply", author: { fullname: "Professor Lin" }, message: "An answer" },
       ] }));
-      if (operation === "mod_forum_view_forum_discussion") {
-        if (++viewAttempts === 1) return response.end(JSON.stringify({ status: false }));
-        viewed = true;
-        return response.end(JSON.stringify({ status: true }));
-      }
     }
     return response.writeHead(400).end();
   };
@@ -132,7 +136,7 @@ test("course forums summarize discussions and unread posts and support back navi
   replies = 10;
   await page.keyboard.press("Control+r");
   await expect(pinned).toContainText("Reply 10");
-  expect(viewAttempts).toBe(0);
+  expect(views).toEqual([]);
   await expect(pinned).toContainText("Unread");
   await pinned.getByRole("button", { name: /Lab rules/ }).click();
   const thread = page.getByRole("dialog", { name: "Lab rules" });
@@ -143,20 +147,84 @@ test("course forums summarize discussions and unread posts and support back navi
   await expect(children.first().getByRole("listitem")).toContainText("Professor Lin");
   await expect(children.first().getByRole("listitem")).toContainText("An answer");
   await expect(children.last()).toContainText("Another view");
-  await expect.poll(() => viewAttempts).toBe(1);
-  await page.keyboard.press("Control+r");
-  await expect.poll(() => viewed).toBe(true);
-  viewed = false;
+  await expect.poll(() => views).toEqual(["11"]);
+  // Even a rejected view is sent once per opening. Refreshing can reveal new replies.
   newReply = true;
   await page.keyboard.press("Control+r");
   await expect(thread.getByText("A fresh answer")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await search.clear();
+  await dialog.getByRole("button", { name: /Week one/ }).click();
+  await expect(page.getByText("First meeting")).toBeVisible();
+  await expect.poll(() => views).toContain("12");
+  expect(views).toEqual(["11", "12"]);
+  await page.keyboard.press("Escape");
+  await expect(pinned).toContainText("Unread");
+  await pinned.getByRole("button").click();
   await expect.poll(() => viewed).toBe(true);
-  expect(viewAttempts).toBe(3);
+  newReply = false;
+  await page.keyboard.press("Control+r");
+  await expect(thread.getByText("A fresh answer")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(pinned.getByRole("button")).toBeFocused();
   await expect(pinned).not.toContainText("Unread");
   await dialog.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("button", { name: "Forums 2", exact: true })).toBeFocused();
+  expect(views).toEqual(["11", "12", "11"]);
+});
+
+test("forum cards put pinned discussions first and search beyond the two-line preview", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const course = fakeMoodleCourse();
+  const message = "Bring a notebook and a network cable. ".repeat(10) + "Meet in the courtyard.";
+  const discussions = [
+    { discussion: 13, name: "Study groups", message: "Find a partner for the next lab.", timemodified: 1704297600 },
+    { discussion: 11, name: "Lab instructions", message: `<p>${message}</p>`, userfullname: "B123@Renée Lin",
+      pinned: true, numunread: 2, numreplies: 7, created: 1704038400, timemodified: 1704124800,
+      attachments: [{ filename: "guide.pdf", fileurl: "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/14/guide.pdf" }] },
+    { discussion: 12, name: "Office hours", userfullname: "陳老師", message: "Fridays in room 201.",
+      numreplies: 1, created: 1704038400, timemodified: 1704384000 },
+  ];
+  schoolHandler.respond = (request, response) => {
+    if (request.url?.includes("mod_forum_get_forum_discussions")) return response.end(JSON.stringify({ discussions }));
+    return course.respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.getByRole("button", { name: /^Networks/ }).first().click();
+  await page.getByRole("button", { name: /^Forums/ }).click();
+  await page.getByRole("button", { name: /Lab forum/ }).click();
+  const panel = page.getByRole("dialog", { name: "Lab forum" });
+  const cards = panel.getByRole("listitem");
+  await expect(cards).toHaveCount(3);
+  await expect(cards).toHaveText([/Lab instructions/, /Office hours/, /Study groups/]);
+  const lab = cards.first().getByRole("button");
+  await expect(lab).toHaveAccessibleName(/Unread.*Pinned.*Lab instructions.*Attachments.*Renée Lin.*Reply 7/);
+  await expect(lab.getByText("Renée Lin", { exact: true })).toBeVisible();
+  await expect(lab.getByRole("time")).toHaveText("2024/01/02");
+  await expect(cards.nth(1).getByRole("button")).toHaveAccessibleName(/陳老師.*Reply 1/);
+  for (const card of [cards.nth(1), cards.last()])
+    await expect(card.getByRole("button")).not.toHaveAccessibleName(/Attachments|Pinned|Unread/);
+  await expect(cards.last().getByRole("button")).not.toHaveAccessibleName(/Reply/);
+  const preview = lab.getByText(message, { exact: true });
+  await expect(preview).toBeVisible();
+  const lines = await preview.evaluate(element => element.clientHeight / parseFloat(getComputedStyle(element).lineHeight));
+  expect(lines).toBeCloseTo(2, 1);
+  const search = panel.getByRole("searchbox");
+  await search.fill("  RENEE  ");
+  await expect(cards).toHaveText([/Lab instructions/]);
+  await search.fill("B123");
+  await expect(cards).toHaveCount(0);
+  await expect(panel.getByRole("status")).toHaveText("No matches");
+  await search.fill("courtyard");
+  await expect(cards).toHaveText([/Lab instructions/]);
+  await lab.click();
+  await expect(page.getByText("Reply body 1")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("courtyard");
+  await expect(lab).toBeFocused();
 });
 
 test("a thread that cannot load still shows the post that opened it, as Mac does", async ({

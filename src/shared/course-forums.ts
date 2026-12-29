@@ -16,6 +16,8 @@ export interface ForumDiscussion {
   pinned: boolean;
   unread: boolean;
   replies: number;
+  /** Last activity in the thread, absent from older saved lists. */
+  modified?: number | null;
   /** The opening post's, shown while its thread is not there. Absent from a list saved before these. */
   parts?: ForumPost["parts"];
   created?: number | null;
