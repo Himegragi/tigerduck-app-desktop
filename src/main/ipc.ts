@@ -114,6 +114,7 @@ export function registerDesktopIpc(
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school, transientReads);
+  let syllabusQuery = new CourseQuery(endpoints.school);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const scoreHistory = new SchoolScoreHistory(school,
     personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
@@ -288,6 +289,7 @@ export function registerDesktopIpc(
   // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
   // off for the next sign-in.
   async function clearAccount() {
+    syllabusQuery = new CourseQuery(endpoints.school);
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
@@ -327,6 +329,7 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    syllabusQuery = new CourseQuery(endpoints.school);
     // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
     // sign-in: before the new student is published or any backend sync uses the account, the
     // previous student's choices are forgotten (this student's own choices are kept).
@@ -1508,12 +1511,13 @@ export function registerDesktopIpc(
     url.searchParams.set("id", String(id));
     await shell.openExternal(url.href);
   });
-  const courseQuery = new CourseQuery(endpoints.school);
-  windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
+  windows.handle(IPC_CHANNELS.getCourseSyllabus, async ([semester, number]) => {
     if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
       throw new Error("Invalid course syllabus request");
     }
-    return courseQuery.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    const query = syllabusQuery;
+    const result = await query.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    return query === syllabusQuery ? result : undefined;
   });
   windows.handle(IPC_CHANNELS.openCourseWebsite, ([href]) => {
     const url = syllabusWebsite(href);

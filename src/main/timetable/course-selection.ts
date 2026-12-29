@@ -42,12 +42,31 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export class CourseQuery {
+  private readonly syllabi = new Map<string, Promise<CourseSyllabus | undefined>>();
+
   constructor(private readonly testOrigin?: string) {}
 
-  async syllabus(semester: string, courseNo: string, language: "zh" | "en"): Promise<CourseSyllabus | undefined> {
-    const params = new URLSearchParams({ semester, course_no: courseNo, language });
-    const [row] = await this.request(`/querycourse/api/coursedetials?${params}`);
-    if (!isRecord(row)) return undefined;
+  syllabus(semester: string, courseNo: string, language: "zh" | "en") {
+    const params = new URLSearchParams({ semester, course_no: courseNo, language }).toString();
+    const existing = this.syllabi.get(params);
+    if (existing) return existing;
+    // A fulfilled promise also keeps a confirmed empty answer. Only failures need a retry.
+    const result = this.readSyllabus(params).catch(error => {
+      this.syllabi.delete(params);
+      throw error;
+    });
+    this.syllabi.set(params, result);
+    return result;
+  }
+
+  private async readSyllabus(params: string): Promise<CourseSyllabus | undefined> {
+    const response = await this.fetchCourseData(`/querycourse/api/coursedetials?${params}`);
+    const rows: unknown = await response.json();
+    // QueryCourse reports a missing row this way (Mac CourseLookupService.decodeSyllabus).
+    if (isRecord(rows) && rows.ClassName === "System.IndexOutOfRangeException") return undefined;
+    if (!response.ok || !Array.isArray(rows) || !rows.every(isRecord)) throw new Error("Invalid syllabus response");
+    if (!rows.length) return undefined;
+    const [row] = rows;
     const text = (key: string) => typeof row[key] === "number" ? String(row[key]) : schoolText(row[key]);
     const methods = [1, 2, 3, 4].map(index => {
       const percent = Number(text(`Instruction_${index}`).replace(/[%％]$/, ""));
@@ -99,14 +118,18 @@ export class CourseQuery {
     return courseFromRows(rows, semester, courseNo);
   }
 
-  private async request(path: string, body?: Record<string, string | number>): Promise<unknown[]> {
-    const response = await schoolFetch(new URL(path, queryCourseOrigin), {
+  private fetchCourseData(path: string, body?: Record<string, string | number>) {
+    return schoolFetch(new URL(path, queryCourseOrigin), {
       method: body ? "POST" : "GET",
       headers: body ? { "content-type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     }, this.testOrigin).catch(() => { throw new SchoolRequestError("unreachable"); });
+  }
+
+  private async request(path: string, body?: Record<string, string | number>): Promise<unknown[]> {
+    const response = await this.fetchCourseData(path, body);
     if (!response.ok) throw new Error("QueryCourse request failed");
     const value: unknown = await response.json();
     if (!Array.isArray(value)) throw new Error("Invalid QueryCourse response");
