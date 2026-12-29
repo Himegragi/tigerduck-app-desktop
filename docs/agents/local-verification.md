@@ -27,6 +27,12 @@ npm run verify:ready -- <evidence-directory> <current-PR-head-SHA>
 
 Readiness checks both platform records and their run-specific suite reports. It requires zero Windows skips and exactly the two Linux skips for Windows DPAPI coverage. It prints the verified records when both passes observe the same completed attempts. Retry if an attempt changed during the check. Run `npm run test:verifier` for the evidence, concurrency and affected selection regressions.
 
+## CI failure evidence
+
+Each Windows and Linux CI attempt uploads its own `playwright-<os>-<run>-attempt-<attempt>` progress artifact. The JSON lines show the commit, platform, test names, worker, retry, status, duration and any reported failure lines in the test's source file. Compare start and end events for each test and worker to see what was still running when a job stopped. A missing run-end event means the reporter did not finish. The workflow step also streams the same events, so check its log if cancellation prevents the upload. Failures before Playwright starts appear in the workflow step log.
+
+The artifact uses test metadata and omits test output, error bodies, screenshots and traces. Keep personal data and credentials out of test names. Save the original attempt when diagnosing a failure and compare it with the separate artifact from the rerun. The desktop suites for backend switching and session revocation use mock services. Live contracts run separately with `npm run test:contract`.
+
 ## Ticket handoff
 
 From a checkout with initialized submodules and dependencies installed, pass the ticket's integration base and one or more desktop suite paths. Use the feature branch as the base when the ticket builds on that branch.

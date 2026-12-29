@@ -43,14 +43,17 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - if: runner.os == 'Windows'
-        run: npm test -- --reporter=list
+        env:
+          TIGERDUCK_CI_PROGRESS: ${{ runner.temp }}/tigerduck-playwright.jsonl
+        run: npm test -- --reporter=./scripts/verification-reporter.mjs
       - if: runner.os == 'Linux'
-        run: bash scripts/verify-linux.sh npm test -- --reporter=list
-      - name: Save Windows test failure context
-        if: failure() && runner.os == 'Windows'
+        env:
+          TIGERDUCK_CI_PROGRESS: ${{ runner.temp }}/tigerduck-playwright.jsonl
+        run: bash scripts/verify-linux.sh npm test -- --reporter=./scripts/verification-reporter.mjs
+      - name: Save Playwright progress
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-playwright-failures
-          path: test-results/**/error-context.md
+          name: playwright-${{ matrix.os }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tigerduck-playwright.jsonl
           if-no-files-found: ignore
-          retention-days: 1

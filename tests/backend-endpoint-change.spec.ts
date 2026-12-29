@@ -16,6 +16,7 @@ import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuck
 import { switchAwayAndBack } from "./fixtures/window-return";
 import { openSettings, signInFromSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 // Like the Mac app (ADR 0022, DebugEndpointViewModel, EndpointChangeSignOut): moving to another
@@ -149,8 +150,18 @@ test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ deskt
 test("重設為預設值前先詢問，確認後登出並回到預設位址", async ({
   desktop, page, backendHandler, schoolHandler, backendOrigin,
 }) => {
-  const old = recording(tigerDuckMeta);
-  backendHandler.respond = old.listener;
+  const defaultToken = "default-backend-access-token";
+  const sync = fakeEmptyTigerSync({}, tigerDuckMeta);
+  const defaultBackend = recording((request, response) => {
+    if (request.method === "POST" && request.url === "/v4/auth/login") {
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ ...fakeTigerDuckSession, access_token: defaultToken }));
+      return;
+    }
+    sync(request, response);
+  });
+  backendHandler.respond = defaultBackend.listener;
   await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
   schoolHandler.respond = fakeSchoolLogin();
   await skipStartupLogin(page);
@@ -169,7 +180,7 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
 
   await signInFromSettings(desktop, page);
   settings = await otherSettings(desktop, page);
-  old.requests.length = 0;
+  defaultBackend.requests.length = 0;
   await reset.click();
   await confirmEndpointChange(settings);
 
@@ -179,7 +190,14 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
   await expect(reset).toBeDisabled();
   await expect(await loginScreen(page)).toBeVisible();
   await expect.poll(() => removal(other.requests)?.headers.authorization).toBe(bearer);
-  expect(old.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+  expect(defaultBackend.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+
+  await signIn(page);
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await expect.poll(() => defaultBackend.requests.some(({ path, headers }) =>
+    path.startsWith("/v4/sync/") && headers.authorization === `Bearer ${defaultToken}`)).toBe(true);
+  expect(defaultBackend.requests.filter(({ path }) => path === "/v4/auth/login")).toHaveLength(1);
+  expect(defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(false);
 });
 
 test.describe("確認視窗列出登出會造成的影響", () => {
