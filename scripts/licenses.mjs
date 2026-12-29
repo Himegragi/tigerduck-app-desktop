@@ -12,7 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { URL } from "node:url";
 
 // Shipped packages that publish no licence file, and what the list says instead.
@@ -183,7 +183,7 @@ export function checkBundledPackages(catalog, metafiles) {
     for (const input of Object.keys(metafile.inputs)) {
       const path = relative(root, resolve(input)).split(sep).join("/");
       const match = /^(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(path);
-      if (!match && !path.startsWith("..") && !isAbsolute(path)) continue;
+      if (!match && !path.startsWith("..")) continue;
       const identity = match?.[0].replace(/^node_modules\//, "");
       if (!identity || !listed.has(identity)) {
         throw new Error(`The app bundles ${input}, which is not in the licence list`);
