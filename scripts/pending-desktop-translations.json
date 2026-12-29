@@ -1,31 +1,52 @@
 {
   "bg": {
     "bulletin_sign_in_required_message": "Влезте, за да видите бюлетините",
-    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново."
+    "desktop_sign_out_failed": "Излизането не бе завършено. Опитайте отново.",
+    "desktop_pen_pal_pair_on_phone": "Сдвоете се с приятел по кореспонденция от телефона си",
+    "desktop_school_password_not_saved": "Този компютър не може да запази сигурно паролата ви за училище. Въведете я отново, когато училищната ви сесия изтече.",
+    "desktop_sync_off_pen_pals_message": "Споделянето на учебния график с всички приятели по кореспонденция ще бъде поставено на пауза. Сдвояванията ще се запазят."
   },
   "bn": {
     "bulletin_sign_in_required_message": "বুলেটিন দেখতে সাইন ইন করুন",
-    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।"
+    "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।",
+    "desktop_pen_pal_pair_on_phone": "এর বদলে ফোনে পত্রমিত্রের সঙ্গে জুটি বাঁধুন",
+    "desktop_school_password_not_saved": "এই কম্পিউটার আপনার স্কুলের পাসওয়ার্ড নিরাপদে সংরক্ষণ করতে পারে না। স্কুলের সাইন-ইনের মেয়াদ শেষ হলে পাসওয়ার্ডটি আবার লিখতে হবে।",
+    "desktop_sync_off_pen_pals_message": "সব পত্রমিত্রের সঙ্গে ক্লাসের সময়সূচি শেয়ার করা সাময়িকভাবে বন্ধ থাকবে। জুটিগুলো বজায় থাকবে।"
   },
   "ca": {
     "bulletin_sign_in_required_message": "Inicia la sessió per veure els butlletins",
-    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar."
+    "desktop_sign_out_failed": "No s’ha completat el tancament de sessió. Torna-ho a provar.",
+    "desktop_pen_pal_pair_on_phone": "Emparella’t amb els amics per correspondència des del mòbil",
+    "desktop_school_password_not_saved": "Aquest ordinador no pot desar de manera segura la contrasenya del centre. L’hauràs de tornar a introduir quan caduqui la sessió del centre.",
+    "desktop_sync_off_pen_pals_message": "Es posarà en pausa la compartició de l’horari amb tots els amics per correspondència. Els emparellaments es mantindran."
   },
   "cs": {
     "bulletin_sign_in_required_message": "Pro zobrazení bulletinů se přihlaste",
-    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu."
+    "desktop_sign_out_failed": "Odhlášení se nezdařilo. Zkuste to znovu.",
+    "desktop_pen_pal_pair_on_phone": "Spárujte se s přáteli na dopisování v telefonu",
+    "desktop_school_password_not_saved": "Tento počítač nedokáže bezpečně uložit školní heslo. Až platnost přihlášení ke škole vyprší, budete ho muset zadat znovu.",
+    "desktop_sync_off_pen_pals_message": "Sdílení rozvrhu se všemi přáteli na dopisování se pozastaví. Spárování zůstanou zachována."
   },
   "da": {
     "bulletin_sign_in_required_message": "Log ind for at se bulletiner",
-    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen."
+    "desktop_sign_out_failed": "Du blev ikke logget helt ud. Prøv igen.",
+    "desktop_pen_pal_pair_on_phone": "Brug i stedet din telefon til at danne par med pennevenner",
+    "desktop_school_password_not_saved": "Denne computer kan ikke gemme din skoleadgangskode sikkert. Du skal indtaste den igen, når dit skolelogin udløber.",
+    "desktop_sync_off_pen_pals_message": "Deling af skemaet med alle pennevenner sættes på pause. I forbliver parret."
   },
   "de": {
     "bulletin_sign_in_required_message": "Zum Anzeigen der Bulletins anmelden",
-    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut."
+    "desktop_sign_out_failed": "Die Abmeldung konnte nicht abgeschlossen werden. Versuche es erneut.",
+    "desktop_pen_pal_pair_on_phone": "Kopple dich stattdessen auf deinem Handy mit Brieffreunden",
+    "desktop_school_password_not_saved": "Dieser Computer kann dein Schulpasswort nicht sicher speichern. Du musst es erneut eingeben, wenn deine Schulanmeldung abläuft.",
+    "desktop_sync_off_pen_pals_message": "Das Teilen des Stundenplans mit allen Brieffreunden wird pausiert. Eure Kopplungen bleiben bestehen."
   },
   "el": {
     "bulletin_sign_in_required_message": "Συνδεθείτε για να δείτε τις ανακοινώσεις",
-    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά."
+    "desktop_sign_out_failed": "Η αποσύνδεση δεν ολοκληρώθηκε. Δοκιμάστε ξανά.",
+    "desktop_pen_pal_pair_on_phone": "Χρησιμοποιήστε το κινητό σας για σύζευξη με φίλους αλληλογραφίας",
+    "desktop_school_password_not_saved": "Αυτός ο υπολογιστής δεν μπορεί να αποθηκεύσει με ασφάλεια τον σχολικό κωδικό πρόσβασής σας. Θα χρειαστεί να τον εισαγάγετε ξανά όταν λήξει η σχολική σύνδεση.",
+    "desktop_sync_off_pen_pals_message": "Η κοινή χρήση του ωρολογίου προγράμματος με όλους τους φίλους αλληλογραφίας θα τεθεί σε παύση. Οι συζεύξεις θα διατηρηθούν."
   },
   "en": {
     "action_turn_off": "Turn off",
@@ -43,167 +64,290 @@
   },
   "en-GB": {
     "bulletin_sign_in_required_message": "Sign in to view bulletins",
-    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again."
+    "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again.",
+    "desktop_pen_pal_pair_on_phone": "Pair pen pals on your phone instead",
+    "desktop_school_password_not_saved": "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
+    "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired."
   },
   "es": {
     "bulletin_sign_in_required_message": "Inicia sesión para ver los boletines",
-    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo."
+    "desktop_sign_out_failed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",
+    "desktop_pen_pal_pair_on_phone": "Usa el móvil para vincularte con amigos por correspondencia",
+    "desktop_school_password_not_saved": "Este ordenador no puede guardar de forma segura tu contraseña del centro educativo. Tendrás que volver a introducirla cuando caduque tu sesión del centro.",
+    "desktop_sync_off_pen_pals_message": "Se pausará el uso compartido del horario de clases con todos tus amigos por correspondencia. Los vínculos se mantendrán."
   },
   "et": {
     "bulletin_sign_in_required_message": "Bülletäänide vaatamiseks logige sisse",
-    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti."
+    "desktop_sign_out_failed": "Väljalogimine ebaõnnestus. Proovi uuesti.",
+    "desktop_pen_pal_pair_on_phone": "Kasuta kirjasõpradega sidumiseks telefoni",
+    "desktop_school_password_not_saved": "See arvuti ei saa su kooli parooli turvaliselt salvestada. Kui kooli sisselogimine aegub, pead parooli uuesti sisestama.",
+    "desktop_sync_off_pen_pals_message": "Tunniplaani jagamine kõigi kirjasõpradega peatatakse ajutiselt. Sidumised jäävad alles."
   },
   "fi": {
     "bulletin_sign_in_required_message": "Kirjaudu sisään nähdäksesi tiedotteet",
-    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen."
+    "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen.",
+    "desktop_pen_pal_pair_on_phone": "Muodosta yhteys kirjeystäviin puhelimella",
+    "desktop_school_password_not_saved": "Tämä tietokone ei voi tallentaa koulusalasanaasi turvallisesti. Sinun on syötettävä se uudelleen, kun koulun kirjautuminen vanhenee.",
+    "desktop_sync_off_pen_pals_message": "Lukujärjestyksen jakaminen kaikille kirjeystäville keskeytetään. Yhteydet säilyvät."
   },
   "fil": {
     "bulletin_sign_in_required_message": "Mag-sign in para makita ang mga bulletin",
-    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit."
+    "desktop_sign_out_failed": "Hindi nakumpleto ang pag-sign out. Subukan ulit.",
+    "desktop_pen_pal_pair_on_phone": "Sa telepono ka na lang makipag-pair sa mga pen pal",
+    "desktop_school_password_not_saved": "Hindi ligtas na mase-save ng computer na ito ang password mo sa paaralan. Kailangan mo itong ilagay muli kapag nag-expire ang pag-sign in mo sa paaralan.",
+    "desktop_sync_off_pen_pals_message": "Pansamantalang hihinto ang pagbabahagi ng iskedyul ng klase sa lahat ng pen pal. Mananatili ang mga pairing ninyo."
   },
   "fr": {
     "bulletin_sign_in_required_message": "Connectez-vous pour voir les bulletins",
-    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez."
+    "desktop_sign_out_failed": "La déconnexion a échoué. Réessayez.",
+    "desktop_pen_pal_pair_on_phone": "Utilisez votre téléphone pour vous jumeler à des correspondants",
+    "desktop_school_password_not_saved": "Cet ordinateur ne peut pas enregistrer votre mot de passe scolaire de façon sécurisée. Vous devrez le saisir à nouveau lorsque votre session scolaire expirera.",
+    "desktop_sync_off_pen_pals_message": "Le partage de l’emploi du temps avec tous vos correspondants sera mis en pause. Les jumelages seront conservés."
   },
   "gu": {
     "bulletin_sign_in_required_message": "બુલેટિન જોવા માટે સાઇન ઇન કરો",
-    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો."
+    "desktop_sign_out_failed": "સાઇન આઉટ પૂર્ણ થઈ શક્યું નથી. ફરી પ્રયાસ કરો.",
+    "desktop_pen_pal_pair_on_phone": "પત્રમિત્રો સાથે જોડાવા માટે તેના બદલે તમારો ફોન વાપરો",
+    "desktop_school_password_not_saved": "આ કમ્પ્યુટર તમારો શાળાનો પાસવર્ડ સુરક્ષિત રીતે સાચવી શકતું નથી. શાળાનું સાઇન-ઇન સમાપ્ત થાય ત્યારે તમારે પાસવર્ડ ફરી દાખલ કરવો પડશે.",
+    "desktop_sync_off_pen_pals_message": "બધા પત્રમિત્રો સાથે વર્ગનું સમયપત્રક શેર કરવાનું થોભશે. જોડાણો જળવાઈ રહેશે."
   },
   "hi": {
     "bulletin_sign_in_required_message": "बुलेटिन देखने के लिए साइन इन करें",
-    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।"
+    "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।",
+    "desktop_pen_pal_pair_on_phone": "पत्र-मित्रों से जुड़ने के लिए अपने फ़ोन का इस्तेमाल करें",
+    "desktop_school_password_not_saved": "यह कंप्यूटर आपका स्कूल पासवर्ड सुरक्षित रूप से सहेज नहीं सकता। स्कूल साइन-इन की समय सीमा खत्म होने पर आपको पासवर्ड फिर से डालना होगा।",
+    "desktop_sync_off_pen_pals_message": "सभी पत्र-मित्रों के साथ कक्षा की समय-सारणी साझा करना रुक जाएगा। आपके जोड़े बने रहेंगे।"
   },
   "hr": {
     "bulletin_sign_in_required_message": "Prijavite se za prikaz obavijesti",
-    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno."
+    "desktop_sign_out_failed": "Odjava nije dovršena. Pokušajte ponovno.",
+    "desktop_pen_pal_pair_on_phone": "Za uparivanje s prijateljima za dopisivanje upotrijebite telefon",
+    "desktop_school_password_not_saved": "Ovo računalo ne može sigurno spremiti vašu školsku lozinku. Morat ćete je ponovno unijeti kad školska prijava istekne.",
+    "desktop_sync_off_pen_pals_message": "Dijeljenje rasporeda nastave sa svim prijateljima za dopisivanje privremeno će se zaustaviti. Uparivanja će ostati."
   },
   "hu": {
     "bulletin_sign_in_required_message": "Jelentkezz be a hirdetmények megtekintéséhez",
-    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra."
+    "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra.",
+    "desktop_pen_pal_pair_on_phone": "A telefonodon párosítsd a levelezőtársaidat",
+    "desktop_school_password_not_saved": "Ez a számítógép nem tudja biztonságosan menteni az iskolai jelszavadat. Amikor lejár az iskolai bejelentkezésed, újra meg kell adnod.",
+    "desktop_sync_off_pen_pals_message": "Az órarend megosztása az összes levelezőtárssal szünetelni fog. A párosítások megmaradnak."
   },
   "id": {
     "bulletin_sign_in_required_message": "Masuk untuk melihat buletin",
-    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi."
+    "desktop_sign_out_failed": "Proses keluar tidak dapat diselesaikan. Coba lagi.",
+    "desktop_pen_pal_pair_on_phone": "Gunakan ponsel untuk terhubung dengan sahabat pena",
+    "desktop_school_password_not_saved": "Komputer ini tidak dapat menyimpan kata sandi sekolah dengan aman. Anda perlu memasukkannya kembali saat sesi masuk sekolah berakhir.",
+    "desktop_sync_off_pen_pals_message": "Berbagi jadwal kelas dengan semua sahabat pena akan dijeda. Hubungan dengan mereka tetap ada."
   },
   "is": {
     "bulletin_sign_in_required_message": "Skráðu þig inn til að sjá tilkynningar",
-    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur."
+    "desktop_sign_out_failed": "Ekki tókst að ljúka útskráningu. Reyndu aftur.",
+    "desktop_pen_pal_pair_on_phone": "Paraðu þig við pennavini í símanum í staðinn",
+    "desktop_school_password_not_saved": "Þessi tölva getur ekki vistað skólalykillorðið þitt á öruggan hátt. Þú þarft að slá það inn aftur þegar innskráningin í skólakerfið rennur út.",
+    "desktop_sync_off_pen_pals_message": "Hlé verður gert á deilingu stundaskrár með öllum pennavinum. Paranirnar haldast."
   },
   "it": {
     "bulletin_sign_in_required_message": "Accedi per vedere gli avvisi",
-    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova."
+    "desktop_sign_out_failed": "Impossibile completare la disconnessione. Riprova.",
+    "desktop_pen_pal_pair_on_phone": "Usa il telefono per abbinarti agli amici di penna",
+    "desktop_school_password_not_saved": "Questo computer non può salvare in modo sicuro la password della scuola. Dovrai inserirla di nuovo quando scadrà la sessione scolastica.",
+    "desktop_sync_off_pen_pals_message": "La condivisione dell’orario delle lezioni con tutti gli amici di penna sarà sospesa. Gli abbinamenti rimarranno attivi."
   },
   "ja": {
     "bulletin_sign_in_required_message": "お知らせを見るにはサインインしてください",
-    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。"
+    "desktop_sign_out_failed": "サインアウトを完了できませんでした。もう一度お試しください。",
+    "desktop_pen_pal_pair_on_phone": "ペンパルとのペアリングはスマートフォンで行ってください",
+    "desktop_school_password_not_saved": "このコンピューターでは学校のパスワードを安全に保存できません。学校のサインインの有効期限が切れたら、パスワードを再入力してください。",
+    "desktop_sync_off_pen_pals_message": "すべてのペンパルとの時間割の共有を一時停止します。ペアリングは維持されます。"
   },
   "kk": {
     "bulletin_sign_in_required_message": "Хабарландыруларды көру үшін кіріңіз",
-    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз."
+    "desktop_sign_out_failed": "Шығу аяқталмады. Қайталап көріңіз.",
+    "desktop_pen_pal_pair_on_phone": "Хат достарыңызбен жұптасу үшін телефонды пайдаланыңыз",
+    "desktop_school_password_not_saved": "Бұл компьютер мектеп құпиясөзін қауіпсіз сақтай алмайды. Мектеп жүйесіндегі сеанс аяқталғанда, құпиясөзді қайта енгізу керек.",
+    "desktop_sync_off_pen_pals_message": "Сабақ кестесін барлық хат достарымен бөлісу уақытша тоқтайды. Жұптар сақталады."
   },
   "kn": {
     "bulletin_sign_in_required_message": "ಬುಲೆಟಿನ್‌ಗಳನ್ನು ನೋಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ",
-    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ."
+    "desktop_sign_out_failed": "ಸೈನ್ ಔಟ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ. ಮತ್ತೊಮ್ಮೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "desktop_pen_pal_pair_on_phone": "ಪತ್ರಮಿತ್ರರೊಂದಿಗೆ ಜೋಡಿಯಾಗಲು ನಿಮ್ಮ ಫೋನ್ ಬಳಸಿ",
+    "desktop_school_password_not_saved": "ಈ ಕಂಪ್ಯೂಟರ್ ನಿಮ್ಮ ಶಾಲೆಯ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಶಾಲೆಯ ಸೈನ್ ಇನ್ ಅವಧಿ ಮುಗಿದಾಗ ಅದನ್ನು ಮತ್ತೆ ನಮೂದಿಸಬೇಕು.",
+    "desktop_sync_off_pen_pals_message": "ಎಲ್ಲಾ ಪತ್ರಮಿತ್ರರೊಂದಿಗೆ ತರಗತಿ ವೇಳಾಪಟ್ಟಿಯನ್ನು ಹಂಚಿಕೊಳ್ಳುವುದನ್ನು ವಿರಾಮಗೊಳಿಸಲಾಗುತ್ತದೆ. ಜೋಡಣೆಗಳು ಉಳಿಯುತ್ತವೆ."
   },
   "ko": {
     "bulletin_sign_in_required_message": "공지를 보려면 로그인하세요",
-    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요."
+    "desktop_sign_out_failed": "로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.",
+    "desktop_pen_pal_pair_on_phone": "펜팔 연결은 휴대전화에서 해 주세요",
+    "desktop_school_password_not_saved": "이 컴퓨터에서는 학교 비밀번호를 안전하게 저장할 수 없습니다. 학교 로그인 세션이 만료되면 비밀번호를 다시 입력해야 합니다.",
+    "desktop_sync_off_pen_pals_message": "모든 펜팔과의 시간표 공유가 일시 중지됩니다. 펜팔 연결은 유지됩니다."
   },
   "lt": {
     "bulletin_sign_in_required_message": "Prisijunkite, kad matytumėte biuletenius",
-    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą."
+    "desktop_sign_out_failed": "Nepavyko atsijungti. Bandykite dar kartą.",
+    "desktop_pen_pal_pair_on_phone": "Su susirašinėjimo draugais susiekite paskyras telefone",
+    "desktop_school_password_not_saved": "Šiame kompiuteryje negalima saugiai išsaugoti jūsų mokyklos slaptažodžio. Kai baigsis prisijungimo prie mokyklos sistemos seansas, turėsite jį įvesti iš naujo.",
+    "desktop_sync_off_pen_pals_message": "Dalijimasis pamokų tvarkaraščiu su visais susirašinėjimo draugais bus pristabdytas. Susiejimai išliks."
   },
   "lv": {
     "bulletin_sign_in_required_message": "Piesakieties, lai skatītu biļetenus",
-    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz."
+    "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz.",
+    "desktop_pen_pal_pair_on_phone": "Lai savienotos pārī ar vēstuļu draugiem, izmantojiet tālruni",
+    "desktop_school_password_not_saved": "Šajā datorā nevar droši saglabāt jūsu skolas paroli. Kad beigsies skolas pieteikšanās sesija, parole būs jāievada vēlreiz.",
+    "desktop_sync_off_pen_pals_message": "Stundu saraksta kopīgošana ar visiem vēstuļu draugiem tiks apturēta. Pāru savienojumi saglabāsies."
   },
   "ml": {
     "bulletin_sign_in_required_message": "ബുള്ളറ്റിനുകൾ കാണാൻ സൈൻ ഇൻ ചെയ്യുക",
-    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക."
+    "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
+    "desktop_pen_pal_pair_on_phone": "തൂലികാസുഹൃത്തുക്കളുമായി ജോടിയാകാൻ പകരം ഫോൺ ഉപയോഗിക്കുക",
+    "desktop_school_password_not_saved": "ഈ കമ്പ്യൂട്ടറിന് നിങ്ങളുടെ സ്കൂൾ പാസ്‌വേഡ് സുരക്ഷിതമായി സൂക്ഷിക്കാൻ കഴിയില്ല. സ്കൂൾ സൈൻ ഇന്നിന്റെ കാലാവധി കഴിഞ്ഞാൽ പാസ്‌വേഡ് വീണ്ടും നൽകണം.",
+    "desktop_sync_off_pen_pals_message": "എല്ലാ തൂലികാസുഹൃത്തുക്കളുമായും ക്ലാസ് സമയപ്പട്ടിക പങ്കിടുന്നത് താൽക്കാലികമായി നിർത്തും. ജോടികൾ തുടരും."
   },
   "mr": {
     "bulletin_sign_in_required_message": "बुलेटिन पाहण्यासाठी साइन इन करा",
-    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा."
+    "desktop_sign_out_failed": "साइन आउट पूर्ण होऊ शकले नाही. पुन्हा प्रयत्न करा.",
+    "desktop_pen_pal_pair_on_phone": "पत्रमित्रांशी जोडणी करण्यासाठी त्याऐवजी फोन वापरा",
+    "desktop_school_password_not_saved": "हा संगणक तुमचा शाळेचा पासवर्ड सुरक्षितपणे जतन करू शकत नाही. शाळेच्या साइन इनची मुदत संपल्यावर तो पुन्हा एंटर करावा लागेल.",
+    "desktop_sync_off_pen_pals_message": "सर्व पत्रमित्रांसोबत वर्गाचे वेळापत्रक शेअर करणे तात्पुरते थांबेल. जोडण्या कायम राहतील."
   },
   "ms": {
     "bulletin_sign_in_required_message": "Log masuk untuk melihat buletin",
-    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi."
+    "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi.",
+    "desktop_pen_pal_pair_on_phone": "Gunakan telefon untuk berpasangan dengan sahabat pena",
+    "desktop_school_password_not_saved": "Komputer ini tidak dapat menyimpan kata laluan sekolah anda dengan selamat. Anda perlu memasukkannya semula apabila sesi log masuk sekolah tamat.",
+    "desktop_sync_off_pen_pals_message": "Perkongsian jadual kelas dengan semua sahabat pena akan dijeda. Pasangan sedia ada akan dikekalkan."
   },
   "nl": {
     "bulletin_sign_in_required_message": "Log in om mededelingen te bekijken",
-    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw."
+    "desktop_sign_out_failed": "Afmelden kon niet worden voltooid. Probeer het opnieuw.",
+    "desktop_pen_pal_pair_on_phone": "Koppel penvrienden via je telefoon",
+    "desktop_school_password_not_saved": "Deze computer kan je schoolwachtwoord niet veilig opslaan. Je moet het opnieuw invoeren wanneer je schoolsessie verloopt.",
+    "desktop_sync_off_pen_pals_message": "Het delen van het lesrooster met alle penvrienden wordt gepauzeerd. Jullie blijven gekoppeld."
   },
   "no": {
     "bulletin_sign_in_required_message": "Logg inn for å se kunngjøringer",
-    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen."
+    "desktop_sign_out_failed": "Utloggingen kunne ikke fullføres. Prøv igjen.",
+    "desktop_pen_pal_pair_on_phone": "Koble deg til brevvenner på telefonen i stedet",
+    "desktop_school_password_not_saved": "Denne datamaskinen kan ikke lagre skolepassordet ditt på en sikker måte. Du må skrive det inn på nytt når skoleinnloggingen utløper.",
+    "desktop_sync_off_pen_pals_message": "Deling av timeplanen med alle brevvenner settes på pause. Dere forblir sammenkoblet."
   },
   "pa": {
     "bulletin_sign_in_required_message": "ਬੁਲੇਟਿਨ ਦੇਖਣ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ",
-    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
+    "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "desktop_pen_pal_pair_on_phone": "ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਜੋੜੀ ਬਣਾਉਣ ਲਈ ਆਪਣਾ ਫ਼ੋਨ ਵਰਤੋ",
+    "desktop_school_password_not_saved": "ਇਹ ਕੰਪਿਊਟਰ ਤੁਹਾਡਾ ਸਕੂਲ ਪਾਸਵਰਡ ਸੁਰੱਖਿਅਤ ਢੰਗ ਨਾਲ ਸੰਭਾਲ ਨਹੀਂ ਸਕਦਾ। ਸਕੂਲ ਦੇ ਸਾਈਨ ਇਨ ਦੀ ਮਿਆਦ ਮੁੱਕਣ ’ਤੇ ਤੁਹਾਨੂੰ ਪਾਸਵਰਡ ਫਿਰ ਦਰਜ ਕਰਨਾ ਪਵੇਗਾ।",
+    "desktop_sync_off_pen_pals_message": "ਸਾਰੇ ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਕਲਾਸ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਸਾਂਝੀ ਕਰਨੀ ਕੁਝ ਸਮੇਂ ਲਈ ਰੁਕ ਜਾਵੇਗੀ। ਜੋੜੀਆਂ ਬਣੀਆਂ ਰਹਿਣਗੀਆਂ।"
   },
   "pl": {
     "bulletin_sign_in_required_message": "Zaloguj się, aby zobaczyć ogłoszenia",
-    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie."
+    "desktop_sign_out_failed": "Nie udało się dokończyć wylogowania. Spróbuj ponownie.",
+    "desktop_pen_pal_pair_on_phone": "Połącz się z przyjaciółmi korespondencyjnymi za pomocą telefonu",
+    "desktop_school_password_not_saved": "Ten komputer nie może bezpiecznie zapisać hasła szkolnego. Po wygaśnięciu sesji szkolnej trzeba będzie wpisać je ponownie.",
+    "desktop_sync_off_pen_pals_message": "Udostępnianie planu zajęć wszystkim przyjaciołom korespondencyjnym zostanie wstrzymane. Powiązania pozostaną."
   },
   "pt-BR": {
     "bulletin_sign_in_required_message": "Entre para ver os avisos",
-    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente."
+    "desktop_sign_out_failed": "Não foi possível concluir a saída. Tente novamente.",
+    "desktop_pen_pal_pair_on_phone": "Use o celular para se conectar com amigos por correspondência",
+    "desktop_school_password_not_saved": "Este computador não pode salvar sua senha escolar com segurança. Você precisará digitá-la novamente quando sua sessão escolar expirar.",
+    "desktop_sync_off_pen_pals_message": "O compartilhamento do horário de aulas com todos os amigos por correspondência será pausado. Os vínculos serão mantidos."
   },
   "pt-PT": {
     "bulletin_sign_in_required_message": "Inicia sessão para ver os avisos",
-    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente."
+    "desktop_sign_out_failed": "Não foi possível terminar a sessão. Tenta novamente.",
+    "desktop_pen_pal_pair_on_phone": "Usa o telemóvel para te ligares aos amigos por correspondência",
+    "desktop_school_password_not_saved": "Este computador não consegue guardar a tua palavra-passe escolar em segurança. Terás de a introduzir novamente quando a tua sessão escolar expirar.",
+    "desktop_sync_off_pen_pals_message": "A partilha do horário de aulas com todos os amigos por correspondência ficará em pausa. As ligações serão mantidas."
   },
   "ro": {
     "bulletin_sign_in_required_message": "Autentifică-te pentru a vedea buletinele",
-    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou."
+    "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou.",
+    "desktop_pen_pal_pair_on_phone": "Folosește telefonul pentru asocierea cu prietenii de corespondență",
+    "desktop_school_password_not_saved": "Acest computer nu poate salva în siguranță parola ta de la școală. Va trebui să o introduci din nou când expiră sesiunea școlară.",
+    "desktop_sync_off_pen_pals_message": "Partajarea orarului cu toți prietenii de corespondență va fi întreruptă temporar. Asocierile vor rămâne valabile."
   },
   "ru": {
     "bulletin_sign_in_required_message": "Войдите, чтобы просматривать объявления",
-    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз."
+    "desktop_sign_out_failed": "Не удалось завершить выход. Попробуйте ещё раз.",
+    "desktop_pen_pal_pair_on_phone": "Свяжитесь с друзьями по переписке через телефон",
+    "desktop_school_password_not_saved": "Этот компьютер не может безопасно сохранить ваш школьный пароль. Когда сеанс входа в школьную систему истечёт, пароль придётся ввести снова.",
+    "desktop_sync_off_pen_pals_message": "Общий доступ к расписанию занятий для всех друзей по переписке будет приостановлен. Связи с ними сохранятся."
   },
   "sk": {
     "bulletin_sign_in_required_message": "Na zobrazenie oznamov sa prihláste",
-    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova."
+    "desktop_sign_out_failed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",
+    "desktop_pen_pal_pair_on_phone": "Na spárovanie s priateľmi na dopisovanie použite telefón",
+    "desktop_school_password_not_saved": "Tento počítač nedokáže bezpečne uložiť vaše školské heslo. Po vypršaní školského prihlásenia ho budete musieť zadať znova.",
+    "desktop_sync_off_pen_pals_message": "Zdieľanie rozvrhu so všetkými priateľmi na dopisovanie sa pozastaví. Spárovania zostanú zachované."
   },
   "sl": {
     "bulletin_sign_in_required_message": "Za ogled obvestil se prijavite",
-    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova."
+    "desktop_sign_out_failed": "Odjave ni bilo mogoče dokončati. Poskusite znova.",
+    "desktop_pen_pal_pair_on_phone": "Za povezovanje z dopisnimi prijatelji uporabite telefon",
+    "desktop_school_password_not_saved": "Ta računalnik ne more varno shraniti vašega šolskega gesla. Ko šolska prijava poteče, ga boste morali znova vnesti.",
+    "desktop_sync_off_pen_pals_message": "Deljenje urnika z vsemi dopisnimi prijatelji bo začasno ustavljeno. Povezave bodo ostale."
   },
   "sr": {
     "bulletin_sign_in_required_message": "Пријавите се да бисте видели огласе",
-    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново."
+    "desktop_sign_out_failed": "Одјава није довршена. Покушајте поново.",
+    "desktop_pen_pal_pair_on_phone": "Упарите се са пријатељима за дописивање преко телефона",
+    "desktop_school_password_not_saved": "Овај рачунар не може безбедно да сачува школску лозинку. Мораћете поново да је унесете када истекне пријава на школски систем.",
+    "desktop_sync_off_pen_pals_message": "Дељење распореда часова са свим пријатељима за дописивање биће паузирано. Упаривања остају."
   },
   "sv": {
     "bulletin_sign_in_required_message": "Logga in för att se meddelanden",
-    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen."
+    "desktop_sign_out_failed": "Det gick inte att slutföra utloggningen. Försök igen.",
+    "desktop_pen_pal_pair_on_phone": "Använd telefonen för att parkoppla med brevvänner",
+    "desktop_school_password_not_saved": "Den här datorn kan inte spara ditt skollösenord på ett säkert sätt. Du behöver ange det igen när din skolinloggning upphör.",
+    "desktop_sync_off_pen_pals_message": "Delningen av schemat med alla brevvänner pausas. Parkopplingarna behålls."
   },
   "ta": {
     "bulletin_sign_in_required_message": "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்",
-    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்."
+    "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்.",
+    "desktop_pen_pal_pair_on_phone": "பேனா நண்பர்களுடன் இணைவதற்கு உங்கள் கைப்பேசியைப் பயன்படுத்தவும்",
+    "desktop_school_password_not_saved": "இந்தக் கணினியால் உங்கள் பள்ளிக் கடவுச்சொல்லைப் பாதுகாப்பாகச் சேமிக்க முடியாது. பள்ளி உள்நுழைவு காலாவதியானதும் அதை மீண்டும் உள்ளிட வேண்டும்.",
+    "desktop_sync_off_pen_pals_message": "அனைத்துக் பேனா நண்பர்களுடனும் வகுப்பு அட்டவணையைப் பகிர்வது இடைநிறுத்தப்படும். இணைப்புகள் தொடரும்."
   },
   "te": {
     "bulletin_sign_in_required_message": "బులెటిన్లను చూడటానికి సైన్ ఇన్ చేయండి",
-    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి."
+    "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.",
+    "desktop_pen_pal_pair_on_phone": "కలం స్నేహితులతో జతకట్టడానికి మీ ఫోన్‌ను ఉపయోగించండి",
+    "desktop_school_password_not_saved": "ఈ కంప్యూటర్ మీ పాఠశాల పాస్‌వర్డ్‌ను సురక్షితంగా సేవ్ చేయలేదు. పాఠశాల సైన్ ఇన్ గడువు ముగిసినప్పుడు దాన్ని మళ్లీ నమోదు చేయాలి.",
+    "desktop_sync_off_pen_pals_message": "కలం స్నేహితులందరితో తరగతి సమయపట్టికను పంచుకోవడం తాత్కాలికంగా ఆగుతుంది. జతలు కొనసాగుతాయి."
   },
   "th": {
     "bulletin_sign_in_required_message": "เข้าสู่ระบบเพื่อดูประกาศ",
-    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง"
+    "desktop_sign_out_failed": "ออกจากระบบไม่สำเร็จ โปรดลองอีกครั้ง",
+    "desktop_pen_pal_pair_on_phone": "ใช้โทรศัพท์เพื่อจับคู่กับเพื่อนทางจดหมาย",
+    "desktop_school_password_not_saved": "คอมพิวเตอร์เครื่องนี้ไม่สามารถบันทึกรหัสผ่านของสถานศึกษาได้อย่างปลอดภัย คุณจะต้องป้อนรหัสผ่านอีกครั้งเมื่อเซสชันเข้าสู่ระบบของสถานศึกษาหมดอายุ",
+    "desktop_sync_off_pen_pals_message": "ระบบจะพักการแชร์ตารางเรียนกับเพื่อนทางจดหมายทุกคนไว้ชั่วคราว การจับคู่จะยังคงอยู่"
   },
   "tr": {
     "bulletin_sign_in_required_message": "Bültenleri görmek için giriş yapın",
-    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene."
+    "desktop_sign_out_failed": "Oturum kapatılamadı. Tekrar dene.",
+    "desktop_pen_pal_pair_on_phone": "Mektup arkadaşlarınla eşleşmek için telefonunu kullan",
+    "desktop_school_password_not_saved": "Bu bilgisayar okul şifreni güvenli bir şekilde kaydedemiyor. Okul oturumunun süresi dolduğunda şifreni yeniden girmen gerekecek.",
+    "desktop_sync_off_pen_pals_message": "Ders programını tüm mektup arkadaşlarınla paylaşma işlemi duraklatılacak. Eşleşmeler korunacak."
   },
   "uk": {
     "bulletin_sign_in_required_message": "Увійдіть, щоб переглядати оголошення",
-    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз."
+    "desktop_sign_out_failed": "Не вдалося завершити вихід. Спробуйте ще раз.",
+    "desktop_pen_pal_pair_on_phone": "Для створення пари з друзями за листуванням скористайтеся телефоном",
+    "desktop_school_password_not_saved": "Цей комп’ютер не може безпечно зберегти ваш шкільний пароль. Після завершення сеансу в шкільній системі вам потрібно буде ввести його знову.",
+    "desktop_sync_off_pen_pals_message": "Спільний доступ до розкладу занять для всіх друзів за листуванням буде призупинено. Пари збережуться."
   },
   "vi": {
     "bulletin_sign_in_required_message": "Đăng nhập để xem thông báo",
-    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại."
+    "desktop_sign_out_failed": "Không thể hoàn tất đăng xuất. Vui lòng thử lại.",
+    "desktop_pen_pal_pair_on_phone": "Hãy dùng điện thoại để ghép đôi với bạn qua thư",
+    "desktop_school_password_not_saved": "Máy tính này không thể lưu an toàn mật khẩu trường học của bạn. Bạn cần nhập lại mật khẩu khi phiên đăng nhập vào trường hết hạn.",
+    "desktop_sync_off_pen_pals_message": "Việc chia sẻ thời khóa biểu với tất cả bạn qua thư sẽ tạm dừng. Các cặp vẫn được giữ nguyên."
   },
   "yue-HK": {
     "bulletin_sign_in_required_message": "尚未登入，無法查看公告",
-    "desktop_sign_out_failed": "未能完成登出。請再試一次。"
+    "desktop_sign_out_failed": "未能完成登出。請再試一次。",
+    "desktop_pen_pal_pair_on_phone": "請用手機配對筆友",
+    "desktop_school_password_not_saved": "呢部電腦無法安全儲存你嘅學校密碼。學校登入過期之後，你要重新輸入密碼。",
+    "desktop_sync_off_pen_pals_message": "將會暫停同所有筆友分享課表，配對關係會保留。"
   },
   "zh-Hans": {
     "action_turn_off": "关闭",
@@ -212,7 +356,8 @@
     "bulletin_sign_in_required_message": "尚未登录，无法查看公告",
     "desktop_show_in_folder": "在文件夹中显示",
     "desktop_school_password_not_saved": "这台电脑无法安全保存你的学校密码。学校登录过期时，你需要重新输入密码。",
-    "desktop_sign_out_failed": "未能完成退出登录，请重试。"
+    "desktop_sign_out_failed": "未能完成退出登录，请重试。",
+    "desktop_pen_pal_pair_on_phone": "请改用手机配对笔友"
   },
   "zh-Hant": {
     "action_turn_off": "關閉",
