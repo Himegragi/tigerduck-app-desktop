@@ -101,3 +101,29 @@ for (const { label, locale, value, shippedKey } of [
     expect(result.stderr).toContain(`translation desktop_sign_out_failed duplicates shipped translation ${shippedKey}`);
   });
 }
+
+test("the desktop build localizes account and pen pal notices in every source language", async () => {
+  const source = JSON.parse(await readFile("app-translation/config/locales.json", "utf8"));
+  const catalogs = JSON.parse(await readFile("dist/main/localizations.json", "utf8"));
+  const { readdir } = await import("node:fs/promises");
+  const locales = (await readdir("app-translation/source"))
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => file.slice(0, -5));
+  for (const locale of locales) {
+    for (const key of [
+      "desktop_school_password_not_saved",
+      "desktop_sign_out_failed",
+      "desktop_pen_pal_pair_on_phone",
+      "desktop_sync_off_pen_pals_message",
+    ]) {
+      const value = catalogs[locale][key];
+      expect(value, `${locale}: ${key}`).toMatch(/\S/);
+      if (locale !== "en" && locale !== "en-GB") {
+        expect(value, `${locale}: ${key}`).not.toBe(catalogs.en[key]);
+      }
+    }
+  }
+  for (const [alias, locale] of Object.entries(source.apple.aliases)) {
+    expect(catalogs[alias], alias).toEqual(catalogs[String(locale)]);
+  }
+});
