@@ -925,6 +925,8 @@ test("a delayed course-change answer cannot reappear after the pairing is revoke
   const table = page.getByRole("table", { name: "Class table" });
   await expect(table.getByRole("button", { name: /Penny Algorithms.*ZZ-111/ }).first()).toBeVisible();
 
+  // A refresh shares a query still in flight, so let any earlier one finish first.
+  await page.evaluate(() => window.tigerDuck.refreshCourseChanges());
   state.gateChanges = new Promise<void>(resolveGate => { release = resolveGate; });
   state.changeStarted = startedResolve;
   try {
