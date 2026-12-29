@@ -20,3 +20,10 @@ If `shared` is accepted, put the agreed keys in alphabetical order in each upstr
 ## Owner screenshots
 
 Use the password-store notice and failed sign-out in `tests/account-copy-acceptance.spec.ts`, the pairing-code scan in `tests/timetable-penpal-acceptance.spec.ts`, and the sharing confirmation in `tests/pen-pal-sync-off.spec.ts`. The capture variables are `TIGERDUCK_253_EVIDENCE`, `TIGERDUCK_217_EVIDENCE`, and `T218_CAPTURES` respectively. Each scenario uses mock accounts and services.
+
+| Trigger | English | Traditional Chinese |
+| --- | --- | --- |
+| Password store unavailable | [Before](before/password-storage-en.png) · [After](after/password-storage-en.png) | [Before](before/password-storage-zh-Hant.png) · [After](after/password-storage-zh-Hant.png) |
+| Local sign-out cleanup fails | [Before](before/sign-out-failed-en.png) · [After](after/sign-out-failed-en.png) | [Before](before/sign-out-failed-zh-Hant.png) · [After](after/sign-out-failed-zh-Hant.png) |
+| Desktop reads a pairing code | [Before](before/penpal-en.png) · [After](after/penpal-en.png) | [Before](before/penpal-zh-Hant.png) · [After](after/penpal-zh-Hant.png) |
+| Student is asked to pause sharing | [Before](before/en-confirmation.png) · [After](after/en-confirmation.png) | [Before](before/zh-confirmation.png) · [After](after/zh-confirmation.png) |
