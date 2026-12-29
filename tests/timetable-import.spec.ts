@@ -188,8 +188,8 @@ test("an imported timetable shares current changes without sharing identity or p
   await choosePerson(page, "Alex");
   bodies.length = 0;
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete user" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Remove class table" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
   await expect.poll(() => bodies).toContainEqual({
     term: "1151", courses: ["CS5140701"], kinds: ["assessment", "online"],
   });
@@ -330,20 +330,20 @@ async function importClassmate(page: Page, schoolHandler: { respond: RequestList
   }
 }
 
-test("deleting a selected classmate requires confirmation and persists after restart", async ({
+test("removing an imported class table requires confirmation and persists after restart", async ({
   page, desktop, desktopOptions, schoolHandler,
 }, testInfo) => {
   const picker = await importClassmate(page, schoolHandler, "Alex");
   await importClassmate(page, schoolHandler, "Beth", "EXPLICIT_TERMS");
   await choosePerson(page, "Alex");
-  async function requestDelete() {
+  async function requestRemoval() {
     await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete user" }).click();
-    return page.getByRole("alertdialog", { name: "Delete Alex?" });
+    await page.getByRole("menuitem", { name: "Remove class table" }).click();
+    return page.getByRole("alertdialog", { name: "Remove class table Alex?" });
   }
-  await (await requestDelete()).getByRole("button", { name: "Cancel" }).click();
+  await (await requestRemoval()).getByRole("button", { name: "Cancel" }).click();
   await expect(picker).toHaveText("Alex");
-  await (await requestDelete()).getByRole("button", { name: "Delete", exact: true }).click();
+  await (await requestRemoval()).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(picker).toHaveText(ownId);
   await expect(page.getByRole("button", { name: /Software Eng.*IB-301/ }).first()).toBeVisible();
   async function checkRemaining(window: Page) {

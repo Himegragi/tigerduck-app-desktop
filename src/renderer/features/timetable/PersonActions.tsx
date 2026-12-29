@@ -54,18 +54,18 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
           setFailed(false);
           dialog.current?.showModal();
         } },
-        ...(canDelete ? [{ label: messages.class_table_delete_user, onSelect: () => {
+        ...(canDelete ? [{ label: messages.class_table_remove, onSelect: () => {
           setFailed(false);
           deleteDialog.current?.showModal();
         } }] : []),
       ]} onClose={() => setMenu(undefined)} />}
     <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
       onCancel={event => { if (saving) event.preventDefault(); }}>
-      <h2 id="delete-person-title">{formatMessage(messages.class_table_delete_user_confirm, nickname)}</h2>
+      <h2 id="delete-person-title">{formatMessage(messages.class_table_remove_confirm, nickname)}</h2>
       {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
       <div className="confirm-alert-actions">
         <button type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>{messages.action_cancel}</button>
-        <button type="button" className="destructive" disabled={saving} onClick={() => void submit(onDelete)}>{messages.class_table_delete}</button>
+        <button type="button" className="destructive" disabled={saving} onClick={() => void submit(onDelete)}>{messages.action_remove}</button>
       </div>
     </dialog>
     <dialog ref={dialog} className="timetable-import" aria-labelledby="rename-person-title"

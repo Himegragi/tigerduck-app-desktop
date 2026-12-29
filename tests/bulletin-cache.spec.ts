@@ -73,7 +73,7 @@ test("離線重開後仍可篩選快取公告並全部已讀", async ({}, testIn
     await expect(grantRow).toHaveAccessibleDescription("");
     await page.getByRole("checkbox", { name: "只看未讀" }).check();
     await expect(grantRow).toHaveCount(0);
-    await page.getByRole("button", { name: "清除選取 (1)" }).click();
+    await page.getByRole("button", { name: "清除選取（1）" }).click();
     await expect(courseRow).toHaveAccessibleDescription("未讀");
   }, testInfo, { systemLanguages: ["zh-TW"], testEndpoints: endpoints, testKeystore: "available" });
 });

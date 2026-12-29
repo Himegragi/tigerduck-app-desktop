@@ -661,7 +661,7 @@ test("sync apply report: a conflict deferred for the student is reported only af
     revision++;
     await assignments.click();
     await expect(assignments).toBeChecked();
-    const alert = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const alert = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     await expect(alert).toBeVisible();
     await expect(titles).toHaveText(["Graph traversal"]);
     await page.waitForTimeout(400);
@@ -669,7 +669,7 @@ test("sync apply report: a conflict deferred for the student is reported only af
     expect(sent).toEqual([]);
 
     await advanceMainClock(desktop, 600_000);
-    await alert.getByRole("button", { name: "Use Server", exact: true }).click();
+    await alert.getByRole("button", { name: "Use server", exact: true }).click();
     await expect(alert).toBeHidden();
     await expect.poll(() => reports.map((report) => report.body))
       .toEqual([{ result: "applied" }, { result: "applied" }]);

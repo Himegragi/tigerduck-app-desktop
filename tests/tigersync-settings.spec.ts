@@ -47,8 +47,8 @@ test("the TigerSync links open the TigerSync, privacy policy and delete account 
   const settings = await openSettings(desktop, page, "tigersync");
   await expect(settings.getByRole("switch", { name: "Essential information", exact: true })).toBeChecked();
   await settings.getByRole("button", { name: "Learn more about TigerSync", exact: true }).click();
-  await settings.getByRole("button", { name: "Privacy Policy", exact: true }).click();
-  await settings.getByRole("button", { name: "Delete Account", exact: true }).click();
+  await settings.getByRole("button", { name: "Privacy policy", exact: true }).click();
+  await settings.getByRole("button", { name: "Delete account", exact: true }).click();
   await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpened"))).toEqual([
     "https://tigerduck.app/tigersync",
     "https://tigerduck.app/privacy-policy",
@@ -131,7 +131,7 @@ test("Custom course names switch and sync on their own while All courses is off"
   expect(events.filter((event) => event === "roster upload")).toHaveLength(uploads);
 
   await openCourseEditor(table.getByRole("button", { name: /^Desktop Name/ }).first());
-  await page.getByRole("button", { name: "Revert to default" }).click();
+  await page.getByRole("button", { name: "Reset to default" }).click();
   await expect.poll(() => ({ ...aliases })).toEqual({ en: "", zh: "" });
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
 
@@ -156,8 +156,8 @@ test("Custom course names switch and sync on their own while All courses is off"
   await openSettings(desktop, page, "tigersync");
   await syncedContent.click();
   await expect(names).toBeChecked();
-  await expect(settings.getByRole("heading", { name: "Sync Conflict" })).toBeVisible();
-  await settings.getByRole("button", { name: "Use Local", exact: true }).click();
+  await expect(settings.getByRole("heading", { name: "Sync conflict" })).toBeVisible();
+  await settings.getByRole("button", { name: "Use local", exact: true }).click();
   await expect.poll(() => events).toContain("name en Held Name");
   const turnedOn = events.indexOf("preferences courses:true names:true", events.indexOf("preferences courses:false names:false"));
   expect(turnedOn).toBeGreaterThan(-1);

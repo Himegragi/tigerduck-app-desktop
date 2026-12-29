@@ -2101,7 +2101,7 @@ test("a course display name applies to every meeting and can be restored to its 
   await page.getByRole("menuitem", { name: "重新命名" }).click();
   const chineseEditor = page.getByRole("dialog", { name: "重新命名" });
   await expect(chineseEditor.getByRole("textbox")).toHaveValue("Software Lab");
-  await chineseEditor.getByRole("button", { name: "回復預設" }).click();
+  await chineseEditor.getByRole("button", { name: "回復預設值" }).click();
   await expect(page.getByRole("table").getByRole("button", { name: /^Software Engineering/ })).toHaveCount(3);
   await settings.getByRole("combobox", { name: "語言 (Language)" }).selectOption("en");
   await expect(table.getByRole("button", { name: /^Software Eng/ })).toHaveCount(3);
@@ -2214,7 +2214,7 @@ test("course customizations survive an offline relaunch and are cleared on sign-
     await expect(course).not.toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
     await openCourseEditor(course);
     const editor = page.getByRole("dialog", { name: "Rename" });
-    await expect(editor.getByRole("button", { name: "Revert to default" })).toHaveCount(0);
+    await expect(editor.getByRole("button", { name: "Reset to default" })).toHaveCount(0);
     await editor.getByRole("button", { name: "Cancel" }).click();
     await openCourseEditor(course, "Edit color");
     await expect(page.getByRole("dialog").getByRole("button", { name: "Reset" })).toBeDisabled();
@@ -2383,18 +2383,18 @@ test("TigerSync stops both directions while off and checks conflicts after a sta
   await master.click();
   await expect.poll(() => syncRequests).toContain("GET /v4/sync?since_revision=1&limit=100");
   await expect.poll(() => syncRequests.slice(before)).toContain("GET /v4/sync/full");
-  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  const conflict = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
   await expect(conflict).toHaveAccessibleDescription(
     "Sync was re-enabled and your local data differs from the server: Custom names: different on server",
   );
   expect(syncRequests.some((path) => path.startsWith("PATCH /v4/sync"))).toBe(false);
-  await conflict.getByRole("button", { name: "Use Server", exact: true }).click();
+  await conflict.getByRole("button", { name: "Use server", exact: true }).click();
   await expect(conflict).toBeHidden();
   await page.getByRole("button", { name: "Class table", exact: true }).click();
   await expect(table.getByRole("button", { name: /^New Phone Name/ }).first()).toBeVisible();
 });
 
-test("Use Local resets the term and reuploads school courses without creating hides", async ({
+test("Use local resets the term and reuploads school courses without creating hides", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeTimetable("Software Engineering");
@@ -2441,11 +2441,11 @@ test("Use Local resets the term and reuploads school courses without creating hi
   remoteOnly = true;
   const uploadsBefore = uploads.length;
   await master.click();
-  const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+  const conflict = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
   await expect(conflict).toHaveAccessibleDescription(
     "Sync was re-enabled and your local data differs from the server: Courses: 1 server-only",
   );
-  await conflict.getByRole("button", { name: "Use Local", exact: true }).click();
+  await conflict.getByRole("button", { name: "Use local", exact: true }).click();
   await expect(conflict).toBeHidden();
   await expect.poll(() => uploads.length).toBeGreaterThan(uploadsBefore);
   expect(mutations).toEqual(["/v4/sync/courses?semester=1232&age_ms=0"]);

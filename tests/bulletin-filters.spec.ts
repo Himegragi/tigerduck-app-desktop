@@ -78,8 +78,8 @@ test("公告自動載入更多，並可清除各類篩選", async ({ page, bulle
   const rows = list.locator(".bulletin-row");
   await expect(rows).toHaveCount(0);
 
-  await page.getByRole("button", { name: "清除選取 (1)" }).first().click();
-  await page.getByRole("button", { name: "清除選取 (1)" }).click();
+  await page.getByRole("button", { name: "清除選取（1）" }).first().click();
+  await page.getByRole("button", { name: "清除選取（1）" }).click();
   await expect(library).not.toBeChecked();
   await expect(scholarship).not.toBeChecked();
   await expect(rows).toHaveText([/^助學金申請/, /^職涯講座/, /^圖書館導覽/, /^辦公時間異動/, /^校園講座/, /^圖書借閱須知/]);
