@@ -1481,7 +1481,7 @@ for (const failure of ["invalid response", "disconnect", "timeout"] as const) {
   test(`a startup sign-in ${failure} keeps the saved timetable and allows immediate recovery`, async ({
     desktopOptions, schoolHandler,
   }, testInfo) => {
-    if (failure === "timeout") test.setTimeout(60_000);
+    if (failure === "timeout") test.slow(); // Waits for a real request deadline.
     const options = { ...desktopOptions, testKeystore: "available" as const };
     const table = (page: Page) => page.getByRole("table", { name: "Class table" });
     schoolHandler.respond = fakeTimetable("Software Engineering");

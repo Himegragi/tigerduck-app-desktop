@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: "./tests",
   testIgnore: "**/contracts/**",
   fullyParallel: true,
+  // Closing any Electron app can take over 30 seconds on Windows while other programs keep the CPU full,
+  // and that time counts towards the test. What a test checks keeps Playwright's own, shorter limit.
+  timeout: 90_000,
   globalSetup: "./tests/global-setup.ts",
   projects: [
     { name: "desktop", grepInvert: mouseDrag, teardown: "mouse drags" },

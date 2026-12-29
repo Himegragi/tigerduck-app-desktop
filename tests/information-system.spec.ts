@@ -1417,7 +1417,6 @@ portalTest("the student directory follows a silent SSO return without submitting
 
 portalTest("a silent SSO return still works after waiting through a slow portal recovery", async ({ page, schoolHandler }, testInfo) => {
   test.slow(); // Over 10 seconds of real time even on an idle computer.
-  portalTest.setTimeout(45_000);
   const sso = "https://ssoam2.ntust.edu.tw";
   const portal = "https://i.ntust.edu.tw";
   const score = "https://stuinfosys.ntust.edu.tw";
