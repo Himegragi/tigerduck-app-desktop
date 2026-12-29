@@ -85,7 +85,14 @@ const local = (page: Page) => page.evaluate(async (key) => {
   return { name: course?.names.en?.value, color: course?.color?.value };
 }, key);
 
-test("legacy course choices wait across restart for Use Server even without a previous field sync", async ({
+// Both launches must use the same test vault, even on Linux without a desktop keyring.
+const persistedSessionTest = test.extend({
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
+
+persistedSessionTest("legacy course choices wait across restart for Use Server even without a previous field sync", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const { state, respond } = phone();
@@ -108,8 +115,9 @@ test("legacy course choices wait across restart for Use Server even without a pr
       expect(state.edits).toEqual([]);
       if (restart) {
         await page.evaluate(() => window.tigerDuck.resolveTigerSyncConflict(false));
+        // The answer can queue a follow-up behind an in-flight launch pass.
+        await expect.poll(() => local(page)).toEqual({ name: "Phone", color: null });
         await pass(page);
-        await expect(local(page)).resolves.toEqual({ name: "Phone", color: null });
         await expect(conflict(page)).resolves.toBeUndefined();
         expect(state.edits).toEqual([]);
       }
@@ -117,7 +125,7 @@ test("legacy course choices wait across restart for Use Server even without a pr
   }
 });
 
-test("a saved session retries a disabled name comparison at the same revision and applies Use Local once", async ({
+persistedSessionTest("a saved session retries a disabled name comparison at the same revision and applies Use Local once", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const { state, respond } = phone();
@@ -141,14 +149,15 @@ test("a saved session retries a disabled name comparison at the same revision an
     expect(state.preferences.at(-1)).toMatchObject({ sync_courses: true, sync_course_names: true });
     for (let attempt = 0; attempt < 2; attempt++) {
       const before = state.reads;
-      await pass(page);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync());
       await expect.poll(() => state.reads).toBeGreaterThan(before);
+      await pass(page);
       await expect(local(page)).resolves.toEqual({ name: "Desktop", color: "#3164b8" });
       expect(state.edits).toEqual([]);
     }
     state.refuse = false;
-    await pass(page);
-    await expect(conflict(page)).resolves.toMatchObject({ categories: ["sync_course_names"] });
+    await page.evaluate(() => window.tigerDuck.requestTigerSync());
+    await expect.poll(() => conflict(page)).toMatchObject({ categories: ["sync_course_names"] });
     expect(state.edits).toEqual([]);
     await page.evaluate(() => window.tigerDuck.resolveTigerSyncConflict(true));
     await pass(page);
