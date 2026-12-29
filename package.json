@@ -14,7 +14,7 @@
     "test": "npm run build && npm run build:test && playwright test",
     "test:affected": "node scripts/test-affected.mjs",
     "test:handoff": "node scripts/test-handoff.mjs",
-    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs",
+    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/verify-release.test.mjs",
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && node --test scripts/eslint/*.test.mjs && node scripts/check-utf8.mjs",
@@ -22,7 +22,8 @@
     "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win",
     "verify:local": "node scripts/verify-local.mjs run",
-    "verify:ready": "node scripts/verify-local.mjs ready"
+    "verify:ready": "node scripts/verify-local.mjs ready",
+    "verify:release": "node scripts/verify-release.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12",
