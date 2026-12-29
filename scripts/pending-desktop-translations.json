@@ -9,9 +9,9 @@
   "bn": {
     "bulletin_sign_in_required_message": "বুলেটিন দেখতে সাইন ইন করুন",
     "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।",
-    "desktop_pen_pal_pair_on_phone": "এর বদলে ফোনে পেন পালের সঙ্গে জুটি বাঁধুন",
+    "desktop_pen_pal_pair_on_phone": "এর বদলে ফোনে পত্রমিত্রের সঙ্গে জুটি বাঁধুন",
     "desktop_school_password_not_saved": "এই কম্পিউটার আপনার স্কুলের পাসওয়ার্ড নিরাপদে সংরক্ষণ করতে পারে না। স্কুলের সাইন-ইনের মেয়াদ শেষ হলে পাসওয়ার্ডটি আবার লিখতে হবে।",
-    "desktop_sync_off_pen_pals_message": "সব পেন পালের সঙ্গে ক্লাসের সময়সূচি শেয়ার করা সাময়িকভাবে বন্ধ থাকবে। জুটিগুলো বজায় থাকবে।"
+    "desktop_sync_off_pen_pals_message": "সব পত্রমিত্রের সঙ্গে ক্লাসের সময়সূচি শেয়ার করা সাময়িকভাবে বন্ধ থাকবে। জুটিগুলো বজায় থাকবে।"
   },
   "ca": {
     "bulletin_sign_in_required_message": "Inicia la sessió per veure els butlletins",
@@ -86,9 +86,9 @@
   "fi": {
     "bulletin_sign_in_required_message": "Kirjaudu sisään nähdäksesi tiedotteet",
     "desktop_sign_out_failed": "Uloskirjautuminen epäonnistui. Yritä uudelleen.",
-    "desktop_pen_pal_pair_on_phone": "Muodosta yhteys kirjekavereihin puhelimella",
+    "desktop_pen_pal_pair_on_phone": "Muodosta yhteys kirjeystäviin puhelimella",
     "desktop_school_password_not_saved": "Tämä tietokone ei voi tallentaa koulusalasanaasi turvallisesti. Sinun on syötettävä se uudelleen, kun koulun kirjautuminen vanhenee.",
-    "desktop_sync_off_pen_pals_message": "Lukujärjestyksen jakaminen kaikille kirjekavereille keskeytetään. Yhteydet säilyvät."
+    "desktop_sync_off_pen_pals_message": "Lukujärjestyksen jakaminen kaikille kirjeystäville keskeytetään. Yhteydet säilyvät."
   },
   "fil": {
     "bulletin_sign_in_required_message": "Mag-sign in para makita ang mga bulletin",
@@ -114,9 +114,9 @@
   "hi": {
     "bulletin_sign_in_required_message": "बुलेटिन देखने के लिए साइन इन करें",
     "desktop_sign_out_failed": "साइन आउट पूरा नहीं हो सका। फिर से कोशिश करें।",
-    "desktop_pen_pal_pair_on_phone": "पत्र मित्रों से जुड़ने के लिए अपने फ़ोन का इस्तेमाल करें",
+    "desktop_pen_pal_pair_on_phone": "पत्र-मित्रों से जुड़ने के लिए अपने फ़ोन का इस्तेमाल करें",
     "desktop_school_password_not_saved": "यह कंप्यूटर आपका स्कूल पासवर्ड सुरक्षित रूप से सहेज नहीं सकता। स्कूल साइन-इन की समय सीमा खत्म होने पर आपको पासवर्ड फिर से डालना होगा।",
-    "desktop_sync_off_pen_pals_message": "सभी पत्र मित्रों के साथ कक्षा की समय-सारणी साझा करना रुक जाएगा। आपके जोड़े बने रहेंगे।"
+    "desktop_sync_off_pen_pals_message": "सभी पत्र-मित्रों के साथ कक्षा की समय-सारणी साझा करना रुक जाएगा। आपके जोड़े बने रहेंगे।"
   },
   "hr": {
     "bulletin_sign_in_required_message": "Prijavite se za prikaz obavijesti",
@@ -191,9 +191,9 @@
   "lv": {
     "bulletin_sign_in_required_message": "Piesakieties, lai skatītu biļetenus",
     "desktop_sign_out_failed": "Neizdevās izrakstīties. Mēģiniet vēlreiz.",
-    "desktop_pen_pal_pair_on_phone": "Lai savienotos pārī ar vēstuļdraugiem, izmantojiet tālruni",
+    "desktop_pen_pal_pair_on_phone": "Lai savienotos pārī ar vēstuļu draugiem, izmantojiet tālruni",
     "desktop_school_password_not_saved": "Šajā datorā nevar droši saglabāt jūsu skolas paroli. Kad beigsies skolas pieteikšanās sesija, parole būs jāievada vēlreiz.",
-    "desktop_sync_off_pen_pals_message": "Stundu saraksta kopīgošana ar visiem vēstuļdraugiem tiks apturēta. Pāru savienojumi saglabāsies."
+    "desktop_sync_off_pen_pals_message": "Stundu saraksta kopīgošana ar visiem vēstuļu draugiem tiks apturēta. Pāru savienojumi saglabāsies."
   },
   "ml": {
     "bulletin_sign_in_required_message": "ബുള്ളറ്റിനുകൾ കാണാൻ സൈൻ ഇൻ ചെയ്യുക",
@@ -233,9 +233,9 @@
   "pa": {
     "bulletin_sign_in_required_message": "ਬੁਲੇਟਿਨ ਦੇਖਣ ਲਈ ਸਾਈਨ ਇਨ ਕਰੋ",
     "desktop_sign_out_failed": "ਸਾਈਨ ਆਉਟ ਪੂਰਾ ਨਹੀਂ ਹੋ ਸਕਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
-    "desktop_pen_pal_pair_on_phone": "ਕਲਮ ਮਿੱਤਰਾਂ ਨਾਲ ਜੋੜੀ ਬਣਾਉਣ ਲਈ ਆਪਣਾ ਫ਼ੋਨ ਵਰਤੋ",
+    "desktop_pen_pal_pair_on_phone": "ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਜੋੜੀ ਬਣਾਉਣ ਲਈ ਆਪਣਾ ਫ਼ੋਨ ਵਰਤੋ",
     "desktop_school_password_not_saved": "ਇਹ ਕੰਪਿਊਟਰ ਤੁਹਾਡਾ ਸਕੂਲ ਪਾਸਵਰਡ ਸੁਰੱਖਿਅਤ ਢੰਗ ਨਾਲ ਸੰਭਾਲ ਨਹੀਂ ਸਕਦਾ। ਸਕੂਲ ਦੇ ਸਾਈਨ ਇਨ ਦੀ ਮਿਆਦ ਮੁੱਕਣ ’ਤੇ ਤੁਹਾਨੂੰ ਪਾਸਵਰਡ ਫਿਰ ਦਰਜ ਕਰਨਾ ਪਵੇਗਾ।",
-    "desktop_sync_off_pen_pals_message": "ਸਾਰੇ ਕਲਮ ਮਿੱਤਰਾਂ ਨਾਲ ਕਲਾਸ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਸਾਂਝੀ ਕਰਨੀ ਕੁਝ ਸਮੇਂ ਲਈ ਰੁਕ ਜਾਵੇਗੀ। ਜੋੜੀਆਂ ਬਣੀਆਂ ਰਹਿਣਗੀਆਂ।"
+    "desktop_sync_off_pen_pals_message": "ਸਾਰੇ ਕਲਮੀ ਦੋਸਤਾਂ ਨਾਲ ਕਲਾਸ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਸਾਂਝੀ ਕਰਨੀ ਕੁਝ ਸਮੇਂ ਲਈ ਰੁਕ ਜਾਵੇਗੀ। ਜੋੜੀਆਂ ਬਣੀਆਂ ਰਹਿਣਗੀਆਂ।"
   },
   "pl": {
     "bulletin_sign_in_required_message": "Zaloguj się, aby zobaczyć ogłoszenia",
@@ -261,9 +261,9 @@
   "ro": {
     "bulletin_sign_in_required_message": "Autentifică-te pentru a vedea buletinele",
     "desktop_sign_out_failed": "Deconectarea nu a putut fi finalizată. Încearcă din nou.",
-    "desktop_pen_pal_pair_on_phone": "Folosește telefonul pentru asocierea cu prietenii prin corespondență",
+    "desktop_pen_pal_pair_on_phone": "Folosește telefonul pentru asocierea cu prietenii de corespondență",
     "desktop_school_password_not_saved": "Acest computer nu poate salva în siguranță parola ta de la școală. Va trebui să o introduci din nou când expiră sesiunea școlară.",
-    "desktop_sync_off_pen_pals_message": "Partajarea orarului cu toți prietenii prin corespondență va fi întreruptă temporar. Asocierile vor rămâne valabile."
+    "desktop_sync_off_pen_pals_message": "Partajarea orarului cu toți prietenii de corespondență va fi întreruptă temporar. Asocierile vor rămâne valabile."
   },
   "ru": {
     "bulletin_sign_in_required_message": "Войдите, чтобы просматривать объявления",
@@ -303,9 +303,9 @@
   "ta": {
     "bulletin_sign_in_required_message": "அறிவிப்புகளைப் பார்க்க உள்நுழையவும்",
     "desktop_sign_out_failed": "வெளியேறுவதை முடிக்க முடியவில்லை. மீண்டும் முயலவும்.",
-    "desktop_pen_pal_pair_on_phone": "கடித நண்பர்களுடன் இணைவதற்கு உங்கள் கைப்பேசியைப் பயன்படுத்தவும்",
+    "desktop_pen_pal_pair_on_phone": "பேனா நண்பர்களுடன் இணைவதற்கு உங்கள் கைப்பேசியைப் பயன்படுத்தவும்",
     "desktop_school_password_not_saved": "இந்தக் கணினியால் உங்கள் பள்ளிக் கடவுச்சொல்லைப் பாதுகாப்பாகச் சேமிக்க முடியாது. பள்ளி உள்நுழைவு காலாவதியானதும் அதை மீண்டும் உள்ளிட வேண்டும்.",
-    "desktop_sync_off_pen_pals_message": "அனைத்துக் கடித நண்பர்களுடனும் வகுப்பு அட்டவணையைப் பகிர்வது இடைநிறுத்தப்படும். இணைப்புகள் தொடரும்."
+    "desktop_sync_off_pen_pals_message": "அனைத்துக் பேனா நண்பர்களுடனும் வகுப்பு அட்டவணையைப் பகிர்வது இடைநிறுத்தப்படும். இணைப்புகள் தொடரும்."
   },
   "te": {
     "bulletin_sign_in_required_message": "బులెటిన్లను చూడటానికి సైన్ ఇన్ చేయండి",
