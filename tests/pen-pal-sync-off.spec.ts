@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { desktopProfilePath } from "./fixtures/electron";
 import { expect, test } from "./fixtures/network";
-import { withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakeDeviceRegistration, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { openSettings } from "./fixtures/settings";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
@@ -256,7 +256,7 @@ test.describe("English", () => {
     }
   });
 
-  test("a device that is not the last sharing one turns All courses off without asking", async ({
+  test("a device that is not the last sharing one turns Class table off without asking", async ({
     desktop, page, schoolHandler, backendHandler,
   }) => {
     const state = newState({ lastSharingDevice: false });
@@ -266,17 +266,17 @@ test.describe("English", () => {
     await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
     const settings = await openSettings(desktop, page, "tigersync");
     const text = await messages(settings);
-    const allCourses = settings.getByRole("switch", { name: text.sync_content_class_table_all });
-    await allCourses.click();
+    const classTable = settings.getByRole("switch", { name: text.cloud_sync_class_table });
+    await classTable.click();
     // The switch also shows off while the backend's answer is still being read, so wait for
     // the saved setting before checking what the turn-off left behind.
     await expect.poll(async () => (await preferences(page)).sync_courses).toBe(false);
     await expect(settings.getByRole("alertdialog")).toHaveCount(0);
-    await expect(allCourses).not.toBeChecked();
+    await expect(classTable).not.toBeChecked();
     expect(state.preferencesPatches.filter((body) => body.sync_courses === false)).toHaveLength(1);
   });
 
-  test("when the backend does not say, Synced content asks by its own name", async ({
+  test("when the backend does not say, Class table asks by its own name", async ({
     desktop, page, schoolHandler, backendHandler,
   }) => {
     const state = newState({ lastSharingDevice: undefined });
@@ -286,13 +286,13 @@ test.describe("English", () => {
     await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
     const settings = await openSettings(desktop, page, "tigersync");
     const text = await messages(settings);
-    const syncedContent = settings.getByRole("switch", { name: text.sync_content_nav_label });
-    await syncedContent.click();
+    const classTable = settings.getByRole("switch", { name: text.cloud_sync_class_table });
+    await classTable.click();
     const dialog = settings.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(text.sync_off_pen_pals_title.replace("%1$@", text.sync_content_nav_label));
+    await expect(dialog).toContainText(text.sync_off_pen_pals_title.replace("%1$@", text.cloud_sync_class_table));
     await dialog.getByRole("button", { name: text.action_cancel, exact: true }).click();
-    await expect(syncedContent).toBeChecked();
+    await expect(classTable).toBeChecked();
     expect((await preferences(page)).sync_courses).toBe(true);
     expect(state.preferencesPatches.filter((body) => body.sync_courses === false)).toHaveLength(0);
   });
@@ -349,7 +349,7 @@ test.describe("English", () => {
       .toHaveLength(1);
   });
 
-  test("a wrong-type preferences answer keeps All courses on without asking on a non-last device", async ({
+  test("a wrong-type preferences answer keeps Class table on without asking on a non-last device", async ({
     desktop, page, schoolHandler, backendHandler,
   }) => {
     const state = newState({ lastSharingDevice: false, preferencesAnswer: "wrong-type" });
@@ -359,18 +359,18 @@ test.describe("English", () => {
     await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
     const settings = await openSettings(desktop, page, "tigersync");
     const text = await messages(settings);
-    const allCourses = settings.getByRole("switch", { name: text.sync_content_class_table_all });
-    await expect(allCourses).toBeChecked();
-    await allCourses.click();
+    const classTable = settings.getByRole("switch", { name: text.cloud_sync_class_table });
+    await expect(classTable).toBeChecked();
+    await classTable.click();
     const failed = settings.getByRole("alertdialog", { name: text.error_network_unavailable });
     await expect(failed).toBeVisible();
     await failed.getByRole("button", { name: text.action_confirm, exact: true }).click();
-    await expect(allCourses).toBeChecked();
+    await expect(classTable).toBeChecked();
     expect((await preferences(page)).sync_courses).toBe(true);
     expect(state.preferencesPatches.filter((body) => body.sync_courses === false)).toHaveLength(1);
   });
 
-  test("a contradictory preferences answer keeps Synced content on when the backend is silent", async ({
+  test("a contradictory preferences answer keeps Class table on when the backend is silent", async ({
     desktop, page, schoolHandler, backendHandler,
   }) => {
     const state = newState({ lastSharingDevice: undefined, preferencesAnswer: "contradictory" });
@@ -380,16 +380,16 @@ test.describe("English", () => {
     await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
     const settings = await openSettings(desktop, page, "tigersync");
     const text = await messages(settings);
-    const syncedContent = settings.getByRole("switch", { name: text.sync_content_nav_label });
-    await expect(syncedContent).toBeChecked();
-    await syncedContent.click();
+    const classTable = settings.getByRole("switch", { name: text.cloud_sync_class_table });
+    await expect(classTable).toBeChecked();
+    await classTable.click();
     const dialog = settings.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: text.action_turn_off, exact: true }).click();
     const failed = settings.getByRole("alertdialog", { name: text.error_network_unavailable });
     await expect(failed).toBeVisible();
     await failed.getByRole("button", { name: text.action_confirm, exact: true }).click();
-    await expect(syncedContent).toBeChecked();
+    await expect(classTable).toBeChecked();
     expect((await preferences(page)).sync_courses).toBe(true);
     expect(await importedPenPals(page)).toHaveLength(1);
   });
@@ -516,3 +516,60 @@ test.describe("Traditional Chinese captures", () => {
     await shot(settings, "zh-restored.png");
   });
 });
+
+for (const locale of ["zh-Hant", "en-US"]) {
+  test.describe(locale, () => {
+    test.use({ systemLanguages: [locale] });
+    test("pausing the class table keeps both course choices local until the student answers", async ({
+      desktop, page, schoolHandler, backendHandler,
+    }) => {
+      const state = newState();
+      const other = backend(state);
+      let updated = false;
+      backendHandler.respond = (request, response) => {
+        if (request.url === "/v4/devices/register") return response.end(JSON.stringify(fakeDeviceRegistration));
+        if (request.url !== "/v4/sync/full") return other(request, response);
+        response.end(JSON.stringify({
+          current_revision: 1, courses: [], assignments: [], assignment_overrides: [],
+          course_overrides: [{
+            course_key: "client:1232:CS1234567", custom_names: { en: updated ? "Algorithms" : "Software Design" },
+            color_hex: updated ? "#da5514" : "#3164b8",
+          }],
+        }));
+      };
+      schoolHandler.respond = fakeTimetable("Software Engineering", { language: locale === "zh-Hant" ? "zh" : "en" });
+      await signInWithPenPal(page);
+      await expect.poll(() => state.classTableReads).toBeGreaterThan(0);
+      const tile = page.getByRole("table").getByRole("button", { name: /^Software Design/ }).first();
+      await expect(tile).toHaveCSS("border-inline-start-color", "rgb(49, 100, 184)");
+      const settings = await openSettings(desktop, page, "tigersync");
+      const text = await messages(settings);
+      const courses = settings.getByRole("switch", { name: text.cloud_sync_class_table, exact: true });
+      await expect(courses).toBeChecked();
+      await shot(settings, locale + "-settings.png");
+      await courses.click();
+      const dialog = settings.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      await shot(settings, locale + "-pause.png");
+      await dialog.getByRole("button", { name: text.action_cancel, exact: true }).click();
+      await expect(courses).toBeChecked();
+      await courses.click();
+      await dialog.getByRole("button", { name: text.action_turn_off, exact: true }).click();
+      await expect(courses).not.toBeChecked();
+      expect(state.preferencesPatches.at(-1)).toMatchObject({
+        sync_courses: false, sync_course_colors: false, sync_course_names: false,
+      });
+      updated = true;
+      await courses.click();
+      await expect(dialog).toContainText(text.sync_conflict_reenable_colors_differ);
+      await expect(dialog).toContainText(text.sync_conflict_reenable_names_differ);
+      await shot(settings, locale + "-conflict.png");
+      await expect(tile).toHaveCSS("border-inline-start-color", "rgb(49, 100, 184)");
+      await dialog.getByRole("button", { name: text.sync_conflict_use_server }).click();
+      await expect(page.getByRole("table").getByRole("button", { name: /^Algorithms/ }).first())
+        .toHaveCSS("border-inline-start-color", "rgb(218, 85, 20)");
+      await settings.close();
+      await shot(page, locale + "-table.png");
+    });
+  });
+}

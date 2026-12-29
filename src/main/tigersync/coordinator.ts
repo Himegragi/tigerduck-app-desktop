@@ -1,6 +1,6 @@
 import { net } from "electron";
 import { IPC_CHANNELS } from "../../shared/desktop-api";
-import { syncEnabled } from "../../shared/tigersync";
+import { classTablePreferences, syncEnabled } from "../../shared/tigersync";
 import type { BackendSession } from "../backend-session";
 import type { DesktopWindows } from "../desktop-windows";
 import type { SchoolLogin, SchoolSession } from "../school/school-login";
@@ -149,9 +149,7 @@ export class TigerSyncCoordinator {
     await this.resumeBackend(session, account);
     const patch: Partial<TigerSyncPreferences> = which === "tigerSync"
       ? { cloud_sync_enabled: false }
-      : which === "courses"
-        ? { sync_courses: false, sync_course_colors: false }
-        : { sync_courses: false, sync_course_colors: false, sync_course_names: false };
+      : classTablePreferences(false);
     const merged: TigerSyncPreferences = { ...preferences, ...patch };
     const field = which === "tigerSync" ? "cloud_sync_enabled" : "sync_courses";
     const answer = await this.client.request(account, (id) => `/devices/${encodeURIComponent(id)}/preferences`, {

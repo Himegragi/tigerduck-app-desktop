@@ -43,7 +43,7 @@ for (const enabled of [true, false]) {
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal", "Group network report"]);
     if (!enabled) {
       const settings = await openSettings(desktop, page, "tigersync");
-      await settings.getByRole("switch", { name: "All courses" }).click();
+      await settings.getByRole("switch", { name: "Class table" }).click();
       await expect.poll(() => syncCourses).toBe(false);
       await settings.close();
     }
