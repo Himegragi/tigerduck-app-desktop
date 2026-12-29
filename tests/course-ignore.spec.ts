@@ -24,10 +24,12 @@ for (const enabled of [true, false]) {
     const patches: unknown[] = [];
     let syncCourses = true;
     let revisions = 0;
+    let settingsReads = 0;
     const server = fakeEmptyTigerSync({}, fakeTeachingTerm);
     backendHandler.respond = async (req, res) => {
       const path = decodeURIComponent(new URL(req.url!, "http://localhost").pathname);
       if (path === "/v4/sync/revision") revisions++;
+      if (path === "/v4/settings/schedule_display" && req.method === "GET") settingsReads++;
       if (path.endsWith("/preferences") ||
           (req.method === "PATCH" && path === "/v4/sync/courses/client:1142:CS200001/override")) {
         const chunks: Buffer[] = [];
@@ -65,9 +67,12 @@ for (const enabled of [true, false]) {
       await expect(assignmentTitles(page)).toHaveText(ignore ? ["Graph traversal"] : ["Graph traversal", "Group network report"]);
       if (enabled) await expect.poll(() => patches.at(-1)).toEqual({ ignore_assignments: ignore, age_ms: expect.any(Number) });
       else {
-        const before = revisions;
+        // Display settings still sync when the class table and its assignments are paused.
+        const before = { settingsReads, revisions };
         await page.getByRole("button", { name: "Refresh", exact: true }).click();
-        await expect.poll(() => revisions).toBeGreaterThan(before);
+        await expect.poll(() => settingsReads).toBeGreaterThan(before.settingsReads);
+        await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+        expect(revisions).toBe(before.revisions);
         expect(patches).toEqual([]);
       }
     }

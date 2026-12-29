@@ -2672,6 +2672,7 @@ for (const scenario of ["round trip through TigerSync", "stay local with Class t
     let rejectAdd = scenario === "survive a pull while the upload is pending";
     const removes: string[] = [];
     let revisions = 0;
+    let settingsReads = 0;
     let classTableSync = true;
     backendHandler.respond = withFakeTigerDuckLogin(async (request, response) => {
       const path = new URL(request.url!, "http://localhost").pathname;
@@ -2694,6 +2695,10 @@ for (const scenario of ["round trip through TigerSync", "stay local with Class t
       if (path === "/v4/sync/revision") {
         revisions++;
         return reply({ revision });
+      }
+      if (path === "/v4/settings/schedule_display") {
+        if (request.method === "GET") settingsReads++;
+        return reply({ revision: 1, document: {} });
       }
       if (path.endsWith("/preferences") || path === "/v4/sync/courses/upload") {
         const chunks: Buffer[] = [];
@@ -2742,9 +2747,11 @@ for (const scenario of ["round trip through TigerSync", "stay local with Class t
     await page.keyboard.press("Escape");
     await expect(page.getByRole("table").getByRole("button", { name: /Calculus/ })).toContainText("IB-202");
     if (!enabled) {
-      const before = revisions;
+      const before = { settingsReads, revisions };
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
-      await expect.poll(() => revisions).toBeGreaterThan(before);
+      await expect.poll(() => settingsReads).toBeGreaterThan(before.settingsReads);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(revisions).toBe(before.revisions);
       expect(JSON.stringify(uploads)).not.toContain(number);
       expect(await page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(true);
       return;
@@ -2791,6 +2798,7 @@ for (const enabled of [true, false]) {
     ] });
     const deletes: string[] = [];
     let revisions = 0;
+    let settingsReads = 0;
     let classTableSync = true;
     backendHandler.respond = withFakeTigerDuckLogin(async (req, res) => {
       const url = new URL(req.url!, "http://localhost");
@@ -2807,6 +2815,10 @@ for (const enabled of [true, false]) {
       if (url.pathname.endsWith("/revision")) {
         revisions++;
         return reply({ revision: 1 });
+      }
+      if (url.pathname === "/v4/settings/schedule_display") {
+        if (req.method === "GET") settingsReads++;
+        return reply({ revision: 1, document: {} });
       }
       if (url.pathname.endsWith("/full")) return reply({ current_revision: 1, courses: [], course_overrides: [],
         assignments: [], assignment_overrides: [] });
@@ -2826,9 +2838,14 @@ for (const enabled of [true, false]) {
     await page.reload();
     await openClassTable(page);
     await expect(page.getByRole("button", { name: /^Logic/ })).toBeVisible();
-    const before = revisions;
+    const before = { settingsReads, revisions };
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect.poll(() => revisions).toBeGreaterThan(before);
+    if (enabled) await expect.poll(() => revisions).toBeGreaterThan(before.revisions);
+    else {
+      await expect.poll(() => settingsReads).toBeGreaterThan(before.settingsReads);
+      await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+      expect(revisions).toBe(before.revisions);
+    }
     await expect(course).toHaveCount(0);
     if (enabled) {
       await expect.poll(() => deletes).toEqual([expect.stringMatching(
