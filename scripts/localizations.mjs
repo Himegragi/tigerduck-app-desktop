@@ -3,7 +3,7 @@ import { URL } from "node:url";
 import { developmentLocale, systemFallbackLocale, translationKeys } from "../src/shared/localization.mts";
 
 const minimumLocales = 60;
-const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "live_activity_status_assignment_short", "settings_sync_toggle_label"]);
+const appleKeys = new Set(["calendar_semester_end", "calendar_semester_start", "settings_sync_toggle_label"]);
 const pendingDesktopKeys = new Set([
   // Mac's app-translation 97a46d12 already ships this key.
   "bulletin_sign_in_required_message",
