@@ -1411,7 +1411,9 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
+      const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
+      let clearedRefreshedPost = false;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
@@ -1423,6 +1425,7 @@ export function registerDesktopIpc(
             ambiguous = { snapshotAt: storedAt, unread: row.unread };
             return;
           }
+          clearedRefreshedPost = opened.unread === 1 && row.unread === 1;
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
         summary = announcementSummary(updated);
@@ -1443,8 +1446,14 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       if (summary && live && current())
-        await newsCount.update(session.studentId, key, (_, overviewAt) =>
-          !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
+        await newsCount.update(session.studentId, key, (overview, overviewAt) => {
+          if (!current()) return;
+          if (!overviewAt || overviewAt <= snapshotAt) return summary;
+          // A newer overview may include discussions outside the list. Clear only
+          // the last unread post seen in both lists while the view was pending.
+          if (overviewAt < acknowledgedAt && clearedRefreshedPost && summary?.unread === 0 && overview?.unread === 1)
+            return { ...overview, unread: 0 };
+        }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return;
     }
     throw new AssignmentRequestError("session-expired");
