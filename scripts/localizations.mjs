@@ -16,10 +16,11 @@ const pendingDesktopKeys = new Set([
   // SwiftUI supplies these strings to the Mac app through ContentUnavailableView.search.
   "information_system_no_results", "information_system_no_results_hint", "information_system_no_results_query",
 ]);
-// Only these exact duplicates of unrelated shipped strings are allowed: the older pin
-// carries the same words for another feature. Everything else must differ.
+// The older pin uses the same wording for these distinct controls and statuses.
 const allowedDuplicateTranslations = new Set([
   "en:action_turn_off:first_trigger_flip_to_library_turn_off",
+  "zh-Hant:action_turn_off:action_close",
+  "zh-Hant:action_turn_off:common_disabled",
   "zh-Hant:action_turn_off:settings_sync_status_off",
 ]);
 const pendingSource = new URL("./pending-desktop-translations.json", import.meta.url);
@@ -67,12 +68,15 @@ export async function generateLocalizations({ checkPendingRetirement = false } =
     if (locale === "en" || locale === developmentLocale) {
       const shippedKeysByValue = new Map();
       for (const [key, value] of [...Object.entries(shared ?? {}), ...Object.entries(apple ?? {})]) {
-        if (typeof value === "string") shippedKeysByValue.set(normalizeTranslation(value), key);
+        if (typeof value !== "string") continue;
+        const normalized = normalizeTranslation(value);
+        if (!shippedKeysByValue.has(normalized)) shippedKeysByValue.set(normalized, new Set());
+        shippedKeysByValue.get(normalized).add(key);
       }
       for (const [key, value] of Object.entries(pending[locale] ?? {})) {
-        const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
-        if (shippedKey !== undefined && allowedDuplicateTranslations.has(`${locale}:${key}:${shippedKey}`)) continue;
-        if (shippedKey !== undefined && shippedKey !== key) {
+        const shippedKeys = shippedKeysByValue.get(normalizeTranslation(value));
+        for (const shippedKey of shippedKeys ?? []) {
+          if (shippedKey === key || allowedDuplicateTranslations.has(`${locale}:${key}:${shippedKey}`)) continue;
           const language = locale === "en" ? "English" : locale;
           throw new Error(`Pending ${language} translation ${key} duplicates shipped translation ${shippedKey}`);
         }
