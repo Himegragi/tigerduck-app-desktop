@@ -1,0 +1,72 @@
+name: Full desktop verification
+
+on:
+  workflow_call:
+    inputs:
+      head:
+        description: Full commit SHA to verify
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  platform:
+    name: Full verification (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.head }}
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Linux display tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xauth xvfb openbox x11-utils
+      - name: Verify full checkout
+        shell: pwsh
+        env:
+          VERIFY_HEAD: ${{ inputs.head }}
+        run: npm run verify:ci -- (Join-Path $env:RUNNER_TEMP 'desktop-evidence') $env:VERIFY_HEAD
+      - run: npm run test:verifier
+      - name: Upload passing verification evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-evidence-${{ github.run_attempt }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/desktop-evidence/
+          if-no-files-found: error
+
+  readiness:
+    name: Desktop verification verdict
+    needs: platform
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.head }}
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: desktop-evidence-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/desktop-evidence
+          merge-multiple: true
+      - name: Validate both platform records
+        env:
+          VERIFY_HEAD: ${{ inputs.head }}
+        run: npm run verify:ready -- "$RUNNER_TEMP/desktop-evidence" "$VERIFY_HEAD"

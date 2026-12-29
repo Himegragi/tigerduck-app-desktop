@@ -1,0 +1,21 @@
+name: Live API contracts
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  public-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:contract -- --forbid-only --reporter=list
