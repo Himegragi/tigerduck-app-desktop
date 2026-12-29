@@ -19,10 +19,16 @@ Shared application, build, and packaging inputs select all three targets. The
 CI result reports each platform's selection and requires every selected job to
 pass its existing installer or launch checks and local update test.
 
-For a release candidate, run **Release package verification** at the candidate
+Changing a PR's base branch recomputes scope for the same head. Title and body
+edits leave verification in progress. Screenshots under `docs/acceptance/` count
+as documentation. Shared packaging assets still select all three targets.
+
+For a rehearsal, run **Release package verification** at the selected
 ref or call `release-packages.yml` with its full SHA as `head`. It always runs
 Windows x64, Windows ARM64, and Linux x64 package verification. Its run is
-independent of PR concurrency and produces workflow artifacts.
+independent of PR concurrency and produces workflow artifacts. For the release
+candidate, follow the [Windows 11 runner requirements](../releases/windows.md#release-runners)
+and [prepare the draft](../releases/verify-release.md#prepare-the-draft-after-transfer).
 
 - `npm run check:resources` checks both official GitHub sources against
   `.gitmodules` and the checked-out origins. A clean submodule must match the

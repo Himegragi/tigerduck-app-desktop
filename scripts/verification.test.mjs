@@ -50,6 +50,49 @@ test("CI diagnostics preserve progress before cancellation without copying priva
   assert.equal(events[3].title, "desktop > backend.spec.ts > recover session");
 });
 
+test("CI diagnostics locate fixture and runner failures without emitting error contents", t => {
+  const reportPath = path.join(fixture(t), "progress.jsonl");
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import path from "node:path";
+    import Reporter from "./scripts/verification-reporter.mjs";
+    const reporter = new Reporter();
+    reporter.onTestEnd({
+      titlePath: () => ["desktop", "backend.spec.ts", "recover session"],
+      location: { file: path.resolve("tests/backend.spec.ts"), line: 10 },
+    }, {
+      retry: 0, workerIndex: 1, duration: 30000, status: "failed",
+      errors: [{
+        message: "TimeoutError: private-request",
+        location: { file: path.resolve("tests/fixtures/electron.ts"), line: 42, column: 9 },
+        snippet: "private-token",
+      }],
+    });
+    reporter.onError({
+      message: "Error: ENOENT: private-token",
+      stack: "Error: private-token\\n    at setup (" + path.resolve("tests/global-setup.ts") + ":12:5)",
+    });
+    reporter.onError({
+      message: "private-error: private-body",
+      location: { file: path.resolve("../private-student/secret.ts"), line: 1, column: 1 },
+    });
+    reporter.onError({ message: "worker process exited unexpectedly (code=1, signal=null)" });
+  `], { encoding: "utf8", env: { ...process.env, TIGERDUCK_CI_PROGRESS: reportPath } });
+  assert.equal(run.status, 0, run.stderr);
+  const raw = readFileSync(reportPath, "utf8");
+  assert.equal(run.stdout, raw);
+  assert.doesNotMatch(raw, /private-|secret\.ts/);
+  const [testEnd, ...runnerErrors] = raw.trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(testEnd.failureLines, []);
+  assert.deepEqual(testEnd.failures, [
+    { category: "timeout", file: "tests/fixtures/electron.ts", line: 42, column: 9 },
+  ]);
+  assert.deepEqual(runnerErrors.map(({ event, failure }) => [event, failure]), [
+    ["runner-error", { category: "filesystem", file: "tests/global-setup.ts", line: 12, column: 5 }],
+    ["runner-error", { category: "unknown" }],
+    ["runner-error", { category: "worker-exit" }],
+  ]);
+});
+
 const linuxSkips = [
   "desktop > school-password.spec.ts > Windows encrypts the school password, uses it after restart, and deletes it on sign-out",
   "desktop > tigerduck-login.spec.ts > a lost refresh response is retried once and TigerSync recovers through a fresh exchange",

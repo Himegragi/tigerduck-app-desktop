@@ -60,11 +60,15 @@ export async function generateLocalizations({ checkPendingRetirement = false } =
     if (locale === "en" || locale === developmentLocale) {
       const shippedKeysByValue = new Map();
       for (const [key, value] of [...Object.entries(shared ?? {}), ...Object.entries(apple ?? {})]) {
-        if (typeof value === "string") shippedKeysByValue.set(normalizeTranslation(value), key);
+        if (typeof value !== "string") continue;
+        const normalized = normalizeTranslation(value);
+        if (!shippedKeysByValue.has(normalized)) shippedKeysByValue.set(normalized, new Set());
+        shippedKeysByValue.get(normalized).add(key);
       }
       for (const [key, value] of Object.entries(pending[locale] ?? {})) {
-        const shippedKey = shippedKeysByValue.get(normalizeTranslation(value));
-        if (shippedKey !== undefined && shippedKey !== key) {
+        const shippedKeys = shippedKeysByValue.get(normalizeTranslation(value));
+        for (const shippedKey of shippedKeys ?? []) {
+          if (shippedKey === key) continue;
           const language = locale === "en" ? "English" : locale;
           throw new Error(`Pending ${language} translation ${key} duplicates shipped translation ${shippedKey}`);
         }

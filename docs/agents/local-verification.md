@@ -37,7 +37,9 @@ Each platform runs `npm run verify:ci -- <evidence-directory> <head>`. This uses
 
 Each Windows and Linux CI attempt uploads its own `playwright-<os>-<run>-attempt-<attempt>` progress artifact. The JSON lines show the commit, platform, test names, worker, retry, status, duration and any reported failure lines in the test's source file. Compare start and end events for each test and worker to see what was still running when a job stopped. A missing run-end event means the reporter did not finish. The workflow step also streams the same events, so check its log if cancellation prevents the upload. Failures before Playwright starts appear in the workflow step log.
 
-The artifact uses test metadata and omits test output, error bodies, screenshots and traces. Keep personal data and credentials out of test names. Save the original attempt when diagnosing a failure and compare it with the separate artifact from the rerun. The desktop suites for backend switching and session revocation use mock services. Live contracts run separately with `npm run test:contract`.
+Check `failures` on a test-end event or `failure` on a runner-error event for a category and, when available, a project-relative source location. A fixture can fail outside the test file, leaving `failureLines` empty. Unrecognized errors use the category `unknown`.
+
+The artifact omits test output, error messages, raw stacks, screenshots and traces. Keep personal data and credentials out of test names. Save the original attempt when diagnosing a failure and compare it with the separate artifact from the rerun. The desktop suites for backend switching and session revocation use mock services. Live contracts run separately with `npm run test:contract`.
 
 ## Ticket handoff
 

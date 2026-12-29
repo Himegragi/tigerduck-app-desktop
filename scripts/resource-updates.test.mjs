@@ -26,7 +26,8 @@ function candidate(t, resource) {
   }
   return {
     cwd,
-    validate: () => spawnSync(process.execPath, [resolve("scripts/resource-updates.mjs"), base], {
+    git,
+    validate: (baseTip = base) => spawnSync(process.execPath, [resolve("scripts/resource-updates.mjs"), baseTip], {
       cwd, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: join(cwd, "summary.md") },
     }),
     copy(path) {
@@ -53,6 +54,31 @@ test("unchanged pins require no candidate catalogs", (t) => {
   assert.match(result.stdout, /No shared resource pins changed/);
 });
 
+test("a translation pin advanced only on the base branch does not trigger retirement", (t) => {
+  const fixture = candidate(t);
+  fixture.git("commit", "--allow-empty", "-qm", "Unrelated PR change");
+  const head = fixture.git("rev-parse", "HEAD");
+  fixture.git("checkout", "-q", "--detach", "HEAD^");
+  fixture.git("update-index", "--cacheinfo", `160000,${"2".repeat(40)},app-translation`);
+  fixture.git("commit", "-qm", "Advance the base translation pin");
+  const baseTip = fixture.git("rev-parse", "HEAD");
+  fixture.git("checkout", "-q", "--detach", head);
+
+  fixture.copy("app-translation/source");
+  fixture.copy("app-translation/config");
+  const source = join(fixture.cwd, "app-translation/source");
+  for (const file of readdirSync(source).filter((name) => name.endsWith(".json"))) {
+    const path = join(source, file);
+    const catalog = JSON.parse(readFileSync(path, "utf8"));
+    catalog.shared.desktop_show_in_folder = "Official folder action";
+    writeFileSync(path, JSON.stringify(catalog));
+  }
+
+  const result = fixture.validate(baseTip);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No shared resource pins changed/);
+});
+
 test("rejects an incompatible classroom table", (t) => {
   const fixture = candidate(t, "name-abbr");
   mkdirSync(join(fixture.cwd, "name-abbr"));
@@ -75,6 +101,28 @@ test("rejects a translation candidate missing a required key", (t) => {
   const result = fixture.validate();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing translation settings_section_abbreviation in en.json/);
+});
+
+test("rejects a normalized duplicate even when the last shipped match has the pending key", (t) => {
+  const fixture = candidate(t, "app-translation");
+  fixture.copy("app-translation/source");
+  fixture.copy("app-translation/config");
+  const path = join(fixture.cwd, "app-translation/source/en.json");
+  const catalog = JSON.parse(readFileSync(path, "utf8"));
+  const pending = JSON.parse(readFileSync("scripts/pending-desktop-translations.json", "utf8"));
+  const folderAction = pending.en.desktop_show_in_folder;
+  catalog.shared.unrelated_folder_action = `  ${folderAction.toUpperCase().replaceAll(" ", "  ")}  `;
+  catalog.apple.desktop_show_in_folder = folderAction;
+  writeFileSync(path, JSON.stringify(catalog));
+
+  const duplicate = fixture.validate();
+  assert.equal(duplicate.status, 1, duplicate.stderr);
+  assert.match(duplicate.stderr, /Pending English translation desktop_show_in_folder duplicates shipped translation unrelated_folder_action/);
+
+  delete catalog.shared.unrelated_folder_action;
+  writeFileSync(path, JSON.stringify(catalog));
+  const compatible = fixture.validate();
+  assert.equal(compatible.status, 0, compatible.stderr);
 });
 
 test("requires retiring temporary strings when the candidate supplies the key in every locale", (t) => {

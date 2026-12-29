@@ -28,11 +28,12 @@ async function checkAbbreviations(path, validEntry) {
 
 const base = process.argv[2];
 if (!/^[0-9a-f]{40}$/.test(base ?? "")) throw new Error("Pass the full pull request base SHA");
+const mergeBase = execFileSync("git", ["merge-base", base, "HEAD"], { encoding: "utf8" }).trim();
 
 const rows = [];
 const changed = [];
 for (const [resource, impact] of Object.entries(resources)) {
-  const before = pin(base, resource);
+  const before = pin(mergeBase, resource);
   const after = pin("HEAD", resource);
   if (before === after) continue;
   changed.push(resource);

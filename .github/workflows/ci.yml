@@ -5,11 +5,12 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  # Title and body edits must not cancel verification of the same head.
+  group: ci-${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -17,6 +18,7 @@ permissions:
 
 jobs:
   route:
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-24.04
     outputs:
       mode: ${{ steps.route.outputs.mode }}
@@ -72,12 +74,14 @@ jobs:
       head: ${{ github.event.pull_request.head.sha || github.sha }}
 
   result:
+    # A skipped job still reports a check. Reserve CI result for routed runs.
     name: >-
-      ${{ github.event_name == 'push' && 'Main CI result' ||
+      ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' ||
+          github.event_name == 'push' && 'Main CI result' ||
           github.event_name == 'workflow_dispatch' && 'Manual CI result' ||
           github.event.pull_request.draft && 'Draft CI result' || 'CI result' }}
     needs: [route, build, checks, windows, linux]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.route.result != 'skipped' }}
     runs-on: ubuntu-24.04
     env:
       MODE: ${{ needs.route.outputs.mode }}
