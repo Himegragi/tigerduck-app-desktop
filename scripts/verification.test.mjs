@@ -27,15 +27,15 @@ function fixture(t) {
   return dir;
 }
 
-function publish(dir, platform) {
+function publish(dir, platform, head = sha, changeSuite = report => report) {
   const runId = randomUUID();
   const instant = new Date().toISOString();
   const record = {
     runId, platform, fullCheckout: true, arch: "x64", os: "test", node: "v24.0.0",
     electron: JSON.parse(readFileSync("package-lock.json")).packages["node_modules/electron"].version,
-    started: instant, finished: instant, sha, status: "passed",
+    started: instant, finished: instant, sha: head, status: "passed",
     stages: { install: "passed", typecheck: "passed", lint: "passed", test: "passed" },
-    suite: suite(platform, runId),
+    suite: changeSuite(suite(platform, runId)),
   };
   writeFileSync(path.join(dir, platform + ".json"), JSON.stringify(record));
   writeFileSync(path.join(dir, runId + "-suite.json"), JSON.stringify(record.suite));
@@ -158,6 +158,7 @@ function checkoutFixture(t) {
   }
   const { scripts } = JSON.parse(readFileSync("package.json"));
   writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts }));
+  copyFileSync("package-lock.json", path.join(cwd, "package-lock.json"));
   mkdirSync(path.join(cwd, "tests"));
   const spec = path.join(cwd, "tests", "tracked.spec.ts");
   writeFileSync(spec, "// tracked test fixture");
@@ -186,6 +187,42 @@ test("ready through a directory alias must report missing evidence", t => {
   } finally {
     unlinkSync(alias);
   }
+});
+
+test("CI refuses to install or run tests at a different checkout SHA", t => {
+  const { cwd, env, evidence } = checkoutFixture(t);
+  const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:ci", "--", evidence, sha],
+    { cwd, env, encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Checkout does not match the requested CI head/);
+  const record = JSON.parse(readFileSync(path.join(evidence, process.platform + ".json")));
+  assert.equal(record.status, "failed");
+  assert.deepEqual(record.stages, {});
+});
+
+test("the readiness CLI used locally and in CI requires passing evidence from both platforms", t => {
+  const { cwd, env, evidence, git } = checkoutFixture(t);
+  const head = git("rev-parse", "HEAD");
+  mkdirSync(evidence);
+  publish(evidence, "win32", head);
+  const check = () => spawnSync(process.execPath, [
+    process.env.npm_execpath, "run", "verify:ready", "--", evidence, head,
+  ], { cwd, env, encoding: "utf8" });
+  assert.match(check().stderr, /ENOENT.*linux\.json/);
+  for (const changeSuite of [
+    report => ({ ...report, skipped: [linuxSkips[0], "another skip"] }),
+    report => ({ ...report, status: "failed", failed: ["failed test"] }),
+  ]) {
+    publish(evidence, "linux", head, changeSuite);
+    const result = check();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /linux requires passing full-suite evidence/);
+  }
+  publish(evidence, "linux", head);
+  const result = check();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /"platform": "win32"/);
+  assert.match(result.stdout, /"platform": "linux"/);
 });
 
 for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
