@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import type { RequestListener } from "node:http";
 import { withDesktop } from "./fixtures/electron";
 import { assignmentFilter, assignmentTitles, chooseAssignmentMenuEntry } from "./fixtures/home-assignments";
@@ -27,7 +27,7 @@ function assignmentServer() {
   const fallback = fakeEmptyTigerSync({}, fakeTeachingTerm);
   const phone = {
     revision: 1, course: false, mark: "none", addCourse: false, rejectCourse: false,
-    legacy: false, incompleteReads: 0,
+    legacy: false, incompleteReads: 0, covered: true, dated: true, networksId: 200,
   };
   const writes: { path: string; body: unknown }[] = [];
   const preferences: unknown[] = [];
@@ -42,16 +42,16 @@ function assignmentServer() {
     if (path === "/v4/sync/full" && phone.legacy) phone.incompleteReads++;
     if (path === "/v4/sync/full") return reply({
       current_revision: phone.revision, assignments: [],
-      courses: [
-        { course_key: "client:1142:CS100001", course_name: "Algorithms", schedule_json: { 1: ["1"] } },
-        { semester: "1142", course_no: "CS200001", course_name: "Networks", schedule_json: { 2: ["1"] } },
+      courses: phone.covered ? [
+        { id: 100, course_key: "client:1142:CS100001", course_name: "Algorithms", schedule_json: { 1: ["1"] } },
+        { id: phone.networksId, semester: "1142", course_no: "CS200001", course_name: "Networks", schedule_json: { 2: ["1"] } },
         ...phone.addCourse ? [{
           course_key: "client:1142:CS300001", course_name: "Phone course", schedule_json: { 3: ["3"] },
         }] : [],
-      ],
+      ] : [],
       course_overrides: [{
         course_key: courseKey, ignore_assignments: phone.legacy ? undefined : phone.course,
-        ignore_assignments_updated_at: phone.legacy ? undefined : "2026-10-01T00:00:00Z",
+        ignore_assignments_updated_at: !phone.legacy && phone.dated ? "2026-10-01T00:00:00Z" : undefined,
       }],
       assignment_overrides: [{ moodle_assignment_id: 11, local_status: phone.mark }],
     });
@@ -208,6 +208,122 @@ test("a missing course ignore holds the comparison until a dated clear arrives a
   await expect(assignmentTitles(page)).toHaveText([titles[0]]);
   expect(writes).toEqual([{ path: "/v4/sync/courses/" + courseKey + "/override",
     body: { ignore_assignments: true, age_ms: expect.any(Number) } }]);
+});
+
+test("a legacy course pull holds course edits while ordinary assignment marks still sync", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes } = assignmentServer();
+  phone.legacy = true;
+  backendHandler.respond = respond;
+  await signInToSchool(page);
+  await expect(assignmentTitles(page)).toHaveText(titles);
+  await ignoreCourse(page);
+  await sync(page);
+  expect(writes).toEqual([]);
+  await chooseAssignmentMenuEntry(page, titles[0], "Ignore");
+  await sync(page);
+  expect(phone.mark).toBe("archived");
+  expect(writes).toHaveLength(1);
+  await sync(page);
+  expect(phone.incompleteReads).toBeGreaterThanOrEqual(2);
+  phone.legacy = false;
+  await sync(page);
+  await sync(page);
+  expect(writes.slice(1)).toEqual([{ path: "/v4/sync/courses/" + courseKey + "/override",
+    body: { ignore_assignments: true, age_ms: expect.any(Number) } }]);
+  await assignmentFilter(page, "Ignored").click();
+  await expect(assignmentTitles(page)).toHaveText(titles);
+});
+
+async function pauseAfterSyncedIgnore(desktop: ElectronApplication, page: Page, preferences: unknown[]) {
+  await signInToSchool(page);
+  await sync(page);
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+  const settings = await openSettings(desktop, page, "tigersync");
+  const assignments = settings.getByRole("switch", { name: "Assignments" });
+  await assignments.click();
+  await expect.poll(() => preferences.at(-1)).toMatchObject({ sync_assignments: false });
+  return { settings, assignments };
+}
+
+test("an uncovered semester leaves local ignores alone on resume and later pulls", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer();
+  phone.course = true;
+  backendHandler.respond = respond;
+  const { settings, assignments } = await pauseAfterSyncedIgnore(desktop, page, preferences);
+  phone.covered = false;
+  phone.course = false;
+  phone.dated = false;
+  phone.revision++;
+  await assignments.click();
+  await expect(assignments).toBeChecked();
+  await sync(page);
+  await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+  phone.dated = true;
+  phone.revision++;
+  await sync(page);
+  await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+  phone.covered = true;
+  phone.revision++;
+  await sync(page);
+  await expect(assignmentTitles(page)).toHaveText(titles);
+  expect(writes).toEqual([]);
+});
+
+test("a listed course with no server decision keeps and resends its ignore on resume and later pulls", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer();
+  phone.course = true;
+  backendHandler.respond = respond;
+  const { settings, assignments } = await pauseAfterSyncedIgnore(desktop, page, preferences);
+  const resend = { path: "/v4/sync/courses/" + courseKey + "/override",
+    body: { ignore_assignments: true, age_ms: expect.any(Number) } };
+  for (const resume of [true, false]) {
+    phone.course = false;
+    phone.dated = false;
+    phone.revision++;
+    if (resume) {
+      await assignments.click();
+      await expect(assignments).toBeChecked();
+    }
+    await sync(page);
+    await expect(settings.getByRole("alertdialog")).toHaveCount(0);
+    await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+    await sync(page);
+    expect(writes).toEqual(resume ? [resend] : [resend, resend]);
+  }
+});
+
+test("a re-added course beside an unchanged course takes its new setting after a choice", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer();
+  phone.course = true;
+  backendHandler.respond = respond;
+  const { settings, assignments } = await pauseAfterSyncedIgnore(desktop, page, preferences);
+  phone.networksId++;
+  phone.course = false;
+  phone.dated = false;
+  phone.revision++;
+  await sync(page);
+  await assignments.click();
+  await expect(assignments).toBeChecked();
+  await sync(page);
+  await expect(settings.getByRole("alertdialog", { name: "Sync Conflict" })).toBeVisible();
+  expect(writes).toEqual([]);
+  await settings.getByRole("alertdialog").getByRole("button", { name: "Use Server" }).click();
+  await sync(page);
+  await expect(assignmentTitles(page)).toHaveText(titles);
+  expect(writes).toEqual([]);
 });
 
 test("a course-only difference survives relaunch and closing Settings until Use Server", async ({

@@ -443,8 +443,11 @@ test("a synced course ignore removes personal marks from the menu until the cour
     });
     if (path === "/v4/sync/full") return reply({
       current_revision: revision,
-      courses: [],
-      course_overrides: [{ course_key: "client:1142:CS100001", ignore_assignments: ignoredCourse }],
+      courses: [{ course_key: "client:1142:CS100001", course_name: "Algorithms" }],
+      course_overrides: [{
+        semester: "1142", course_no: "CS100001", ignore_assignments: ignoredCourse,
+        ignore_assignments_updated_at: "2026-10-01T00:00:00Z",
+      }],
       assignments: [],
       assignment_overrides: [{ moodle_assignment_id: 12, local_status: "locally_completed" }],
     });
