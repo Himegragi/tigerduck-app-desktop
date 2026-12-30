@@ -1,15 +1,26 @@
 # #262 學校已登入，TigerDuck 暫時連不上
 
-請對照同一位學生在兩個時點的首頁。學生能否看出學校登入已成功、哪些功能仍可用，以及 TigerSync 會自動重試？此項待專案負責人確認。
+本次將提示中的「成績」改成「歷年成績」，英文以「your school results in Scores」對應 Scores 入口。兩種語言在斷線時都顯示學校仍已登入，以及 TigerSync 會自動重試。恢復後提示消失。新版畫面待專案負責人確認。
 
 | 語言 | TigerDuck 第二次登入失敗 | 恢復連線並再同步一次 |
 | --- | --- | --- |
 | 繁體中文 | [連線失敗](after/zh-TW-outage.png) | [連線恢復](after/zh-TW-recovered.png) |
 | English | [Connection failed](after/en-US-outage.png) | [Connection restored](after/en-US-recovered.png) |
 
-畫面取自 Windows x64 上的 Electron 45.5.0 測試版，英文畫面的程式與測試版本為 `b902918b3b2cc09ecb19fb703297d1eba37a1ccf`。繁中畫面以 `0e6a4b7d35f57d2f202083233efb1eb7be70237c` 重拍，採用 #251 的「忽略」標籤，連線提示維持原文。學校、Moodle 和 TigerDuck 都使用本機模擬服務及虛構資料。重拍時將 `TIGERDUCK_OUTAGE_EVIDENCE` 設成暫存目錄，執行 `npm run build:test` 和 `npx playwright test tests/backend-outage.spec.ts --project=desktop --no-deps --workers=1`。
+本次四張畫面取自 WSL Linux x64 上的 Electron 45.5.0 測試版，以 `2d7c89a65644a7e7e7a25d39fb4606b9d06ebf76` 套用兩份修補後重建，程式與測試內容對應提交 `6c0834c10564e01594b0834bf330cc7845811963`。學校、Moodle 和 TigerDuck 都使用本機模擬服務及虛構資料。重拍時將 `TIGERDUCK_OUTAGE_EVIDENCE` 設成暫存目錄，在 WSL 執行 `bash scripts/verify-linux.sh npm test -- --workers=1 --no-deps --project=desktop --forbid-only tests/backend-outage.spec.ts`。調整前的畫面來自 Windows，字型與問候語可能隨平台與擷取時間而異。
 
 學生在第一次故障時忽略「Graph traversal」。五分鐘後再試仍失敗，作業留在「忽略」清單。再過五分鐘，登入成功，模擬服務收到一次忽略修改。下一次同步有查詢版本，沒有重送修改。畫面保留學校登入狀態，連線提示隨同步恢復而消失。
+
+### 調整前的畫面
+
+以下保留 f8f96830303920cbbe3e3e11799ad5ec0c30dda8 的版本，可對照舊提示與恢復後的首頁。
+
+| 語言 | TigerDuck 第二次登入失敗 | 恢復連線並再同步一次 |
+| --- | --- | --- |
+| 繁體中文 | [連線失敗](https://github.com/Himegragi/tigerduck-app-desktop/blob/f8f96830303920cbbe3e3e11799ad5ec0c30dda8/docs/acceptance/239/262/after/zh-TW-outage.png) | [連線恢復](https://github.com/Himegragi/tigerduck-app-desktop/blob/f8f96830303920cbbe3e3e11799ad5ec0c30dda8/docs/acceptance/239/262/after/zh-TW-recovered.png) |
+| English | [Connection failed](https://github.com/Himegragi/tigerduck-app-desktop/blob/f8f96830303920cbbe3e3e11799ad5ec0c30dda8/docs/acceptance/239/262/after/en-US-outage.png) | [Connection restored](https://github.com/Himegragi/tigerduck-app-desktop/blob/f8f96830303920cbbe3e3e11799ad5ec0c30dda8/docs/acceptance/239/262/after/en-US-recovered.png) |
+
+原始英文畫面使用 `b902918b3b2cc09ecb19fb703297d1eba37a1ccf`。原始繁中畫面使用 `0e6a4b7d35f57d2f202083233efb1eb7be70237c`，採用 #251 的「忽略」標籤。
 
 ## 判讀依據
 
