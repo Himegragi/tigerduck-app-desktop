@@ -100,13 +100,14 @@ function fixture(t) {
     assert.ifError(result.error);
     return result;
   }
-  function build(target, url = feed) {
+  function build(target, url = feed, link = `https://github.com/${repository}/issues`) {
     const [unpacked, name, manifest] = targets[target];
     const dir = join(cwd, "artifacts", target.split("-")[0]);
     const resources = join(dir, unpacked, "resources");
     mkdirSync(resources, { recursive: true });
     const channel = target === "linux-x64" ? "latest" : manifest.slice(0, -4);
     writeFileSync(join(resources, "app-update.yml"), `provider: generic\nchannel: ${channel}\nurl: ${url}\n`);
+    writeFileSync(join(resources, "app.asar"), `const feedback = "${link}";`);
     writeFileSync(join(dir, name), target);
     if (name.endsWith(".exe")) writeFileSync(join(dir, name + ".blockmap"), "blocks for " + target);
     const sha512 = hash(target, "sha512");
@@ -138,6 +139,15 @@ test("build evidence binds each candidate file to the checkout, run, target and 
   assert.equal(record.attempt, "2");
   assert.equal(record.feed, feed);
   assert.equal(record.files["TigerDuck-Setup-1.0.0-arm64.exe.blockmap"], hash("blocks for windows-arm64"));
+});
+
+test("a package that still links to the personal repository is not recorded", t => {
+  const { build, run } = fixture(t);
+  const dir = build("linux-x64", feed, "https://github.com/Himegragi/tigerduck-app-desktop/issues");
+  const rejected = run("record", "linux-x64");
+  assert.match(rejected.stderr, /personal repository address in the linux-x64 app/);
+  assert.equal(rejected.status, 1);
+  assert.ok(!existsSync(join(dir, "provenance.json")));
 });
 
 function candidate(t) {
@@ -217,6 +227,24 @@ test("missing, mixed-commit, stale or damaged artifacts stop before any draft wr
   writeFileSync(blockmap, "blocks for windows-arm64");
   writeFileSync(join(dir, "latest-x64.yml"), "unexpected");
   refused(files, /unexpected.*latest-x64.yml/i);
+});
+
+test("the lower-version internal test package never reaches a draft", t => {
+  const files = candidate(t);
+  const dir = files.artifact("windows-x64");
+  // What a --config.extraMetadata.version=0.9.0 build produces, mixed into the candidate artifact.
+  writeFileSync(join(dir, "TigerDuck-Setup-0.9.0-x64.exe"), "lower version");
+  refused(files, /unexpected file TigerDuck-Setup-0\.9\.0-x64\.exe/i);
+  rmSync(join(dir, "TigerDuck-Setup-0.9.0-x64.exe"));
+  // Renaming it to the candidate's file names leaves its manifest naming the lower version.
+  const manifest = join(dir, "latest-x64.yml");
+  const lower = readFileSync(manifest, "utf8").replace("version: 1.0.0", "version: 0.9.0");
+  writeFileSync(manifest, lower);
+  const evidence = join(dir, "provenance.json");
+  const record = JSON.parse(readFileSync(evidence));
+  record.files["latest-x64.yml"] = hash(lower);
+  writeFileSync(evidence, JSON.stringify(record));
+  refused(files, /latest-x64.yml.*version/);
 });
 
 test("a manifest must describe the exact package even when its own build checksum matches", t => {
