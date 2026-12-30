@@ -315,7 +315,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
           showPerson(entry);
         }}>
           {(openPicker, busy) => person && <PersonActions key={person.penPal?.pairingId ?? person.id} nickname={person.nickname}
-            isPenPal={!!person.penPal}
+            pairingId={person.penPal?.pairingId}
             defaultNickname={person.penPal ? penPalDefaultNickname(person) : undefined}
             openPicker={openPicker} busy={busy} onDelete={async () => {
               if (person.penPal) return window.tigerDuck.endPenPal(person.id);

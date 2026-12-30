@@ -295,10 +295,21 @@ test("confirmed pen pal removal waits for one DELETE and closes the other studen
     try {
       await remove.click();
       await expect.poll(deletes).toEqual([`/v4/pen-pals/${pennyId}`]);
-      await expect(remove).toBeDisabled();
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeVisible();
+      await expect(dialog).toBeHidden();
       await expect(page.locator("table")).toContainText("Penny Algorithms");
+      await page.getByRole("navigation").getByRole("button", { name: "More", exact: true }).click();
+      await page.getByRole("main").getByRole("button", { name: "Class table", exact: true }).click();
+      await choosePerson(page, "Penny");
+      await page.getByRole("button", { name: "More actions" }).click();
+      const end = page.getByRole("menuitem", { name: "Remove pen pal" });
+      await expect(end).toBeDisabled();
+      await expect(page.getByRole("menuitem", { name: "Rename" })).toBeEnabled();
+      await page.keyboard.press("End");
+      await expect(end).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeHidden();
+      await page.keyboard.press("Escape");
+      expect(deletes()).toEqual([`/v4/pen-pals/${pennyId}`]);
     } finally {
       confirmation.resolve();
     }
@@ -319,7 +330,8 @@ test("pen pal removal can be retried after a refusal and an unconfirmed answer w
   page, schoolHandler, backendHandler,
 }) => {
   const state = twoPenPalBackend();
-  const replies = [500, 200, 204];
+  const refusal = Promise.withResolvers<number>();
+  const replies = [refusal.promise, 200, 204];
   state.end = async () => replies.shift() ?? 500;
   backendHandler.respond = penPalBackend(state);
   schoolHandler.respond = schoolWithPenPalCourses();
@@ -328,6 +340,21 @@ test("pen pal removal can be retried after a refusal and an unconfirmed answer w
   for (let attempt = 1; attempt <= 2; attempt++) {
     const dialog = await askToEnd(page);
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    if (attempt === 1) {
+      try {
+        await expect.poll(() => state.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+        await page.getByRole("navigation").getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("main").getByRole("button", { name: "Class table", exact: true }).click();
+        await choosePerson(page, "Hana");
+        await page.getByRole("button", { name: "More actions" }).click();
+        await expect(page.getByRole("menuitem", { name: "Remove pen pal" })).toBeEnabled();
+        await page.keyboard.press("Escape");
+      } finally {
+        refusal.resolve(500);
+      }
+      await expect(switcher).toHaveText("Hana");
+      await choosePerson(page, "Penny");
+    }
     const failure = page.getByRole("alertdialog", { name: "Couldn't remove the pen pal" });
     await expect(failure).toBeVisible();
     await failure.getByRole("button", { name: "Got it" }).click();
@@ -618,6 +645,7 @@ for (const { name, locked, cleanupLocked } of [
     if (locked) expect(failures).toBeGreaterThanOrEqual(2);
     expect(state.requests.slice(next).filter(r => r.url === "/v4/pen-pals"))
       .toEqual([{ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined }]);
+    expect(await entries()).toEqual(expect.arrayContaining(people));
     if (cleanup) {
       const counts = () => cleanup.evaluate(probe => probe.counts());
       const first = await counts();
@@ -628,6 +656,13 @@ for (const { name, locked, cleanupLocked } of [
       expect(second.failures).toBeGreaterThan(first.failures);
       expect(second.successes).toBe(0);
       await cleanup.evaluate(probe => probe.unlock());
+      const restored = await reopened.evaluate(() => Promise.all([
+        window.tigerDuck.getImportedTimetables(),
+        window.tigerDuck.getImportedTimetables(),
+        window.tigerDuck.getImportedTimetables(),
+      ]));
+      for (const entries of restored) expect(entries).toEqual(expect.arrayContaining(people));
+      expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
       await requestSync(reopened);
       expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
       const following = state.requests.length;
