@@ -6,6 +6,7 @@ import type { TranslationKey } from "../shared/localization.mjs";
 import { GlobalSyncToolbar } from "./components/GlobalSyncToolbar";
 import { MorePage } from "./features/more/MorePage";
 import { SchoolLoginScreen } from "./features/school-login/SchoolLoginScreen";
+import { PenPalRemovals } from "./features/timetable/PenPalRemovals";
 import { useDeviceSettings } from "./device-settings";
 import { featureById, pinnedFeatureIds, type FeatureId } from "./feature-registry";
 import { useMessages } from "./localization";
@@ -190,7 +191,7 @@ export function App() {
             <p className="school-login-status" aria-live="polite">{messages.desktop_school_password_not_saved}</p>
           )}
           {studentId && <BackendNotice key={studentId} />}
-          {page()}
+          <PenPalRemovals key={`${studentId}-${schoolLoginRevision}`}>{page()}</PenPalRemovals>
         </main>
       </div>
       {loginOpen && (
