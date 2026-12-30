@@ -517,6 +517,7 @@ for (const scenario of [
   { name: "a Lab reply and an unloaded unread post both survive", labUnread: 1, remaining: 2, newLabReply: true },
   { name: "a Lab reply and unread Office hours both survive", labUnread: 1, remaining: 2, newLabReply: true, officeUnread: 1 },
   { name: "a later list reconciles a Lab reply read by the pending view", labUnread: 1, remaining: 1, laterList: true },
+  { name: "a later list and zero unread clear both the Lab row and the course dot", labUnread: 1, remaining: 0, laterList: true },
   { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
   { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
   { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
@@ -608,8 +609,8 @@ for (const scenario of [
         failCheck = false;
       }
       if (scenario.laterList) {
-        // This list supersedes the one used by the check. Moodle marks Lab read
-        // afterwards, with an unread post outside this list.
+        // This list supersedes the one used by the check. After marking Lab
+        // read, Moodle may still count another unread post outside this list.
         const newer = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
         expect(newer.data?.[0]).toMatchObject({ replies: 1, unread: 1 });
       } else {
