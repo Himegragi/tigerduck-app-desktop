@@ -190,6 +190,8 @@ const credentialNames = [
   // Written against the host, full-width punctuation does not make it another site's.
   [`${moodle}。說明?token=synthetic-27`, `${moodle}。說明`],
   [`【${moodle}】/x?token=synthetic-32`, `【${moodle}】/x`],
+  // Browsers read these full-width characters as part of Moodle's host.
+  ["https://moodle２.ntust.edu．tw/x?token=synthetic-34", "https://moodle２.ntust.edu．tw/x"],
   // An address that cannot be read may be Moodle's.
   [`${moodle}%/x?token=synthetic-33`, `${moodle}%/x`],
   // Several addresses, of Moodle and of others, with nothing but punctuation between them.
@@ -215,6 +217,7 @@ const credentialNames = [
   ["https://reader:synthetic@password@files.example.edu/x?token=public", "https://files.example.edu/x?token=public"],
   [`https://one:synthetic-pw@other.example/r?next=https://two:synthetic-pw@moodle2.ntust.edu.tw/x`,
     `https://other.example/r?next=https://moodle2.ntust.edu.tw/x`],
+  ["https://佐々木:synthetic～【pw】１@files.example.edu/x", "https://files.example.edu/x"],
   // Moodle escapes a name as it sends it, so one typed with entities still holds them here.
   [`${moodle}/x?token=synthetic-25&amp;amp;id=1&amp;amp;wstoken=synthetic-26`, `${moodle}/x?id=1`],
 ] as const;
