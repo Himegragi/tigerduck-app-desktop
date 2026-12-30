@@ -130,7 +130,7 @@ diff -ru ../transfer-inventory/before ../transfer-inventory/after
 
 ## 5. 要切換的網址
 
-在一個 PR 裡完成。下表的行號對應加入這份清單的提交；之後檔案有改動時，以這個指令的結果為準：
+在一個 PR 裡完成。下表的行號是寫下時的位置；檔案之後有改動，以這個指令的結果為準：
 
 ```sh
 git grep -n -I 'Himegragi' -- . ':!docs/releases/repository-transfer.zh-TW.md'
@@ -166,14 +166,15 @@ git grep -n -I 'Himegragi' -- . ':!docs/releases/repository-transfer.zh-TW.md'
 | --- | --- | --- |
 | `NOTICE` | 2 | 著作權聲明。是否改寫由著作權人決定，不屬於網址切換。 |
 | `scripts/release-draft.mjs` | 51 | 下面的防呆本身，要比對舊網址。 |
-| `scripts/release-draft.test.mjs` | 131 | 防呆的測試資料。 |
+| `scripts/release-draft.test.mjs` | 146 | 防呆的測試資料。 |
 | `docs/acceptance/237/245/README.md` | 16 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/238/252/README.md` | 30 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/262/README.md` | 20、21、29 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/263/README.md` | 5 | 指向工作單、決定或特定提交的歷史連結。 |
+| `docs/acceptance/239/266/README.md` | 20、51 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/267/README.md` | 10 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/268/README.md` | 5 | 指向工作單、決定或特定提交的歷史連結。 |
-| `docs/releases/lower-version-update.zh-TW.md` | 3、94 | 指向工作單、決定或特定提交的歷史連結。 |
+| `docs/releases/lower-version-update.zh-TW.md` | 3、95 | 指向工作單、決定或特定提交的歷史連結。 |
 
 已發布的 `v1.0.0-test.1`、舊 Issue 和留言裡的網址也不改。
 

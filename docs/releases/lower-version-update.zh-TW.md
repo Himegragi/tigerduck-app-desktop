@@ -59,7 +59,7 @@ npm ci
    ```
 
 4. 開「設定 → 關於」，確認版本是 `0.9.0`。
-5. 等到 `update.out.log` 出現 `TigerDuck update 1.0.0 ready to install on quit`。用 `Get-Content update.out.log -Wait` 查看。
+5. 等到 `update.out.log` 出現 `TigerDuck update 1.0.0 ready to install on quit`。用 `Get-Content update.out.log -Wait` 查看。錯誤訊息寫在 `update.err.log`。
 6. 關閉 TigerDuck 的所有視窗。等安裝程式在背景跑完，大約一到兩分鐘。
 7. 再開啟 TigerDuck，「關於」應顯示 `1.0.0`。
 8. 到「設定 → 應用程式」解除安裝。
