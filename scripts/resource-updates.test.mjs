@@ -134,7 +134,7 @@ test("requires retiring temporary strings when the candidate supplies the key in
   for (const file of readdirSync(source).filter((name) => name.endsWith(".json"))) {
     const path = join(source, file);
     const catalog = JSON.parse(readFileSync(path, "utf8"));
-    catalog.shared.desktop_show_in_folder = "Official folder action";
+    catalog.shared.desktop_show_in_folder = `Official folder action (${file})`;
     writeFileSync(path, JSON.stringify(catalog));
   }
   const result = fixture.validate();
