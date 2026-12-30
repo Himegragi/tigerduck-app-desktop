@@ -192,19 +192,17 @@ const credentialNames = [
     `${moodle}/a，${moodle}/b。moodle2.ntust.edu.tw/c?x=1`],
   [`https://forms.example/f?token=public、${moodle}/x?token=synthetic-19`, `https://forms.example/f?token=public、${moodle}/x`],
   [`https://forms.example/f,${moodle}/x?token=synthetic-20`, `https://forms.example/f,${moodle}/x`],
-  ["forms.example/f?token=public，moodle2.ntust.edu.tw/x?token=synthetic-21", "forms.example/f?token=public，moodle2.ntust.edu.tw/x"],
-  [`${moodle}/x?token=synthetic-22，forms.example/y?token=public，https://forms.example/z?wstoken=public`,
-    `${moodle}/x，forms.example/y?token=public，https://forms.example/z?wstoken=public`],
+  // Like Mac, only a scheme starts another site's address: written without one, its token goes too.
+  [`${moodle}/x?token=synthetic-21，forms.example/y?token=public，https://forms.example/z?wstoken=public`,
+    `${moodle}/x，forms.example/y，https://forms.example/z?wstoken=public`],
+  ["forms.example/f?token=public", "forms.example/f"],
 ] as const;
 
 /** Names with nothing of Moodle's to take out, which are to stay as written. */
 const untouchedNames = [
   "https://notmoodle2.ntust.edu.tw/（一）?token=public",
-  "notmoodle2.ntust.edu.tw/x?token=public，謝謝",
-  "看//forms.example/join?wstoken=public",
   "https://moodle2.ntust.edu.tw.example.edu/wstoken/public/x?token=public",
   "https://example.edu/go?to=https://moodle2.ntust.edu.tw/x&token=public",
-  "example.edu/go?to=moodle2.ntust.edu.tw/x&token=public",
   `${moodle}/pluginfile.php/1/作業（一）.pdf?id=1&tokens=3&mytoken=4&b=a%20b#token，完。`,
   "沒有網址：token=abc、「wstoken」（tokenpluginfile.php）、/wstoken/。",
 ];
