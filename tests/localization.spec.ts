@@ -102,6 +102,16 @@ test.describe("a supported script in a secondary system language", () => {
   });
 });
 
+test.describe("Traditional Chinese region alias", () => {
+  test.use({ systemLanguages: ["zh-TW"] });
+
+  test("uses Traditional Chinese text for the Taiwan alias", async ({ page }) => {
+    const login = await loginScreen(page);
+    await expect(login.getByRole("button", { name: "暫時跳過", exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+  });
+});
+
 test.describe("no supported system language", () => {
   test.use({ systemLanguages: ["af-ZA"] });
 
