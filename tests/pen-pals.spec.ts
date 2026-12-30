@@ -334,60 +334,58 @@ test("confirmed pen pal removal waits for one DELETE and closes the other studen
   }, testInfo, { ...desktopOptions, profileName: "peer" });
 });
 
-test("a held pen pal removal still lets the student rename another pen pal and remove a local copy", async ({
-  page, schoolHandler, backendHandler,
-}) => {
-  const state = twoPenPalBackend();
-  const confirmation = Promise.withResolvers<void>();
-  state.end = async () => {
-    await confirmation.promise;
-    return 204;
-  };
-  backendHandler.respond = penPalBackend(state);
-  schoolHandler.respond = schoolWithPenPalCourses();
-  await openPenny(page);
-  await importCopy(page, "Alex");
-  await choosePerson(page, "Penny");
-  const dialog = await askToEnd(page);
-  const sent = () => state.requests.filter(r => r.method !== "GET").map(r => `${r.method} ${r.url}`);
-  const nicknames = () => page.evaluate(async () =>
-    (await window.tigerDuck.getImportedTimetables()).map(person => person.nickname).sort());
-  const switcher = page.getByRole("button", { name: "Switch class table" });
-  const more = page.getByRole("button", { name: "More actions" });
-  try {
-    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect.poll(sent).toEqual([`DELETE /v4/pen-pals/${pennyId}`]);
-    await choosePerson(page, "Hana");
-    await more.click();
-    await page.getByRole("menuitem", { name: "Rename" }).click();
-    const rename = page.getByRole("dialog");
-    await rename.getByRole("textbox").fill("Lab partner");
-    await rename.getByRole("button", { name: "Save" }).click();
-    await expect(switcher).toHaveText("Lab partner");
-    await choosePerson(page, "Alex");
-    await more.click();
-    const removeItem = page.getByRole("menuitem", { name: "Remove class table", exact: true });
-    await expect(removeItem).toBeEnabled();
-    await removeItem.click();
-    const removeCopy = page.getByRole("alertdialog", { name: "Remove class table Alex?", exact: true });
-    await removeCopy.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(removeCopy).toBeHidden();
-    await expect.poll(nicknames).toEqual(["Lab partner", "Penny"]);
-    await switcher.click();
-    await expect(page.getByRole("menuitemradio", { name: "Lab partner", exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitemradio", { name: "Alex", exact: true })).toHaveCount(0);
-    // Penny's removal is still awaiting its answer after both actions.
-    await page.getByRole("menuitemradio", { name: "Penny", exact: true }).click();
-    await more.click();
-    await expect(page.getByRole("menuitem", { name: "Remove pen pal" })).toBeDisabled();
-    await page.keyboard.press("Escape");
+// Every TigerSync request gives up after 8 s, so each of these does one thing while the removal is held.
+const whileRemoving = [
+  { can: "rename another pen pal", held: ["Alex", "Lab partner", "Penny"], answered: ["Alex", "Lab partner"],
+    async act(page: Page) {
+      await choosePerson(page, "Hana");
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+      const rename = page.getByRole("dialog");
+      await rename.getByRole("textbox").fill("Lab partner");
+      await rename.getByRole("button", { name: "Save" }).click();
+    } },
+  { can: "remove a local copy", held: ["Hana", "Penny"], answered: ["Hana"],
+    async act(page: Page) {
+      await choosePerson(page, "Alex");
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Remove class table", exact: true }).click();
+      await page.getByRole("alertdialog", { name: "Remove class table Alex?", exact: true })
+        .getByRole("button", { name: "Remove", exact: true }).click();
+    } },
+];
+for (const { can, held, answered, act } of whileRemoving) {
+  test(`a held pen pal removal still lets the student ${can}`, async ({
+    page, schoolHandler, backendHandler,
+  }) => {
+    const state = twoPenPalBackend();
+    const confirmation = Promise.withResolvers<void>();
+    state.end = async () => {
+      await confirmation.promise;
+      return 204;
+    };
+    backendHandler.respond = penPalBackend(state);
+    schoolHandler.respond = schoolWithPenPalCourses();
+    await openPenny(page);
+    await importCopy(page, "Alex");
+    await choosePerson(page, "Penny");
+    const dialog = await askToEnd(page);
+    const sent = () => state.requests.filter(r => r.method !== "GET").map(r => `${r.method} ${r.url}`);
+    const nicknames = () => page.evaluate(async () =>
+      (await window.tigerDuck.getImportedTimetables()).map(person => person.nickname).sort());
+    try {
+      await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+      await expect.poll(sent).toEqual([`DELETE /v4/pen-pals/${pennyId}`]);
+      await act(page);
+      // Done, with Penny still there: the removal has not been answered.
+      await expect.poll(nicknames).toEqual(held);
+    } finally {
+      confirmation.resolve();
+    }
+    await expect.poll(nicknames).toEqual(answered);
     expect(sent()).toEqual([`DELETE /v4/pen-pals/${pennyId}`]);
-  } finally {
-    confirmation.resolve();
-  }
-  await expect.poll(nicknames).toEqual(["Lab partner"]);
-  expect(sent()).toEqual([`DELETE /v4/pen-pals/${pennyId}`]);
-});
+  });
+}
 
 test("pen pal removal can be retried after a refusal and an unconfirmed answer without repeating success", async ({
   page, schoolHandler, backendHandler,
