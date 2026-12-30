@@ -18,7 +18,7 @@ export function moodlePersonName(fullName: string) {
 const isMoodle = (url: URL) => url.hostname.replace(/\.$/, "") === new URL(moodleOrigin).hostname;
 
 /** Whether `written` is `name`, in any case and however often, up to three times, it was percent-encoded. */
-function spells(written: string, name: string) {
+function decodesTo(written: string, name: string) {
   for (let decoded = 0; decoded <= 3; decoded++) {
     if (written.toLowerCase() === name) return true;
     written = written.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
@@ -43,7 +43,7 @@ export function withoutCredentials(url: URL) {
 function withoutCredentialQuery(query: string) {
   const parameters = query.slice(1).split("&");
   const kept = parameters.filter(parameter =>
-    !["token", "wstoken"].some(name => spells(parameter.split("=")[0], name)));
+    !["token", "wstoken"].some(name => decodesTo(parameter.split("=")[0], name)));
   if (kept.length === parameters.length) return query;
   return kept.length ? "?" + kept.join("&") : "";
 }
@@ -51,31 +51,34 @@ function withoutCredentialQuery(query: string) {
 function withoutCredentialPath(path: string) {
   const segments = path.split("/");
   for (let index = 0; index < segments.length - 1; index++) {
-    if (spells(segments[index], "wstoken")) segments.splice(index--, 2);
-    else if (spells(segments[index], "tokenpluginfile.php")) segments.splice(index, 2, "pluginfile.php");
+    if (decodesTo(segments[index], "wstoken")) segments.splice(index--, 2);
+    else if (decodesTo(segments[index], "tokenpluginfile.php")) segments.splice(index, 2, "pluginfile.php");
   }
   return segments.join("/");
 }
 
-// Mac's address pattern, which also ends where another address starts after punctuation. Full-width
-// punctuation can otherwise be part of a path.
-const address = /(https?:\/\/(?:(?![，。、！？；：「」『』（）,;|()[\]{}]https?:\/\/)[^\s<>"'])+)/i;
-// The host ends before full-width punctuation, so prose written against it is not read as its name.
-const origin = /^(https?:\/\/)(?:[^/?#，。、！？；：「」『』（）]*@)?([^/?#，。、！？；：「」『』（）]*)/i;
+// Mac's address pattern, which also ends where another http(s):// follows one of , ; | ( ) [ ] { } or a
+// character outside ASCII, such as full-width punctuation or Chinese. Both can otherwise be part of a path.
+const address = /(https?:\/\/(?:(?!(?:(?<![!-~])|(?<=[,;|()[\]{}]))https?:\/\/)[^\s<>"'])+)/i;
+// Mac's `withoutUserInfoText`, reaching the last `@` of a password that holds one, and not taking prose
+// written after full-width punctuation for a name.
+const userInfo = /(?<=\/\/)[^/?#，。、！？；：「」『』（）]*@/g;
+// The host ends before full-width punctuation too.
+const origin = /^https?:\/\/[^/?#，。、！？；：「」『』（）]*/i;
 
-/** A name as written or percent-encoded, up to three times, in either case. */
-const spelled = (name: string) => [...name].map(letter => {
+/** A pattern for `name` as written or percent-encoded, up to three times, in either case. */
+const namePattern = (name: string) => [...name].map(letter => {
   const codes = [letter, letter.toUpperCase()].map(form => form.charCodeAt(0).toString(16));
   return `(?:${letter === "." ? "\\." : letter}|%(?:25){0,2}(?:${codes.join("|")}))`;
 }).join("");
-const token = `(?:${spelled("ws")})?${spelled("token")}`;
+const token = `(?:${namePattern("ws")})?${namePattern("token")}`;
 /** A credential as Moodle makes one, so that whatever is written against it stays. */
 const credential = String.raw`(?:[\w-]|%[\da-f]{2})+`;
 
 // The rules of Mac's `MoodleCredentialScrub.strippedText`.
 const textRules = ([
-  [`/${spelled("tokenpluginfile.php")}/${credential}`, "/pluginfile.php"],
-  [`/${spelled("wstoken")}/${credential}`, ""],
+  [`/${namePattern("tokenpluginfile.php")}/${credential}`, "/pluginfile.php"],
+  [`/${namePattern("wstoken")}/${credential}`, ""],
   [`(?:&amp;|&)${token}=${credential}`, ""],
   [String.raw`\?${token}=${credential}(?:&amp;|&)`, "?"],
   [String.raw`\?${token}=${credential}`, ""],
@@ -92,9 +95,8 @@ export function withoutCredentialsInText(text: string) {
   // The odd parts are the addresses.
   return text.split(address).map((part, index) => {
     if (index % 2 === 0) return withoutWrittenCredentials(part);
-    const [written, scheme, host] = origin.exec(part)!;
-    const link = scheme + host + part.slice(written.length);
-    const url = URL.parse(scheme + host);
+    const link = part.replace(userInfo, "");
+    const url = URL.parse(origin.exec(link)![0]);
     return url && !isMoodle(url) ? link : withoutWrittenCredentials(link);
   }).join("");
 }

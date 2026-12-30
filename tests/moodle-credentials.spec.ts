@@ -196,6 +196,18 @@ const credentialNames = [
   [`${moodle}/x?token=synthetic-21，forms.example/y?token=public，https://forms.example/z?wstoken=public`,
     `${moodle}/x，forms.example/y，https://forms.example/z?wstoken=public`],
   ["forms.example/f?token=public", "forms.example/f"],
+  // A scheme written after a character outside ASCII starts an address too.
+  [`https://forms.example/f?token=public，講義${moodle}/x?token=synthetic-22`,
+    `https://forms.example/f?token=public，講義${moodle}/x`],
+  [`【https://forms.example/f】${moodle}/x?wstoken=synthetic-23`, `【https://forms.example/f】${moodle}/x`],
+  [`https://forms.example/f（見${moodle}/tokenpluginfile.php/synthetic-key-24/1/a.pdf）`,
+    `https://forms.example/f（見${moodle}/pluginfile.php/1/a.pdf）`],
+  // Like Mac, an address keeps no user information, wherever in it one is written.
+  ["https://reader:synthetic@password@files.example.edu/x?token=public", "https://files.example.edu/x?token=public"],
+  [`https://other.example/r?next=https://reader:synthetic-pw@moodle2.ntust.edu.tw/x`,
+    `https://other.example/r?next=https://moodle2.ntust.edu.tw/x`],
+  // Moodle escapes a name as it sends it, so one typed with entities still holds them here.
+  [`${moodle}/x?token=synthetic-25&amp;amp;id=1&amp;amp;wstoken=synthetic-26`, `${moodle}/x?id=1`],
 ] as const;
 
 /** Names with nothing of Moodle's to take out, which are to stay as written. */
@@ -205,9 +217,10 @@ const untouchedNames = [
   "https://example.edu/go?to=https://moodle2.ntust.edu.tw/x&token=public",
   `${moodle}/pluginfile.php/1/作業（一）.pdf?id=1&tokens=3&mytoken=4&b=a%20b#token，完。`,
   "沒有網址：token=abc、「wstoken」（tokenpluginfile.php）、/wstoken/。",
+  `${moodle}，聯絡a@b.tw`,
 ];
 
-test("material names written as text show and copy no Moodle credential and are otherwise unchanged", async ({
+test("material names written as text show and copy no Moodle credential and are otherwise unchanged @clipboard", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const written = [...credentialNames.map(([name]) => name), ...untouchedNames.map(name => name.replaceAll("&", "&amp;"))];
