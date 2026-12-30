@@ -109,6 +109,8 @@ export function registerDesktopIpc(
   const backendHttp = new BackendHttp(() => backendEndpoint.root());
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
   const personalCaches = new PersonalCaches(userData);
+  // A partial list can confirm an unchanged overview without replacing its snapshot.
+  const matchingNewsLists = new Map<LocalCache<AnnouncementSummary | null>, { listAt: string; overviewAt: string }>();
   const syncStatus = new SyncStatusSource();
   const transientReads = new TransientReads((waiting) => syncStatus.setRetryWaiting(waiting));
   const cacheDirectory = join(userData, "feature-cache");
@@ -291,6 +293,7 @@ export function registerDesktopIpc(
   // off for the next sign-in.
   async function clearAccount(revokedStudent?: string) {
     const student = school.getSession()?.studentId;
+    matchingNewsLists.clear();
     syllabusQuery = new CourseQuery(endpoints.school);
     bulletinRefresh = {};
     bulletinSources.clear();
@@ -460,6 +463,7 @@ export function registerDesktopIpc(
     if (args.length) throw new Error("Invalid Moodle cache clear request");
     if (!clearingMoodle) {
       ++moodleGeneration;
+      matchingNewsLists.clear();
       assignments.clear(school.getSession());
       clearingMoodle = personalCaches.clearMoodle().finally(() => { clearingMoodle = undefined; });
       // Told once the files are gone, so that what reads again finds nothing saved.
@@ -1378,8 +1382,6 @@ export function registerDesktopIpc(
     confirmed?: { listAt: string; overviewAt: string; unread: number; replies: number };
   }
   const pendingNewsViews = new Set<PendingNewsView>();
-  // A partial list can confirm an unchanged overview without replacing its snapshot.
-  const matchingNewsLists = new WeakMap<LocalCache<AnnouncementSummary | null>, { listAt: string; overviewAt: string }>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
