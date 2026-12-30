@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { glob, mkdir, rename, rmdir } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
@@ -415,6 +415,19 @@ for (const schedule of staleListSchedules) test("superseded refresh completes " 
   }
 });
 
+async function trackViewCompletion(desktop: ElectronApplication) {
+  await desktop.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+    const channel = "timetable:mark-discussion-viewed";
+    const mark = handlers.get(channel);
+    handlers.set(channel, async (...args: unknown[]) => {
+      await mark(...args);
+      Reflect.set(ipcMain, "viewCompleted", true);
+    });
+  });
+  return () => expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
+}
+
 // Moodle may mark the thread on receipt or just before responding. A reply
 // between those events produces identical list metadata but different unread state.
 const replySchedules = [
@@ -457,15 +470,7 @@ for (const schedule of replySchedules)
     await signInToSchool(page);
     await openNetworks(page);
     await page.getByRole("button", { name: /Announcements.*1/ }).click();
-    await desktop.evaluate(({ ipcMain }) => {
-      const handlers = Reflect.get(ipcMain, "_invokeHandlers");
-      const channel = "timetable:mark-discussion-viewed";
-      const mark = handlers.get(channel);
-      handlers.set(channel, async (...args: unknown[]) => {
-        await mark(...args);
-        Reflect.set(ipcMain, "viewCompleted", true);
-      });
-    });
+    const waitForView = await trackViewCompletion(desktop);
     try {
       await page.getByRole("button", { name: /Lab/ }).click();
       await view.requested;
@@ -480,7 +485,7 @@ for (const schedule of replySchedules)
     } finally {
       view.release();
     }
-    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
+    await waitForView();
     schoolHandler.respond = backendHandler.respond = req => req.destroy();
     // Reopening the panel waits for the pending acknowledgement and cache writes.
     await page.keyboard.press("Escape");
@@ -509,6 +514,9 @@ for (const schedule of replySchedules)
 
 for (const scenario of [
   { name: "an unread reply in Lab first seen by the overview check survives", labUnread: 1, remaining: 1, newLabReply: true },
+  { name: "a Lab reply and an unloaded unread post both survive", labUnread: 1, remaining: 2, newLabReply: true },
+  { name: "a Lab reply and unread Office hours both survive", labUnread: 1, remaining: 2, newLabReply: true, officeUnread: 1 },
+  { name: "a later list reconciles a Lab reply read by the pending view", labUnread: 1, remaining: 1, laterList: true },
   { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
   { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
   { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
@@ -538,7 +546,7 @@ for (const scenario of [
       if (failCheck) return res.writeHead(503).end();
       return res.end(JSON.stringify({ discussions: [
         { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: labReplies },
-        ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 0 }] : []),
+        ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: scenario.officeUnread ?? 0 }] : []),
         ...(seminar ? [{ discussion: 18, name: "Seminar", message: "Monday", numunread: 1 }] : []),
       ] }));
     }
@@ -562,13 +570,14 @@ for (const scenario of [
     const entry = page.getByRole("button", { name: /Announcements.*1/ });
     await expect(entry.getByLabel("Unread")).toBeVisible();
     await entry.click();
+    const waitForView = await trackViewCompletion(desktop);
     try {
       await page.getByRole("button", { name: /Lab/ }).click();
       await view.requested;
       count = 5;
       labUnread = scenario.labUnread;
       const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
-      expect(list.data?.map(row => row.unread)).toEqual([scenario.labUnread, 0]);
+      expect(list.data?.map(row => row.unread)).toEqual([scenario.labUnread, scenario.officeUnread ?? 0]);
       if (scenario.markedAfterList) {
         // Moodle processed the view, then an unloaded discussion got a reply.
         labUnread = 0;
@@ -577,13 +586,15 @@ for (const scenario of [
         // Moodle has already marked the root, and a reply arrives before the overview.
         labReplies = 1;
         labUnread = 1;
+        unread = scenario.remaining;
       }
+      if (scenario.laterList) labReplies = 1;
       expect(listReads).toBe(2);
       if (scenario.otherUnread) seminar = true;
       const latest = await overview(page);
-      expect(latest.data).toMatchObject({ count: 5, unread: 1 });
+      expect(latest.data).toMatchObject({ count: 5, unread });
       overviewAt = latest.snapshotAt;
-      expect(listReads).toBe(scenario.labUnread === 1 ? 3 : 2);
+      expect.soft(listReads).toBe(scenario.labUnread === 1 ? 3 : 2);
       if (scenario.failedChecks) {
         // The earlier positive check cannot authorize a later, unverified overview.
         failCheck = true;
@@ -596,11 +607,19 @@ for (const scenario of [
         }
         failCheck = false;
       }
-      offline = true;
+      if (scenario.laterList) {
+        // This list supersedes the one used by the check. Moodle marks Lab read
+        // afterwards, with an unread post outside this list.
+        const newer = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+        expect(newer.data?.[0]).toMatchObject({ replies: 1, unread: 1 });
+      } else {
+        offline = true;
+      }
     } finally {
       view.release();
     }
-    // The next list read waits for the acknowledgement and its writes.
+    await waitForView();
+    offline = true;
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.clock.setFixedTime(new Date(Date.now() + 360_000));
@@ -612,14 +631,18 @@ for (const scenario of [
     await openNetworks(page);
     const entry = page.getByRole("button", { name: /Announcements.*5/ });
     await entry.click();
-    for (const name of [/Updated lab/, /Office hours/]) {
+    const expectedRows = [
+      [/Updated lab/, scenario.newLabReply ? 1 : 0],
+      [/Office hours/, scenario.officeUnread ?? 0],
+    ] as const;
+    for (const [name, expected] of expectedRows) {
       const row = page.getByRole("button", { name });
       await expect(row).toBeVisible();
-      await expect.soft(row.getByLabel("Unread")).toHaveCount(scenario.newLabReply && name.test("Updated lab") ? 1 : 0);
+      await expect.soft(row.getByLabel("Unread")).toHaveCount(expected);
     }
     await page.keyboard.press("Escape");
     await expect(entry).toBeVisible();
-    await expect(entry.getByLabel("Unread")).toHaveCount(scenario.remaining);
+    await expect(entry.getByLabel("Unread")).toHaveCount(scenario.remaining > 0 ? 1 : 0);
     expect(await overview(page)).toMatchObject({ snapshotAt: overviewAt, data: { count: 5, unread: scenario.remaining } });
 
     offline = false;
@@ -633,7 +656,7 @@ for (const scenario of [
       await expect(refreshed).toBeVisible();
       await expect(refreshed.getByLabel("Unread")).toHaveCount(unread);
       expect(views).toBe(1);
-      expect(listReads).toBe(scenario.failedChecks ? 5 : scenario.labUnread === 1 ? 3 : 2);
+      expect(listReads).toBe(scenario.failedChecks || scenario.laterList ? 5 : scenario.labUnread === 1 ? 3 : 2);
     }
   }, info, options);
 });

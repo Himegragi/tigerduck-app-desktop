@@ -1424,8 +1424,10 @@ export function registerDesktopIpc(
         const row = rows?.find(item => item.id === id);
         if (!current() || !rows || !row || !storedAt) return;
         const confirmed = pending?.confirmed;
-        if (confirmed && confirmed.replies > 0) {
-          if (storedAt !== confirmed.listAt || row.unread !== 1 || row.replies !== 0) return;
+        // The check describes only its own list. Reconcile a later list against
+        // Moodle after the acknowledgement, just like any other refreshed list.
+        if (confirmed && confirmed.replies > 0 && storedAt === confirmed.listAt) {
+          if (row.unread !== 1 || row.replies !== 0) return;
           return rows.map(item => item.id === id
             ? { ...item, unread: confirmed.unread, replies: confirmed.replies }
             : item);
@@ -1471,26 +1473,29 @@ export function registerDesktopIpc(
   });
   async function checkPendingNewsView(client: AssignmentMoodleClient, studentId: string, key: string,
     data: AnnouncementSummary | null, overviewAt: string) {
-    if (!pendingNewsViews.size || data?.unread !== 1 || !("id" in data) || typeof data.id !== "number") return;
+    if (!pendingNewsViews.size || !data || data.unread <= 0 || !("id" in data) || typeof data.id !== "number") return;
     const views = [...pendingNewsViews].filter(view => view.key === key && view.current());
     if (!views.length) return;
     // Moodle may already have processed the view and counted an unread post
     // outside our list instead. Check the root again after this exact overview.
     const list = await newsPage.cacheFor(studentId, key).read().catch(() => undefined);
-    if (!list || announcementSummary(list.data).unread !== 1) return;
-    const row = list.data.find(item => item.unread === 1 && item.replies === 0);
-    const view = views.find(item => item.id === row?.id && item.openedAt < list.lastUpdatedAt &&
-      pendingNewsViews.has(item) && item.current());
-    if (!view) return;
+    if (!list) return;
+    // One check covers every pending root still shown as unread in this list.
+    const roots = views.filter(view => view.openedAt < list.lastUpdatedAt &&
+      pendingNewsViews.has(view) && view.current() &&
+      list.data.some(row => row.id === view.id && row.unread === 1 && row.replies === 0));
+    if (!roots.length) return;
     const checked = await announcements(client, data.id).catch(() => undefined);
     if (!checked) return;
-    const post = checked.find(item => item.id === view.id);
-    const replies = post?.replies;
-    // A reply first seen here must survive acknowledgement of the earlier view.
-    if (post && replies !== undefined && post.unread > 0 && (replies > 0 || announcementSummary(checked).unread === 1) &&
-        pendingNewsViews.has(view) && view.current() &&
-        overviewAt > (view.confirmed?.overviewAt ?? ""))
+    const lastUnread = data.unread === 1 && announcementSummary(checked).unread === 1;
+    for (const view of roots) {
+      if (!pendingNewsViews.has(view) || !view.current() || overviewAt <= (view.confirmed?.overviewAt ?? "")) continue;
+      const post = checked.find(item => item.id === view.id);
+      const replies = post?.replies;
+      // A new reply matters even when the overview also counts other discussions.
+      if (!post || post.unread <= 0 || replies === undefined || (replies === 0 && !lastUnread)) continue;
       view.confirmed = { listAt: list.lastUpdatedAt, overviewAt, unread: post.unread, replies };
+    }
   }
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null, "course", checkPendingNewsView);
