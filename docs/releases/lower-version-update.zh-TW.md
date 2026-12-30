@@ -1,8 +1,21 @@
-# 用較低版本的測試包驗證正式更新來源
+# 發布後的下載與更新驗證
 
-這份步驟用在 `v1.0.0` 公開發布之後（[#274](https://github.com/Himegragi/tigerduck-app-desktop/issues/274)）。做法是建一個版本號故意寫成 `0.9.0` 的內部測試包，讓它從正式來源更新到 `1.0.0`。三個目標各做一次。
+這份步驟用在 `v1.0.0` 公開發布之後（[#274](https://github.com/Himegragi/tigerduck-app-desktop/issues/274)）。先檢查公開下載，再驗證更新，最後確認舊測試版的使用者有路可走。
 
-**目前狀態：還沒有執行。** 下方結果表是空的。
+更新的驗證方法是建一個版本號故意寫成 `0.9.0` 的內部測試包，讓它從正式來源更新到 `1.0.0`。三個目標各做一次。
+
+**目前狀態：還沒有執行。** 下方結果表都是空的。
+
+## 檢查公開下載
+
+用沒有登入 GitHub 的瀏覽器（無痕視窗）做。對照發行流程留下的 `draft.json`。
+
+| 編號 | 做什麼 | 應該看到什麼 | 結果 | 日期與備註 |
+| --- | --- | --- | --- | --- |
+| P1 | 開啟 `https://github.com/tigerduck-app/tigerduck-app-desktop/releases/latest`。 | 轉到 `v1.0.0`，不用登入。 | 未測 |  |
+| P2 | 下載兩個 Windows 安裝檔、AppImage、兩個 `.blockmap` 和三個 `.yml`，共八個檔案。 | 都能下載。大小和 SHA-256 與 `draft.json` 相同。Windows 用 `Get-FileHash`，Linux 用 `sha256sum`。 | 未測 |  |
+| P3 | 打開三個 `.yml`。 | `version` 是 `1.0.0`，檔名對得上下載的套件。 | 未測 |  |
+| P4 | 從發行說明開啟原始碼與授權連結。 | 開得到。原始碼的提交與標籤 `v1.0.0` 相同，是審查過的那一個。 | 未測 |  |
 
 ## 建置測試包
 
@@ -50,7 +63,7 @@ npm ci
 ### Windows
 
 1. 執行 `TigerDuck-Setup-0.9.0-<架構>.exe` 安裝。
-2. 安裝完若自動開啟，先關掉。
+2. 安裝完若自動開啟，立刻關掉。App 一開啟就會檢查更新。如果它已經下載完，關掉時就會更新，第 4 步會直接看到 `1.0.0`。遇到時先解除安裝，從第 1 步重來。
 3. 開 PowerShell，用下面的指令啟動。更新元件的訊息會寫進兩個紀錄檔。
 
    ```powershell
@@ -91,5 +104,14 @@ npm ci
 | Windows x64 | 0.9.0 |  |  |  |  | 未測 |  |
 | Windows ARM64 | 0.9.0 |  |  |  |  | 未測 |  |
 | Linux x64 | 0.9.0 |  |  |  |  | 未測 |  |
+
+## 舊測試版的使用者
+
+`v1.0.0-test.1` 不能用來代替上面的更新測試。
+
+| 編號 | 做什麼 | 應該看到什麼 | 結果 | 日期與備註 |
+| --- | --- | --- | --- | --- |
+| T1 | 在裝有 `v1.0.0-test.1` 的電腦，照 `v1.0.0` 發行頁面的說明與安裝指引手動重裝。 | 不需要頁面以外的步驟。「關於」顯示 `1.0.0`。 | 未測 |  |
+| T2 | 找找看有沒有移交前建置、更新來源仍是 `github.com/Himegragi/` 的測試包（看 `resources/app-update.yml`）。有的話，用上面的步驟更新一次。 | 舊網址會重新導向，更新到 `1.0.0`。沒有這種測試包就填「不適用」。 | 未測 |  |
 
 完成後把結果連回 [#41](https://github.com/Himegragi/tigerduck-app-desktop/issues/41)、[#42](https://github.com/Himegragi/tigerduck-app-desktop/issues/42)、[#43](https://github.com/Himegragi/tigerduck-app-desktop/issues/43)。

@@ -49,3 +49,4 @@ App 的「設定 → 關於 → 查看原始碼 → tigerduck-app-desktop」開�
 - Windows ARM64 與 Linux x64 沒有演練。
 - 發行說明裡的 `/tree/<SHA>` 連結要等提交推送、草稿產生後才能開。候選版要重做一次。
 - 組織網址的公開存取要等移交後確認（[#271](https://github.com/Himegragi/tigerduck-app-desktop/issues/271)）。
+- 沒有另外在全新資料夾複製原始碼並從頭建置（「候選版本核對」第 2 步）。候選版要做。

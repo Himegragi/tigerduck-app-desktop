@@ -16,6 +16,7 @@
   gh api --method GET repos/Himegragi/tigerduck-app-desktop/contents/.github/workflows/release-draft.yml --jq .name
   ```
 
+- [ ] 執行移交的人是 `Himegragi/tigerduck-app-desktop` 的管理者，而且可以在 `tigerduck-app` 組織建立儲存庫。後者請組織擁有者確認。
 - [ ] 接收組織沒有同名儲存庫。下面的指令移交前應回 `404`。私有儲存庫對沒有權限的人也回 `404`，所以請由組織擁有者執行或確認。
 
   ```sh
@@ -127,6 +128,7 @@ diff -ru ../transfer-inventory/before ../transfer-inventory/after
 - [ ] 更新本機遠端：`git remote set-url origin git@github.com:tigerduck-app/tigerduck-app-desktop.git`，再用 `git remote -v` 確認。
 - [ ] 設定 Actions 變數 `WINDOWS_11_X64_RUNNER`（見 [Windows 發行步驟](windows.md#release-runners)）。
 - [ ] 核對發行權限、工作單指派、分支保護與 Greptile。用一個實際的 PR 確認最新提交的必要檢查與 5/5 評分。
+- [ ] 在同一個 PR 再推一個提交。新提交的檢查與評分出來之前，應該不能合併。
 
 ## 5. 要切換的網址
 
@@ -174,7 +176,7 @@ git grep -n -I 'Himegragi' -- . ':!docs/releases/repository-transfer.zh-TW.md'
 | `docs/acceptance/239/266/README.md` | 20、51 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/267/README.md` | 10 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/268/README.md` | 5 | 指向工作單、決定或特定提交的歷史連結。 |
-| `docs/releases/lower-version-update.zh-TW.md` | 3、95 | 指向工作單、決定或特定提交的歷史連結。 |
+| `docs/releases/lower-version-update.zh-TW.md` | 3、115、117 | 指向工作單、決定或特定提交的歷史連結。 |
 
 已發布的 `v1.0.0-test.1`、舊 Issue 和留言裡的網址也不改。
 
@@ -193,7 +195,7 @@ git grep -n -I 'Himegragi' -- . ':!docs/releases/repository-transfer.zh-TW.md'
 
 ## 6. 移交後的公開確認
 
-用未登入的瀏覽器開啟，記下結果。正式資產發布後，下載與更新另用[較低版本更新步驟](lower-version-update.zh-TW.md)驗證。
+用未登入的瀏覽器開啟，記下結果。正式資產發布後，下載與更新另用[發布後的驗證步驟](lower-version-update.zh-TW.md)確認。
 
 | 頁面 | 移交前結果 | 移交後結果 | 日期 |
 | --- | --- | --- | --- |
