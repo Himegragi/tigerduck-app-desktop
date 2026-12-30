@@ -700,7 +700,7 @@ restartTest("a delayed list cannot restore a removed pen pal, including after re
   }, testInfo, desktopOptions);
 });
 
-for (const hold of ["recovery read", "confirmed write", "failed replacement"]) {
+for (const hold of ["recovery read", "confirmed write", "failed replacement", "cleanup retry"]) {
   test(`sign-out during a pen pal ${hold} stops further cache access`, async ({
     desktop, page, schoolHandler, backendHandler,
   }, testInfo) => {
@@ -715,6 +715,21 @@ for (const hold of ["recovery read", "confirmed write", "failed replacement"]) {
       const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
       const gate = Promise.withResolvers<void>();
       const events: string[] = [];
+      if (hold === "cleanup retry") {
+        const rm = fs.rm;
+        let attempts = 0;
+        fs.rm = async (path, options) => {
+          if (path === pending) {
+            attempts++;
+            if (attempts === 1) throw Object.assign(new Error("Locked"), { code: "EPERM" });
+            if (attempts === 2) {
+              events.push("held");
+              await gate.promise;
+            }
+          }
+          return rm(path, options);
+        };
+      }
       fs.readFile = new Proxy(fs.readFile, {
         async apply(read, self, args) {
           if (hold === "recovery read" && args[0] === pending && !events.length) {
@@ -763,7 +778,8 @@ for (const hold of ["recovery read", "confirmed write", "failed replacement"]) {
       await disk.evaluate(state => state.release());
     }
     await clearing;
-    expect(await result).toEqual(reading ? [] : "rejected");
+    if (hold === "cleanup retry") expect(await result).toBe("accepted");
+    else expect(await result).toEqual(reading ? [] : "rejected");
     expect(await disk.evaluate(state => state.events.slice(state.events.indexOf("held")))).toEqual(["held"]);
     expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(reading ? 0 : 1);
     expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);

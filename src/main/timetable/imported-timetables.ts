@@ -128,7 +128,10 @@ export class ImportedTimetables {
     if (this.school.getSession() !== session || !pending) return undefined;
     // The saved timetable may already reflect the removal or the full list even
     // when updating the pending record failed. Retry from the current session state.
-    if (pending.needsSave) await this.savePending(session, pending);
+    if (pending.needsSave) {
+      await this.savePending(session, pending);
+      if (this.school.getSession() !== session) return undefined;
+    }
     const saved = await this.cache.read();
     if (this.school.getSession() !== session || saved?.data.owner !== owner) return undefined;
     if (!pending.confirmed.size && !pending.interrupted.size) return saved.data;
@@ -174,9 +177,11 @@ export class ImportedTimetables {
       } else {
         await this.removals.clear();
       }
+      if (!current()) return false;
       pending.needsSave = false;
-      return current();
+      return true;
     } catch {
+      if (!current()) return false;
       pending.needsSave = true;
       console.warn("Could not save pending pen pal removals");
       return false;
