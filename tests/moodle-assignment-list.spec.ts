@@ -309,12 +309,12 @@ test("a course opened while its assignments are still being read shows their sta
 for (const dropStatus of [false, true]) {
   const scenario = dropStatus ? "after a partial status round" : "after a successful status round";
   test(`returning to a course keeps displayed rows when the follow-up list drops ${scenario}`, async ({
-    page, schoolHandler, backendHandler,
+    desktop, page, schoolHandler, backendHandler,
   }) => {
     const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
     const droppedAssignmentStatuses = new Set<number>();
     const assignmentStatus = new Map<number, unknown>();
-    const moodle = fakeAssignmentSchool({
+    let moodle = fakeAssignmentSchool({
       extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
       droppedAssignmentStatuses,
       assignmentStatus,
@@ -323,9 +323,7 @@ for (const dropStatus of [false, true]) {
     let dropFollowUp = false;
     let sawStatusRequest = false;
     let followUpReads = 0;
-    const requests: { at: number }[] = [];
     schoolHandler.respond = (request, response) => {
-      requests.push({ at: Date.now() });
       const url = new URL(request.url ?? "/", "http://localhost");
       if (!url.pathname.startsWith("/webservice/")) return roster(request, response);
       const method = url.searchParams.get("wsfunction");
@@ -345,6 +343,19 @@ for (const dropStatus of [false, true]) {
     await signInToSchool(page);
     await chooseAssignmentMenuEntry(page, "Participation", "Ignore");
     await expect(assignmentRow(page, "Participation")).toHaveCount(0);
+    await desktop.evaluate(({ ipcMain }) => {
+      const handlers = Reflect.get(ipcMain, "_invokeHandlers") as Map<string, (...args: unknown[]) => Promise<object>>;
+      const channel = "timetable:get-course-moodle-assignments";
+      const read = handlers.get(channel)!;
+      const answers: ("list" | "error")[] = [];
+      Reflect.set(ipcMain, "testCourseAssignmentAnswers", answers);
+      handlers.set(channel, async (...args) => {
+        const result = await read(...args);
+        answers.push("items" in result ? "list" : "error");
+        return result;
+      });
+    });
+    const answers = () => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "testCourseAssignmentAnswers") as string[]);
     await page.clock.install();
     await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     await page.getByRole("button", { name: /^Networks/ }).first().click();
@@ -358,8 +369,7 @@ for (const dropStatus of [false, true]) {
     await expect(participation).not.toContainText("Submitted");
     await expect(alert).toHaveCount(0);
 
-    // A refresh asked for while the opening's own still runs would share it.
-    await quiet(requests);
+    await expect.poll(answers).toEqual(["list"]);
     await page.evaluate(() => window.dispatchEvent(new FocusEvent("focus")));
     if (dropStatus) droppedAssignmentStatuses.add(31);
     assignmentStatus.set(32, { feedback: { gradefordisplay: "0 / 100" } });
@@ -369,7 +379,7 @@ for (const dropStatus of [false, true]) {
       await page.clock.fastForward(60_000);
       await switchAwayAndBack(page, 2);
       await expect.poll(() => followUpReads).toBe(attempt);
-      await page.waitForTimeout(1000);
+      await expect.poll(answers).toEqual(["list", ...Array<string>(attempt).fill("error")]);
       await expect(alert).toHaveCount(0);
       await expect(report).toContainText("Submitted");
       await expect(participation).toBeVisible();
@@ -386,9 +396,17 @@ for (const dropStatus of [false, true]) {
     expect(followUpReads).toBe(3);
 
     assignmentStatus.set(32, { feedback: { gradefordisplay: "" } });
+    moodle = fakeAssignmentSchool({
+      reportTitle: "Latest network report",
+      extraNetworkAssignments: [{ id: 32, cmid: 4032, name: "Participation", duedate: 0, nosubmissions: 1 }],
+      droppedAssignmentStatuses,
+      assignmentStatus,
+    });
     await page.clock.fastForward(60_000);
     await switchAwayAndBack(page, 2);
     await expect.poll(() => followUpReads).toBe(4);
+    await expect.poll(answers).toEqual(["list", "error", "error", "list", "list"]);
+    await expect(list.getByRole("button", { name: /^Latest network report/ })).toContainText("Submitted");
     await expect(participation).toBeVisible();
     await expect(participation).not.toContainText("Submitted");
     await expect(alert).toHaveCount(0);
@@ -485,7 +503,7 @@ test("the open assignment list refreshes on return after a minute and keeps its 
   await expect(list.getByRole("button", { name: /Reopened report/ })).toBeVisible();
 });
 
-test("a saved assignment copy that cannot be read does not keep the course's Moodle pages away", async ({
+test("clearing Moodle during a course cache miss skips the saved Home assignments", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
@@ -494,14 +512,92 @@ test("a saved assignment copy that cannot be read does not keep the course's Moo
     request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
   backendHandler.respond = fakeTeachingTerm;
   await signInToSchool(page);
+  await assignmentRow(page, "Graph traversal").waitFor();
+  // Register a second course cache so its removal can signal that clearing has begun.
+  await page.evaluate(() => window.tigerDuck.getCachedCourseMoodleAssignments("1142", "CS100001"));
+  await desktop.evaluate(() => {
+    const files = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const { readFile, rm } = files;
+    const state = { release: undefined as (() => void) | undefined, clearing: false };
+    Reflect.set(files, "testAssignmentCacheClear", state);
+    Reflect.set(files, "readFile", (...args: Parameters<typeof readFile>) => {
+      const path = String(args[0]).replaceAll("\\", "/");
+      if (path.endsWith("/assignments/1142cs200001.json")) {
+        return new Promise<never>((_, reject) => {
+          state.release = () => reject(Object.assign(new Error("Course cache missing"), { code: "ENOENT" }));
+        });
+      }
+      if (state.clearing && /\/personal\/assignments\/[^/]+\.json$/.test(path)) {
+        return Promise.reject(new Error("Read Home assignments during cache clear"));
+      }
+      return readFile(...args);
+    });
+    files.rm = (...args) => {
+      if (String(args[0]).toLowerCase().endsWith("1142cs100001.json")) state.clearing = true;
+      return rm(...args);
+    };
+  });
+  const pending = page.evaluate(() => window.tigerDuck.getCachedCourseMoodleAssignments("1142", "CS200001"))
+    .then(items => ({ items }), (error: Error) => ({ error: error.message }));
+  let clearing: ReturnType<typeof page.evaluate> | undefined;
+  try {
+    await expect.poll(() => desktop.evaluate(() => {
+      const files = process.getBuiltinModule("node:fs/promises")!;
+      return Boolean(Reflect.get(files, "testAssignmentCacheClear").release);
+    })).toBe(true);
+    clearing = page.evaluate(() => window.tigerDuck.clearMoodleCache());
+    await expect.poll(() => desktop.evaluate(() => {
+      const files = process.getBuiltinModule("node:fs/promises")!;
+      return Reflect.get(files, "testAssignmentCacheClear").clearing;
+    })).toBe(true);
+  } finally {
+    await desktop.evaluate(() => {
+      const files = process.getBuiltinModule("node:fs/promises")!;
+      Reflect.get(files, "testAssignmentCacheClear").release?.();
+    });
+  }
+  try {
+    expect(await pending).toEqual({ items: [] });
+  } finally {
+    await clearing;
+  }
+});
+
+test("a saved assignment copy that cannot be read does not keep the course's Moodle pages away", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  let moodle = fakeAssignmentSchool();
+  schoolHandler.respond = (request, response) =>
+    request.url?.startsWith("/webservice/") ? moodle(request, response) : roster(request, response);
+  backendHandler.respond = fakeTeachingTerm;
+  await signInToSchool(page);
   await desktop.evaluate(() => {
     const files = process.getBuiltinModule("node:fs/promises") as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const readFile = files.readFile;
+    Reflect.set(files, "testAssignmentReadFailure", true);
     files.readFile = (...args) => String(args[0]).replaceAll("\\", "/").endsWith("/assignments/1142cs200001.json")
+      && Reflect.get(files, "testAssignmentReadFailure")
       ? Promise.reject(Object.assign(new Error("fixture file failure"), { code: "EPERM" })) : readFile(...args);
   });
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await page.getByRole("button", { name: /^Networks/ }).first().click();
   const course = page.getByRole("dialog", { name: "Networks" });
-  await expect(course.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" })).toBeVisible();
+  const entry = course.getByRole("region", { name: "Moodle" }).getByRole("button", { name: "Assignments 1" });
+  await expect(entry).toBeVisible();
+  await entry.click();
+  const list = page.getByRole("dialog", { name: "Assignments" });
+  await expect(list.getByRole("button", { name: /^Group network report/ })).toContainText("Submitted");
+  await desktop.evaluate(() => {
+    const files = process.getBuiltinModule("node:fs/promises")!;
+    Reflect.set(files, "testAssignmentReadFailure", false);
+  });
+  for (const reportTitle of ["Recovered network report", "Latest network report"]) {
+    moodle = fakeAssignmentSchool({ reportTitle });
+    await expect(async () => {
+      await page.keyboard.press("Control+r");
+      await expect(list.getByRole("button", { name: new RegExp(`^${reportTitle}`) }))
+        .toContainText("Submitted", { timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+  }
 });
