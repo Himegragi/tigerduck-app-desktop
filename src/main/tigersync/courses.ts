@@ -134,9 +134,10 @@ function applyCourseIgnore(
   course: CourseOverride, decision: boolean | "resend" | undefined,
   answer?: { keepLocal: boolean; answeredAt: string },
 ) {
+  // Use Server replaces old local ignores across every semester. Only effective
+  // server ignores survive the replacement.
+  if (answer?.keepLocal === false) decision = decision === true;
   if (decision === undefined) return;
-  // Use Server also accepts an undated clear for a listed course in the comparison.
-  if (decision === "resend" && answer?.keepLocal === false) decision = false;
   if (decision === "resend") {
     if (course.ignoreAssignments) course.ignoreAssignmentsPendingAt ??= new Date().toISOString();
     return;
@@ -372,17 +373,20 @@ export class CourseSync {
     if (!ignores) return;
     const { ignored, decision } = ignores;
     const local = await this.overrides.read();
-    const keys = new Set([...Object.keys(local).filter(key => local[key].ignoreAssignments !== undefined), ...ignored]);
+    const keys = (courses: CourseOverrides) =>
+      new Set([...Object.keys(courses).filter(key => courses[key].ignoreAssignments !== undefined), ...ignored]);
     return {
-      differ: [...keys].some(key => {
+      differ: [...keys(local)].some(key => {
         const value = decision(key);
         return typeof value === "boolean" && !!local[key]?.ignoreAssignments !== value;
       }),
       apply: (session: SchoolSession, answer?: { keepLocal: boolean; answeredAt: string }) =>
         this.overrides.update(session, account.isCurrent, courses => {
-          for (const key of keys) {
+          for (const key of keys(courses)) {
             const value = decision(key);
-            if (value !== undefined) applyCourseIgnore(courses[key] ??= { names: {} }, value, answer);
+            if (value !== undefined || (answer?.keepLocal === false && courses[key]?.ignoreAssignments !== undefined)) {
+              applyCourseIgnore(courses[key] ??= { names: {} }, value, answer);
+            }
           }
         }),
     };
