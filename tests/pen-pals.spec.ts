@@ -379,7 +379,11 @@ for (const { can, held, answered, act } of whileRemoving) {
       await act(page);
       // Done, with Penny still there: the removal has not been answered.
       await expect.poll(nicknames).toEqual(held);
-      await choosePerson(page, "Penny");
+      await page.getByRole("button", { name: "Switch class table" }).click();
+      const people = page.getByRole("menuitemradio");
+      await expect(people).toHaveCount(1 + held.length);
+      for (const name of held) await expect(people.and(page.getByRole("menuitemradio", { name, exact: true }))).toBeVisible();
+      await page.getByRole("menuitemradio", { name: "Penny", exact: true }).click();
       await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Remove pen pal" })).toBeDisabled();
       await page.keyboard.press("Escape");

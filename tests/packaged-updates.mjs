@@ -114,8 +114,8 @@ const server = createServer((request, response) => {
 
     function send(body, length) {
       body.on("error", () => response.destroy());
-      // Byte 80 of the Windows installer is in its DOS stub: an updater that skipped the SHA-512
-      // check could still run the damaged file, so only that check can turn it away.
+      // Byte 80 of the whole Windows installer is in its DOS stub: an updater that skipped the SHA-512
+      // check could still run that file, so only the check can turn it away. Each byte range is damaged too.
       const damaged = damageArtifact && isUpdateArtifact;
       (damaged ? body.pipe(flipByte(Math.min(80, length - 1))) : body).pipe(response);
     }
