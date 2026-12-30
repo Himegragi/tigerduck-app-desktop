@@ -528,21 +528,29 @@ for (const lock of locks) restartTest(`a confirmed removal survives a cache lock
   }, testInfo, desktopOptions);
 });
 
-restartTest("an interrupted removal keeps the original table for a fresh list to restore without another DELETE", async ({
+for (const locked of [false, true]) restartTest(locked
+  ? "the first list restores an interrupted removal when the cache unlocks during the request"
+  : "an interrupted removal keeps the original table for a fresh list to restore without another DELETE", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const state = twoPenPalBackend();
+  for (const row of state.list) row.class_table_version = state.tables[row.id].version;
   const reply = Promise.withResolvers<number>();
   state.end = () => reply.promise;
   const backend = penPalBackend(state);
   backendHandler.respond = backend;
   schoolHandler.respond = schoolWithPenPalCourses();
   await openPenny(page);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Study buddy");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Study buddy");
   const people = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
   const penny = people.find(p => p.penPal?.pairingId === pennyId)!;
   const deletes = () => state.requests.filter(r => r.method === "DELETE");
   try {
-    const dialog = await askToEnd(page);
+    const dialog = await askToEnd(page, "Study buddy");
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     await expect.poll(deletes).toHaveLength(1);
     expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toContainEqual(penny);
@@ -550,26 +558,60 @@ restartTest("an interrupted removal keeps the original table for a fresh list to
   } finally {
     reply.resolve(500);
   }
-  backendHandler.respond = (req, res) => req.url?.startsWith("/v4/pen-pals") ? req.destroy() : backend(req, res);
+  const offline: typeof backend = (req, res) =>
+    req.method === "GET" && req.url?.startsWith("/v4/pen-pals") ? req.destroy() : backend(req, res);
+  backendHandler.respond = offline;
   await withDesktop(async app => {
+    const file = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json");
+    const unlock = locked && await app.evaluateHandle((_, file) => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const rename = fs.rename;
+      let failures = 0;
+      fs.rename = async (from, to) => {
+        if (to !== file) return rename(from, to);
+        failures++;
+        throw Object.assign(new Error("Cache temporarily locked"), { code: "EPERM" });
+      };
+      return () => {
+        fs.rename = rename;
+        return failures;
+      };
+    }, file);
     const reopened = await app.firstWindow();
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     const entries = () => reopened.evaluate(() => window.tigerDuck.getImportedTimetables());
     expect(await entries()).toEqual(people.filter(p => p.id !== penny.id));
+    await reopened.evaluate(() => window.tigerDuck.requestTigerSync(true));
     // The server still lists Penny, with the same ETag. The cached courses must survive
     // even if the individual table cannot be read again.
     const next = state.requests.length;
     state.malformedClassTables = [pennyId];
-    backendHandler.respond = backend;
-    await reopened.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    let failures = 0;
+    backendHandler.respond = async (req, res) => {
+      if (unlock && req.url === "/v4/pen-pals") failures = await unlock.evaluate(release => release());
+      return backend(req, res);
+    };
     await requestSync(reopened);
-    expect(state.requests.slice(next).find(r => r.url === "/v4/pen-pals"))
-      .toEqual({ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined });
-    expect(await entries()).toContainEqual(penny);
-    await choosePerson(reopened, "Penny");
+    if (locked) expect(failures).toBeGreaterThanOrEqual(2);
+    expect(state.requests.slice(next).filter(r => r.url === "/v4/pen-pals"))
+      .toEqual([{ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined }]);
+    expect(await entries()).toEqual(expect.arrayContaining(people));
+    await choosePerson(reopened, "Study buddy");
     await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+    expect(deletes()).toHaveLength(1);
+  }, testInfo, desktopOptions);
+  backendHandler.respond = offline;
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    const entries = () => reopened.evaluate(() => window.tigerDuck.getImportedTimetables());
+    expect(await entries()).toEqual(expect.arrayContaining(people));
+    await reopened.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    const next = state.requests.length;
+    backendHandler.respond = backend;
     await requestSync(reopened);
-    expect(await entries()).toContainEqual(penny);
+    expect(state.requests.slice(next)).toContainEqual({ method: "GET", url: "/v4/pen-pals", ifNoneMatch: state.etag });
+    expect(await entries()).toEqual(expect.arrayContaining(people));
     expect(deletes()).toHaveLength(1);
   }, testInfo, desktopOptions);
 });
