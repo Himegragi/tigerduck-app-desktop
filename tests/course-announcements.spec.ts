@@ -518,6 +518,9 @@ for (const scenario of [
   { name: "a Lab reply and unread Office hours both survive", labUnread: 1, remaining: 2, newLabReply: true, officeUnread: 1 },
   { name: "a later list reconciles a Lab reply read by the pending view", labUnread: 1, remaining: 1, laterList: true },
   { name: "a later list and zero unread clear both the Lab row and the course dot", labUnread: 1, remaining: 0, laterList: true },
+  { name: "a missing count leaves an unloaded post unread", labUnread: 1, remaining: 1, laterList: true, countError: "missing" },
+  { name: "an invalid count leaves an unloaded post unread", labUnread: 1, remaining: 1, laterList: true, countError: "invalid" },
+  { name: "a reply on Office hours after a zero count survives", labUnread: 1, remaining: 1, laterList: true, lateReply: true },
   { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
   { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
   { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
@@ -534,26 +537,36 @@ for (const scenario of [
   let failCheck = false;
   let seminar = false;
   let labReplies = 0;
+  let acknowledged = false;
   let offline = false;
   let count = 1;
   let unread = 1;
   let labUnread = 1;
   schoolHandler.respond = async (req, res) => {
     if (offline && req.url?.includes("mod_forum_")) return req.destroy();
-    if (req.url?.includes("mod_forum_get_forums_by_courses"))
-      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: unread }]));
+    if (req.url?.includes("mod_forum_get_forums_by_courses")) {
+      const report = acknowledged && scenario.countError
+        ? scenario.countError === "missing" ? undefined : "unknown"
+        : acknowledged && scenario.lateReply ? 0 : unread;
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: report }]));
+    }
     if (req.url?.includes("mod_forum_get_forum_discussions")) {
       listReads++;
       if (failCheck) return res.writeHead(503).end();
       return res.end(JSON.stringify({ discussions: [
         { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: labReplies },
-        ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: scenario.officeUnread ?? 0 }] : []),
+        ...(count > 1 ? [{
+          discussion: 16, name: "Office hours", message: "Friday",
+          numunread: scenario.lateReply && acknowledged ? 1 : scenario.officeUnread ?? 0,
+          numreplies: scenario.lateReply && acknowledged ? 1 : 0,
+        }] : []),
         ...(seminar ? [{ discussion: 18, name: "Seminar", message: "Monday", numunread: 1 }] : []),
       ] }));
     }
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
       views++;
       await view.hold();
+      acknowledged = true;
       if (!scenario.newLabReply) labUnread = 0;
       unread = scenario.remaining;
       return res.end(JSON.stringify({ status: true }));
@@ -634,7 +647,7 @@ for (const scenario of [
     await entry.click();
     const expectedRows = [
       [/Updated lab/, scenario.newLabReply ? 1 : 0],
-      [/Office hours/, scenario.officeUnread ?? 0],
+      [/Office hours/, scenario.lateReply ? 1 : scenario.officeUnread ?? 0],
     ] as const;
     for (const [name, expected] of expectedRows) {
       const row = page.getByRole("button", { name });
@@ -647,6 +660,7 @@ for (const scenario of [
     expect(await overview(page)).toMatchObject({ snapshotAt: overviewAt, data: { count: 5, unread: scenario.remaining } });
 
     offline = false;
+    acknowledged = false;
     for (const total of [6, 7]) {
       await page.keyboard.press("Escape");
       count = total;

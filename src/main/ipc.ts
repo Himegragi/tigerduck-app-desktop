@@ -1228,8 +1228,11 @@ export function registerDesktopIpc(
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
             const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
-            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined,
-              async () => (await cache.read())?.data);
+            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined, async () => {
+              if (school.getSession() !== session || generation !== moodleGeneration) return;
+              const previous = await cache.read();
+              if (school.getSession() === session && generation === moodleGeneration) return previous?.data;
+            });
             if (school.getSession() !== session) break;
             if (generation !== moodleGeneration) return { error: "unavailable" };
             if (revision !== revisions.get(cache)) return { error: "unavailable" };
@@ -1419,7 +1422,7 @@ export function registerDesktopIpc(
       const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
       let confirmedOverviewAt: string | undefined;
-      let forumConfirmedAllRead = false;
+      let unreadAfterView: number | undefined;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
@@ -1452,24 +1455,33 @@ export function registerDesktopIpc(
         // Offline, retain the observed count until the next successful refresh.
         const courseId = await moodleCourseId(args.slice(1, 3)).catch(() => undefined);
         const forum = courseId && current() && await newsForum(client, courseId).catch(() => undefined);
-        const authoritative = forum && current() && (await announcements(client, forum.id)
-          .catch(() => undefined))?.find(item => item.id === id);
-        if (forum && authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
+        const checked = forum && current() && await announcements(client, forum.id).catch(() => undefined);
+        if (forum && checked && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
           if (!current() || storedAt !== ambiguous?.snapshotAt || !rows ||
               rows.find(item => item.id === id)?.unread !== ambiguous?.unread) return;
-          const updated = rows.map(item => item.id === id ? { ...item, unread: authoritative.unread } : item);
+          const byId = new Map(checked.map(item => [item.id, item]));
+          if (!byId.has(id)) return;
+          // Only the viewed discussion may lose unread posts. A reply to a different
+          // announcement can arrive after Moodle counted the forum but before this list.
+          const updated = rows.map(item => {
+            const fresh = byId.get(item.id);
+            if (!fresh || (item.id !== id && fresh.unread <= item.unread)) return item;
+            return { ...item, unread: fresh.unread, replies: fresh.replies ?? item.replies };
+          });
           summary = announcementSummary(updated);
-          // The list can omit discussions. Only the forum can confirm none remain unread.
-          forumConfirmedAllRead = forum.unread === 0;
+          // Neither list necessarily contains every discussion.
+          const seen = Math.max(summary.unread, announcementSummary(checked).unread);
+          if (forum.unread !== undefined || seen > 0) unreadAfterView = Math.max(forum.unread ?? 0, seen);
           return updated;
         }, storedAt => storedAt);
       }
       if (summary && live && current())
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
+          if (overviewAt && overviewAt >= acknowledgedAt) return;
+          if (overview && unreadAfterView !== undefined) return { ...overview, unread: unreadAfterView };
           if (!overviewAt || overviewAt <= snapshotAt) return summary;
-          if (!overview || overviewAt >= acknowledgedAt || summary?.unread !== 0) return;
-          if (forumConfirmedAllRead || (overviewAt === confirmedOverviewAt && overview.unread === 1))
+          if (overviewAt === confirmedOverviewAt && summary?.unread === 0 && overview?.unread === 1)
             return { ...overview, unread: 0 };
         }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return;
@@ -1502,8 +1514,14 @@ export function registerDesktopIpc(
       view.confirmed = { listAt: list.lastUpdatedAt, overviewAt, unread: post.unread, replies };
     }
   }
-  const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
-    await newsForum(client, id) ?? null, "course", checkPendingNewsView);
+  const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id, _member, previous) => {
+    const forum = await newsForum(client, id);
+    if (!forum) return null;
+    if (forum.unread !== undefined) return { ...forum, unread: forum.unread };
+    // Preserve the last badge, but omit the live forum ID so this fallback
+    // cannot be used as evidence for an acknowledgement in flight.
+    return { count: forum.count, unread: (await previous())?.unread ?? 0 };
+  }, "course", checkPendingNewsView);
   windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
   async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
     const news = await newsForum(client, id);
