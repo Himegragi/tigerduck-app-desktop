@@ -13,18 +13,30 @@ import { isCourse } from "./timetable-cache";
 interface SavedImports {
   owner: string;
   people: ImportedTimetable[];
+  /** An interrupted DELETE has no known outcome. Keep its table until the next full list. */
+  awaitingList?: ImportedTimetable[];
   /** The ETag of the pen pal list the pen pals were last read from, kept with them (Mac `penPalsETag`). */
   penPalsETag?: string;
 }
 
 interface PendingRemovals {
   owner: string;
+  /** Confirmed removals still waiting for imported.json to be replaced. */
   pairingIds: string[];
+  /** Recorded before DELETE. A restart cannot infer the server's answer from these. */
+  attempts?: string[];
+}
+
+interface RemovalState {
+  confirmed: Set<string>;
+  interrupted: Set<string>;
+  sending: Set<string>;
 }
 
 export function isPendingRemovals(value: unknown): value is PendingRemovals {
-  return isRecord(value) && typeof value.owner === "string" && Array.isArray(value.pairingIds) &&
-    value.pairingIds.every(id => typeof id === "string" && !!id);
+  const ids = (value: unknown) => Array.isArray(value) && value.every(id => typeof id === "string" && !!id);
+  return isRecord(value) && typeof value.owner === "string" && ids(value.pairingIds) &&
+    (value.attempts === undefined || ids(value.attempts));
 }
 
 function isAllows(value: unknown): value is PenPalAllows {
@@ -50,20 +62,26 @@ function isPenPalState(value: unknown): value is PenPalState {
 export function isSavedImports(value: unknown): value is SavedImports {
   return isRecord(value) && typeof value.owner === "string" && Array.isArray(value.people) &&
     (value.penPalsETag === undefined || typeof value.penPalsETag === "string") &&
-    value.people.every(person => isRecord(person) && typeof person.id === "string" &&
-      typeof person.nickname === "string" && typeof person.studentId === "string" &&
-      Array.isArray(person.terms) && (person.terms.length > 0 || person.penPal !== undefined) && person.terms.every(term =>
-        isRecord(term) && typeof term.semester === "string" && Array.isArray(term.courses) && term.courses.every(isCourse) &&
-        (term.courseNos === undefined || (Array.isArray(term.courseNos) &&
-          term.courseNos.every(number => typeof number === "string" && courseNumberPattern.test(number))))) &&
-      (person.placement === undefined || person.placement === "rotation" ||
-        person.placement === "longPressMenu" || person.placement === "other") &&
-      (person.penPal === undefined || isPenPalState(person.penPal)));
+    (value.awaitingList === undefined || (Array.isArray(value.awaitingList) &&
+      value.awaitingList.every(person => isPerson(person) && person.penPal))) &&
+    value.people.every(isPerson);
+}
+
+function isPerson(person: unknown): person is ImportedTimetable {
+  return isRecord(person) && typeof person.id === "string" &&
+    typeof person.nickname === "string" && typeof person.studentId === "string" &&
+    Array.isArray(person.terms) && (person.terms.length > 0 || person.penPal !== undefined) && person.terms.every(term =>
+      isRecord(term) && typeof term.semester === "string" && Array.isArray(term.courses) && term.courses.every(isCourse) &&
+      (term.courseNos === undefined || (Array.isArray(term.courseNos) &&
+        term.courseNos.every(number => typeof number === "string" && courseNumberPattern.test(number))))) &&
+    (person.placement === undefined || person.placement === "rotation" ||
+      person.placement === "longPressMenu" || person.placement === "other") &&
+    (person.penPal === undefined || isPenPalState(person.penPal));
 }
 
 export class ImportedTimetables {
   private readonly query: CourseQuery;
-  private readonly pending = new WeakMap<SchoolSession, Set<string>>();
+  private readonly pending = new WeakMap<SchoolSession, RemovalState>();
 
   constructor(private readonly school: SchoolLogin, schoolOrigin: string | undefined,
     private readonly cache: LocalCache<SavedImports>,
@@ -86,12 +104,16 @@ export class ImportedTimetables {
   }
 
   private async pendingFor(session: SchoolSession) {
+    if (this.school.getSession() !== session) return undefined;
     const known = this.pending.get(session);
     if (known) return known;
     const recorded = await this.removals.read();
-    // Concurrent first reads must share the same set, including any edits since the read began.
-    const ids = recorded?.data.owner === accountCacheKey(session.studentId) ? recorded.data.pairingIds : [];
-    const pending = this.pending.get(session) ?? new Set(ids);
+    if (this.school.getSession() !== session) return undefined;
+    // Concurrent first reads share edits made since the read began.
+    const saved = recorded?.data.owner === accountCacheKey(session.studentId) ? recorded.data : undefined;
+    const pending = this.pending.get(session) ?? {
+      confirmed: new Set(saved?.pairingIds), interrupted: new Set(saved?.attempts), sending: new Set<string>(),
+    };
     this.pending.set(session, pending);
     return pending;
   }
@@ -102,75 +124,117 @@ export class ImportedTimetables {
     if (!session) return undefined;
     const owner = accountCacheKey(session.studentId);
     const pending = await this.pendingFor(session);
-    if (this.school.getSession() !== session) return undefined;
+    if (this.school.getSession() !== session || !pending) return undefined;
     const saved = await this.cache.read();
     if (this.school.getSession() !== session || saved?.data.owner !== owner) return undefined;
-    if (!pending.size) return saved.data;
+    if (!pending.confirmed.size && !pending.interrupted.size) return saved.data;
 
-    // Apply confirmed removals even offline. Retry against the latest people in the
-    // cache queue so a concurrent import or rename survives recovery.
-    const ids = new Set(pending);
-    const remove = (people: ImportedTimetable[]) => people.filter(p => !p.penPal || !ids.has(p.penPal.pairingId));
-    const people = remove(saved.data.people);
-    const stale = people.length !== saved.data.people.length;
-    if (!stale || await this.replace(session, remove, null).catch(() => false)) {
-      for (const id of ids) pending.delete(id);
-      await this.savePending(session, pending);
+    // Keep an interrupted pairing out of view offline, but retain its original table
+    // for reconciliation. Move it and invalidate the ETag in one queued replacement.
+    const ids = new Set([...pending.confirmed, ...pending.interrupted]);
+    const keep = (p: ImportedTimetable) => !p.penPal || !ids.has(p.penPal.pairingId);
+    let people = saved.data.people.filter(keep);
+    const current = () => this.school.getSession() === session;
+    try {
+      await this.cache.update(previous => {
+        if (previous?.owner !== owner) throw new Error("Imported timetables changed");
+        const held = previous.people.filter(p => p.penPal && pending.interrupted.has(p.penPal.pairingId));
+        people = previous.people.filter(keep);
+        return { owner, people, awaitingList: held.length ? [...(previous.awaitingList ?? []), ...held] : previous.awaitingList };
+      }, undefined, current);
+    } catch {
+      return current() ? { owner, people } : undefined;
     }
-    if (this.school.getSession() !== session) return undefined;
-    return stale ? { owner, people } : saved.data;
+    if (!current()) return undefined;
+    for (const id of ids) {
+      pending.confirmed.delete(id);
+      pending.interrupted.delete(id);
+    }
+    await this.savePending(session, pending);
+    return current() ? { owner, people } : undefined;
   }
 
-  private async savePending(session: SchoolSession, pending: Set<string>) {
-    if (this.school.getSession() !== session) return;
+  private async savePending(session: SchoolSession, pending: RemovalState) {
+    const current = () => this.school.getSession() === session;
+    if (!current()) return false;
     try {
-      if (pending.size) {
-        await this.removals.write({ owner: accountCacheKey(session.studentId), pairingIds: [...pending] });
+      const attempts = [...pending.interrupted, ...pending.sending];
+      if (pending.confirmed.size || attempts.length) {
+        await this.removals.write({
+          owner: accountCacheKey(session.studentId), pairingIds: [...pending.confirmed], attempts,
+        }, current);
       } else {
         await this.removals.clear();
       }
+      return current();
     } catch {
-      // If the whole profile is unwritable, the session still hides the stale entries.
       console.warn("Could not save pending pen pal removals");
+      return false;
     }
   }
 
-  async removeConfirmed(session: SchoolSession, pairingId: string) {
-    const remove = () => this.replace(session, people =>
-      people.filter(person => person.penPal?.pairingId !== pairingId), null);
-    // A temporary lock may interrupt replacement. Retry the local edit only.
+  async removePenPal(session: SchoolSession, pairingId: string, send: () => Promise<void>) {
+    const current = () => this.school.getSession() === session;
+    const pending = await this.pendingFor(session);
+    if (!current() || !pending) throw new Error("School session changed");
+    // Keep the table visible during the request, but make a crash recoverable before sending it.
+    pending.sending.add(pairingId);
     try {
-      return await remove().catch(remove);
-    } catch {
-      if (this.school.getSession() !== session) return false;
-      const pending = await this.pendingFor(session);
-      pending.add(pairingId);
-      await this.savePending(session, pending);
-      return this.school.getSession() === session;
+      const recorded = await this.savePending(session, pending);
+      if (!current() || !recorded) throw new Error("Cannot record pen pal removal");
+      await send();
+      if (!current()) throw new Error("School session changed");
+      pending.confirmed.add(pairingId);
+      pending.sending.delete(pairingId);
+      // Only retry the local edit. A locked profile still has the pre-request record.
+      for (let attempt = 0; attempt < 2 && current(); attempt++) {
+        const applied = await this.replace(session, people =>
+          people.filter(person => person.penPal?.pairingId !== pairingId), null).catch(() => false);
+        if (!current()) throw new Error("School session changed");
+        if (applied) {
+          pending.confirmed.delete(pairingId);
+          break;
+        }
+      }
+    } finally {
+      if (current()) {
+        pending.sending.delete(pairingId);
+        await this.savePending(session, pending);
+      }
     }
   }
 
   /**
-   * Replaces the saved people for `session`'s account. An omitted ETag keeps it, null clears it.
+   * A fresh list resolves interrupted removals and supplies its own ETag. A local
+   * removal passes null to invalidate it. Other edits leave the ETag alone.
    * The edit runs against the latest saved value inside the cache queue and is refused when the
    * session moved on, so a late answer cannot write into another account.
    */
   async replace(session: SchoolSession, edit: (people: ImportedTimetable[]) => ImportedTimetable[] | undefined,
-    penPalsETag?: string | null) {
+    list?: { etag?: string } | null) {
+    if (this.school.getSession() !== session) return false;
     const owner = accountCacheKey(session.studentId);
     let applied = false;
     await this.cache.update(previous => {
       if (this.school.getSession() !== session) return undefined;
       if (previous && previous.owner !== owner) return undefined;
-      const people = edit(previous?.people ?? []);
-      if (!people) return undefined;
+      const people = previous?.people ?? [];
+      // Only a fresh server list can settle a request interrupted before its result was saved.
+      if (list && previous?.awaitingList) {
+        for (const held of previous.awaitingList) {
+          if (!people.some(person => person.studentId === held.studentId)) people.push(held);
+        }
+      }
+      const edited = edit(people);
+      if (!edited) return undefined;
       applied = true;
       return {
         owner,
-        people,
-        penPalsETag: penPalsETag === undefined ? previous?.penPalsETag : penPalsETag ?? undefined,
+        people: edited,
+        awaitingList: list ? undefined : previous?.awaitingList,
+        penPalsETag: list === undefined ? previous?.penPalsETag : list?.etag,
       };
-    });
+    }, undefined, () => this.school.getSession() === session);
     return applied && this.school.getSession() === session;
   }
 
@@ -184,7 +248,7 @@ export class ImportedTimetables {
       // A pen pal pairing ends on the backend, never by local deletion.
       if (previous.people.some(person => person.id === id && person.penPal))
         throw new Error("Pen pal cannot be deleted locally");
-      return { owner, people: previous.people.filter(person => person.id !== id), penPalsETag: previous.penPalsETag };
+      return { ...previous, people: previous.people.filter(person => person.id !== id) };
     });
     if (this.school.getSession() !== session) throw new Error("School session changed");
   }
@@ -198,9 +262,8 @@ export class ImportedTimetables {
           !previous.people.some(person => person.id === id)) throw new Error("Unknown imported classmate");
       // A pen pal rename also records the synced document, in the IPC handler above this.
       return {
-        owner,
+        ...previous,
         people: previous.people.map(person => person.id === id ? { ...person, nickname } : person),
-        penPalsETag: previous.penPalsETag,
       };
     });
     if (this.school.getSession() !== session) throw new Error("School session changed");
@@ -224,7 +287,8 @@ export class ImportedTimetables {
     let savedPerson = person;
     await this.cache.update(previous => {
       checkSession();
-      const people = previous?.owner === owner ? previous.people : [];
+      const saved = previous?.owner === owner ? previous : { owner, people: [] };
+      const people = saved.people;
       const existing = person.studentId ? people.find(entry => entry.studentId === person.studentId) : undefined;
       // Pairing with the same student replaces the copy (Mac `add`): the live entry wins as-is.
       if (existing?.penPal) {
@@ -232,14 +296,13 @@ export class ImportedTimetables {
         return previous;
       }
       if (existing?.id !== replaceId) throw new Error("Imported timetable changed");
-      if (!existing) return { owner, people: [...people, person], penPalsETag: previous?.penPalsETag };
+      if (!existing) return { ...saved, people: [...people, person] };
       person.id = existing.id;
       person.nickname = existing.nickname;
       savedPerson = person;
       return {
-        owner,
+        ...saved,
         people: people.map(entry => entry.id === existing.id ? person : entry),
-        penPalsETag: previous?.penPalsETag,
       };
     });
     checkSession();
@@ -367,14 +430,19 @@ export class PenPalTimetables {
     try {
       // Resolve the local selection against this account's visible people. Only the
       // server's pairing ID can be used for DELETE, never a nickname or a share-code ID.
-      const pairingId = (await this.imports.read()).find(person => person.id === id)?.penPal?.pairingId;
-      if (!pairingId || !account.isCurrent()) throw new Error("Unknown pen pal");
-      await this.client.endPenPal(account, pairingId);
-      // A list requested before DELETE can arrive afterwards. Invalidate those reads
-      // before queuing the edit, and clear the ETag for the next full list (Mac edit).
-      this.listGeneration++;
-      const applied = await this.imports.removeConfirmed(session, pairingId);
-      if (!applied) throw new Error("School session changed");
+      const current = () => account.isCurrent() && this.school.getSession() === session;
+      const people = await this.imports.read();
+      if (!current()) throw new Error("School session changed");
+      const pairingId = people.find(person => person.id === id)?.penPal?.pairingId;
+      if (!pairingId) throw new Error("Unknown pen pal");
+      await this.imports.removePenPal(session, pairingId, async () => {
+        if (!current()) throw new Error("School session changed");
+        await this.client.endPenPal(account, pairingId);
+        if (!current()) throw new Error("School session changed");
+        // Discard lists requested before confirmation, even during a local retry.
+        this.listGeneration++;
+      });
+      if (!current()) throw new Error("School session changed");
       this.changed();
     } finally {
       this.ending.delete(id);
@@ -495,7 +563,7 @@ export class PenPalTimetables {
         changed = true;
       }
       return next;
-    }, etag ?? null);
+    }, { etag });
     if (applied && this.preferences && current()) {
       // Mac `take`: a replaced import keeps its nickname/section/order stamped at pairing,
       // then the stored document applies to the whole list. The store lock makes reading

@@ -344,6 +344,42 @@ test("pen pal removal can be retried after a refusal and an unconfirmed answer w
   expect((await page.evaluate(() => window.tigerDuck.getImportedTimetables())).map(p => p.nickname)).toEqual(["Hana"]);
 });
 
+test("removal waits for writable recovery storage and sends only one DELETE after retry", async ({
+  desktop, page, schoolHandler, backendHandler,
+}, testInfo) => {
+  const state = twoPenPalBackend();
+  state.end = async () => 204;
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  const directory = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable");
+  const disk = await desktop.evaluateHandle((_, directory) => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (String(to).startsWith(directory)) throw Object.assign(new Error("Locked"), { code: "EPERM" });
+      return rename(from, to);
+    };
+    return () => { fs.rename = rename; };
+  }, directory);
+  const id = await page.evaluate(async () => (await window.tigerDuck.getImportedTimetables())
+    .find(p => p.nickname === "Penny")!.id);
+  const remove = () => page.evaluate(id => window.tigerDuck.endPenPal(id), id);
+  const deletes = () => state.requests.filter(r => r.method === "DELETE");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = await remove().then(() => "accepted", () => "rejected");
+    expect(deletes()).toHaveLength(0);
+    expect(result).toBe("rejected");
+    await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Penny");
+  }
+  await disk.evaluate(unlock => unlock());
+  await remove();
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await requestSync(page);
+  expect(deletes()).toHaveLength(1);
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText(fakeStudentId);
+});
+
 test("a paused pen pal stays paired offline, resumes and can already be gone when removal is retried", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -385,7 +421,34 @@ const restartTest = test.extend({
   },
 });
 
-for (const lock of ["once", "until restart"]) restartTest(`a confirmed removal survives a cache locked ${lock}`, async ({
+for (const answer of [500, "offline"] as const) {
+  restartTest(`an unsuccessful removal (${answer}) keeps the pairing on an offline restart`, async ({
+    desktop, page, desktopOptions, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const state = twoPenPalBackend();
+    state.end = async () => answer;
+    const backend = penPalBackend(state);
+    backendHandler.respond = backend;
+    schoolHandler.respond = schoolWithPenPalCourses();
+    await openPenny(page);
+    const before = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
+    const dialog = await askToEnd(page);
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    const name = answer === 500 ? "Couldn't remove the pen pal" : "Unable to connect. Please check your network connection.";
+    await expect(page.getByRole("alertdialog", { name })).toBeVisible();
+    await desktop.close();
+    backendHandler.respond = (req, res) => req.url?.startsWith("/v4/pen-pals") ? req.destroy() : backend(req, res);
+    await withDesktop(async app => {
+      const reopened = await app.firstWindow();
+      await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+      expect(await reopened.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual(before);
+      expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+    }, testInfo, desktopOptions);
+  });
+}
+
+const locks = ["once", "until restart", "alongside pending removals"];
+for (const lock of locks) restartTest(`a confirmed removal survives a cache locked ${lock}`, async ({
   desktop, page, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const state = twoPenPalBackend();
@@ -402,18 +465,20 @@ for (const lock of ["once", "until restart"]) restartTest(`a confirmed removal s
   const remaining = before.filter(p => p.penPal?.pairingId !== pennyId);
   expect(remaining.map(p => p.nickname).sort()).toEqual(["Hana", "Penny"]);
   const file = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json");
+  const pending = resolve(file, "../pending-removals.json");
   state.end = async () => {
-    await desktop.evaluate(({ app }, { file, lock }) => {
+    await desktop.evaluate(({ app }, { file, pending, lock }) => {
       const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
       const rename = fs.rename;
       let failures = 0;
       fs.rename = async (from, to) => {
-        if (to !== file) return rename(from, to);
+        if (to !== file && !(lock === "alongside pending removals" && to === pending)) return rename(from, to);
         if (lock === "once") fs.rename = rename;
+        if (to === pending) Reflect.set(app, "pendingLocked", true);
         Reflect.set(app, "interruptedReplacements", ++failures);
         throw Object.assign(new Error("Cache temporarily locked"), { code: "EPERM" });
       };
-    }, { file, lock });
+    }, { file, pending, lock });
     return 204;
   };
   // A fresh list must be requested, but the student need not wait for it to see the result.
@@ -438,7 +503,9 @@ for (const lock of ["once", "until restart"]) restartTest(`a confirmed removal s
     expect(JSON.parse(readFileSync(file, "utf8")).data.people).toEqual(lock === "once" ? remaining : before);
     await expect.poll(() => validators.length).toBeGreaterThan(0);
     expect(validators[0]).toBeUndefined();
-    if (lock === "until restart") expect(await failures()).toBeGreaterThanOrEqual(2);
+    if (lock !== "once") expect(await failures()).toBeGreaterThanOrEqual(2);
+    if (lock === "alongside pending removals")
+      expect(await desktop.evaluate(({ app }) => Reflect.get(app, "pendingLocked"))).toBe(true);
   } finally {
     refresh.resolve();
   }
@@ -458,6 +525,52 @@ for (const lock of ["once", "until restart"]) restartTest(`a confirmed removal s
     expect(state.requests.slice(next)).toContainEqual({ method: "GET", url: "/v4/pen-pals", ifNoneMatch: state.etag });
     expect(await reopened.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual(remaining);
     expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+  }, testInfo, desktopOptions);
+});
+
+restartTest("an interrupted removal keeps the original table for a fresh list to restore without another DELETE", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const state = twoPenPalBackend();
+  const reply = Promise.withResolvers<number>();
+  state.end = () => reply.promise;
+  const backend = penPalBackend(state);
+  backendHandler.respond = backend;
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  const people = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const penny = people.find(p => p.penPal?.pairingId === pennyId)!;
+  const deletes = () => state.requests.filter(r => r.method === "DELETE");
+  try {
+    const dialog = await askToEnd(page);
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect.poll(deletes).toHaveLength(1);
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toContainEqual(penny);
+    await desktop.close();
+  } finally {
+    reply.resolve(500);
+  }
+  backendHandler.respond = (req, res) => req.url?.startsWith("/v4/pen-pals") ? req.destroy() : backend(req, res);
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    const entries = () => reopened.evaluate(() => window.tigerDuck.getImportedTimetables());
+    expect(await entries()).toEqual(people.filter(p => p.id !== penny.id));
+    // The server still lists Penny, with the same ETag. The cached courses must survive
+    // even if the individual table cannot be read again.
+    const next = state.requests.length;
+    state.malformedClassTables = [pennyId];
+    backendHandler.respond = backend;
+    await reopened.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await requestSync(reopened);
+    expect(state.requests.slice(next).find(r => r.url === "/v4/pen-pals"))
+      .toEqual({ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined });
+    expect(await entries()).toContainEqual(penny);
+    await choosePerson(reopened, "Penny");
+    await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+    await requestSync(reopened);
+    expect(await entries()).toContainEqual(penny);
+    expect(deletes()).toHaveLength(1);
   }, testInfo, desktopOptions);
 });
 
@@ -524,6 +637,76 @@ restartTest("a delayed list cannot restore a removed pen pal, including after re
     expect(await remaining(reopened)).toEqual(expected);
   }, testInfo, desktopOptions);
 });
+
+for (const hold of ["recovery read", "confirmed write", "failed replacement"]) {
+  test(`sign-out during a pen pal ${hold} stops further cache access`, async ({
+    desktop, page, schoolHandler, backendHandler,
+  }, testInfo) => {
+    const state = twoPenPalBackend();
+    state.end = async () => 204;
+    backendHandler.respond = penPalBackend(state);
+    schoolHandler.respond = schoolWithPenPalCourses();
+    const reading = hold === "recovery read";
+    if (!reading) await openPenny(page);
+    const file = desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "imported.json");
+    const disk = await desktop.evaluateHandle((_, { file, pending, hold }) => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const gate = Promise.withResolvers<void>();
+      const events: string[] = [];
+      fs.readFile = new Proxy(fs.readFile, {
+        async apply(read, self, args) {
+          if (hold === "recovery read" && args[0] === pending && !events.length) {
+            events.push("held");
+            await gate.promise;
+          }
+          if (args[0] === file && events.length) events.push("read");
+          return Reflect.apply(read, self, args);
+        },
+      });
+      fs.writeFile = new Proxy(fs.writeFile, {
+        async apply(write, self, args) {
+          const result = await Reflect.apply(write, self, args);
+          if (hold === "confirmed write" && String(args[0]).startsWith(file + ".")) {
+            events.push("held");
+            await gate.promise;
+          }
+          return result;
+        },
+      });
+      const rename = fs.rename;
+      fs.rename = async (from, to) => {
+        if (to === file && hold === "failed replacement") {
+          events.push("held");
+          await gate.promise;
+          throw Object.assign(new Error("Locked"), { code: "EPERM" });
+        }
+        if (to === file || to === pending) events.push("rename");
+        return rename(from, to);
+      };
+      return { events, release: gate.resolve };
+    }, { file, pending: resolve(file, "../pending-removals.json"), hold });
+    if (reading) await expect(await signInToSchool(page)).toHaveCount(0);
+    const result = page.evaluate(async reading => {
+      const people = await window.tigerDuck.getImportedTimetables();
+      if (reading) return people;
+      return window.tigerDuck.endPenPal(people.find(p => p.nickname === "Penny")!.id)
+        .then(() => "accepted", () => "rejected");
+    }, reading);
+    let clearing;
+    try {
+      await expect.poll(() => disk.evaluate(state => state.events)).toContain("held");
+      clearing = page.evaluate(() => window.tigerDuck.signOut());
+      await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+    } finally {
+      await disk.evaluate(state => state.release());
+    }
+    await clearing;
+    expect(await result).toEqual(reading ? [] : "rejected");
+    expect(await disk.evaluate(state => state.events.slice(state.events.indexOf("held")))).toEqual(["held"]);
+    expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(reading ? 0 : 1);
+    expect(await page.evaluate(() => window.tigerDuck.getImportedTimetables())).toEqual([]);
+  });
+}
 
 test("a repeated removal and a late answer cannot remove a new account's same-name pen pal", async ({
   page, schoolHandler, backendHandler,
