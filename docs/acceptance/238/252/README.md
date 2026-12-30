@@ -25,6 +25,17 @@
 
 這六張畫面取自 Linux x64 的 Electron 測試版（`42af87cc201150f5a6c9cd9c6b00327a5e540208`）。模擬服務先保留一筆移除請求，等選單重新開啟後才回覆失敗。畫面上方的密碼儲存提示來自測試環境。
 
+## 等待移除 Penny 時切換到 Hana
+
+依[負責人的決定](https://github.com/Himegragi/tigerduck-app-desktop/issues/252#issuecomment-8221972931)，等待回覆時，所有筆友的「移除筆友」都暫時停用。仍可重新命名或移除匯入的課表。請比較 Hana 選單中的「重新命名」和「移除筆友」。
+
+| 語言 | 等待移除 Penny | 後端拒絕移除 Penny |
+| --- | --- | --- |
+| 繁體中文 | [Hana 的「移除筆友」暫時停用](after/zh-Hant-hana-pending.png) | [Hana 的「移除筆友」恢復可用](after/zh-Hant-hana-ready.png) |
+| English | [Remove pen pal is disabled for Hana](after/en-hana-pending.png) | [Remove pen pal is available again for Hana](after/en-hana-ready.png) |
+
+這四張畫面取自 Linux x64 的 Electron 測試版（`ee04e154d4b54f2abbe51afd226436c5de9cba9a`）。模擬服務回覆失敗後，Hana 的選單仍開著，回到 Penny 的課表才顯示失敗提示。若移除成功，其他筆友的移除操作也會恢復。
+
 ## 操作結果
 
 - 移除課表只刪除匯入的本機副本。沿用 [#251](../251/README.md) 的官方標題，標題帶入暱稱，沒有明寫「僅限這台電腦」。
