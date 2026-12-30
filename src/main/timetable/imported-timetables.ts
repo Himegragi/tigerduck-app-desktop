@@ -31,6 +31,7 @@ interface RemovalState {
   confirmed: Set<string>;
   interrupted: Set<string>;
   sending: Set<string>;
+  needsSave?: boolean;
 }
 
 export function isPendingRemovals(value: unknown): value is PendingRemovals {
@@ -125,6 +126,9 @@ export class ImportedTimetables {
     const owner = accountCacheKey(session.studentId);
     const pending = await this.pendingFor(session);
     if (this.school.getSession() !== session || !pending) return undefined;
+    // The saved timetable may already reflect the removal or the full list even
+    // when updating the pending record failed. Retry from the current session state.
+    if (pending.needsSave) await this.savePending(session, pending);
     const saved = await this.cache.read();
     if (this.school.getSession() !== session || saved?.data.owner !== owner) return undefined;
     if (!pending.confirmed.size && !pending.interrupted.size) return saved.data;
@@ -170,8 +174,10 @@ export class ImportedTimetables {
       } else {
         await this.removals.clear();
       }
+      pending.needsSave = false;
       return current();
     } catch {
+      pending.needsSave = true;
       console.warn("Could not save pending pen pal removals");
       return false;
     }
