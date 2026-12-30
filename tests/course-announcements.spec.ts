@@ -522,6 +522,8 @@ for (const scenario of [
   { name: "Office hours acknowledged before Lab clears both unread posts", total: 2, initial: 2, remaining: 0, overlap: true },
   { name: "a partial refresh clears the last unread", total: 6, initial: 1, remaining: 0, refresh: true },
   { name: "a partial refresh keeps an unloaded unread", total: 6, initial: 2, remaining: 1, refresh: true },
+  { name: "a partial refresh matching the overview clears the last unread", total: 6, initial: 1, remaining: 0, refresh: "overview first" },
+  { name: "a partial refresh matching the overview keeps an unloaded unread", total: 6, initial: 2, remaining: 1, refresh: "overview first" },
   { name: "a reply check without a count preserves the unloaded post", total: 5, initial: 2, remaining: 1, check: "missing" },
   { name: "a reply check with an invalid count preserves the unloaded post", total: 5, initial: 2, remaining: 1, check: "invalid" },
   { name: "a reply check reporting one unread keeps the dot", total: 5, initial: 2, remaining: 1, check: "confirmed" },
@@ -581,6 +583,10 @@ for (const scenario of [
       if (scenario.refresh) {
         await expect(lab.getByLabel("Unread")).toBeVisible();
         count = scenario.total;
+        if (scenario.refresh === "overview first") {
+          const newer = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+          expect(newer.data).toMatchObject({ count: 6, unread: scenario.initial });
+        }
         await page.keyboard.press("Control+r");
         await refreshedList.requested;
       }
@@ -588,6 +594,9 @@ for (const scenario of [
       if (scenario.refresh) {
         await view.requested;
         refreshedList.release();
+        // The overview may already match. Wait for the new rows to reach the saved list.
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news", "1142", "CS200001")))
+          .toMatchObject({ data: [{ title: "Updated lab", unread: 1, replies: 0 }, { title: "Office hours", unread: 0 }] });
         await expect.poll(() => page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
           .toMatchObject({ data: { count: 6, unread: scenario.initial } });
         offline = true;
@@ -619,6 +628,9 @@ for (const scenario of [
     await waitForView(expectedViews);
     expect(views).toBe(expectedViews);
     expect(lists).toBe(expectedLists);
+    if (scenario.refresh === "overview first")
+      expect.soft(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+        .toMatchObject({ data: { count: 6, unread: scenario.remaining } });
     offline = true;
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: /Office hours/ })).toBeVisible();

@@ -1378,6 +1378,8 @@ export function registerDesktopIpc(
     confirmed?: { listAt: string; overviewAt: string; unread: number; replies: number };
   }
   const pendingNewsViews = new Set<PendingNewsView>();
+  // A partial list can confirm an unchanged overview without replacing its snapshot.
+  const matchingNewsLists = new WeakMap<LocalCache<AnnouncementSummary | null>, { listAt: string; overviewAt: string }>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
@@ -1498,9 +1500,11 @@ export function registerDesktopIpc(
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
           if (overviewAt && overviewAt >= acknowledgedAt) return;
-          // A refreshed partial list stores its own forum count at the exact
-          // list timestamp. Its still-unread root is included in that count.
-          if (!overviewAt || overviewAt <= snapshotAt || overviewAt === markedListAt) {
+          // Only the forum count observed by the marked list includes its
+          // still-unread root. A later independent overview may already exclude it.
+          const match = matchingNewsLists.get(newsCount.cacheFor(session.studentId, key));
+          if (!overviewAt || overviewAt <= snapshotAt || overviewAt === markedListAt ||
+              (match?.overviewAt === overviewAt && match.listAt === markedListAt)) {
             saved = overview && unreadAfterView !== undefined ? { ...overview, unread: unreadAfterView }
               : summaryAfterView(overview, loaded, marked);
             return saved;
@@ -1562,9 +1566,13 @@ export function registerDesktopIpc(
     // A partial list cannot tell us how many unread posts are outside it. Keep
     // its forum observation unless an overview or a view has already superseded it.
     if (rows.length < count && unread !== undefined) onListSaved(async (studentId, key, snapshotAt, current) => {
-      await newsCount.cacheFor(studentId, key).update((previous, storedAt) => {
+      const cache = newsCount.cacheFor(studentId, key);
+      await cache.update((previous, storedAt) => {
         if (storedAt && storedAt >= snapshotAt) return;
-        if (previous?.count === count && previous.unread === unread) return;
+        if (storedAt && previous?.count === count && previous.unread === unread) {
+          matchingNewsLists.set(cache, { listAt: snapshotAt, overviewAt: storedAt });
+          return;
+        }
         return { count, unread };
       }, snapshotAt, current);
     });
