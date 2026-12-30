@@ -6,7 +6,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-test("material titles display and copy scrubbed URLs while links and files still open", async ({
+test("material titles display and copy scrubbed URLs while links and files still open @clipboard", async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const moodleHost = "https://moodle2.ntust.edu.tw";

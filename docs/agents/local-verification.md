@@ -51,7 +51,7 @@ From a checkout with initialized submodules and dependencies installed, pass the
 npm run test:handoff -- <base-ref> tests/course-announcements.spec.ts
 ```
 
-The command requires a clean checkout with initialized submodules at their recorded commits. It checks HEAD and checkout cleanliness before and after testing, builds both Electron bundles and runs the selected files. Ordinary tests use up to two workers. Selected mouse-drag tests then run one at a time. On Linux run the command under `bash scripts/verify-linux.sh` for a private managed display. Include the command, reported commit SHA and outcome in the ticket handoff.
+The command requires a clean checkout with initialized submodules at their recorded commits. It checks HEAD and checkout cleanliness before and after testing, builds both Electron bundles and runs the selected files. Ordinary tests use up to two workers. Selected mouse-drag and system clipboard tests then run one at a time. On Linux run the command under `bash scripts/verify-linux.sh` for a private managed display. Include the command, reported commit SHA and outcome in the ticket handoff.
 
 Selection compares HEAD with the merge base. Changes under `src/preload/` or `src/shared/`, or to `src/renderer/desktop-api.d.ts`, `src/main/renderer-session.ts` or `src/main/desktop-windows.ts`, add `tests/renderer-boundary.spec.ts`. The shared directory includes DTOs used in the desktop API. Supply exact suite paths and explicitly include every affected suite when shared test fixtures change. The command rejects additional Playwright filters so they cannot exclude the boundary suite.
 
