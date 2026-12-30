@@ -53,9 +53,10 @@ The `schedule_display` document is not a personal snapshot, so
 `PersonalCaches` does not register it. It holds how the class table is drawn:
 a persisted device preference with an owner, saved in
 `userData/schedule-display.json` under a hash of the student ID. It stays
-through sign-out, unsent changes included, for the same student's next
+through ordinary sign-out, unsent changes included, for the same student's next
 sign-in, as `ScheduleDisplay` and `DisplayChoicesOwner` do on the Mac
-(ADR 0004, #206).
+(ADR 0004, #206). Confirmed TigerDuck revocation clears that student's saved
+display choices.
 
 It resets when a different student signs in or is restored:
 `ScheduleDisplayStore.adoptOwner` empties the saved document and returns the
@@ -83,5 +84,5 @@ TigerSync transports each locale separately. Desktop reads server edit clocks
 at millisecond precision and uses snapshot receipt time for missing clocks.
 After reconciling a snapshot with live names and no pending name edits,
 desktop selects the alias by the same rule as a fresh device. Uploads and
-downloads require TigerSync and Custom course names to be on. All courses
-can be off during a name sync.
+downloads require TigerSync and Class table to be on. The Class table switch
+also updates the legacy preference for syncing custom course names.

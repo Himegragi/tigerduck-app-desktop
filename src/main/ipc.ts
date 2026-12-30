@@ -1163,6 +1163,7 @@ export function registerDesktopIpc(
     if (!session || clearingMoodle) return [];
     const generation = moodleGeneration;
     const saved = await courseAssignmentCache(session.studentId, key).read().catch(() => undefined);
+    if (school.getSession() !== session || generation !== moodleGeneration) return [];
     const items = saved?.data ?? await assignments.cachedForCourse(session, key);
     return school.getSession() === session && generation === moodleGeneration ? items : [];
   });
