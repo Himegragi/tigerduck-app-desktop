@@ -74,6 +74,9 @@ test("an empty timetable shows loading until the school answers each roster quer
     await expect(empty).toBeHidden();
     gate.resolve();
     await expect(empty).toBeVisible();
+    // The shared text names the Mac shortcut; here the key is Ctrl+R.
+    await expect(page.getByText("Ctrl+R fetches the latest course list from the NTUST portal.", { exact: true }))
+      .toBeVisible();
     await expect(loading).toBeHidden();
 
     await expect.poll(() => queries[0]).toEqual({ term: semester, courses: [], kinds: ["assessment", "online"] });
