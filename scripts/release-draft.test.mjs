@@ -85,13 +85,14 @@ function fixture(t) {
     assert.ifError(result.error);
     return result;
   }
-  function build(target, url = feed) {
+  function build(target, url = feed, link = `https://github.com/${repository}/issues`) {
     const [unpacked, name, manifest] = targets[target];
     const dir = join(cwd, "artifacts", target.split("-")[0]);
     const resources = join(dir, unpacked, "resources");
     mkdirSync(resources, { recursive: true });
     const channel = target === "linux-x64" ? "latest" : manifest.slice(0, -4);
     writeFileSync(join(resources, "app-update.yml"), `provider: generic\nchannel: ${channel}\nurl: ${url}\n`);
+    writeFileSync(join(resources, "app.asar"), `const feedback = "${link}";`);
     writeFileSync(join(dir, name), target);
     if (name.endsWith(".exe")) writeFileSync(join(dir, name + ".blockmap"), "blocks for " + target);
     const sha512 = hash(target, "sha512");
@@ -123,6 +124,15 @@ test("build evidence binds each candidate file to the checkout, run, target and 
   assert.equal(record.attempt, "2");
   assert.equal(record.feed, feed);
   assert.equal(record.files["TigerDuck-Setup-1.0.0-arm64.exe.blockmap"], hash("blocks for windows-arm64"));
+});
+
+test("a package that still links to the personal repository is not recorded", t => {
+  const { build, run } = fixture(t);
+  const dir = build("linux-x64", feed, "https://github.com/Himegragi/tigerduck-app-desktop/issues");
+  const rejected = run("record", "linux-x64");
+  assert.match(rejected.stderr, /linux-x64.*personal repository/);
+  assert.equal(rejected.status, 1);
+  assert.ok(!existsSync(join(dir, "provenance.json")));
 });
 
 function candidate(t) {

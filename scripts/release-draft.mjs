@@ -47,6 +47,11 @@ async function record(target) {
   if (update?.provider !== "generic" || update.url !== feed || update.channel !== channel) {
     throw new Error(`Fix ${target} app-update.yml to use feed ${feed} and channel ${channel}.`);
   }
+  // GitHub redirects the old address after the transfer, so a link left behind would go unnoticed.
+  if (readFileSync(join(dir, unpacked, "resources", "app.asar")).includes("github.com/Himegragi/")) {
+    throw new Error(`Replace the personal repository address in the ${target} app. ` +
+      "See docs/releases/repository-transfer.zh-TW.md.");
+  }
   const files = {};
   for (const name of names) files[name] = (await checksums(join(dir, name))).digest;
   const provenance = { sha: head, target, version, run, attempt, feed: update.url, channel, files };
