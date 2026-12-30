@@ -1545,6 +1545,22 @@ export function registerDesktopIpc(
     if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
     return imports.delete(id);
   });
+  windows.handle(IPC_CHANNELS.endPenPal, async (args) => {
+    const [id] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || typeof id !== "string" || !session || signingOut)
+      throw new Error("Invalid pen pal removal");
+    try {
+      await penPals.end(id, {
+        studentId: session.studentId, signal: AbortSignal.timeout(15_000),
+        isCurrent: () => !signingOut && school.getSession() === session,
+      });
+    } catch (error) {
+      if (isNetworkUnavailable(error) || !net.isOnline()) return "offline" as const;
+      throw error;
+    }
+    void tigerSync.request();
+  });
   windows.handle(IPC_CHANNELS.renameImportedTimetable, async (args) => {
     const [id, nickname] = args;
     if (args.length !== 2 || typeof id !== "string" || typeof nickname !== "string")

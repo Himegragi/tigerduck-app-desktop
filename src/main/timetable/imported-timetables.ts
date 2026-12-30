@@ -85,7 +85,7 @@ export class ImportedTimetables {
   }
 
   /**
-   * Replaces the saved people (and optionally the pen pal list ETag) for `session`'s account.
+   * Replaces the saved people for `session`'s account. An omitted ETag keeps it, null clears it.
    * The edit runs against the latest saved value inside the cache queue and is refused when the
    * session moved on, so a late answer cannot write into another account.
    */
@@ -102,7 +102,7 @@ export class ImportedTimetables {
       return {
         owner,
         people,
-        penPalsETag: penPalsETag === null || penPalsETag === undefined ? previous?.penPalsETag : penPalsETag,
+        penPalsETag: penPalsETag === undefined ? previous?.penPalsETag : penPalsETag ?? undefined,
       };
     });
     return applied && this.school.getSession() === session;
@@ -115,7 +115,7 @@ export class ImportedTimetables {
     await this.cache.update(previous => {
       if (this.school.getSession() !== session || previous?.owner !== owner)
         throw new Error("School session changed");
-      // A pen pal pairing ends on the backend (#217 follow-up), never by local deletion.
+      // A pen pal pairing ends on the backend, never by local deletion.
       if (previous.people.some(person => person.id === id && person.penPal))
         throw new Error("Pen pal cannot be deleted locally");
       return { owner, people: previous.people.filter(person => person.id !== id), penPalsETag: previous.penPalsETag };
@@ -257,12 +257,14 @@ function parseClassTable(value: Record<string, unknown>): ListedClassTable | und
 /**
  * Reads the pen pal list and each live shared class table into the imported-timetables cache
  * (#216), behind TigerSync with course sync. Mirrors Mac's `PenPalRefresh` for class tables
- * only: clubs and assignments reads and their versions stay for their own tickets. Pairing,
- * confirmation are #217/#218; drawn numbers join the course-change query in
+ * only: clubs and assignments reads and their versions stay for their own tickets. Ending
+ * a pairing follows Mac's PenPalChanges (#252). Drawn numbers join the course-change query in
  * `courseChangeList` (#226); the alias document is #219.
  */
 export class PenPalTimetables {
   private readonly query: CourseQuery;
+  private readonly ending = new Set<string>();
+  private listGeneration = 0;
 
   constructor(private readonly school: SchoolLogin, schoolOrigin: string | undefined,
     private readonly imports: ImportedTimetables,
@@ -291,10 +293,34 @@ export class PenPalTimetables {
     }
   }
 
+  async end(id: string, account: SyncAccount) {
+    const session = this.school.getSession();
+    if (!session || session.studentId !== account.studentId || this.ending.has(id))
+      throw new Error("Invalid pen pal removal");
+    this.ending.add(id);
+    try {
+      // Resolve the local selection against this account's visible people. Only the
+      // server's pairing ID can be used for DELETE, never a nickname or a share-code ID.
+      const pairingId = (await this.imports.read()).find(person => person.id === id)?.penPal?.pairingId;
+      if (!pairingId || !account.isCurrent()) throw new Error("Unknown pen pal");
+      await this.client.endPenPal(account, pairingId);
+      // A list requested before DELETE can arrive afterwards. Invalidate those reads
+      // before queuing the edit, and clear the ETag for the next full list (Mac edit).
+      this.listGeneration++;
+      const applied = await this.imports.replace(session, people =>
+        people.filter(person => person.penPal?.pairingId !== pairingId), null);
+      if (!applied) throw new Error("School session changed");
+      this.changed();
+    } finally {
+      this.ending.delete(id);
+    }
+  }
+
   async refresh(account: SyncAccount) {
     const session = this.school.getSession();
     if (!session || session.studentId !== account.studentId) return;
-    const current = () => account.isCurrent() && this.school.getSession() === session;
+    const generation = this.listGeneration;
+    const current = () => generation === this.listGeneration && account.isCurrent() && this.school.getSession() === session;
     try {
       if (!current()) return;
       const saved = await this.imports.readAll();
@@ -355,6 +381,7 @@ export class PenPalTimetables {
     const replacedKeys = new Set<string>();
     let changed = false;
     const applied = await this.imports.replace(session, people => {
+      if (!current()) return undefined;
       const next = people.filter(person => !person.penPal || listedIds.has(person.penPal.pairingId));
       // A removal alone is a change: Mac's store write always notifies, so the renderer
       // drops the removed pen pal without a reload even when nobody is left to list.
