@@ -63,7 +63,7 @@ npm ci
 ### Windows
 
 1. 執行 `TigerDuck-Setup-0.9.0-<架構>.exe` 安裝。
-2. 安裝完若自動開啟，立刻關掉。App 一開啟就會檢查更新。如果它已經下載完，關掉時就會更新，第 4 步會直接看到 `1.0.0`。遇到時先解除安裝，從第 1 步重來。
+2. 安裝完若自動開啟，立刻關掉。App 一開啟就會檢查更新。如果它已經下載完，關掉時就會更新，第 4 步會直接看到 `1.0.0`。遇到時先解除安裝，刪掉 `%LOCALAPPDATA%\tigerduck-desktopapp-updater`（裡面有已下載的更新，留著就不會重新下載），再從第 1 步重來。
 3. 開 PowerShell，用下面的指令啟動。更新元件的訊息會寫進兩個紀錄檔。
 
    ```powershell
@@ -107,11 +107,14 @@ npm ci
 
 ## 舊測試版的使用者
 
-`v1.0.0-test.1` 不能用來代替上面的更新測試。
+`v1.0.0-test.1` 不能用來代替上面的更新測試。**它的「關於」本來就顯示 `1.0.0`，所以不能用版本號判斷有沒有裝成正式版。** 要看套件內的更新來源。
+
+- Windows：在「開始」功能表的 TigerDuck 捷徑按右鍵，選「開啟檔案位置」，再對捷徑做一次，找到執行檔。打開旁邊的 `resources\app-update.yml`。
+- Linux：在空資料夾執行 `<AppImage 的完整路徑> --appimage-extract resources/app-update.yml`，打開 `squashfs-root/resources/app-update.yml`。
 
 | 編號 | 做什麼 | 應該看到什麼 | 結果 | 日期與備註 |
 | --- | --- | --- | --- | --- |
-| T1 | 在裝有 `v1.0.0-test.1` 的電腦，照 `v1.0.0` 發行頁面的說明與安裝指引手動重裝。 | 不需要頁面以外的步驟。「關於」顯示 `1.0.0`。 | 未測 |  |
-| T2 | 找找看有沒有移交前建置、更新來源仍是 `github.com/Himegragi/` 的測試包（看 `resources/app-update.yml`）。有的話，用上面的步驟更新一次。 | 舊網址會重新導向，更新到 `1.0.0`。沒有這種測試包就填「不適用」。 | 未測 |  |
+| T1 | 在裝有 `v1.0.0-test.1` 的電腦，照 `v1.0.0` 發行頁面的說明與安裝指引手動重裝。 | 不需要頁面以外的步驟。重裝前的 `url` 含 `Himegragi/tigerduck-desktopapp-releases`，重裝後是 `https://github.com/tigerduck-app/tigerduck-app-desktop/releases/latest/download/`。 | 未測 |  |
+| T2 | 找找看有沒有移交前建置、`url` 含 `Himegragi/tigerduck-app-desktop/` 的測試包（`test.1` 不算）。有的話，照上面的方式啟動並看紀錄。沒有就填「不適用」。 | 舊網址會重新導向，沒有錯誤訊息。版本低於 `1.0.0` 的包會更新到 `1.0.0`。版本已是 `1.0.0` 的包，紀錄出現 `Update for version 1.0.0 is not available`。 | 未測 |  |
 
 完成後把結果連回 [#41](https://github.com/Himegragi/tigerduck-app-desktop/issues/41)、[#42](https://github.com/Himegragi/tigerduck-app-desktop/issues/42)、[#43](https://github.com/Himegragi/tigerduck-app-desktop/issues/43)。

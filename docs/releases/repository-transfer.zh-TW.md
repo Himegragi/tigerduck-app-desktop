@@ -128,7 +128,7 @@ diff -ru ../transfer-inventory/before ../transfer-inventory/after
 - [ ] 更新本機遠端：`git remote set-url origin git@github.com:tigerduck-app/tigerduck-app-desktop.git`，再用 `git remote -v` 確認。
 - [ ] 設定 Actions 變數 `WINDOWS_11_X64_RUNNER`（見 [Windows 發行步驟](windows.md#release-runners)）。
 - [ ] 核對發行權限、工作單指派、分支保護與 Greptile。用一個實際的 PR 確認最新提交的必要檢查與 5/5 評分。
-- [ ] 在同一個 PR 再推一個提交。新提交的檢查與評分出來之前，應該不能合併。
+- [ ] 在同一個 PR 再推一個提交。等其他必要檢查都通過、只剩 Greptile 新評分還沒出來時，確認仍不能合併。舊提交的評分不能放行。
 
 ## 5. 要切換的網址
 
@@ -176,7 +176,7 @@ git grep -n -I 'Himegragi' -- . ':!docs/releases/repository-transfer.zh-TW.md'
 | `docs/acceptance/239/266/README.md` | 20、51 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/267/README.md` | 10 | 指向工作單、決定或特定提交的歷史連結。 |
 | `docs/acceptance/239/268/README.md` | 5 | 指向工作單、決定或特定提交的歷史連結。 |
-| `docs/releases/lower-version-update.zh-TW.md` | 3、115、117 | 指向工作單、決定或特定提交的歷史連結。 |
+| `docs/releases/lower-version-update.zh-TW.md` | 3、117、118、120 | 指向工作單、決定或特定提交的歷史連結。 |
 
 已發布的 `v1.0.0-test.1`、舊 Issue 和留言裡的網址也不改。
 
