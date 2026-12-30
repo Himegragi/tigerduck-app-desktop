@@ -16,7 +16,7 @@ export default defineConfig({
   timeout: 90_000,
   globalSetup: "./tests/global-setup.ts",
   projects: [
-    { name: "desktop", grepInvert: oneAtATime, teardown: "mouse drags" },
-    { name: "mouse drags", grep: oneAtATime, workers: 1 },
+    { name: "desktop", grepInvert: oneAtATime, teardown: "one at a time" },
+    { name: "one at a time", grep: oneAtATime, workers: 1 },
   ],
 });
