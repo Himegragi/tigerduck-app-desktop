@@ -25,7 +25,8 @@ $installedApps = @(
     'HKLM:/Software/WOW6432Node/Microsoft/Windows/CurrentVersion/Uninstall/*'
 )
 if (Get-ItemProperty -Path $installedApps -ErrorAction SilentlyContinue |
-    Where-Object DisplayName -EQ 'TigerDuck') {
+    # The installer registers "TigerDuck <version>". Update test builds are "TigerDuck-Update-Test-*".
+    Where-Object DisplayName -Match '^TigerDuck( \d|$)') {
     throw 'Run this test on a clean Windows installation without TigerDuck installed.'
 }
 
