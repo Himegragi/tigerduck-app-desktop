@@ -47,7 +47,7 @@ function fixture(t) {
   git("init", "-q");
   for (const file of [preload, api, boundary, ...schoolConsumers]) write(file);
   write("scripts/verify-linux.sh", 'exec "$@"\n');
-  writeFileSync(npmStub, 'console.log("Electron command received " + process.argv[2]);\n');
+  writeFileSync(npmStub, 'console.log("Electron command received " + process.argv.slice(2).join(" "));\n');
   commit();
   return { cwd, git, write, commit, run };
 }
@@ -136,7 +136,7 @@ test("mixed changes report the selected specs, unmapped paths and full suite gui
   assert.match(run().stderr, /npm run test:affected/);
   const executed = run([], true);
   assert.equal(executed.status, 1, executed.stderr);
-  assert.match(executed.stdout, /Electron command received test/);
+  assert.match(executed.stdout, /Electron command received test -- .*--forbid-only/);
   assert.match(executed.stderr, /Changes without complete affected-test coverage/);
 });
 

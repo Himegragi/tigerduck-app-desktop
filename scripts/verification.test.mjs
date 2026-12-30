@@ -271,6 +271,34 @@ test("ready through a directory alias must report missing evidence", t => {
   }
 });
 
+test("the full verification run passes --forbid-only to Playwright", t => {
+  const { root, cwd, env, evidence, git } = checkoutFixture(t);
+  writeFileSync(path.join(cwd, "scripts", "verify-linux.sh"), 'exec "$@"\n');
+  git("add", "scripts/verify-linux.sh");
+  git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
+    "commit", "--quiet", "-m", "add display wrapper");
+  // Stand in for npm and Electron so the run reaches its test stage without installing anything.
+  const log = path.join(root, "npm.log");
+  const npm = path.join(root, "npm-fixture.cjs");
+  writeFileSync(npm, `
+    require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+    if (process.argv[3] === "test") process.exit(1);
+  `);
+  mkdirSync(path.join(root, "node_modules", "electron"), { recursive: true });
+  writeFileSync(path.join(root, "node_modules", "electron", "index.js"), "module.exports = process.execPath;");
+  const version = JSON.parse(readFileSync("package-lock.json")).packages["node_modules/electron"].version;
+  const preload = path.join(root, "electron-version.cjs");
+  writeFileSync(preload, `Object.defineProperty(process.versions, "electron", { value: ${JSON.stringify(version)} });`);
+  const result = spawnSync(process.execPath, [path.join("scripts", "verify-local.mjs"), "run", evidence], {
+    cwd, encoding: "utf8",
+    env: { ...env, npm_execpath: npm, NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"` },
+  });
+  const calls = readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const suiteRun = calls.find(args => args[0] === "run" && args[1] === "test");
+  assert.ok(suiteRun, result.stderr);
+  assert.ok(suiteRun.slice(suiteRun.indexOf("--") + 1).includes("--forbid-only"), suiteRun.join(" "));
+});
+
 test("CI refuses to install or run tests at a different checkout SHA", t => {
   const { cwd, env, evidence } = checkoutFixture(t);
   const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:ci", "--", evidence, sha],
@@ -336,6 +364,7 @@ function handoffFixture(t) {
   copyFileSync(new URL("test-handoff.mjs", import.meta.url), entry);
   writeFileSync(runner, `
     console.log("Test command started.");
+    console.log("Test arguments " + JSON.stringify(process.argv.slice(2)));
     if (process.env.HANDOFF_MUTATION === "dirty") require("node:fs").writeFileSync("dirty.txt", "");
     if (process.env.HANDOFF_MUTATION === "head") {
       require("node:child_process").execFileSync("git", ["update-ref", "HEAD", process.env.OTHER_HEAD]);
@@ -385,6 +414,17 @@ test("handoff evidence fails when the test command dirties the checkout or chang
   assert.equal(changed.status, 1, changed.stderr);
   assert.match(changed.stderr, /Checkout changed during handoff testing.*HEAD no longer matches/);
   assert.doesNotMatch(changed.stdout, /Handoff passed/);
+});
+
+test("handoff and development runs pass --forbid-only to Playwright", t => {
+  const { run } = handoffFixture(t);
+  for (const options of [[], ["--dev"]]) {
+    const result = run(options);
+    assert.equal(result.status, 0, result.stderr);
+    const args = JSON.parse(/^Test arguments (.*)$/m.exec(result.stdout)[1]);
+    assert.deepEqual(args.slice(0, 2), ["test", "--"]);
+    assert.ok(args.includes("--forbid-only"), args.join(" "));
+  }
 });
 
 test("either main-process renderer boundary file adds the boundary suite", t => {
