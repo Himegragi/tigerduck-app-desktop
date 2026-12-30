@@ -508,6 +508,7 @@ for (const schedule of replySchedules)
 });
 
 for (const scenario of [
+  { name: "an unread reply in Lab first seen by the overview check survives", labUnread: 1, remaining: 1, newLabReply: true },
   { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
   { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
   { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
@@ -523,6 +524,7 @@ for (const scenario of [
   let listReads = 0;
   let failCheck = false;
   let seminar = false;
+  let labReplies = 0;
   let offline = false;
   let count = 1;
   let unread = 1;
@@ -535,7 +537,7 @@ for (const scenario of [
       listReads++;
       if (failCheck) return res.writeHead(503).end();
       return res.end(JSON.stringify({ discussions: [
-        { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: 0 },
+        { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: labReplies },
         ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 0 }] : []),
         ...(seminar ? [{ discussion: 18, name: "Seminar", message: "Monday", numunread: 1 }] : []),
       ] }));
@@ -543,7 +545,7 @@ for (const scenario of [
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
       views++;
       await view.hold();
-      labUnread = 0;
+      if (!scenario.newLabReply) labUnread = 0;
       unread = scenario.remaining;
       return res.end(JSON.stringify({ status: true }));
     }
@@ -570,6 +572,11 @@ for (const scenario of [
       if (scenario.markedAfterList) {
         // Moodle processed the view, then an unloaded discussion got a reply.
         labUnread = 0;
+      }
+      if (scenario.newLabReply) {
+        // Moodle has already marked the root, and a reply arrives before the overview.
+        labReplies = 1;
+        labUnread = 1;
       }
       expect(listReads).toBe(2);
       if (scenario.otherUnread) seminar = true;
@@ -608,7 +615,7 @@ for (const scenario of [
     for (const name of [/Updated lab/, /Office hours/]) {
       const row = page.getByRole("button", { name });
       await expect(row).toBeVisible();
-      await expect(row.getByLabel("Unread")).toHaveCount(0);
+      await expect.soft(row.getByLabel("Unread")).toHaveCount(scenario.newLabReply && name.test("Updated lab") ? 1 : 0);
     }
     await page.keyboard.press("Escape");
     await expect(entry).toBeVisible();

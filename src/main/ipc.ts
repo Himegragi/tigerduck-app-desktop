@@ -1363,7 +1363,7 @@ export function registerDesktopIpc(
     id: number;
     openedAt: string;
     current: () => boolean;
-    confirmed?: { listAt: string; overviewAt: string };
+    confirmed?: { listAt: string; overviewAt: string; unread: number; replies: number };
   }
   const pendingNewsViews = new Set<PendingNewsView>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
@@ -1422,6 +1422,13 @@ export function registerDesktopIpc(
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
         if (!current() || !rows || !row || !storedAt) return;
+        const confirmed = pending?.confirmed;
+        if (confirmed && confirmed.replies > 0) {
+          if (storedAt !== confirmed.listAt || row.unread !== 1 || row.replies !== 0) return;
+          return rows.map(item => item.id === id
+            ? { ...item, unread: confirmed.unread, replies: confirmed.replies }
+            : item);
+        }
         if (storedAt !== snapshotAt) {
           if (!opened || storedAt < snapshotAt) return;
           // With no replies in either list, only the opened root post can be unread.
@@ -1429,8 +1436,8 @@ export function registerDesktopIpc(
             ambiguous = { snapshotAt: storedAt, unread: row.unread };
             return;
           }
-          if (row.unread === 1 && pending?.confirmed?.listAt === storedAt)
-            confirmedOverviewAt = pending.confirmed.overviewAt;
+          if (row.unread === 1 && confirmed?.listAt === storedAt)
+            confirmedOverviewAt = confirmed.overviewAt;
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
         summary = announcementSummary(updated);
@@ -1475,11 +1482,14 @@ export function registerDesktopIpc(
       pendingNewsViews.has(item) && item.current());
     if (!view) return;
     const checked = await announcements(client, data.id).catch(() => undefined);
-    if (!checked || announcementSummary(checked).unread !== 1) return;
+    if (!checked) return;
     const post = checked.find(item => item.id === view.id);
-    if (post?.unread === 1 && post.replies === 0 && pendingNewsViews.has(view) && view.current() &&
+    const replies = post?.replies;
+    // A reply first seen here must survive acknowledgement of the earlier view.
+    if (post && replies !== undefined && post.unread > 0 && (replies > 0 || announcementSummary(checked).unread === 1) &&
+        pendingNewsViews.has(view) && view.current() &&
         overviewAt > (view.confirmed?.overviewAt ?? ""))
-      view.confirmed = { listAt: list.lastUpdatedAt, overviewAt };
+      view.confirmed = { listAt: list.lastUpdatedAt, overviewAt, unread: post.unread, replies };
   }
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
     await newsForum(client, id) ?? null, "course", checkPendingNewsView);
