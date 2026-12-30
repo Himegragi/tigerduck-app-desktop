@@ -344,6 +344,7 @@ const whileRemoving = [
       const rename = page.getByRole("dialog");
       await rename.getByRole("textbox").fill("Lab partner");
       await rename.getByRole("button", { name: "Save" }).click();
+      await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Lab partner");
     } },
   { can: "remove a local copy", held: ["Hana", "Penny"], answered: ["Hana"],
     async act(page: Page) {
