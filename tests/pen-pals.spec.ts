@@ -379,7 +379,13 @@ test("a paused pen pal stays paired offline, resumes and can already be gone whe
   await choosePerson(page, "Hana");
 });
 
-test("a delayed list cannot restore a removed pen pal, including after restart beside a same-name copy", async ({
+const restartTest = test.extend({
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
+
+restartTest("a delayed list cannot restore a removed pen pal, including after restart beside a same-name copy", async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const state = twoPenPalBackend();
