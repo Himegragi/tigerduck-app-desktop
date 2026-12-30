@@ -62,7 +62,7 @@ import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/co
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { syllabusWebsite } from "../shared/course-syllabus";
-import { ImportedTimetables, PenPalTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ImportedTimetables, PenPalTimetables, isPendingRemovals, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
@@ -133,6 +133,7 @@ export function registerDesktopIpc(
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const imports = new ImportedTimetables(school, endpoints.school,
     personalCaches.register("timetable/imported.json", isSavedImports),
+    personalCaches.register("timetable/pending-removals.json", isPendingRemovals),
     // Pen pals are drawn only while this device's TigerSync and course sync are both on (#216).
     async () => {
       const session = school.getSession();
