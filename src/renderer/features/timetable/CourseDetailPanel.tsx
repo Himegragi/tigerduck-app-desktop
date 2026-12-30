@@ -1,4 +1,4 @@
-import { announcementSummary } from "../../../shared/course-announcements";
+import { announcementSummary, summaryAfterView } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert, WifiOff } from "lucide-react";
@@ -399,7 +399,8 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               newsPage.updateData(() => updated);
               const snapshotAt = newsPage.snapshotAt;
               if (!snapshotAt) return;
-              if (!newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt)) newsCountPage.updateData(() => announcementSummary(updated));
+              if (!newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt))
+                newsCountPage.updateData(overview => summaryAfterView(overview, announcementSummary(updated), item.unread));
               const view = api.markDiscussionViewed(item.id, semester, courseNo, snapshotAt, !newsPage.error);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
               void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
