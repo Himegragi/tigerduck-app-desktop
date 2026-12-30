@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { createReadStream } from "node:fs";
 import { access, copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import process from "node:process";
 import { Transform } from "node:stream";
@@ -163,6 +163,7 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
   });
   const child = desktop.process();
   let logs = "";
+  let closing;
   for (const stream of [child.stdout, child.stderr]) {
     stream?.on("data", (chunk) => { logs += chunk.toString(); });
   }
@@ -188,16 +189,53 @@ async function waitForVersion(path, version, beforeClose = async () => {}) {
     await expectAboutVersion(settings, messages.desktop_about_version_value, version);
     // Quitting with a pending update starts the installer first; slow ARM64 runners exceed 30 s.
     const closed = desktop.waitForEvent("close", { timeout: 120_000 });
+    closing = { at: Date.now(), cpus: cpus() };
     await page.close();
     await closed;
     assert.equal(child.exitCode, 0);
   } catch (error) {
     process.stderr.write(logs);
+    // A busy machine slows Electron's exit: the installer of a pending update then ends the old
+    // app (exit code 4294967295), or the close event does not arrive in time.
+    if (closing) {
+      process.stderr.write(`\n${Date.now() - closing.at} ms after closing the window: exit code ${child.exitCode}, ` +
+        `processors ${busyShare(closing.cpus)}% busy.\n${await processList()}\n`);
+    }
     throw error;
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       await desktop.close();
     }
+  }
+}
+
+// Share of all processor time since `before` that was not idle.
+function busyShare(before) {
+  let idle = 0;
+  let total = 0;
+  cpus().forEach(({ times }, index) => {
+    for (const [mode, time] of Object.entries(times)) {
+      total += time - before[index].times[mode];
+      if (mode === "idle") idle += time - before[index].times[mode];
+    }
+  });
+  return Math.round(100 * (1 - idle / total));
+}
+
+// The test app's processes, the installer included.
+async function processList() {
+  try {
+    const { stdout } = windows
+      ? await exec("powershell.exe", [
+        "-NoProfile", "-Command", "Get-CimInstance Win32_Process | " +
+          "Where-Object { $_.CommandLine -like \"*$env:TEST_TIGERDUCK_NAME*\" } | " +
+          "ForEach-Object { '{0} parent={1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }",
+      ], { env: { ...env, TEST_TIGERDUCK_NAME: productName }, timeout: 60_000 })
+      : await exec("ps", ["-eo", "pid,ppid,stat,time,args"], { timeout: 60_000 });
+    const lines = stdout.split("\n").filter((line) => line.toLowerCase().includes(packageName));
+    return `Test app processes still running:\n${lines.join("\n") || "none"}`;
+  } catch (error) {
+    return `Could not list processes: ${error.message}`;
   }
 }
 
