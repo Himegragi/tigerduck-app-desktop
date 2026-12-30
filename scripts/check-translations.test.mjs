@@ -59,8 +59,11 @@ for (const [scenario, path, group, key, diagnostic] of scenarios) {
       await writeFile(fixture, JSON.stringify(catalog));
     }
 
+    const summary = resolve(project, "summary.md");
+    await writeFile(summary, "");
     const check = () => spawnSync(process.execPath, [resolve(project, "scripts/check-translations.mjs")], {
       cwd: project,
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
       encoding: "utf8",
     });
     const rejected = check();
@@ -70,5 +73,6 @@ for (const [scenario, path, group, key, diagnostic] of scenarios) {
     await writeFile(fixture, original);
     const corrected = check();
     assert.equal(corrected.status, 0, corrected.stderr);
+    assert.match(await readFile(summary, "utf8"), /Translations .*failed\n- Translations .*passed/);
   });
 }
