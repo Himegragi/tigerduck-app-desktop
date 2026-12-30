@@ -145,7 +145,7 @@ test("a package that still links to the personal repository is not recorded", t 
   const { build, run } = fixture(t);
   const dir = build("linux-x64", feed, "https://github.com/Himegragi/tigerduck-app-desktop/issues");
   const rejected = run("record", "linux-x64");
-  assert.match(rejected.stderr, /linux-x64.*personal repository/);
+  assert.match(rejected.stderr, /personal repository address in the linux-x64 app/);
   assert.equal(rejected.status, 1);
   assert.ok(!existsSync(join(dir, "provenance.json")));
 });
