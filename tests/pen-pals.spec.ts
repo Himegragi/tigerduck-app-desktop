@@ -528,9 +528,11 @@ for (const lock of locks) restartTest(`a confirmed removal survives a cache lock
   }, testInfo, desktopOptions);
 });
 
-for (const locked of [false, true]) restartTest(locked
-  ? "the first list restores an interrupted removal when the cache unlocks during the request"
-  : "an interrupted removal keeps the original table for a fresh list to restore without another DELETE", async ({
+for (const { name, locked, cleanupLocked } of [
+  { name: "an interrupted removal keeps the original table for a fresh list to restore without another DELETE" },
+  { name: "the first list restores an interrupted removal when the cache unlocks during the request", locked: true },
+  { name: "a later sync retries interrupted removal cleanup before an offline restart", locked: true, cleanupLocked: true },
+]) restartTest(name, async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const state = twoPenPalBackend();
@@ -577,6 +579,20 @@ for (const locked of [false, true]) restartTest(locked
         return failures;
       };
     }, file);
+    const unlockCleanup = cleanupLocked && await app.evaluateHandle((_, file) => {
+      const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+      const rm = fs.rm;
+      let failures = 0;
+      fs.rm = async (path, options) => {
+        if (path !== file) return rm(path, options);
+        failures++;
+        throw Object.assign(new Error("Pending removals temporarily locked"), { code: "EPERM" });
+      };
+      return () => {
+        fs.rm = rm;
+        return failures;
+      };
+    }, desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "pending-removals.json"));
     const reopened = await app.firstWindow();
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     const entries = () => reopened.evaluate(() => window.tigerDuck.getImportedTimetables());
@@ -596,6 +612,10 @@ for (const locked of [false, true]) restartTest(locked
     expect(state.requests.slice(next).filter(r => r.url === "/v4/pen-pals"))
       .toEqual([{ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined }]);
     expect(await entries()).toEqual(expect.arrayContaining(people));
+    if (unlockCleanup) {
+      expect(await unlockCleanup.evaluate(release => release())).toBeGreaterThan(0);
+      await requestSync(reopened);
+    }
     await choosePerson(reopened, "Study buddy");
     await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
     expect(deletes()).toHaveLength(1);
