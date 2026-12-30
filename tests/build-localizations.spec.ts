@@ -59,6 +59,14 @@ for (const { label, locale, value, shippedKey } of [
   });
 }
 
+test("the backend outage notice names the school scores entry as the app labels it", async () => {
+  const catalogs = JSON.parse(await readFile("dist/main/localizations.json", "utf8"));
+  // #262: these languages quote the label unchanged. Others may inflect it, so containment cannot check them.
+  for (const locale of ["en", "en-GB", "yue-HK", "zh-Hans", "zh-Hant"]) {
+    expect(catalogs[locale].desktop_backend_unavailable, locale).toContain(catalogs[locale].feature_score);
+  }
+});
+
 test("the desktop build localizes account and pen pal notices in every source language", async () => {
   const source = JSON.parse(await readFile("app-translation/config/locales.json", "utf8"));
   const catalogs = JSON.parse(await readFile("dist/main/localizations.json", "utf8"));
