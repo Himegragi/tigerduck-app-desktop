@@ -84,7 +84,7 @@
     "desktop_show_in_folder": "Εμφάνιση στον φάκελο"
   },
   "en": {
-    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and grades. TigerSync will retry automatically.",
+    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments, and your school results in Scores. TigerSync will retry automatically.",
     "desktop_sync_off_pen_pals_message": "Class table sharing with all pen pals will pause. You’ll stay paired.",
     "desktop_forum_reply_hint": "Read discussions here. To reply, right-click a discussion and choose %1$s.",
     "desktop_show_in_folder": "Show in folder",
@@ -600,7 +600,7 @@
     "desktop_forum_reply_hint": "可在这里阅读讨论。要回复，请右键点击讨论，选择“%1$s”。"
   },
   "zh-Hant": {
-    "desktop_backend_unavailable": "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。",
+    "desktop_backend_unavailable": "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和歷年成績。TigerSync 會自動重試。",
     "desktop_sync_off_pen_pals_message": "將暫停與所有筆友分享課表，配對關係仍會保留。",
     "desktop_forum_reply_hint": "桌面版可閱讀討論串。若要回覆，請在討論串上按右鍵，選擇「%1$s」。",
     "desktop_show_in_folder": "在資料夾中顯示",

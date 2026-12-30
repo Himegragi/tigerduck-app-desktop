@@ -13,7 +13,7 @@ import { fakeTimetable } from "./fixtures/timetable";
 
 test.use({ systemLanguages: ["en-US"] });
 
-const unavailable = "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and grades. TigerSync will retry automatically.";
+const unavailable = "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments, and your school results in Scores. TigerSync will retry automatically.";
 const startsAt = Date.parse("2026-03-01T09:00:00+08:00");
 
 async function signIn(page: Page) {
@@ -60,9 +60,9 @@ test("a TigerDuck login outage leaves school services available even without a p
   }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
 });
 
-for (const [language, notice, ignored] of [
-  ["en-US", unavailable, "Ignored"],
-  ["zh-TW", "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和成績。TigerSync 會自動重試。", "忽略"],
+for (const [language, notice, ignored, scores] of [
+  ["en-US", unavailable, "Ignored", "Scores"],
+  ["zh-TW", "暫時連不上 TigerDuck。你仍可查看課表、Moodle 作業和歷年成績。TigerSync 會自動重試。", "忽略", "歷年成績"],
 ]) {
   test(`an ignored assignment survives a second login failure and syncs once on recovery (${language})`, async ({
     desktopOptions, schoolHandler, backendHandler,
@@ -92,10 +92,11 @@ for (const [language, notice, ignored] of [
     await withDesktop(async (desktop) => {
       const page = await desktop.firstWindow();
       const status = () => page.evaluate(() => window.tigerDuck.getSyncStatus());
-      const noticeText = page.getByRole("alert").filter({ hasText: notice });
+      const noticeText = page.getByRole("alert");
       expect(await signIn(page)).toMatchObject({ ok: true, passwordSaved: true });
       await expect(page.getByText("Graph traversal", { exact: true })).toBeVisible();
-      await expect(noticeText).toBeVisible();
+      await expect(page.getByRole("navigation").getByRole("button", { name: scores, exact: true })).toBeVisible();
+      await expect(noticeText).toHaveText(notice);
       await page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(11, "archived"));
       await page.getByRole("button", { name: ignored, exact: true }).dispatchEvent("click");
       const assignment = page.getByText("Graph traversal", { exact: true });
@@ -105,7 +106,7 @@ for (const [language, notice, ignored] of [
       await advanceMainClock(desktop, 300_000);
       await expect.poll(() => logins).toBe(2);
       await expect.poll(status).toMatchObject({ syncing: false, device: { signInFailed: true } });
-      await expect(noticeText).toBeVisible();
+      await expect(noticeText).toHaveText(notice);
       await expect(assignment).toBeVisible();
       expect(changes).toEqual([]);
       await capture(page, language + "-outage");
