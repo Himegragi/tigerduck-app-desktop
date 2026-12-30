@@ -17,6 +17,16 @@ interface SavedImports {
   penPalsETag?: string;
 }
 
+interface PendingRemovals {
+  owner: string;
+  pairingIds: string[];
+}
+
+export function isPendingRemovals(value: unknown): value is PendingRemovals {
+  return isRecord(value) && typeof value.owner === "string" && Array.isArray(value.pairingIds) &&
+    value.pairingIds.every(id => typeof id === "string" && !!id);
+}
+
 function isAllows(value: unknown): value is PenPalAllows {
   return isRecord(value) && typeof value.liveClassTable === "boolean" &&
     typeof value.clubs === "boolean" && typeof value.assignments === "boolean";
@@ -53,9 +63,11 @@ export function isSavedImports(value: unknown): value is SavedImports {
 
 export class ImportedTimetables {
   private readonly query: CourseQuery;
+  private readonly pending = new WeakMap<SchoolSession, Set<string>>();
 
   constructor(private readonly school: SchoolLogin, schoolOrigin: string | undefined,
     private readonly cache: LocalCache<SavedImports>,
+    private readonly removals: LocalCache<PendingRemovals>,
     /** Whether pen pals may be shown at all: TigerSync with course sync on this device. */
     private readonly penPalsVisible: () => boolean | Promise<boolean> = () => true) {
     this.query = new CourseQuery(schoolOrigin);
@@ -64,24 +76,78 @@ export class ImportedTimetables {
   async read() {
     const session = this.school.getSession();
     if (!session) return [];
-    const saved = await this.cache.read();
-    if (this.school.getSession() !== session || saved?.data.owner !== accountCacheKey(session.studentId)) return [];
+    const saved = await this.readAll();
+    if (this.school.getSession() !== session || !saved) return [];
     // Like Mac's `drawn`, a device with its own sync off draws none of its pen pals, while
     // share-code copies stay. The entries remain cached for when sync returns.
-    if (saved.data.people.some(person => person.penPal) && !(await this.penPalsVisible())) {
-      if (this.school.getSession() !== session) return [];
-      return saved.data.people.filter(person => !person.penPal);
-    }
-    return saved.data.people;
+    const visible = !saved.people.some(person => person.penPal) || await this.penPalsVisible();
+    if (this.school.getSession() !== session) return [];
+    return visible ? saved.people : saved.people.filter(person => !person.penPal);
+  }
+
+  private async pendingFor(session: SchoolSession) {
+    const known = this.pending.get(session);
+    if (known) return known;
+    const recorded = await this.removals.read();
+    // Concurrent first reads must share the same set, including any edits since the read began.
+    const ids = recorded?.data.owner === accountCacheKey(session.studentId) ? recorded.data.pairingIds : [];
+    const pending = this.pending.get(session) ?? new Set(ids);
+    this.pending.set(session, pending);
+    return pending;
   }
 
   /** Every saved entry for the current account, pen pals included regardless of sync visibility. */
   async readAll() {
     const session = this.school.getSession();
     if (!session) return undefined;
+    const owner = accountCacheKey(session.studentId);
+    const pending = await this.pendingFor(session);
+    if (this.school.getSession() !== session) return undefined;
     const saved = await this.cache.read();
-    return this.school.getSession() === session && saved?.data.owner === accountCacheKey(session.studentId)
-      ? saved.data : undefined;
+    if (this.school.getSession() !== session || saved?.data.owner !== owner) return undefined;
+    if (!pending.size) return saved.data;
+
+    // Apply confirmed removals even offline. Retry against the latest people in the
+    // cache queue so a concurrent import or rename survives recovery.
+    const ids = new Set(pending);
+    const remove = (people: ImportedTimetable[]) => people.filter(p => !p.penPal || !ids.has(p.penPal.pairingId));
+    const people = remove(saved.data.people);
+    const stale = people.length !== saved.data.people.length;
+    if (!stale || await this.replace(session, remove, null).catch(() => false)) {
+      for (const id of ids) pending.delete(id);
+      await this.savePending(session, pending);
+    }
+    if (this.school.getSession() !== session) return undefined;
+    return stale ? { owner, people } : saved.data;
+  }
+
+  private async savePending(session: SchoolSession, pending: Set<string>) {
+    if (this.school.getSession() !== session) return;
+    try {
+      if (pending.size) {
+        await this.removals.write({ owner: accountCacheKey(session.studentId), pairingIds: [...pending] });
+      } else {
+        await this.removals.clear();
+      }
+    } catch {
+      // If the whole profile is unwritable, the session still hides the stale entries.
+      console.warn("Could not save pending pen pal removals");
+    }
+  }
+
+  async removeConfirmed(session: SchoolSession, pairingId: string) {
+    const remove = () => this.replace(session, people =>
+      people.filter(person => person.penPal?.pairingId !== pairingId), null);
+    // A temporary lock may interrupt replacement. Retry the local edit only.
+    try {
+      return await remove().catch(remove);
+    } catch {
+      if (this.school.getSession() !== session) return false;
+      const pending = await this.pendingFor(session);
+      pending.add(pairingId);
+      await this.savePending(session, pending);
+      return this.school.getSession() === session;
+    }
   }
 
   /**
@@ -307,8 +373,7 @@ export class PenPalTimetables {
       // A list requested before DELETE can arrive afterwards. Invalidate those reads
       // before queuing the edit, and clear the ETag for the next full list (Mac edit).
       this.listGeneration++;
-      const applied = await this.imports.replace(session, people =>
-        people.filter(person => person.penPal?.pairingId !== pairingId), null);
+      const applied = await this.imports.removeConfirmed(session, pairingId);
       if (!applied) throw new Error("School session changed");
       this.changed();
     } finally {
