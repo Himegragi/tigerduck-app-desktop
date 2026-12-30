@@ -57,26 +57,46 @@ function withoutCredentialPath(path: string) {
   return segments.join("/");
 }
 
-/** Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text. */
+// Mac's address pattern, which also ends where another address starts after punctuation. Full-width
+// punctuation can otherwise be part of a path.
+const address = /(https?:\/\/(?:(?![，。、！？；：「」『』（）,;|()[\]{}]https?:\/\/)[^\s<>"'])+)/i;
+// The host ends before full-width punctuation, so prose written against it is not read as its name.
+const origin = /^(https?:\/\/)(?:[^/?#，。、！？；：「」『』（）]*@)?([^/?#，。、！？；：「」『』（）]*)/i;
+
+/** A name as written or percent-encoded, up to three times, in either case. */
+const spelled = (name: string) => [...name].map(letter => {
+  const codes = [letter, letter.toUpperCase()].map(form => form.charCodeAt(0).toString(16));
+  return `(?:${letter === "." ? "\\." : letter}|%(?:25){0,2}(?:${codes.join("|")}))`;
+}).join("");
+const token = `(?:${spelled("ws")})?${spelled("token")}`;
+/** A credential as Moodle makes one, so that whatever is written against it stays. */
+const credential = String.raw`(?:[\w-]|%[\da-f]{2})+`;
+
+// The rules of Mac's `MoodleCredentialScrub.strippedText`.
+const textRules = ([
+  [`/${spelled("tokenpluginfile.php")}/${credential}`, "/pluginfile.php"],
+  [`/${spelled("wstoken")}/${credential}`, ""],
+  [`(?:&amp;|&)${token}=${credential}`, ""],
+  [String.raw`\?${token}=${credential}(?:&amp;|&)`, "?"],
+  [String.raw`\?${token}=${credential}`, ""],
+] as const).map(([pattern, instead]) => [new RegExp(pattern, "gi"), instead] as const);
+
+const withoutWrittenCredentials = (text: string) =>
+  textRules.reduce((result, [pattern, instead]) => result.replace(pattern, instead), text);
+
+/**
+ * Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text.
+ * Like Mac's `strippedTextKeepingOtherSites`, only an http(s) address of another site keeps its tokens.
+ */
 export function withoutCredentialsInText(text: string) {
-  return text.replace(/https?:\/\/[^\s<>"'`，。！？；：「」『』（）]+/gi, written => {
-    let address = written.replace(/[.,;:!?]+$/, "");
-    // A closing bracket belongs to the URL only if the URL itself contains its opening bracket.
-    while (address.endsWith(")") || address.endsWith("]")) {
-      const closing = address.at(-1)!;
-      const opening = closing === ")" ? "(" : "[";
-      if (address.split(closing).length <= address.split(opening).length) break;
-      address = address.slice(0, -1).replace(/[.,;:!?]+$/, "");
-    }
-    const url = URL.parse(address);
-    const parts = /^(https?:\/\/)([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(address);
-    if (!url || !parts) return written;
-    const [, scheme, authority, path, query = "", hash = ""] = parts;
-    const host = authority.slice(authority.lastIndexOf("@") + 1);
-    const suffix = hash + written.slice(address.length);
-    if (!isMoodle(url)) return scheme + host + path + query + suffix;
-    return scheme + host + withoutCredentialPath(path) + withoutCredentialQuery(query) + suffix;
-  });
+  // The odd parts are the addresses.
+  return text.split(address).map((part, index) => {
+    if (index % 2 === 0) return withoutWrittenCredentials(part);
+    const [written, scheme, host] = origin.exec(part)!;
+    const link = scheme + host + part.slice(written.length);
+    const url = URL.parse(scheme + host);
+    return url && !isMoodle(url) ? link : withoutWrittenCredentials(link);
+  }).join("");
 }
 
 /** A link to Moodle without the credentials written into it, and served as the browser's session opens it. */

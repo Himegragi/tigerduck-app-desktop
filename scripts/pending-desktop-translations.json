@@ -12,7 +12,7 @@
     "desktop_show_in_folder": "Показване в папката"
   },
   "bn": {
-    "desktop_backend_unavailable": "TigerDuck সাময়িকভাবে অনুপলব্ধ। আপনি এখনও আপনার ক্লাসের সময়সূচি, Moodle অ্যাসাইনমেন্ট ও ফলাফল দেখতে পারবেন। TigerSync স্বয়ংক্রিয়ভাবে আবার চেষ্টা করবে।",
+    "desktop_backend_unavailable": "TigerDuck সাময়িকভাবে অনুপলব্ধ। আপনি এখনও আপনার ক্লাসের সময়সূচি, Moodle অ্যাসাইনমেন্ট ও নম্বর দেখতে পারবেন। TigerSync স্বয়ংক্রিয়ভাবে আবার চেষ্টা করবে।",
     "desktop_sign_out_failed": "সাইন আউট সম্পূর্ণ হয়নি। আবার চেষ্টা করুন।",
     "desktop_pen_pal_pair_on_phone": "এর বদলে ফোনে পত্রমিত্রের সঙ্গে জুটি বাঁধুন",
     "desktop_school_password_not_saved": "এই কম্পিউটার আপনার স্কুলের পাসওয়ার্ড নিরাপদে সংরক্ষণ করতে পারে না। স্কুলের সাইন-ইনের মেয়াদ শেষ হলে পাসওয়ার্ডটি আবার লিখতে হবে।",
@@ -96,7 +96,7 @@
     "information_system_no_results_query": "No Results for “%1$s”"
   },
   "en-GB": {
-    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments and marks. TigerSync will retry automatically.",
+    "desktop_backend_unavailable": "TigerDuck is temporarily unavailable. You can still check your timetable, Moodle assignments, and your school results in Scores. TigerSync will retry automatically.",
     "desktop_sign_out_failed": "Sign-out couldn’t be completed. Try again.",
     "desktop_pen_pal_pair_on_phone": "Pair pen pals on your phone instead",
     "desktop_school_password_not_saved": "This computer can’t securely save your school password. You’ll need to enter it again when your school sign-in expires.",
@@ -204,7 +204,7 @@
     "desktop_show_in_folder": "Prikaži u mapi"
   },
   "hu": {
-    "desktop_backend_unavailable": "A TigerDuck átmenetileg nem érhető el. Az órarendedet, a Moodle-feladataidat és a jegyeidet továbbra is megnézheted. A TigerSync automatikusan újrapróbálkozik.",
+    "desktop_backend_unavailable": "A TigerDuck átmenetileg nem érhető el. Az órarendedet, a Moodle-feladataidat és az osztályzataidat továbbra is megnézheted. A TigerSync automatikusan újrapróbálkozik.",
     "desktop_sign_out_failed": "Nem sikerült kijelentkezni. Próbáld újra.",
     "desktop_pen_pal_pair_on_phone": "A telefonodon párosítsd a levelezőtársaidat",
     "desktop_school_password_not_saved": "Ez a számítógép nem tudja biztonságosan menteni az iskolai jelszavadat. Amikor lejár az iskolai bejelentkezésed, újra meg kell adnod.",
@@ -324,7 +324,7 @@
     "desktop_show_in_folder": "Rādīt mapē"
   },
   "ml": {
-    "desktop_backend_unavailable": "TigerDuck താൽക്കാലികമായി ലഭ്യമല്ല. നിങ്ങളുടെ ടൈംടേബിൾ, Moodle അസൈൻമെന്റുകൾ, മാർക്കുകൾ എന്നിവ തുടർന്നും കാണാം. TigerSync സ്വയമേവ വീണ്ടും ശ്രമിക്കും.",
+    "desktop_backend_unavailable": "TigerDuck താൽക്കാലികമായി ലഭ്യമല്ല. നിങ്ങളുടെ ടൈംടേബിൾ, Moodle അസൈൻമെന്റുകൾ, ഗ്രേഡുകൾ എന്നിവ തുടർന്നും കാണാം. TigerSync സ്വയമേവ വീണ്ടും ശ്രമിക്കും.",
     "desktop_sign_out_failed": "സൈൻ ഔട്ട് പൂർത്തിയാക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.",
     "desktop_pen_pal_pair_on_phone": "തൂലികാസുഹൃത്തുക്കളുമായി ജോടിയാകാൻ പകരം ഫോൺ ഉപയോഗിക്കുക",
     "desktop_school_password_not_saved": "ഈ കമ്പ്യൂട്ടറിന് നിങ്ങളുടെ സ്കൂൾ പാസ്‌വേഡ് സുരക്ഷിതമായി സൂക്ഷിക്കാൻ കഴിയില്ല. സ്കൂൾ സൈൻ ഇന്നിന്റെ കാലാവധി കഴിഞ്ഞാൽ പാസ്‌വേഡ് വീണ്ടും നൽകണം.",
@@ -348,7 +348,7 @@
     "desktop_show_in_folder": "फोल्डरमध्ये दाखवा"
   },
   "ms": {
-    "desktop_backend_unavailable": "TigerDuck tidak tersedia buat sementara waktu. Anda masih boleh menyemak jadual kelas, tugasan Moodle dan gred anda. TigerSync akan mencuba lagi secara automatik.",
+    "desktop_backend_unavailable": "TigerDuck tidak tersedia buat sementara waktu. Anda masih boleh menyemak jadual kelas, tugasan Moodle dan markah anda. TigerSync akan mencuba lagi secara automatik.",
     "desktop_sign_out_failed": "Log keluar tidak dapat diselesaikan. Cuba lagi.",
     "desktop_pen_pal_pair_on_phone": "Gunakan telefon untuk berpasangan dengan sahabat pena",
     "desktop_school_password_not_saved": "Komputer ini tidak dapat menyimpan kata laluan sekolah anda dengan selamat. Anda perlu memasukkannya semula apabila sesi log masuk sekolah tamat.",
@@ -516,7 +516,7 @@
     "desktop_show_in_folder": "கோப்புறையில் காட்டு"
   },
   "te": {
-    "desktop_backend_unavailable": "TigerDuck తాత్కాలికంగా అందుబాటులో లేదు. మీరు ఇప్పటికీ మీ తరగతుల షెడ్యూల్, Moodle అసైన్‌మెంట్‌లు, గ్రేడ్‌లను చూడవచ్చు. TigerSync స్వయంచాలకంగా మళ్లీ ప్రయత్నిస్తుంది.",
+    "desktop_backend_unavailable": "TigerDuck తాత్కాలికంగా అందుబాటులో లేదు. మీరు ఇప్పటికీ మీ తరగతుల షెడ్యూల్, Moodle అసైన్‌మెంట్‌లు, మార్కులను చూడవచ్చు. TigerSync స్వయంచాలకంగా మళ్లీ ప్రయత్నిస్తుంది.",
     "desktop_sign_out_failed": "సైన్ అవుట్ పూర్తి కాలేదు. మళ్లీ ప్రయత్నించండి.",
     "desktop_pen_pal_pair_on_phone": "కలం స్నేహితులతో జతకట్టడానికి మీ ఫోన్‌ను ఉపయోగించండి",
     "desktop_school_password_not_saved": "ఈ కంప్యూటర్ మీ పాఠశాల పాస్‌వర్డ్‌ను సురక్షితంగా సేవ్ చేయలేదు. పాఠశాల సైన్ ఇన్ గడువు ముగిసినప్పుడు దాన్ని మళ్లీ నమోదు చేయాలి.",
@@ -576,7 +576,7 @@
     "desktop_show_in_folder": "Hiển thị trong thư mục"
   },
   "yue-HK": {
-    "desktop_backend_unavailable": "暫時連唔到 TigerDuck。你仍然可以睇課表、Moodle 功課同成績。TigerSync 會自動再試。",
+    "desktop_backend_unavailable": "暫時連唔到 TigerDuck。你仍然可以睇課表、Moodle 功課同歷年成績。TigerSync 會自動再試。",
     "desktop_sign_out_failed": "未能完成登出。請再試一次。",
     "desktop_pen_pal_pair_on_phone": "請用手機配對筆友",
     "desktop_school_password_not_saved": "呢部電腦無法安全儲存你嘅學校密碼。學校登入過期之後，你要重新輸入密碼。",
@@ -588,7 +588,7 @@
     "desktop_show_in_folder": "喺資料夾顯示"
   },
   "zh-Hans": {
-    "desktop_backend_unavailable": "暂时无法连接 TigerDuck。你仍可查看课表、Moodle 作业和成绩。TigerSync 会自动重试。",
+    "desktop_backend_unavailable": "暂时无法连接 TigerDuck。你仍可查看课表、Moodle 作业和历年成绩。TigerSync 会自动重试。",
     "desktop_sync_off_pen_pals_message": "将暂停与所有笔友分享课表，配对关系仍会保留。",
     "desktop_show_in_folder": "在文件夹中显示",
     "desktop_school_password_not_saved": "这台电脑无法安全保存你的学校密码。学校登录过期时，你需要重新输入密码。",

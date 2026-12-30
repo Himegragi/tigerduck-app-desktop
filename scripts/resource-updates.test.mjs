@@ -101,6 +101,8 @@ test("rejects a translation candidate missing a required key", (t) => {
   const result = fixture.validate();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing translation settings_section_abbreviation in en.json/);
+  // The failing candidate is the one whose pins a maintainer needs to see.
+  assert.match(readFileSync(join(fixture.cwd, "summary.md"), "utf8"), /app-translation.*1{40}.*2{40}/);
 });
 
 test("rejects a normalized duplicate even when the last shipped match has the pending key", (t) => {

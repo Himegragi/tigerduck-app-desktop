@@ -175,3 +175,75 @@ test("opens the school syllabus and returns through course details with Escape",
   await expect(panel).toHaveAccessibleName("Networks");
   await expect(entry).toHaveCount(0);
 });
+
+test("the syllabus entry stays away while its read fails and returns once it recovers, also from a cold start", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const roster = fakeTimetable("Physics");
+  let requests = 0;
+  let failing = true;
+  let release = Promise.withResolvers<void>();
+  schoolHandler.respond = async (request, response) => {
+    if (!request.url?.startsWith("/querycourse/api/coursedetials?")) return roster(request, response);
+    requests += 1;
+    if (!failing) return response.end(JSON.stringify([{ CourseObject: "Explore motion." }]));
+    await release.promise;
+    release = Promise.withResolvers<void>();
+    response.writeHead(503).end();
+  };
+  backendHandler.respond = withFakeTigerDuckLogin((_req, res) => res.writeHead(404).end());
+  const panelOf = (page: Page) => page.getByRole("dialog", { name: "Physics" });
+  const entryOf = (page: Page) => panelOf(page).getByRole("button", { name: /syllabus/i });
+  const openPanel = (page: Page) => page.getByRole("button", { name: /^Physics/ }).first().click();
+  const closePanel = async (page: Page) => {
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  };
+
+  async function failedOpening(page: Page, request: number) {
+    await openPanel(page);
+    await expect.poll(() => requests).toBe(request);
+    // A second caller shares the held read, so once it hears of the failure the panel has too.
+    await page.evaluate(([term, course]) => {
+      Reflect.set(window, "sharedSyllabus",
+        window.tigerDuck.getCourseSyllabus(term, course).then(() => "read", () => "failed"));
+    }, [timetableSemester, timetableCourseNo]);
+    // Calls reach the main process in order, so the second caller has joined before the school answers.
+    await page.evaluate(() => window.tigerDuck.getLocalization());
+    release.resolve();
+    expect(await page.evaluate(() => Reflect.get(window, "sharedSyllabus") as Promise<string>)).toBe("failed");
+    await expect(panelOf(page)).toBeVisible();
+    await expect(entryOf(page)).toHaveCount(0);
+    expect(requests).toBe(request);
+    await closePanel(page);
+  }
+
+  async function readOpening(page: Page, request: number) {
+    await openPanel(page);
+    await entryOf(page).click();
+    await expect(page.getByRole("dialog")).toContainText("Explore motion.");
+    expect(requests).toBe(request);
+    await page.keyboard.press("Escape");
+    await expect(entryOf(page)).toBeVisible();
+    await closePanel(page);
+  }
+
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await failedOpening(page, 1);
+    await failedOpening(page, 2);
+    failing = false;
+    await readOpening(page, 3);
+    await readOpening(page, 3);
+  }, testInfo, desktopOptions);
+  failing = true;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await failedOpening(page, 4);
+    failing = false;
+    await readOpening(page, 5);
+  }, testInfo, desktopOptions);
+});
