@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures/network";
+import { withDesktop } from "./fixtures/electron";
+import { fakeStudentId, fakeTigerDuckSession } from "./fixtures/school-login";
 import { withTeachingTerm } from "./fixtures/course-changes";
 import { fakeEmptyTigerSync } from "./fixtures/tigersync";
 import { signOutButton } from "./fixtures/settings";
@@ -32,6 +34,7 @@ interface PenPalBackend {
   etag: string;
   tables: Record<string, { version: string; courses: { course_no: string; color: string | null }[] }>;
   requests: { method?: string; url: string; ifNoneMatch?: string }[];
+  end?: () => Promise<number | "offline" | "gone">;
   gateClassTable?: Promise<void>;
   releaseGate?: () => void;
   /** Pairings whose class table answers 200 with a JSON array instead of the table object. */
@@ -97,6 +100,23 @@ function penPalBackend(state: PenPalBackend) {
         last_sharing_device: true,
         version: state.etag,
       }, state.etag);
+    }
+    if (request.method === "DELETE" && url.pathname === `/v4/pen-pals/${pennyId}` && state.end) {
+      record();
+      request.resume();
+      void state.end().then(status => {
+        if (status === "offline") return response.destroy();
+        if (status === 204 || status === "gone") {
+          state.list = state.list.filter(row => row.id !== pennyId);
+          state.etag = '"ended"';
+          if (status === "gone") {
+            response.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "pen_pal_not_found" }));
+          } else response.writeHead(204).end();
+        } else {
+          response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: "failed" }));
+        }
+      });
+      return;
     }
     const table = url.pathname.match(/^\/v4\/pen-pals\/([^/]+)\/class-table$/);
     if (table) {
@@ -175,8 +195,9 @@ function twoPenPalBackend(): PenPalBackend {
   };
 }
 
-function schoolWithPenPalCourses() {
+function schoolWithPenPalCourses(studentIds?: string[]) {
   return fakeTimetable("Software Engineering", {
+    studentIds,
     importedCourse: (_semester, courseNo) => ({
       CourseName: courseNo === "CS1010001" ? "Penny Algorithms" : `${courseNo} Lecture`,
       // Distinct slots, so a room change is not masked by the overlapping-block rule.
@@ -195,6 +216,283 @@ async function choosePerson(page: Page, name: string) {
 async function requestSync(page: Page) {
   await page.evaluate(() => window.tigerDuck.requestTigerSync());
 }
+
+async function openPenny(page: Page) {
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await choosePerson(page, "Penny");
+  await expect(page.getByRole("button", { name: /Penny Algorithms.*IB-405/ }).first()).toBeVisible();
+}
+
+async function askToEnd(page: Page, nickname = "Penny") {
+  await page.getByRole("button", { name: "More actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Remove pen pal" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Remove pen pal" }).click();
+  const dialog = page.getByRole("alertdialog", { name: `Remove pen pal ${nickname}?`, exact: true });
+  await expect(dialog).toContainText("You and they will no longer see each other's class tables.");
+  return dialog;
+}
+
+test("cancelling pen pal removal keeps the private nickname and sends no delete", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Study buddy");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  const dialog = await askToEnd(page, "Study buddy");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Study buddy");
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+});
+
+test("confirmed pen pal removal waits for one DELETE and closes the other student's details on sync", async ({
+  page, schoolHandler, backendHandler, desktopOptions,
+}, testInfo) => {
+  const state = twoPenPalBackend();
+  const peer = twoPenPalBackend();
+  peer.list = [{ id: pennyId, student_id: fakeStudentId, name: "Robin" }];
+  peer.tables[pennyId].courses = [{ course_no: "CS1030001", color: null }];
+  const confirmation = Promise.withResolvers<void>();
+  state.end = async () => {
+    await confirmation.promise;
+    peer.list = [];
+    peer.etag = '"ended"';
+    return 204;
+  };
+  const robin = penPalBackend(state);
+  const penny = penPalBackend(peer);
+  const otherId = state.list[0].student_id;
+  backendHandler.respond = async (req, res) => {
+    if (req.url === "/v4/auth/login") {
+      const { student_id } = JSON.parse(await text(req));
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        ...fakeTigerDuckSession, access_token: student_id, user: { ...fakeTigerDuckSession.user, student_id },
+      }));
+      return;
+    }
+    return req.headers.authorization === `Bearer ${otherId}` ? penny(req, res) : robin(req, res);
+  };
+  schoolHandler.respond = schoolWithPenPalCourses([fakeStudentId, otherId]);
+  await openPenny(page);
+  await withDesktop(async app => {
+    const other = await app.firstWindow();
+    await expect(await signInToSchool(other, { studentId: otherId })).toHaveCount(0);
+    await other.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await other.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await choosePerson(other, "Robin");
+    await other.getByRole("button", { name: /CS1030001 Lecture.*IB-405/ }).first().click();
+    await expect(other.locator(".course-detail-panel")).toContainText("CS1030001 Lecture");
+    const dialog = await askToEnd(page);
+    const remove = dialog.getByRole("button", { name: "Remove", exact: true });
+    const deletes = () => state.requests.filter(r => r.method === "DELETE").map(r => r.url);
+    try {
+      await remove.click();
+      await expect.poll(deletes).toEqual([`/v4/pen-pals/${pennyId}`]);
+      await expect(remove).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+      await expect(page.locator("table")).toContainText("Penny Algorithms");
+    } finally {
+      confirmation.resolve();
+    }
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: /Penny Algorithms/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText(fakeStudentId);
+    await requestSync(other);
+    await expect(other.locator(".course-detail-panel")).toHaveCount(0);
+    await expect(other.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
+    await requestSync(page);
+    await choosePerson(page, "Hana");
+    expect(deletes()).toEqual([`/v4/pen-pals/${pennyId}`]);
+    expect(peer.requests.every(r => r.method === "GET")).toBe(true);
+  }, testInfo, { ...desktopOptions, profileName: "peer" });
+});
+
+test("pen pal removal can be retried after a refusal and an unconfirmed answer without repeating success", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  const replies = [500, 200, 204];
+  state.end = async () => replies.shift() ?? 500;
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  const switcher = page.getByRole("button", { name: "Switch class table" });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const dialog = await askToEnd(page);
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    const failure = page.getByRole("alertdialog", { name: "Couldn't remove the pen pal" });
+    await expect(failure).toBeVisible();
+    await failure.getByRole("button", { name: "Got it" }).click();
+    await expect(switcher).toHaveText("Penny");
+    await expect(page.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+    expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(attempt);
+  }
+  const retry = await askToEnd(page);
+  await retry.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(switcher).toHaveText(fakeStudentId);
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await requestSync(page);
+  expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(3);
+  expect((await page.evaluate(() => window.tigerDuck.getImportedTimetables())).map(p => p.nickname)).toEqual(["Hana"]);
+});
+
+test("a paused pen pal stays paired offline, resumes and can already be gone when removal is retried", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const state = twoPenPalBackend();
+  state.end = async () => "offline";
+  backendHandler.respond = penPalBackend(state);
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  const switcher = page.getByRole("button", { name: "Switch class table" });
+  for (const paused of [true, false]) {
+    state.list[0].paused = paused;
+    state.list[0].paused_by = paused ? "them" : null;
+    state.etag = paused ? '"paused"' : '"resumed"';
+    await requestSync(page);
+    await switcher.click();
+    const penny = page.getByRole("menuitemradio", { name: "Penny" });
+    await expect(penny.locator("[data-pen-pal-mark='paused']")).toHaveCount(paused ? 1 : 0);
+    await penny.click();
+    const dialog = await askToEnd(page);
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    const failure = page.getByRole("alertdialog", { name: "Unable to connect. Please check your network connection." });
+    await expect(failure).toBeVisible();
+    await failure.getByRole("button", { name: "Got it" }).click();
+    await expect(switcher).toHaveText("Penny");
+  }
+  state.end = async () => "gone";
+  const confirm = await askToEnd(page);
+  await confirm.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(switcher).toHaveText(fakeStudentId);
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await requestSync(page);
+  expect(state.requests.filter(r => r.method === "DELETE")).toHaveLength(3);
+  await choosePerson(page, "Hana");
+});
+
+const restartTest = test.extend({
+  desktopOptions: async ({ desktopOptions }, use) => {
+    await use({ ...desktopOptions, testKeystore: "available" });
+  },
+});
+
+restartTest("a delayed list cannot restore a removed pen pal, including after restart beside a same-name copy", async ({
+  page, desktop, desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const state = twoPenPalBackend();
+  state.end = async () => 204;
+  state.list[1].class_table_version = state.tables[hanaId].version;
+  const backend = penPalBackend(state);
+  backendHandler.respond = backend;
+  schoolHandler.respond = schoolWithPenPalCourses();
+  await openPenny(page);
+  await importCopy(page, "Penny");
+  const before = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const copy = before.find(p => !p.penPal);
+  expect(copy?.nickname).toBe("Penny");
+  const switcher = page.getByRole("button", { name: "Switch class table" });
+  await switcher.click();
+  await page.getByRole("menuitemradio", { name: "Penny", checked: false }).click();
+  await expect(page.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+
+  const delayed = Promise.withResolvers<void>();
+  let held = false;
+  const old = twoPenPalBackend();
+  old.list[1].class_table_version = old.tables[hanaId].version;
+  old.etag = '"before-removal"';
+  const subsequent: (string | undefined)[] = [];
+  backendHandler.respond = async (req, res) => {
+    if (req.url !== "/v4/pen-pals") return backend(req, res);
+    if (!held) {
+      held = true;
+      await delayed.promise;
+      return penPalBackend(old)(req, res);
+    }
+    // A new list is unavailable, so it cannot mask a stale cache write.
+    subsequent.push(req.headers["if-none-match"]);
+    req.resume();
+    res.writeHead(403).end();
+  };
+  const refresh = requestSync(page);
+  try {
+    await expect.poll(() => held).toBe(true);
+    const confirm = await askToEnd(page);
+    await confirm.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(switcher).toHaveText(fakeStudentId);
+  } finally {
+    delayed.resolve();
+  }
+  await refresh;
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  const remaining = (target: Page) => target.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const expected = before.filter(p => p.penPal?.pairingId !== pennyId);
+  expect(await remaining(page)).toEqual(expected);
+  expect(subsequent.length).toBeGreaterThan(0);
+  expect(subsequent[0]).toBeUndefined();
+  await desktop.close();
+  await withDesktop(async app => {
+    const reopened = await app.firstWindow();
+    await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await choosePerson(reopened, "Penny");
+    await reopened.getByRole("button", { name: "More actions" }).click();
+    await expect(reopened.getByRole("menuitem", { name: "Remove class table" })).toBeVisible();
+    expect(await remaining(reopened)).toEqual(expected);
+  }, testInfo, desktopOptions);
+});
+
+test("a repeated removal and a late answer cannot remove a new account's same-name pen pal", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const first = twoPenPalBackend();
+  const delayed = Promise.withResolvers<void>();
+  first.end = async () => {
+    await delayed.promise;
+    return 204;
+  };
+  const nextId = "B00015991";
+  schoolHandler.respond = schoolWithPenPalCourses([fakeStudentId, nextId]);
+  backendHandler.respond = penPalBackend(first);
+  await openPenny(page);
+  const id = await page.evaluate(async () => (await window.tigerDuck.getImportedTimetables())
+    .find(p => p.nickname === "Penny")!.id);
+  const remove = () => page.evaluate(localId => window.tigerDuck.endPenPal(localId), id);
+  const pending = remove().then(() => "accepted", () => "rejected");
+  const next = twoPenPalBackend();
+  const other = penPalBackend(next);
+  try {
+    await expect.poll(() => first.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+    await expect(remove()).rejects.toThrow();
+    expect(first.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+    await page.evaluate(() => window.tigerDuck.signOut());
+    backendHandler.respond = (req, res) => {
+      if (req.url !== "/v4/auth/login") return other(req, res);
+      req.resume();
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+        ...fakeTigerDuckSession, user: { ...fakeTigerDuckSession.user, student_id: nextId },
+      }));
+    };
+    await expect(await signInToSchool(page, { studentId: nextId })).toHaveCount(0);
+  } finally {
+    delayed.resolve();
+  }
+  expect(await pending).toBe("rejected");
+  await page.evaluate(() => window.tigerDuck.setTigerSyncPreferences({ cloud_sync_enabled: true }));
+  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await choosePerson(page, "Penny");
+  await expect(remove()).rejects.toThrow();
+  await expect(page.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
+  expect(next.requests.filter(r => r.method === "DELETE")).toEqual([]);
+});
 
 test("pen pals appear beside imported tables with live school courses and owner colors, and follow dropped courses", async ({
   page, schoolHandler, backendHandler,
@@ -316,6 +614,20 @@ test("paused and frozen pen pals keep their last read table marked, and turning 
   await expect(page.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
 });
 
+async function importCopy(page: Page, nickname: string) {
+  const png = readFileSync(resolve(__dirname, "fixtures/share-codes/ONE_TERM.png.base64"), "ascii");
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Add class table" }).click(),
+  ]);
+  await chooser.setFiles({ name: "ONE_TERM.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  const dialog = page.getByRole("dialog", { name: "Add class table" });
+  await dialog.getByRole("textbox").fill(nickname);
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText(nickname);
+}
+
 test("removing an imported class table leaves pen pals paired", async ({
   page, schoolHandler, backendHandler,
 }) => {
@@ -326,17 +638,7 @@ test("removing an imported class table leaves pen pals paired", async ({
   await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
   await expect.poll(() => state.requests.filter(r => r.url === `/v4/pen-pals/${pennyId}/class-table`).length)
     .toBeGreaterThan(0);
-
-  const png = readFileSync(resolve(__dirname, "fixtures/share-codes/ONE_TERM.png.base64"), "ascii");
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "Add class table" }).click(),
-  ]);
-  await chooser.setFiles({ name: "ONE_TERM.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-  const dialog = page.getByRole("dialog", { name: "Add class table" });
-  await dialog.getByRole("textbox").fill("Alex");
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Switch class table" })).toHaveText("Alex");
+  await importCopy(page, "Alex");
 
   let people = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
   expect(people.map(person => person.nickname).sort()).toEqual(["Alex", "Hana", "Penny"]);
