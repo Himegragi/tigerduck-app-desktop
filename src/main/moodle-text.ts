@@ -57,9 +57,9 @@ function withoutCredentialPath(path: string) {
   return segments.join("/");
 }
 
-// Mac's address pattern, which also ends where another http(s):// follows one of , ; | ( ) [ ] { } or a
-// character outside ASCII, such as full-width punctuation or Chinese. Both can otherwise be part of a path.
-const address = /(https?:\/\/(?:(?!(?:(?<![!-~])|(?<=[,;|()[\]{}]))https?:\/\/)[^\s<>"'])+)/i;
+// Mac's address pattern, which also ends where another http(s):// is written against it. One after a
+// delimiter of the address, as in `?next=https://`, stays part of it.
+const address = /(https?:\/\/(?:(?!(?<![/?#&=])https?:\/\/)[^\s<>"'])+)/i;
 // Mac's `withoutUserInfoText`, reaching the last `@` of a password that holds one, and not taking prose
 // written after full-width punctuation for a name.
 const userInfo = /(?<=\/\/)[^/?#，。、！？；：「」『』（）]*@/g;
@@ -75,7 +75,7 @@ const token = `(?:${namePattern("ws")})?${namePattern("token")}`;
 /** A credential as Moodle makes one, so that whatever is written against it stays. */
 const credential = String.raw`(?:[\w-]|%[\da-f]{2})+`;
 
-// The rules of Mac's `MoodleCredentialScrub.strippedText`.
+// Mac's `MoodleCredentialScrub.strippedText`, also for a percent-encoded name, taking no more than a `credential`.
 const textRules = ([
   [`/${namePattern("tokenpluginfile.php")}/${credential}`, "/pluginfile.php"],
   [`/${namePattern("wstoken")}/${credential}`, ""],
@@ -89,15 +89,21 @@ const withoutWrittenCredentials = (text: string) =>
 
 /**
  * Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text.
- * Like Mac's `strippedTextKeepingOtherSites`, only an http(s) address of another site keeps its tokens.
+ * Like Mac's `strippedTextKeepingOtherSites`, only an http(s) address of another site keeps its tokens, and
+ * not where it is written against one of Moodle's: the token after it may be Moodle's own.
  */
 export function withoutCredentialsInText(text: string) {
-  // The odd parts are the addresses.
+  let afterMoodle = false;
+  // The odd parts are the addresses, with an empty part between two written together.
   return text.split(address).map((part, index) => {
-    if (index % 2 === 0) return withoutWrittenCredentials(part);
+    if (index % 2 === 0) {
+      if (part) afterMoodle = false;
+      return withoutWrittenCredentials(part);
+    }
     const link = part.replace(userInfo, "");
     const url = URL.parse(origin.exec(link)![0]);
-    return url && !isMoodle(url) ? link : withoutWrittenCredentials(link);
+    afterMoodle ||= !url || isMoodle(url);
+    return afterMoodle ? withoutWrittenCredentials(link) : link;
   }).join("");
 }
 

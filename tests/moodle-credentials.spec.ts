@@ -187,16 +187,22 @@ const credentialNames = [
   // Only the credential goes: what is written against it stays.
   [`${moodle}/x?token=synthetic-13請下載`, `${moodle}/x請下載`],
   [`（${moodle}/x?token=synthetic-14），(${moodle}/y?token=synthetic-15).`, `（${moodle}/x），(${moodle}/y).`],
+  // Written against the host, full-width punctuation does not make it another site's.
+  [`${moodle}。說明?token=synthetic-27`, `${moodle}。說明`],
   // Several addresses, of Moodle and of others, with nothing but punctuation between them.
   [`${moodle}/a?token=synthetic-16，${moodle}/b?wstoken=synthetic-17。moodle2.ntust.edu.tw/c?x=1&amp;token=synthetic-18`,
     `${moodle}/a，${moodle}/b。moodle2.ntust.edu.tw/c?x=1`],
   [`https://forms.example/f?token=public、${moodle}/x?token=synthetic-19`, `https://forms.example/f?token=public、${moodle}/x`],
   [`https://forms.example/f,${moodle}/x?token=synthetic-20`, `https://forms.example/f,${moodle}/x`],
-  // Like Mac, only a scheme starts another site's address: written without one, its token goes too.
+  // Like Mac, another site keeps its token only in an address with a scheme, and not against one of Moodle's.
   [`${moodle}/x?token=synthetic-21，forms.example/y?token=public，https://forms.example/z?wstoken=public`,
-    `${moodle}/x，forms.example/y，https://forms.example/z?wstoken=public`],
+    `${moodle}/x，forms.example/y，https://forms.example/z`],
   ["forms.example/f?token=public", "forms.example/f"],
-  // A scheme written after a character outside ASCII starts an address too.
+  [`${moodle}/x?u=講義https://forms.example/b&amp;token=synthetic-28`, `${moodle}/x?u=講義https://forms.example/b`],
+  [`${moodle}/x?token=synthetic-29 https://forms.example/z?wstoken=public`, `${moodle}/x https://forms.example/z?wstoken=public`],
+  // A scheme starts another address after anything but a delimiter of the one before it.
+  [`https://forms.example/f，PDF:${moodle}/x?token=synthetic-30`, `https://forms.example/f，PDF:${moodle}/x`],
+  [`https://forms.example/f。1.${moodle}/x?token=synthetic-31`, `https://forms.example/f。1.${moodle}/x`],
   [`https://forms.example/f?token=public，講義${moodle}/x?token=synthetic-22`,
     `https://forms.example/f?token=public，講義${moodle}/x`],
   [`【https://forms.example/f】${moodle}/x?wstoken=synthetic-23`, `【https://forms.example/f】${moodle}/x`],
@@ -204,7 +210,7 @@ const credentialNames = [
     `https://forms.example/f（見${moodle}/pluginfile.php/1/a.pdf）`],
   // Like Mac, an address keeps no user information, wherever in it one is written.
   ["https://reader:synthetic@password@files.example.edu/x?token=public", "https://files.example.edu/x?token=public"],
-  [`https://other.example/r?next=https://reader:synthetic-pw@moodle2.ntust.edu.tw/x`,
+  [`https://one:synthetic-pw@other.example/r?next=https://two:synthetic-pw@moodle2.ntust.edu.tw/x`,
     `https://other.example/r?next=https://moodle2.ntust.edu.tw/x`],
   // Moodle escapes a name as it sends it, so one typed with entities still holds them here.
   [`${moodle}/x?token=synthetic-25&amp;amp;id=1&amp;amp;wstoken=synthetic-26`, `${moodle}/x?id=1`],
@@ -220,7 +226,7 @@ const untouchedNames = [
   `${moodle}，聯絡a@b.tw`,
 ];
 
-test("material names written as text show and copy no Moodle credential and are otherwise unchanged @clipboard", async ({
+test("material names written as text show and copy no Moodle credential and are otherwise unchanged", { tag: "@clipboard" }, async ({
   desktop, page, schoolHandler, backendHandler,
 }) => {
   const written = [...credentialNames.map(([name]) => name), ...untouchedNames.map(name => name.replaceAll("&", "&amp;"))];
