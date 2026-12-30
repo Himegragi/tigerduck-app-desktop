@@ -47,6 +47,21 @@ test("only manual release requests can draft after fresh checks, full tests and 
   }
 });
 
+test("the draft receipt and provenance records are retained even when drafting fails", () => {
+  const { draft } = load(readFileSync(".github/workflows/release-draft.yml", "utf8")).jobs;
+  const prepare = draft.steps.findIndex(step => step.run?.includes("release-draft.mjs prepare"));
+  const upload = draft.steps.find(step => step.uses?.startsWith("actions/upload-artifact@"));
+  assert.ok(upload, "upload the release evidence");
+  assert.ok(draft.steps.indexOf(upload) > prepare);
+  assert.equal(upload.if, "always()");
+  assert.deepEqual(upload.with.path.trim().split("\n"),
+    ["${{ runner.temp }}/draft.json", "${{ runner.temp }}/packages/*/provenance.json"]);
+  // The uploaded paths are where this job writes the receipt and downloads the packages.
+  assert.match(draft.steps[prepare].run, /tee "\$RUNNER_TEMP\/draft\.json"/);
+  const download = draft.steps.find(step => step.uses?.startsWith("actions/download-artifact@"));
+  assert.equal(download.with.path, "${{ runner.temp }}/packages");
+});
+
 const script = resolve("scripts/release-draft.mjs");
 const repository = "tigerduck-app/tigerduck-app-desktop";
 const feed = `https://github.com/${repository}/releases/latest/download/`;
