@@ -314,10 +314,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             ? current.map(person => person.id === entry.id ? entry : person) : [...current, entry]);
           showPerson(entry);
         }}>
-          {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
-            canDelete={!person.penPal}
+          {(openPicker, busy) => person && <PersonActions key={person.penPal?.pairingId ?? person.id} nickname={person.nickname}
+            isPenPal={!!person.penPal}
             defaultNickname={person.penPal ? penPalDefaultNickname(person) : undefined}
             openPicker={openPicker} busy={busy} onDelete={async () => {
+              if (person.penPal) return window.tigerDuck.endPenPal(person.id);
               await window.tigerDuck.deleteImportedTimetable(person.id);
               setPeople(current => current.filter(entry => entry.id !== person.id));
               setPersonId(current => current === person.id ? "" : current);

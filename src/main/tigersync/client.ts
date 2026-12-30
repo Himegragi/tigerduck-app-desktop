@@ -118,6 +118,18 @@ export class TigerSyncClient {
     return (await this.send(account, path, options)).value;
   }
 
+  async endPenPal(account: SyncAccount, pairingId: string) {
+    const path = `/pen-pals/${encodeURIComponent(pairingId)}`;
+    try {
+      const answer = await this.send(account, path, { method: "DELETE" });
+      if (answer.status !== 204) throw new TigerSyncDecodeError("Unconfirmed pen pal removal");
+    } catch (error) {
+      // v4 responds 204 even when already ended. Mac also accepts this specific refusal.
+      if (error instanceof TigerSyncError && error.status === 404 && error.code === "pen_pal_not_found") return;
+      throw error;
+    }
+  }
+
   /**
    * A transient-retried GET with ETag revalidation, for read-only backend collections (pen pals,
    * #216). Returns `undefined` when the server answers 304 to `etag`, else the record and the

@@ -7,10 +7,9 @@ interface Props {
   openPicker: () => void;
   busy: boolean;
   nickname: string;
-  onDelete: () => Promise<void>;
+  onDelete: () => Promise<void | "offline">;
   onRename: (draft: string) => Promise<void>;
-  /** A pen pal may be renamed (Mac) but never deleted locally; pairing ends on the backend (#217). */
-  canDelete?: boolean;
+  isPenPal: boolean;
   /**
    * For a pen pal, the name with no nickname set (Mac `nicknamePlaceholder`): the rename
    * field starts empty at that name, and saving an empty field restores it.
@@ -18,20 +17,23 @@ interface Props {
   defaultNickname?: string;
 }
 
-export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, canDelete = true, defaultNickname }: Props) {
+export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, isPenPal, defaultNickname }: Props) {
   const messages = useMessages();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const dialog = useRef<HTMLDialogElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function submit(action: () => Promise<void>) {
+  const [failed, setFailed] = useState<boolean | "offline">(false);
+  const endFailure = isPenPal && failed
+    ? failed === "offline" ? messages.error_network_unavailable : messages.pen_pal_end_failed
+    : undefined;
+  async function submit(action: () => Promise<void | "offline">) {
     if (saving) return;
     setSaving(true);
     setFailed(false);
     try {
-      await action();
+      if (await action() === "offline") setFailed("offline");
     } catch {
       setFailed(true);
     } finally {
@@ -54,18 +56,24 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
           setFailed(false);
           dialog.current?.showModal();
         } },
-        ...(canDelete ? [{ label: messages.class_table_remove, onSelect: () => {
+        { label: isPenPal ? messages.pen_pal_end : messages.class_table_remove, onSelect: () => {
           setFailed(false);
           deleteDialog.current?.showModal();
-        } }] : []),
+        } },
       ]} onClose={() => setMenu(undefined)} />}
     <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
+      aria-describedby={isPenPal && !failed ? "end-pen-pal-message" : undefined}
       onCancel={event => { if (saving) event.preventDefault(); }}>
-      <h2 id="delete-person-title">{formatMessage(messages.class_table_remove_confirm, nickname)}</h2>
-      {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
+      <h2 id="delete-person-title">{endFailure ??
+        formatMessage(isPenPal ? messages.pen_pal_end_confirm : messages.class_table_remove_confirm, nickname)}</h2>
+      {isPenPal && !failed && <p id="end-pen-pal-message">{messages.pen_pal_end_message}</p>}
+      {!isPenPal && failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
       <div className="confirm-alert-actions">
-        <button type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>{messages.action_cancel}</button>
-        <button type="button" className="destructive" disabled={saving} onClick={() => void submit(onDelete)}>{messages.action_remove}</button>
+        <button type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>
+          {endFailure ? messages.action_got_it : messages.action_cancel}
+        </button>
+        {!endFailure && <button type="button" className="destructive" disabled={saving}
+          onClick={() => void submit(onDelete)}>{messages.action_remove}</button>}
       </div>
     </dialog>
     <dialog ref={dialog} className="timetable-import" aria-labelledby="rename-person-title"
