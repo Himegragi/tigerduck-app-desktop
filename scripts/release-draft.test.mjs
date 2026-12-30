@@ -214,6 +214,24 @@ test("missing, mixed-commit, stale or damaged artifacts stop before any draft wr
   refused(files, /unexpected.*latest-x64.yml/i);
 });
 
+test("the lower-version internal test package never reaches a draft", t => {
+  const files = candidate(t);
+  const dir = files.artifact("windows-x64");
+  // What a --config.extraMetadata.version=0.9.0 build produces, mixed into the candidate artifact.
+  writeFileSync(join(dir, "TigerDuck-Setup-0.9.0-x64.exe"), "lower version");
+  refused(files, /unexpected file TigerDuck-Setup-0\.9\.0-x64\.exe/i);
+  rmSync(join(dir, "TigerDuck-Setup-0.9.0-x64.exe"));
+  // Renaming it to the candidate's file names leaves its manifest naming the lower version.
+  const manifest = join(dir, "latest-x64.yml");
+  const lower = readFileSync(manifest, "utf8").replace("version: 1.0.0", "version: 0.9.0");
+  writeFileSync(manifest, lower);
+  const evidence = join(dir, "provenance.json");
+  const record = JSON.parse(readFileSync(evidence));
+  record.files["latest-x64.yml"] = hash(lower);
+  writeFileSync(evidence, JSON.stringify(record));
+  refused(files, /latest-x64.yml.*version/);
+});
+
 test("a manifest must describe the exact package even when its own build checksum matches", t => {
   const files = candidate(t);
   const dir = files.artifact("linux-x64");
