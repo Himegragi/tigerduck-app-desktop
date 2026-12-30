@@ -289,11 +289,14 @@ export function registerDesktopIpc(
     void Promise.all([teachingTerms.forget(), calendar.forget()]);
   });
 
-  // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
-  // off for the next sign-in.
+  function signOutOfSchool() {
+    matchingNewsLists.clear();
+    return school.signOut();
+  }
+
+  // Like the Mac app's SignOutPlan.school, clearing the account also turns TigerSync off for the next sign-in.
   async function clearAccount(revokedStudent?: string) {
     const student = school.getSession()?.studentId;
-    matchingNewsLists.clear();
     syllabusQuery = new CourseQuery(endpoints.school);
     bulletinRefresh = {};
     bulletinSources.clear();
@@ -305,7 +308,7 @@ export function registerDesktopIpc(
     syncStatus.reset();
     assignments.clear(school.getSession());
     const outcomes = await Promise.allSettled([
-      school.signOut(),
+      signOutOfSchool(),
       personalCaches.clear(),
       // Older builds stored read IDs without an account or backend. Only ever delete that file.
       new BulletinReadState(join(userData, "bulletin-read-ids.json")).clear(),
@@ -337,6 +340,8 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    // A typed sign-in replaces the session even when the student stays the same.
+    matchingNewsLists.clear();
     syllabusQuery = new CourseQuery(endpoints.school);
     // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
     // sign-in: before the new student is published or any backend sync uses the account, the
@@ -345,7 +350,7 @@ export function registerDesktopIpc(
       await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
     } catch {
       if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
-      await school.signOut().catch(() => {});
+      await signOutOfSchool().catch(() => {});
       return { ok: false, error: "school-unavailable" } as const;
     }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
@@ -365,7 +370,7 @@ export function registerDesktopIpc(
       }
     };
     const undo = async () => {
-      if (school.getSession() === session) await school.signOut().catch(() => {});
+      if (school.getSession() === session) await signOutOfSchool().catch(() => {});
       return { ok: false, error: "school-unavailable" } as const;
     };
     try {
