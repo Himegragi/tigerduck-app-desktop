@@ -532,6 +532,7 @@ for (const { name, locked, cleanupLocked } of [
   { name: "an interrupted removal keeps the original table for a fresh list to restore without another DELETE" },
   { name: "the first list restores an interrupted removal when the cache unlocks during the request", locked: true },
   { name: "a later sync retries interrupted removal cleanup before an offline restart", locked: true, cleanupLocked: true },
+  { name: "an isolated cleanup lock retries twice and clears the interrupted removal once", cleanupLocked: true },
 ]) restartTest(name, async ({
   page, desktop, desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
@@ -579,18 +580,24 @@ for (const { name, locked, cleanupLocked } of [
         return failures;
       };
     }, file);
-    const unlockCleanup = cleanupLocked && await app.evaluateHandle((_, file) => {
+    const cleanup = cleanupLocked && await app.evaluateHandle((_, file) => {
       const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
       const rm = fs.rm;
       let failures = 0;
+      let successes = 0;
+      let locked = true;
       fs.rm = async (path, options) => {
         if (path !== file) return rm(path, options);
-        failures++;
-        throw Object.assign(new Error("Pending removals temporarily locked"), { code: "EPERM" });
+        if (locked) {
+          failures++;
+          throw Object.assign(new Error("Pending removals temporarily locked"), { code: "EPERM" });
+        }
+        await rm(path, options);
+        successes++;
       };
-      return () => {
-        fs.rm = rm;
-        return failures;
+      return {
+        unlock: () => { locked = false; },
+        counts: () => ({ failures, successes }),
       };
     }, desktopProfilePath(testInfo, "feature-cache", "personal", "timetable", "pending-removals.json"));
     const reopened = await app.firstWindow();
@@ -611,11 +618,26 @@ for (const { name, locked, cleanupLocked } of [
     if (locked) expect(failures).toBeGreaterThanOrEqual(2);
     expect(state.requests.slice(next).filter(r => r.url === "/v4/pen-pals"))
       .toEqual([{ method: "GET", url: "/v4/pen-pals", ifNoneMatch: undefined }]);
-    expect(await entries()).toEqual(expect.arrayContaining(people));
-    if (unlockCleanup) {
-      expect(await unlockCleanup.evaluate(release => release())).toBeGreaterThan(0);
+    if (cleanup) {
+      const counts = () => cleanup.evaluate(probe => probe.counts());
+      const first = await counts();
+      expect(first.failures).toBeGreaterThan(0);
+      expect(first.successes).toBe(0);
       await requestSync(reopened);
+      const second = await counts();
+      expect(second.failures).toBeGreaterThan(first.failures);
+      expect(second.successes).toBe(0);
+      await cleanup.evaluate(probe => probe.unlock());
+      await requestSync(reopened);
+      expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
+      const following = state.requests.length;
+      await requestSync(reopened);
+      expect(state.requests.slice(following)).toContainEqual({
+        method: "GET", url: "/v4/pen-pals", ifNoneMatch: state.etag,
+      });
+      expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
     }
+    expect(await entries()).toEqual(expect.arrayContaining(people));
     await choosePerson(reopened, "Study buddy");
     await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
     expect(deletes()).toHaveLength(1);
@@ -626,12 +648,15 @@ for (const { name, locked, cleanupLocked } of [
     await reopened.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
     const entries = () => reopened.evaluate(() => window.tigerDuck.getImportedTimetables());
     expect(await entries()).toEqual(expect.arrayContaining(people));
+    await choosePerson(reopened, "Study buddy");
+    await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
     await reopened.evaluate(() => window.tigerDuck.requestTigerSync(true));
     const next = state.requests.length;
     backendHandler.respond = backend;
     await requestSync(reopened);
     expect(state.requests.slice(next)).toContainEqual({ method: "GET", url: "/v4/pen-pals", ifNoneMatch: state.etag });
     expect(await entries()).toEqual(expect.arrayContaining(people));
+    await expect(reopened.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
     expect(deletes()).toHaveLength(1);
   }, testInfo, desktopOptions);
 });
