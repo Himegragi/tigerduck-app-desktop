@@ -129,6 +129,10 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
       ? { ...current, data: change(current.data) } : current);
     return data;
   }
+  // An acknowledgement can correct its own optimistic edit without cancelling a newer read.
+  function reconcileData(edited: T, saved: T) {
+    setSnapshot(current => current?.source === read && current.data === edited ? { ...current, data: saved } : current);
+  }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
-    awaitingRead: !!result?.awaitingRead, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
+    awaitingRead: !!result?.awaitingRead, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData, reconcileData };
 }

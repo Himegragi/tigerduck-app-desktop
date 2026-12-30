@@ -421,8 +421,9 @@ async function trackViewCompletion(desktop: ElectronApplication) {
     const channel = "timetable:mark-discussion-viewed";
     const mark = handlers.get(channel);
     handlers.set(channel, async (...args: unknown[]) => {
-      await mark(...args);
+      const result = await mark(...args);
       Reflect.set(ipcMain, "viewCompleted", true);
+      return result;
     });
   });
   return () => expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
@@ -513,6 +514,8 @@ for (const schedule of replySchedules)
 });
 
 for (const scenario of [
+  { name: "Lab gains an unread while another unread stays unloaded", total: 5, initial: 1, remaining: 1, lateLab: true },
+  { name: "Lab is the only unread of five", total: 5, initial: 1, remaining: 0 },
   { name: "a partial list preserves the unloaded unread post", total: 5, initial: 2, remaining: 1 },
   { name: "a complete list clears the last unread post", total: 2, initial: 1, remaining: 0 },
   { name: "a reply check without a count preserves the unloaded post", total: 5, initial: 2, remaining: 1, check: "missing" },
@@ -560,6 +563,7 @@ for (const scenario of [
     await openNetworks(page);
     const entry = page.getByRole("button", { name: new RegExp("Announcements.*" + count) });
     await expect(entry.getByLabel("Unread")).toBeVisible();
+    if (scenario.lateLab) unread = 2;
     await entry.click();
     const waitForView = await trackViewCompletion(desktop);
     try {
@@ -583,7 +587,7 @@ for (const scenario of [
     const returned = page.getByRole("button", { name: /Announcements.*[0-9]/ });
     await expect(returned).toBeVisible();
     expect.soft(await returned.innerText()).toContain(String(scenario.total));
-    if (!scenario.check) expect.soft(await returned.getByLabel("Unread").count()).toBe(scenario.remaining);
+    await expect.soft(returned.getByLabel("Unread")).toHaveCount(scenario.remaining);
   }, info, options);
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();

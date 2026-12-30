@@ -1177,8 +1177,10 @@ export function registerDesktopIpc(
   /** The saved copy of each Moodle page, by the page's name. */
   const savedPages = new Map<string, (studentId: string, args: unknown[]) => Promise<CacheSnapshot<unknown> | undefined>>();
   savedPages.set("assignments", (studentId, args) => courseAssignmentCache(studentId, moodleCourseKey(args)).read());
+  type OnListSaved = (studentId: string, key: string, snapshotAt: string, current: () => boolean) => Promise<void>;
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
+    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>,
+      onListSaved: (callback: OnListSaved) => void) => Promise<T>, scope: "course" | "forum" | "member" = "course",
     observation?: "list" | ((client: AssignmentMoodleClient, studentId: string, key: string, data: T, snapshotAt: string) => Promise<void>),
     // Brings a saved copy, which an earlier version may have written, to what a read gives now.
     asRead: (saved: T) => T = saved => saved) {
@@ -1228,11 +1230,12 @@ export function registerDesktopIpc(
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
             const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+            let listSaved: OnListSaved | undefined;
             const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined, async () => {
               if (school.getSession() !== session || generation !== moodleGeneration) return;
               const previous = await cache.read();
               if (school.getSession() === session && generation === moodleGeneration) return previous?.data;
-            });
+            }, callback => { listSaved = callback; });
             if (school.getSession() !== session) break;
             if (generation !== moodleGeneration) return { error: "unavailable" };
             if (revision !== revisions.get(cache)) return { error: "unavailable" };
@@ -1244,8 +1247,10 @@ export function registerDesktopIpc(
                 acceptedRead.set(cache, startedAt);
                 return data;
               }, snapshotAt);
-              if (typeof observation === "function" && acceptedRead.get(cache) === startedAt &&
-                  school.getSession() === session && generation === moodleGeneration)
+              const current = () => acceptedRead.get(cache) === startedAt && revision === revisions.get(cache) &&
+                school.getSession() === session && generation === moodleGeneration;
+              if (listSaved && current()) await listSaved(session.studentId, key, snapshotAt, current);
+              if (typeof observation === "function" && current())
                 await observation(client, session.studentId, key, data, snapshotAt);
               if (school.getSession() !== session) return { error: "session-expired" };
               if (acceptedRead.get(cache) !== startedAt || revision !== revisions.get(cache) ||
@@ -1484,17 +1489,23 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       const loaded = summary;
+      let saved: AnnouncementSummary | undefined;
       if (loaded && live && current())
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
           if (overviewAt && overviewAt >= acknowledgedAt) return;
+          if (!overviewAt || overviewAt <= snapshotAt) {
+            saved = overview && unreadAfterView !== undefined ? { ...overview, unread: unreadAfterView }
+              : summaryAfterView(overview, loaded, marked);
+            return saved;
+          }
+          // A later overview belongs to a different snapshot than the one the panel edited.
           if (overview && unreadAfterView !== undefined) return { ...overview, unread: unreadAfterView };
-          if (!overviewAt || overviewAt <= snapshotAt) return summaryAfterView(overview, loaded, marked);
           if (ambiguous && overview && loaded.unread > overview.unread) return { ...overview, unread: loaded.unread };
           if (overviewAt === confirmedOverviewAt && loaded.unread === 0 && overview?.unread === 1)
             return { ...overview, unread: 0 };
         }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
-      return;
+      return current() ? saved : undefined;
     }
     throw new AssignmentRequestError("session-expired");
   });
@@ -1533,12 +1544,22 @@ export function registerDesktopIpc(
     return { count: forum.count, unread: (await previous())?.unread ?? 0 };
   }, "course", checkPendingNewsView);
   windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
-  async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
+  const newsPage = cachedMoodlePage("news", isNews, async (client, id, _member, _previous, onListSaved) => {
     const news = await newsForum(client, id);
-    return news ? announcements(client, news.id) : [];
-  }
-  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list",
-    savedAnnouncements);
+    if (!news) return [];
+    const rows = await announcements(client, news.id);
+    const { count, unread } = news;
+    // A partial list cannot tell us how many unread posts are outside it. Keep
+    // its forum observation unless an overview or a view has already superseded it.
+    if (rows.length < count && unread !== undefined) onListSaved(async (studentId, key, snapshotAt, current) => {
+      await newsCount.cacheFor(studentId, key).update((previous, storedAt) => {
+        if (storedAt && storedAt >= snapshotAt) return;
+        if (previous?.count === count && previous.unread === unread) return;
+        return { count, unread };
+      }, snapshotAt, current);
+    });
+    return rows;
+  }, "course", "list", savedAnnouncements);
   windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {

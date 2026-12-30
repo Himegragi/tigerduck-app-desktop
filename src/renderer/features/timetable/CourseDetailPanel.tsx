@@ -399,11 +399,14 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
               newsPage.updateData(() => updated);
               const snapshotAt = newsPage.snapshotAt;
               if (!snapshotAt) return;
-              if (!newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt))
-                newsCountPage.updateData(overview => summaryAfterView(overview, announcementSummary(updated), item.unread));
+              const edited = !newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt)
+                ? summaryAfterView(newsCount, announcementSummary(updated), item.unread) : undefined;
+              if (edited) newsCountPage.updateData(() => edited);
               const view = api.markDiscussionViewed(item.id, semester, courseNo, snapshotAt, !newsPage.error);
               announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
-              void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
+              void view.then(saved => {
+                if (edited && saved) newsCountPage.reconcileData(edited, saved);
+              }, () => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
             <Megaphone size={18} aria-hidden="true" />
             <span>{item.title}{item.author && <small>{item.author}</small>}</span>
             {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}
