@@ -3,6 +3,7 @@ import { glob, mkdir, rename, rmdir } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -509,6 +510,9 @@ for (const schedule of replySchedules)
 for (const scenario of [
   { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
   { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
+  { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
+  { name: "another unread post during the check keeps the dot", labUnread: 1, remaining: 1, otherUnread: true },
+  { name: "two failed checks preserve the latest unread overview", labUnread: 1, remaining: 1, failedChecks: true },
 ]) test(scenario.name + " after an offline restart with a newer overview", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, info) => {
@@ -516,6 +520,9 @@ for (const scenario of [
   const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
   const view = heldResponse();
   let views = 0;
+  let listReads = 0;
+  let failCheck = false;
+  let seminar = false;
   let offline = false;
   let count = 1;
   let unread = 1;
@@ -524,11 +531,15 @@ for (const scenario of [
     if (offline && req.url?.includes("mod_forum_")) return req.destroy();
     if (req.url?.includes("mod_forum_get_forums_by_courses"))
       return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: unread }]));
-    if (req.url?.includes("mod_forum_get_forum_discussions"))
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      listReads++;
+      if (failCheck) return res.writeHead(503).end();
       return res.end(JSON.stringify({ discussions: [
         { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: 0 },
         ...(count > 1 ? [{ discussion: 16, name: "Office hours", message: "Friday", numunread: 0 }] : []),
+        ...(seminar ? [{ discussion: 18, name: "Seminar", message: "Monday", numunread: 1 }] : []),
       ] }));
+    }
     if (req.url?.includes("mod_forum_view_forum_discussion")) {
       views++;
       await view.hold();
@@ -556,9 +567,28 @@ for (const scenario of [
       labUnread = scenario.labUnread;
       const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
       expect(list.data?.map(row => row.unread)).toEqual([scenario.labUnread, 0]);
+      if (scenario.markedAfterList) {
+        // Moodle processed the view, then an unloaded discussion got a reply.
+        labUnread = 0;
+      }
+      expect(listReads).toBe(2);
+      if (scenario.otherUnread) seminar = true;
       const latest = await overview(page);
       expect(latest.data).toMatchObject({ count: 5, unread: 1 });
       overviewAt = latest.snapshotAt;
+      expect(listReads).toBe(scenario.labUnread === 1 ? 3 : 2);
+      if (scenario.failedChecks) {
+        // The earlier positive check cannot authorize a later, unverified overview.
+        failCheck = true;
+        for (const expectedReads of [4, 5]) {
+          const retry = await overview(page);
+          expect(retry.error).toBeUndefined();
+          expect(retry.data).toMatchObject({ count: 5, unread: 1 });
+          expect(listReads).toBe(expectedReads);
+          overviewAt = retry.snapshotAt;
+        }
+        failCheck = false;
+      }
       offline = true;
     } finally {
       view.release();
@@ -596,8 +626,73 @@ for (const scenario of [
       await expect(refreshed).toBeVisible();
       await expect(refreshed.getByLabel("Unread")).toHaveCount(unread);
       expect(views).toBe(1);
+      expect(listReads).toBe(scenario.failedChecks ? 5 : scenario.labUnread === 1 ? 3 : 2);
     }
   }, info, options);
+});
+
+test("switching accounts discards an in-flight announcement check and acknowledgement", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const other = "FIXTURE-OTHER";
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001", studentIds: [fakeStudentId, other] });
+  const moodle = fakeAssignmentSchool();
+  const view = heldResponse();
+  const check = heldResponse();
+  let views = 0;
+  let checking = false;
+  let switched = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: switched ? 7 : 5, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      const name = switched ? "New student" : "Lab";
+      if (checking) await check.hold();
+      return res.end(JSON.stringify({ discussions: [{ discussion: 14, name, message: "Room 102", numunread: 1, numreplies: 0 }] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      views++;
+      await view.hold();
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const list = () => page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+  const overview = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  // The assignment refresh establishes the Moodle course IDs for each account.
+  const loadCourses = () => page.evaluate(() => window.tigerDuck.refreshAssignments());
+  expect(await loadCourses()).toHaveProperty("snapshot");
+  const opened = await list();
+  expect(opened.data?.[0].title).toBe("Lab");
+  const mark = page.evaluate(at => window.tigerDuck.markDiscussionViewed(14, "1142", "CS200001", at, true), opened.snapshotAt!);
+  try {
+    await view.requested;
+    expect((await list()).data?.[0].unread).toBe(1);
+    checking = true;
+    const previous = overview();
+    expect(await Promise.race([check.requested.then(() => "checking"), previous])).toBe("checking");
+    checking = false;
+    switched = true;
+    expect(await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, false),
+      [other, fakePassword])).toMatchObject({ ok: true, studentId: other });
+    expect(await loadCourses()).toHaveProperty("snapshot");
+    expect((await list()).data?.[0].title).toBe("New student");
+    expect((await overview()).data).toMatchObject({ count: 7, unread: 1 });
+    check.release();
+    expect(await previous).toEqual({ error: "session-expired" });
+    view.release();
+    await mark;
+    expect(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+      .toMatchObject({ data: { count: 7, unread: 1 } });
+    expect(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news", "1142", "CS200001")))
+      .toMatchObject({ data: [{ title: "New student", unread: 1 }] });
+    expect(views).toBe(1);
+  } finally {
+    check.release();
+    view.release();
+  }
 });
 
 test("opening an announcement reaches Moodle when the list cache cannot be read", async ({

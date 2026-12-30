@@ -1178,7 +1178,7 @@ export function registerDesktopIpc(
   savedPages.set("assignments", (studentId, args) => courseAssignmentCache(studentId, moodleCourseKey(args)).read());
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
     fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
-    observation?: "list" | "overview",
+    observation?: "list" | ((client: AssignmentMoodleClient, studentId: string, key: string, data: T, snapshotAt: string) => Promise<void>),
     // Brings a saved copy, which an earlier version may have written, to what a read gives now.
     asRead: (saved: T) => T = saved => saved) {
     const caches = new Map<string, LocalCache<T>>();
@@ -1240,6 +1240,9 @@ export function registerDesktopIpc(
                 acceptedRead.set(cache, startedAt);
                 return data;
               }, snapshotAt);
+              if (typeof observation === "function" && acceptedRead.get(cache) === startedAt &&
+                  school.getSession() === session && generation === moodleGeneration)
+                await observation(client, session.studentId, key, data, snapshotAt);
               if (school.getSession() !== session) return { error: "session-expired" };
               if (acceptedRead.get(cache) !== startedAt || revision !== revisions.get(cache) ||
                   generation !== moodleGeneration) return { error: "unavailable" };
@@ -1355,6 +1358,14 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getForumDiscussions, discussionsPage.read);
   const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum", undefined, savedMessages);
   windows.handle(IPC_CHANNELS.getDiscussionPosts, postsPage.read);
+  interface PendingNewsView {
+    key: string;
+    id: number;
+    openedAt: string;
+    current: () => boolean;
+    confirmed?: { listAt: string; overviewAt: string };
+  }
+  const pendingNewsViews = new Set<PendingNewsView>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
@@ -1371,17 +1382,24 @@ export function registerDesktopIpc(
     const generation = moodleGeneration;
     const displayed = key ? await newsPage.cacheFor(session.studentId, key).read().catch(() => undefined) : undefined;
     const opened = displayed?.lastUpdatedAt === snapshotAt ? displayed?.data.find(row => row.id === id) : undefined;
+    const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
       const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+      const pending: PendingNewsView | undefined = key && live && typeof snapshotAt === "string" &&
+        opened?.unread === 1 && opened.replies === 0
+        ? { key, id, current, openedAt: snapshotAt }
+        : undefined;
+      if (pending) pendingNewsViews.add(pending);
       try {
-        await markDiscussionViewed(client, id);
+        await markDiscussionViewed(client, id).finally(() => {
+          if (pending) pendingNewsViews.delete(pending);
+        });
       } catch (error) {
         if (attempt || assignmentError(error) !== "session-expired") throw error;
         connection = await school.renewMoodleSession(session, connection);
         continue;
       }
-      const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
       // Like Mac's `MoodleDiscussionPages.markRead`, the saved lists are marked without reading them again.
       if (thread && current()) {
         let stillUnread: boolean | undefined;
@@ -1399,7 +1417,7 @@ export function registerDesktopIpc(
       if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
       const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
-      let clearedRefreshedPost = false;
+      let confirmedOverviewAt: string | undefined;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
@@ -1411,7 +1429,8 @@ export function registerDesktopIpc(
             ambiguous = { snapshotAt: storedAt, unread: row.unread };
             return;
           }
-          clearedRefreshedPost = opened.unread === 1 && row.unread === 1;
+          if (row.unread === 1 && pending?.confirmed?.listAt === storedAt)
+            confirmedOverviewAt = pending.confirmed.overviewAt;
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
         summary = announcementSummary(updated);
@@ -1435,17 +1454,35 @@ export function registerDesktopIpc(
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
           if (!overviewAt || overviewAt <= snapshotAt) return summary;
-          // A newer overview may include discussions outside the list. Clear only
-          // the last unread post seen in both lists while the view was pending.
-          if (overviewAt < acknowledgedAt && clearedRefreshedPost && summary?.unread === 0 && overview?.unread === 1)
+          if (overviewAt < acknowledgedAt && overviewAt === confirmedOverviewAt && summary?.unread === 0 && overview?.unread === 1)
             return { ...overview, unread: 0 };
         }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return;
     }
     throw new AssignmentRequestError("session-expired");
   });
+  async function checkPendingNewsView(client: AssignmentMoodleClient, studentId: string, key: string,
+    data: AnnouncementSummary | null, overviewAt: string) {
+    if (!pendingNewsViews.size || data?.unread !== 1 || !("id" in data) || typeof data.id !== "number") return;
+    const views = [...pendingNewsViews].filter(view => view.key === key && view.current());
+    if (!views.length) return;
+    // Moodle may already have processed the view and counted an unread post
+    // outside our list instead. Check the root again after this exact overview.
+    const list = await newsPage.cacheFor(studentId, key).read().catch(() => undefined);
+    if (!list || announcementSummary(list.data).unread !== 1) return;
+    const row = list.data.find(item => item.unread === 1 && item.replies === 0);
+    const view = views.find(item => item.id === row?.id && item.openedAt < list.lastUpdatedAt &&
+      pendingNewsViews.has(item) && item.current());
+    if (!view) return;
+    const checked = await announcements(client, data.id).catch(() => undefined);
+    if (!checked || announcementSummary(checked).unread !== 1) return;
+    const post = checked.find(item => item.id === view.id);
+    if (post?.unread === 1 && post.replies === 0 && pendingNewsViews.has(view) && view.current() &&
+        overviewAt > (view.confirmed?.overviewAt ?? ""))
+      view.confirmed = { listAt: list.lastUpdatedAt, overviewAt };
+  }
   const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
-    await newsForum(client, id) ?? null, "course", "overview");
+    await newsForum(client, id) ?? null, "course", checkPendingNewsView);
   windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
   async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
     const news = await newsForum(client, id);
