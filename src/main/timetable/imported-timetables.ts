@@ -420,7 +420,7 @@ function parseClassTable(value: Record<string, unknown>): ListedClassTable | und
  */
 export class PenPalTimetables {
   private readonly query: CourseQuery;
-  private readonly ending = new Set<string>();
+  private readonly ending = new WeakSet<SchoolSession>();
   private listGeneration = 0;
 
   constructor(private readonly school: SchoolLogin, schoolOrigin: string | undefined,
@@ -452,9 +452,9 @@ export class PenPalTimetables {
 
   async end(id: string, account: SyncAccount) {
     const session = this.school.getSession();
-    if (!session || session.studentId !== account.studentId || this.ending.has(id))
+    if (!session || session.studentId !== account.studentId || this.ending.has(session))
       throw new Error("Invalid pen pal removal");
-    this.ending.add(id);
+    this.ending.add(session);
     try {
       // Resolve the local selection against this account's visible people. Only the
       // server's pairing ID can be used for DELETE, never a nickname or a share-code ID.
@@ -473,7 +473,7 @@ export class PenPalTimetables {
       if (!current()) throw new Error("School session changed");
       this.changed();
     } finally {
-      this.ending.delete(id);
+      this.ending.delete(session);
     }
   }
 

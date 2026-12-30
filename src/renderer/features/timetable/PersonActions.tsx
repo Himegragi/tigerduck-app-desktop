@@ -62,7 +62,7 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
         } },
         {
           label: removal ? messages.pen_pal_end : messages.class_table_remove,
-          disabled: removal?.status === "pending",
+          disabled: removal?.pending,
           onSelect: () => {
             setFailed(false);
             deleteDialog.current?.showModal();
@@ -86,7 +86,7 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
         }}>
           {endFailure ? messages.action_got_it : messages.action_cancel}
         </button>
-        {!endFailure && <button type="button" className="destructive" disabled={saving || removal?.status === "pending"}
+        {!endFailure && <button type="button" className="destructive" disabled={saving || removal?.pending}
           onClick={() => {
             if (!removal) return void submit(onDelete);
             deleteDialog.current?.close();

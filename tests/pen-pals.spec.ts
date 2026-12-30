@@ -292,16 +292,22 @@ test("confirmed pen pal removal waits for one DELETE and closes the other studen
     const dialog = await askToEnd(page);
     const remove = dialog.getByRole("button", { name: "Remove", exact: true });
     const deletes = () => state.requests.filter(r => r.method === "DELETE").map(r => r.url);
+    const more = page.getByRole("button", { name: "More actions" });
+    const end = page.getByRole("menuitem", { name: "Remove pen pal" });
     try {
       await remove.click();
       await expect.poll(deletes).toEqual([`/v4/pen-pals/${pennyId}`]);
       await expect(dialog).toBeHidden();
       await expect(page.locator("table")).toContainText("Penny Algorithms");
+      await choosePerson(page, "Hana");
+      await more.click();
+      await expect(page.getByRole("menuitem", { name: "Rename" })).toBeEnabled();
+      await expect(end).toBeDisabled();
+      await page.keyboard.press("Escape");
       await page.getByRole("navigation").getByRole("button", { name: "More", exact: true }).click();
       await page.getByRole("main").getByRole("button", { name: "Class table", exact: true }).click();
       await choosePerson(page, "Penny");
-      await page.getByRole("button", { name: "More actions" }).click();
-      const end = page.getByRole("menuitem", { name: "Remove pen pal" });
+      await more.click();
       await expect(end).toBeDisabled();
       await expect(page.getByRole("menuitem", { name: "Rename" })).toBeEnabled();
       await page.keyboard.press("End");
@@ -321,6 +327,8 @@ test("confirmed pen pal removal waits for one DELETE and closes the other studen
     await expect(other.getByRole("button", { name: "Switch class table" })).toHaveCount(0);
     await requestSync(page);
     await choosePerson(page, "Hana");
+    await more.click();
+    await expect(end).toBeEnabled();
     expect(deletes()).toEqual([`/v4/pen-pals/${pennyId}`]);
     expect(peer.requests.every(r => r.method === "GET")).toBe(true);
   }, testInfo, { ...desktopOptions, profileName: "peer" });
@@ -341,17 +349,21 @@ test("pen pal removal can be retried after a refusal and an unconfirmed answer w
     const dialog = await askToEnd(page);
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     if (attempt === 1) {
+      const end = page.getByRole("menuitem", { name: "Remove pen pal" });
       try {
         await expect.poll(() => state.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
         await page.getByRole("navigation").getByRole("button", { name: "More", exact: true }).click();
         await page.getByRole("main").getByRole("button", { name: "Class table", exact: true }).click();
         await choosePerson(page, "Hana");
         await page.getByRole("button", { name: "More actions" }).click();
-        await expect(page.getByRole("menuitem", { name: "Remove pen pal" })).toBeEnabled();
-        await page.keyboard.press("Escape");
+        await expect(switcher).toHaveText("Hana");
+        await expect(end).toBeDisabled();
       } finally {
         refusal.resolve(500);
       }
+      await expect(end).toBeEnabled();
+      await expect(page.getByRole("alertdialog")).toBeHidden();
+      await page.keyboard.press("Escape");
       await expect(switcher).toHaveText("Hana");
       await choosePerson(page, "Penny");
     }
@@ -857,18 +869,26 @@ test("a repeated removal and a late answer cannot remove a new account's same-na
   };
   const nextId = "B00015991";
   schoolHandler.respond = schoolWithPenPalCourses([fakeStudentId, nextId]);
-  backendHandler.respond = penPalBackend(first);
+  const serve = penPalBackend(first);
+  const deletes: string[] = [];
+  backendHandler.respond = (req, res) => {
+    if (req.method === "DELETE") deletes.push(req.url!);
+    return serve(req, res);
+  };
   await openPenny(page);
-  const id = await page.evaluate(async () => (await window.tigerDuck.getImportedTimetables())
-    .find(p => p.nickname === "Penny")!.id);
-  const remove = () => page.evaluate(localId => window.tigerDuck.endPenPal(localId), id);
-  const pending = remove().then(() => "accepted", () => "rejected");
+  const people = await page.evaluate(() => window.tigerDuck.getImportedTimetables());
+  const penny = people.find(p => p.nickname === "Penny")!.id;
+  const hana = people.find(p => p.nickname === "Hana")!.id;
+  const remove = (id: string) => page.evaluate(localId => window.tigerDuck.endPenPal(localId), id);
+  const pending = remove(penny).then(() => "accepted", () => "rejected");
   const next = twoPenPalBackend();
+  next.end = async () => 500;
   const other = penPalBackend(next);
   try {
-    await expect.poll(() => first.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
-    await expect(remove()).rejects.toThrow();
-    expect(first.requests.filter(r => r.method === "DELETE")).toHaveLength(1);
+    await expect.poll(() => deletes).toEqual([`/v4/pen-pals/${pennyId}`]);
+    await expect(remove(penny)).rejects.toThrow();
+    await expect(remove(hana)).rejects.toThrow();
+    expect(deletes).toEqual([`/v4/pen-pals/${pennyId}`]);
     await page.evaluate(() => window.tigerDuck.signOut());
     backendHandler.respond = (req, res) => {
       if (req.url !== "/v4/auth/login") return other(req, res);
@@ -878,17 +898,21 @@ test("a repeated removal and a late answer cannot remove a new account's same-na
       }));
     };
     await expect(await signInToSchool(page, { studentId: nextId })).toHaveCount(0);
+    await page.evaluate(() => window.tigerDuck.setTigerSyncPreferences({ cloud_sync_enabled: true }));
+    await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    await choosePerson(page, "Penny");
+    await expect(remove(penny)).rejects.toThrow();
+    expect(next.requests.filter(r => r.method === "DELETE")).toEqual([]);
+    const newPenny = await page.evaluate(async () => (await window.tigerDuck.getImportedTimetables())
+      .find(p => p.nickname === "Penny")!.id);
+    await expect(remove(newPenny)).rejects.toThrow();
+    expect(next.requests.filter(r => r.method === "DELETE").map(r => r.url)).toEqual([`/v4/pen-pals/${pennyId}`]);
   } finally {
     delayed.resolve();
   }
   expect(await pending).toBe("rejected");
-  await page.evaluate(() => window.tigerDuck.setTigerSyncPreferences({ cloud_sync_enabled: true }));
-  await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
-  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
-  await choosePerson(page, "Penny");
-  await expect(remove()).rejects.toThrow();
   await expect(page.getByRole("button", { name: /Penny Algorithms/ }).first()).toBeVisible();
-  expect(next.requests.filter(r => r.method === "DELETE")).toEqual([]);
 });
 
 test("pen pals appear beside imported tables with live school courses and owner colors, and follow dropped courses", async ({

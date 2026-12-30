@@ -28,11 +28,13 @@ export function usePenPalRemoval(pairingId: string | undefined) {
   if (!pairingId) return;
   const { statuses, setStatus } = removals;
   const status = statuses.get(pairingId);
+  const pending = [...statuses.values()].includes("pending");
   return {
     status,
+    pending,
     dismiss: () => setStatus(pairingId),
     async end(send: () => Promise<void | "offline">) {
-      if (status) return;
+      if (pending || status) return;
       setStatus(pairingId, "pending");
       try {
         const result = await send();
