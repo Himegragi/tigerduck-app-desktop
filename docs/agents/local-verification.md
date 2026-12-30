@@ -33,6 +33,8 @@ Call `.github/workflows/full-verification.yml` as a reusable workflow from the f
 
 Each platform runs `npm run verify:ci -- <evidence-directory> <head>`. This uses the local full-run verifier, checks the selected checkout SHA before installing dependencies, and configures the Electron sandbox on the hosted Linux runner after installation. The final job downloads both platform records and invokes `verify:ready` at that same SHA. Rerun all jobs to produce both platform records within the same workflow attempt.
 
+Everyday commits carry no skip-CI marker such as `[skip ci]`. An exception needs the owner's explicit consent.
+
 ## CI failure evidence
 
 Each Windows and Linux CI attempt uploads its own `playwright-<os>-<run>-attempt-<attempt>` progress artifact. The JSON lines show the commit, platform, test names, worker, retry, status, duration and any reported failure lines in the test's source file. Compare start and end events for each test and worker to see what was still running when a job stopped. A missing run-end event means the reporter did not finish. The workflow step also streams the same events, so check its log if cancellation prevents the upload. Failures before Playwright starts appear in the workflow step log.
