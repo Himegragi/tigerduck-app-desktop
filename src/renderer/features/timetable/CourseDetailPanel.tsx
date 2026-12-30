@@ -1,4 +1,4 @@
-import { announcementSummary } from "../../../shared/course-announcements";
+import { announcementSummary, summaryAfterView } from "../../../shared/course-announcements";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AssignmentError, CourseMoodleAssignment } from "../../../shared/assignments";
 import { ExternalLink, FileText, Folder, Megaphone, Users, GraduationCap, MessagesSquare, TriangleAlert, WifiOff } from "lucide-react";
@@ -60,6 +60,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const [articleId, setArticleId] = useState<number>();
   const api = window.tigerDuck;
   const announcementView = useRef<Promise<void>>(Promise.resolve());
+  const announcementEdits = useRef<{ edited: AnnouncementSummary; pending: number } | undefined>(undefined);
   // Clearing the saved data also forgets which Moodle course this is, which reading the assignments
   // learns again. Registered before the pages' own listeners, so that their reads wait for it.
   const restoring = useRef<Promise<unknown>>(Promise.resolve());
@@ -236,6 +237,34 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
   const announcements = newsPage.data;
   const announcement = announcements?.find(item => item.id === articleId);
   const newsCount = newsCountPage.data;
+  function openAnnouncement(item: CourseAnnouncement, rows: CourseAnnouncement[]) {
+    setArticleId(item.id);
+    setPage("article");
+    const updated = rows.map(row => row.id === item.id ? { ...row, unread: 0 } : row);
+    newsPage.updateData(() => updated);
+    const snapshotAt = newsPage.snapshotAt;
+    if (!snapshotAt) return;
+    const edited = !newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt)
+      ? summaryAfterView(newsCount, announcementSummary(updated), item.unread) : undefined;
+    // A second click can extend the same optimistic edit. Only the last
+    // acknowledgement includes both views, whichever discussion it belongs to.
+    const previous = announcementEdits.current;
+    const batch = edited && (previous && previous.edited === newsCount ? previous : { edited, pending: 0 });
+    if (batch) {
+      batch.edited = edited;
+      batch.pending++;
+      announcementEdits.current = batch;
+      newsCountPage.updateData(() => edited);
+    }
+    const view = api.markDiscussionViewed(item.id, semester, courseNo, snapshotAt, !newsPage.error);
+    announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
+    void view.then(saved => {
+      if (batch && --batch.pending === 0 && saved) newsCountPage.reconcileData(batch.edited, saved);
+    }, () => {
+      if (batch) batch.pending--;
+      return Promise.all([newsPage.refresh(), newsCountPage.refresh()]);
+    });
+  }
   const summary = summaryPage.data;
   const pages = { assignments: assignmentsPage, materials: materialsPage, members: membersPage, profile: profilePage,
     forums: forumsPage, grades: gradesPage, discussions, posts, announcements: newsPage, article: newsPage };
@@ -394,15 +423,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         {page === "announcements" && <div className="course-assignments">
           {announcements?.map(item => <button key={item.id} type="button"
             ref={item.id === announcement?.id ? articleOrigin : undefined}
-            onClick={() => { setArticleId(item.id); setPage("article");
-              const updated = announcements.map(row => row.id === item.id ? { ...row, unread: 0 } : row);
-              newsPage.updateData(() => updated);
-              const snapshotAt = newsPage.snapshotAt;
-              if (!snapshotAt) return;
-              if (!newsPage.error && (!newsCountPage.snapshotAt || snapshotAt >= newsCountPage.snapshotAt)) newsCountPage.updateData(() => announcementSummary(updated));
-              const view = api.markDiscussionViewed(item.id, semester, courseNo, snapshotAt, !newsPage.error);
-              announcementView.current = Promise.allSettled([announcementView.current, view]).then(() => {});
-              void view.catch(() => Promise.all([newsPage.refresh(), newsCountPage.refresh()])); }}>
+            onClick={() => openAnnouncement(item, announcements)}>
             <Megaphone size={18} aria-hidden="true" />
             <span>{item.title}{item.author && <small>{item.author}</small>}</span>
             {item.unread > 0 && <span className="course-unread" role="img" aria-label={messages.bulletin_unread_dot_label} />}

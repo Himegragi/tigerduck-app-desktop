@@ -20,3 +20,10 @@ export interface AnnouncementSummary {
 export function announcementSummary(rows: CourseAnnouncement[]): AnnouncementSummary {
   return { count: rows.length, unread: rows.reduce((total, row) => total + row.unread, 0) };
 }
+
+/** A partial list can account for the viewed posts, but cannot clear unread posts outside it. */
+export function summaryAfterView(overview: AnnouncementSummary | null | undefined,
+  loaded: AnnouncementSummary, marked: number): AnnouncementSummary {
+  if (!overview || loaded.count >= overview.count) return loaded;
+  return { count: overview.count, unread: Math.max(loaded.unread, overview.unread - marked) };
+}

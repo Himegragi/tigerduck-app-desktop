@@ -262,7 +262,7 @@ export interface DesktopApi {
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
   markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, forumId: number] |
-    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<AnnouncementSummary | undefined>;
   /** What a Moodle page last saved and when, without reading Moodle. Empty when nothing was saved. */
   getSavedMoodlePage(page: SavedMoodlePage, ...ids: (string | number)[]): Promise<Pick<MoodlePageResult<unknown>, "data" | "snapshotAt">>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
