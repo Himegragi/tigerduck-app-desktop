@@ -57,25 +57,71 @@ function withoutCredentialPath(path: string) {
   return segments.join("/");
 }
 
-/** Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text. */
-export function withoutCredentialsInText(text: string) {
-  return text.replace(/https?:\/\/[^\s<>"'`，。！？；：「」『』（）]+/gi, written => {
-    let address = written.replace(/[.,;:!?]+$/, "");
-    // A closing bracket belongs to the URL only if the URL itself contains its opening bracket.
-    while (address.endsWith(")") || address.endsWith("]")) {
-      const closing = address.at(-1)!;
-      const opening = closing === ")" ? "(" : "[";
-      if (address.split(closing).length <= address.split(opening).length) break;
-      address = address.slice(0, -1).replace(/[.,;:!?]+$/, "");
+// Full-width punctuation can be part of a path, but never of a host name.
+const authority = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/)?([^/?#，。、！？；：「」『』（）]*)/i;
+
+// Where another address may begin inside unbroken text: at a scheme, at a host name before a path,
+// or at Moodle's host name. `….php/` is a file of Moodle's, not a host.
+const addressStart = new RegExp(String.raw`[a-z][a-z0-9+.-]*://|(?://)?(?:[a-z0-9-]+\.)+(?!php/)[a-z]{2,}\.?(?::\d+)?(?=/)|` +
+  String.raw`(?://)?${new URL(moodleOrigin).hostname.replaceAll(".", "\\.")}(?![\w-]|\.\w)`, "gi");
+
+/** Whether `found` begins an address of its own, after `before` and as part of `current`. */
+function startsAddress(found: string, before: string, current: string, inAddress: boolean) {
+  const scheme = found.includes("://");
+  if (!inAddress) return scheme || !before || /(\P{ASCII}|[,;:|([{])$/u.test(before);
+  // An address's own query or path can hold another one.
+  if (!/\P{ASCII}[([{]*$/u.test(before) && (current.includes("?") || !/[,;|()[\]{}]$/.test(before))) return false;
+  // A dotted folder name in a path also reads as a host, so another site needs a query before it.
+  return scheme || current.includes("?") || isMoodle(new URL("http://" + authority.exec(found)![1]));
+}
+
+/** A credential as Moodle makes one, so that whatever is written against it stays. */
+const credential = String.raw`(?:[\w-]|%[\da-f]{2})+`;
+
+/** Takes Moodle's tokens out of text in place, by the rules of Mac's `MoodleCredentialScrub.strippedText`. */
+function withoutWrittenCredentials(text: string) {
+  const segments = text.split("/");
+  for (let index = 1; index < segments.length - 1; index++) {
+    const accessKey = spells(segments[index], "tokenpluginfile.php");
+    if (!accessKey && !spells(segments[index], "wstoken")) continue;
+    const rest = segments[index + 1].replace(new RegExp("^" + credential, "i"), "");
+    if (rest === segments[index + 1]) continue;
+    if (accessKey) segments.splice(index, 2, "pluginfile.php" + rest);
+    else {
+      segments.splice(index--, 2);
+      segments[index] += rest;
     }
-    const url = URL.parse(address);
-    const parts = /^(https?:\/\/)([^/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(address);
-    if (!url || !parts) return written;
-    const [, scheme, authority, path, query = "", hash = ""] = parts;
-    const host = authority.slice(authority.lastIndexOf("@") + 1);
-    const suffix = hash + written.slice(address.length);
-    if (!isMoodle(url)) return scheme + host + path + query + suffix;
-    return scheme + host + withoutCredentialPath(path) + withoutCredentialQuery(query) + suffix;
+  }
+  const without = (from: string, pattern: string, instead: string) =>
+    from.replace(new RegExp(pattern, "gi"), (found, name: string) =>
+      spells(name, "token") || spells(name, "wstoken") ? instead : found);
+  const parameter = String.raw`([^?&=#/]+)=` + credential;
+  let result = without(segments.join("/"), "(?:&amp;|&)" + parameter, "");
+  result = without(result, String.raw`\?` + parameter + "(?:&amp;|&)", "?");
+  return without(result, String.raw`\?` + parameter, "");
+}
+
+/**
+ * Scrub addresses embedded in prose while keeping the spelling and punctuation of the surrounding text.
+ * As on Mac, full-width punctuation does not end an address, and one without a scheme or a host is
+ * scrubbed too. Only another site's address keeps its tokens.
+ */
+export function withoutCredentialsInText(text: string) {
+  return text.replace(/[^\s<>"'`]+/g, run => {
+    let result = "", from = 0, inAddress = false, otherSite = false;
+    const scrubbed = (end: number) => {
+      const part = run.slice(from, end).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#，。、！？；：「」『』（）]*@/i, "$1");
+      return otherSite ? part : withoutWrittenCredentials(part);
+    };
+    for (const { 0: found, index } of run.matchAll(addressStart)) {
+      if (!startsAddress(found, run.slice(0, index), run.slice(from, index), inAddress)) continue;
+      result += scrubbed(index);
+      from = index;
+      inAddress = true;
+      const url = URL.parse("http://" + authority.exec(run.slice(index))![1]);
+      otherSite = !url || !isMoodle(url);
+    }
+    return result + scrubbed(run.length);
   });
 }
 
