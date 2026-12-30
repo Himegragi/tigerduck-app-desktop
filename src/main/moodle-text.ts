@@ -61,10 +61,10 @@ function withoutCredentialPath(path: string) {
 // delimiter of the address, as in `?next=https://`, stays part of it.
 const address = /(https?:\/\/(?:(?!(?<![/?#&=])https?:\/\/)[^\s<>"'])+)/i;
 // Mac's `withoutUserInfoText`, reaching the last `@` of a password that holds one, and not taking prose
-// written after full-width punctuation for a name.
-const userInfo = /(?<=\/\/)[^/?#，。、！？；：「」『』（）]*@/g;
+// written after full-width punctuation (U+3000 to U+303F and U+FF00 to U+FFEF) for a name.
+const userInfo = /(?<=\/\/)[^/?#\u3000-\u303f\uff00-\uffef]*@/g;
 // The host ends before full-width punctuation too.
-const origin = /^https?:\/\/[^/?#，。、！？；：「」『』（）]*/i;
+const origin = /^https?:\/\/[^/?#\u3000-\u303f\uff00-\uffef]*/i;
 
 /** A pattern for `name` as written or percent-encoded, up to three times, in either case. */
 const namePattern = (name: string) => [...name].map(letter => {
@@ -75,7 +75,8 @@ const token = `(?:${namePattern("ws")})?${namePattern("token")}`;
 /** A credential as Moodle makes one, so that whatever is written against it stays. */
 const credential = String.raw`(?:[\w-]|%[\da-f]{2})+`;
 
-// Mac's `MoodleCredentialScrub.strippedText`, also for a percent-encoded name, taking no more than a `credential`.
+// Mac's `MoodleCredentialScrub.strippedText`, taking no more than a `credential`, and also for a
+// percent-encoded name or a file key with nothing after it.
 const textRules = ([
   [`/${namePattern("tokenpluginfile.php")}/${credential}`, "/pluginfile.php"],
   [`/${namePattern("wstoken")}/${credential}`, ""],

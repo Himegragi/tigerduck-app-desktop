@@ -189,6 +189,9 @@ const credentialNames = [
   [`（${moodle}/x?token=synthetic-14），(${moodle}/y?token=synthetic-15).`, `（${moodle}/x），(${moodle}/y).`],
   // Written against the host, full-width punctuation does not make it another site's.
   [`${moodle}。說明?token=synthetic-27`, `${moodle}。說明`],
+  [`【${moodle}】/x?token=synthetic-32`, `【${moodle}】/x`],
+  // An address that cannot be read may be Moodle's.
+  [`${moodle}%/x?token=synthetic-33`, `${moodle}%/x`],
   // Several addresses, of Moodle and of others, with nothing but punctuation between them.
   [`${moodle}/a?token=synthetic-16，${moodle}/b?wstoken=synthetic-17。moodle2.ntust.edu.tw/c?x=1&amp;token=synthetic-18`,
     `${moodle}/a，${moodle}/b。moodle2.ntust.edu.tw/c?x=1`],
@@ -221,6 +224,7 @@ const untouchedNames = [
   "https://notmoodle2.ntust.edu.tw/（一）?token=public",
   "https://moodle2.ntust.edu.tw.example.edu/wstoken/public/x?token=public",
   "https://example.edu/go?to=https://moodle2.ntust.edu.tw/x&token=public",
+  ...["/", "?", "&", "#"].map(delimiter => `https://example.edu/go${delimiter}https://moodle2.ntust.edu.tw/x&token=public`),
   `${moodle}/pluginfile.php/1/作業（一）.pdf?id=1&tokens=3&mytoken=4&b=a%20b#token，完。`,
   "沒有網址：token=abc、「wstoken」（tokenpluginfile.php）、/wstoken/。",
   `${moodle}，聯絡a@b.tw`,
