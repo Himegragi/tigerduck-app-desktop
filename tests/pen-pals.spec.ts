@@ -656,6 +656,13 @@ for (const { name, locked, cleanupLocked } of [
       expect(second.failures).toBeGreaterThan(first.failures);
       expect(second.successes).toBe(0);
       await cleanup.evaluate(probe => probe.unlock());
+      const restored = await reopened.evaluate(() => Promise.all([
+        window.tigerDuck.getImportedTimetables(),
+        window.tigerDuck.getImportedTimetables(),
+        window.tigerDuck.getImportedTimetables(),
+      ]));
+      for (const entries of restored) expect(entries).toEqual(expect.arrayContaining(people));
+      expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
       await requestSync(reopened);
       expect(await counts()).toEqual({ failures: second.failures, successes: 1 });
       const following = state.requests.length;

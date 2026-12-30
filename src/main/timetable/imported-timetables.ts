@@ -32,6 +32,7 @@ interface RemovalState {
   interrupted: Set<string>;
   sending: Set<string>;
   needsSave?: boolean;
+  retrySave?: Promise<boolean>;
 }
 
 export function isPendingRemovals(value: unknown): value is PendingRemovals {
@@ -129,7 +130,10 @@ export class ImportedTimetables {
     // The saved timetable may already reflect the removal or the full list even
     // when updating the pending record failed. Retry from the current session state.
     if (pending.needsSave) {
-      await this.savePending(session, pending);
+      pending.retrySave ??= this.savePending(session, pending).finally(() => {
+        pending.retrySave = undefined;
+      });
+      await pending.retrySave;
       if (this.school.getSession() !== session) return undefined;
     }
     const saved = await this.cache.read();
