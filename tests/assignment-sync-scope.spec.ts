@@ -23,7 +23,7 @@ function schoolWithAssignments(studentIds = [fakeStudentId]): RequestListener {
   return (req, res) => req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
 }
 
-function assignmentServer() {
+function assignmentServer({ keyOnly = false } = {}) {
   const fallback = fakeEmptyTigerSync({}, fakeTeachingTerm);
   const phone = {
     revision: 1, course: false, mark: "none", addCourse: false, rejectCourse: false,
@@ -53,7 +53,8 @@ function assignmentServer() {
         }] : [],
       ] : [],
       course_overrides: [{
-        semester: "1142", course_no: "CS200001", course_key: courseKey,
+        ...(keyOnly ? {} : { semester: "1142", course_no: "CS200001" }),
+        course_key: courseKey,
         ignore_assignments: phone.legacy ? undefined : phone.course,
         ignore_assignments_updated_at: !phone.legacy && phone.dated ? "2026-10-01T00:00:00Z" : undefined,
       }],
@@ -503,4 +504,47 @@ test("Use Server for an individual difference also resolves the listed undated c
   await sync(page);
   expect.soft(writes, "no course PATCH after Use Server").toEqual([]);
   await expect(assignmentTitles(page)).toHaveText([titles[1]]);
+});
+
+test("Use Server for an individual difference clears a course ignore outside the server roster", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  schoolHandler.respond = schoolWithAssignments();
+  const { respond, phone, writes, preferences } = assignmentServer({ keyOnly: true });
+  phone.course = true;
+  backendHandler.respond = respond;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const { settings, assignments } = await pauseAfterSyncedIgnore(desktop, page, preferences);
+    phone.mark = "archived";
+    phone.course = false;
+    phone.dated = false;
+    phone.covered = false;
+    phone.revision++;
+    await assignments.click();
+    const conflict = settings.getByRole("alertdialog", { name: "Sync Conflict" });
+    await expect(conflict).toBeVisible();
+    await expect(assignmentTitles(page)).toHaveText([titles[0]]);
+    expect(writes).toEqual([]);
+    await conflict.getByRole("button", { name: "Use Server" }).click();
+    await sync(page);
+    await expect(conflict).toHaveCount(0);
+    await expect(assignmentTitles(page)).toHaveText([titles[1]]);
+    expect(writes).toEqual([]);
+    await sync(page);
+    expect(writes).toEqual([]);
+  }, testInfo, options);
+
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await expect(assignmentTitles(page)).toHaveText([titles[1]]);
+    await sync(page);
+    await expect(assignmentTitles(page)).toHaveText([titles[1]]);
+    expect(writes).toEqual([]);
+    if (process.env.TIGERDUCK_ASSIGNMENT_SYNC_CAPTURE) {
+      await page.screenshot({ path: process.env.TIGERDUCK_ASSIGNMENT_SYNC_CAPTURE, animations: "disabled" });
+    }
+  }, testInfo, options);
 });
