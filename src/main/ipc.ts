@@ -1430,6 +1430,7 @@ export function registerDesktopIpc(
       const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
       let marked = 0;
+      let markedListAt: string | undefined;
       let confirmedOverviewAt: string | undefined;
       let unreadAfterView: number | undefined;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
@@ -1441,9 +1442,11 @@ export function registerDesktopIpc(
         // Moodle after the acknowledgement, just like any other refreshed list.
         if (confirmed && confirmed.replies > 0 && storedAt === confirmed.listAt) {
           if (row.unread !== 1 || row.replies !== 0) return;
-          return rows.map(item => item.id === id
+          const updated = rows.map(item => item.id === id
             ? { ...item, unread: confirmed.unread, replies: confirmed.replies }
             : item);
+          summary = announcementSummary(updated);
+          return updated;
         }
         if (storedAt !== snapshotAt) {
           if (!opened || storedAt < snapshotAt) return;
@@ -1457,6 +1460,7 @@ export function registerDesktopIpc(
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
         marked = Math.min(opened?.unread ?? 0, row.unread);
+        markedListAt = storedAt;
         summary = announcementSummary(updated);
         return updated;
       }, storedAt => storedAt);
@@ -1494,16 +1498,22 @@ export function registerDesktopIpc(
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
           if (overviewAt && overviewAt >= acknowledgedAt) return;
-          if (!overviewAt || overviewAt <= snapshotAt) {
+          // A refreshed partial list stores its own forum count at the exact
+          // list timestamp. Its still-unread root is included in that count.
+          if (!overviewAt || overviewAt <= snapshotAt || overviewAt === markedListAt) {
             saved = overview && unreadAfterView !== undefined ? { ...overview, unread: unreadAfterView }
               : summaryAfterView(overview, loaded, marked);
             return saved;
           }
-          // A later overview belongs to a different snapshot than the one the panel edited.
-          if (overview && unreadAfterView !== undefined) return { ...overview, unread: unreadAfterView };
-          if (ambiguous && overview && loaded.unread > overview.unread) return { ...overview, unread: loaded.unread };
-          if (overviewAt === confirmedOverviewAt && loaded.unread === 0 && overview?.unread === 1)
-            return { ...overview, unread: 0 };
+          // A separate overview can already include this view. Return its actual
+          // count to the panel, correcting it only with newer evidence.
+          if (!overview) return;
+          saved = overview;
+          if (unreadAfterView !== undefined) saved = { ...overview, unread: unreadAfterView };
+          else if (ambiguous && loaded.unread > overview.unread) saved = { ...overview, unread: loaded.unread };
+          else if (overviewAt === confirmedOverviewAt && loaded.unread === 0 && overview.unread === 1)
+            saved = { ...overview, unread: 0 };
+          if (saved !== overview) return saved;
         }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return current() ? saved : undefined;
     }
