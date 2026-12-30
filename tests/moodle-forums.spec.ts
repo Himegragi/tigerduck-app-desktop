@@ -153,7 +153,11 @@ test("course forums summarize discussions and unread posts and support back navi
   await page.keyboard.press("Control+r");
   await expect(thread.getByText("A fresh answer")).toBeVisible();
   await page.keyboard.press("Escape");
+  // Returning from a thread restores focus on the next animation frame.
+  await expect(pinned.getByRole("button")).toBeFocused();
+  await expect(search).toHaveValue("notebook");
   await search.clear();
+  await expect(search).toHaveValue("");
   await dialog.getByRole("button", { name: /Week one/ }).click();
   await expect(page.getByText("First meeting")).toBeVisible();
   await expect.poll(() => views).toContain("12");
