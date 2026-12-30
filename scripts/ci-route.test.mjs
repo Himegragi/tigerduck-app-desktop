@@ -28,12 +28,49 @@ test("both full verification runners retain progress for failed and interrupted 
   assert.equal(upload.with.name, "playwright-${{ matrix.os }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}");
 });
 
+test("full CI ends in a readiness verdict over both platform records", () => {
+  const { platform, readiness } = load(readFileSync(jobs.checks.uses, "utf8")).jobs;
+  assert.ok(platform.steps.some(step => step.run?.includes("npm run verify:ci")));
+  assert.ok(readiness, "full verification needs its readiness job");
+  assert.equal(readiness.needs, "platform");
+  assert.equal(readiness.if, undefined);
+  const verdict = readiness.steps.find(step => step.run?.includes("verify:ready"));
+  assert.ok(verdict, "readiness must run the shared verdict");
+  assert.equal(verdict.run, 'npm run verify:ready -- "$RUNNER_TEMP/desktop-evidence" "$VERIFY_HEAD"');
+  assert.equal(verdict.env.VERIFY_HEAD, "${{ inputs.head }}");
+  assert.equal(verdict.if, undefined);
+  for (const item of [readiness, verdict]) assert.equal(item["continue-on-error"], undefined);
+});
+
 test("full CI verifies the PR head or the commit selected for manual dispatch", () => {
   const full = Object.values(jobs).filter(job => job.uses === "./.github/workflows/full-verification.yml");
   assert.equal(full.length, 1);
   assert.equal(full[0].if, "needs.route.outputs.mode == 'full'");
   assert.equal(full[0].with.head, "${{ github.event.pull_request.head.sha || github.sha }}");
   assert.equal(jobs.route.steps.find(step => step.uses?.startsWith("actions/checkout@")).with.ref, full[0].with.head);
+});
+
+test("CI starts for main pushes, manual dispatch and every PR event that changes what to verify", () => {
+  assert.deepEqual(Object.keys(on).sort(), ["pull_request", "push", "workflow_dispatch"]);
+  assert.deepEqual(on.push, { branches: ["main"] });
+  assert.deepEqual(Object.keys(on.pull_request), ["types"]);
+  assert.deepEqual([...on.pull_request.types].sort(),
+    ["converted_to_draft", "edited", "opened", "ready_for_review", "reopened", "synchronize"]);
+});
+
+test("a newer run cancels only the older run of the same PR", () => {
+  assert.deepEqual(concurrency, {
+    group: "ci-${{ github.event_name == 'pull_request' && " +
+      "(github.event.action != 'edited' || github.event.changes.base) && " +
+      "format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+  });
+});
+
+test("a push to main runs the production build", () => {
+  const build = jobs.build.steps.find(step => step.run === "npm run build");
+  assert.ok(build, "main must be built");
+  assert.equal(build.if, "needs.route.outputs.mode == 'main'");
 });
 
 test("draft and full CI each run one quality profile on the selected checkout", () => {
@@ -43,7 +80,7 @@ test("draft and full CI each run one quality profile on the selected checkout", 
   const [{ job, step }] = profiles;
   assert.equal(job.if, "needs.route.outputs.mode != 'docs'");
   assert.equal(job.steps.find(s => s.uses?.startsWith("actions/checkout@")).with.ref, jobs.checks.with.head);
-  assert.equal(step.if, "needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full'");
+  assert.equal(step.if, "${{ !cancelled() && (needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full') }}");
   assert.equal(step.env.PROFILE, "${{ needs.route.outputs.mode }}");
   assert.equal(step.run, 'node scripts/check-quality.mjs "$PROFILE"');
 });
@@ -52,7 +89,7 @@ test("draft and full PR builds compare the selected resource pins with the PR ba
   const { steps } = jobs.build;
   const check = steps.find(step => step.run?.includes("resource-updates.mjs"));
   assert.ok(check, "PR builds must check resource updates");
-  assert.equal(check.if, "github.event_name == 'pull_request'");
+  assert.equal(check.if, "${{ !cancelled() && github.event_name == 'pull_request' }}");
   assert.equal(check.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
   assert.equal(check.run, 'node scripts/resource-updates.mjs "$BASE_SHA"');
   const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
@@ -61,49 +98,87 @@ test("draft and full PR builds compare the selected resource pins with the PR ba
   assert.equal(checkout.with.submodules, "recursive");
 });
 
-test("the CI result requires all applicable jobs and lets documentation skip build, tests and packages", () => {
-  const { needs, env, steps } = jobs.result;
-  assert.equal(jobs.result.if, "${{ !cancelled() && needs.route.result != 'skipped' }}");
-  for (const job of ["route", "build", "checks", "windows", "linux"]) assert.ok(needs.includes(job));
-  function verdict(mode, build, checks, route = "success", packages = {}) {
-    const values = {
-      "${{ needs.route.outputs.mode }}": mode, "${{ needs.route.result }}": route,
-      "${{ needs.build.result }}": build, "${{ needs.checks.result }}": checks,
-      "${{ needs.route.outputs.windows }}": String(packages.windows ?? false),
-      "${{ needs.route.outputs.linux }}": String(packages.linux ?? false),
-      "${{ needs.windows.result }}": packages.windowsResult ?? "skipped",
-      "${{ needs.linux.result }}": packages.linuxResult ?? "skipped",
-    };
-    const inputs = Object.fromEntries(Object.entries(env).map(([key, source]) => [key, values[source]]));
-    const result = spawnSync(bash, ["-e", "-c", steps[0].run], {
-      env: { ...process.env, ...inputs }, encoding: "utf8",
-    });
-    assert.ifError(result.error);
-    assert.equal(result.stderr, "");
-    return result.status;
+function ciVerdict(mode, build, checks, route = "success", packages = {}) {
+  const { env, steps } = jobs.result;
+  const values = {
+    "${{ needs.route.outputs.mode }}": mode, "${{ needs.route.result }}": route,
+    "${{ needs.build.result }}": build, "${{ needs.checks.result }}": checks,
+    "${{ needs.route.outputs.windows }}": String(packages.windows ?? false),
+    "${{ needs.route.outputs.linux }}": String(packages.linux ?? false),
+    "${{ needs.windows.result }}": packages.windowsResult ?? "skipped",
+    "${{ needs.linux.result }}": packages.linuxResult ?? "skipped",
+  };
+  const inputs = Object.fromEntries(Object.entries(env).map(([key, source]) => [key, values[source]]));
+  const result = spawnSync(bash, ["-e", "-c", steps[0].run], {
+    env: { ...process.env, ...inputs }, encoding: "utf8",
+  });
+  assert.ifError(result.error);
+  assert.equal(result.stderr, "");
+  return result.status;
+}
+
+test("a failed early check still runs the later checks and cannot turn the CI result green", () => {
+  const { steps } = jobs.build;
+  const commands = [
+    "node scripts/check-translations.mjs",
+    'node scripts/resource-updates.mjs "$BASE_SHA"',
+    'node scripts/check-quality.mjs "$PROFILE"',
+  ];
+  assert.deepEqual(steps.map(step => step.run).filter(run => commands.includes(run)), commands);
+  for (const item of [jobs.build, ...steps, jobs.result, ...jobs.result.steps]) {
+    assert.equal(item["continue-on-error"], undefined, "a failure must stay a failure");
   }
-  assert.equal(verdict("full", "success", "success"), 0);
-  assert.equal(verdict("docs", "skipped", "skipped"), 0);
-  assert.equal(verdict("docs", "skipped", "skipped", "failure"), 1);
+  for (const failing of commands) {
+    // GitHub skips the steps after a failure unless their condition asks to run anyway.
+    let result = "success";
+    const ran = [];
+    for (const step of steps.filter(step => commands.includes(step.run))) {
+      if (result === "failure" && !step.if?.includes("!cancelled()")) continue;
+      ran.push(step.run);
+      if (step.run === failing) result = "failure";
+    }
+    assert.deepEqual(ran, commands, `${failing} failed`);
+    for (const mode of ["draft", "full"]) assert.equal(ciVerdict(mode, result, "success"), 1);
+  }
+});
+
+test("the CI result requires all applicable jobs and lets documentation skip build, tests and packages", () => {
+  const { needs } = jobs.result;
+  for (const job of ["route", "build", "checks", "windows", "linux"]) assert.ok(needs.includes(job));
+  assert.equal(ciVerdict("full", "success", "success"), 0);
+  assert.equal(ciVerdict("docs", "skipped", "skipped"), 0);
+  assert.equal(ciVerdict("docs", "skipped", "skipped", "failure"), 1);
   for (const mode of ["draft", "main"]) {
-    assert.equal(verdict(mode, "success", "skipped"), 0);
-    assert.equal(verdict(mode, "failure", "skipped"), 1);
+    assert.equal(ciVerdict(mode, "success", "skipped"), 0);
+    assert.equal(ciVerdict(mode, "failure", "skipped"), 1);
   }
   for (const result of ["failure", "skipped", "cancelled"]) {
-    assert.equal(verdict("full", result, "success"), 1);
-    assert.equal(verdict("full", "success", result), 1);
+    assert.equal(ciVerdict("full", result, "success"), 1);
+    assert.equal(ciVerdict("full", "success", result), 1);
   }
   for (const platform of ["windows", "linux"]) {
     const other = platform === "windows" ? "linux" : "windows";
-    assert.equal(verdict("full", "success", "success", "success", {
+    assert.equal(ciVerdict("full", "success", "success", "success", {
       [platform]: true, [platform + "Result"]: "success", [other + "Result"]: "skipped",
     }), 0);
     for (const result of ["failure", "skipped", "cancelled"]) {
-      assert.equal(verdict("full", "success", "success", "success", {
+      assert.equal(ciVerdict("full", "success", "success", "success", {
         windows: true, linux: true, [platform + "Result"]: result, [other + "Result"]: "success",
       }), 1);
     }
   }
+});
+
+test("a cancelled run ends in a failing CI result while a metadata edit reports none", () => {
+  // A skipped job satisfies a required check, so cancellation must not skip this one.
+  // Outside cancellation it follows the route job, so a metadata edit still leaves CI result alone.
+  assert.equal(jobs.result.if, "${{ always() && (" + jobs.route.if + ") }}");
+  const guard = jobs.result.steps.find(step => step.if === "cancelled()");
+  assert.ok(guard, "a cancelled run must fail even when every job had already succeeded");
+  const stopped = spawnSync(bash, ["-e", "-c", guard.run], { encoding: "utf8" });
+  assert.ifError(stopped.error);
+  assert.equal(stopped.status, 1, stopped.stderr);
+  assert.equal(ciVerdict("", "skipped", "skipped", "cancelled"), 1);
 });
 
 test("PR package verification checks the selected head and release verification always calls both platforms", () => {

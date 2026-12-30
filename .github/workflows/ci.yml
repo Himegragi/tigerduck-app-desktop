@@ -57,12 +57,13 @@ jobs:
       - name: Check source translations
         if: github.event_name == 'pull_request'
         run: node scripts/check-translations.mjs
+      # A failed check must not hide the results of the checks after it.
       - name: Check pinned resource updates
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node scripts/resource-updates.mjs "$BASE_SHA"
-      - if: needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full'
+      - if: ${{ !cancelled() && (needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full') }}
         env:
           PROFILE: ${{ needs.route.outputs.mode }}
         run: node scripts/check-quality.mjs "$PROFILE"
@@ -84,7 +85,9 @@ jobs:
           github.event_name == 'workflow_dispatch' && 'Manual CI result' ||
           github.event.pull_request.draft && 'Draft CI result' || 'CI result' }}
     needs: [route, build, checks, windows, linux]
-    if: ${{ !cancelled() && needs.route.result != 'skipped' }}
+    # GitHub counts a skipped required check as passed, so this job also runs when cancelled.
+    # Its condition otherwise matches the route job, which leaves metadata edits out.
+    if: ${{ always() && (github.event.action != 'edited' || github.event.changes.base) }}
     runs-on: ubuntu-24.04
     env:
       MODE: ${{ needs.route.outputs.mode }}
@@ -120,6 +123,10 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+      # Every job above can have succeeded before the cancellation arrived.
+      - name: Fail a cancelled run
+        if: cancelled()
+        run: exit 1
 
   windows:
     needs: route
