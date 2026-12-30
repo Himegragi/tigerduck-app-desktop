@@ -180,6 +180,8 @@ test("the syllabus entry stays away while its read fails and returns once it rec
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   const roster = fakeTimetable("Physics");
+  // The second launch signs in from what the first one saved, which needs a keystore on Linux too.
+  const options = { ...desktopOptions, testKeystore: "available" as const };
   let requests = 0;
   let failing = true;
   let release = Promise.withResolvers<void>();
@@ -237,7 +239,7 @@ test("the syllabus entry stays away while its read fails and returns once it rec
     failing = false;
     await readOpening(page, 3);
     await readOpening(page, 3);
-  }, testInfo, desktopOptions);
+  }, testInfo, options);
   failing = true;
   await withDesktop(async desktop => {
     const page = await desktop.firstWindow();
@@ -245,5 +247,5 @@ test("the syllabus entry stays away while its read fails and returns once it rec
     await failedOpening(page, 4);
     failing = false;
     await readOpening(page, 5);
-  }, testInfo, desktopOptions);
+  }, testInfo, options);
 });
