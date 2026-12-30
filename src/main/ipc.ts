@@ -1419,6 +1419,7 @@ export function registerDesktopIpc(
       const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
       let confirmedOverviewAt: string | undefined;
+      let forumConfirmedAllRead = false;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
@@ -1450,13 +1451,16 @@ export function registerDesktopIpc(
         // A reply may have arrived on either side of Moodle processing the view.
         // Offline, retain the observed count until the next successful refresh.
         const courseId = await moodleCourseId(args.slice(1, 3)).catch(() => undefined);
-        const authoritative = courseId && current() && (await fetchCourseAnnouncements(client, courseId)
+        const forum = courseId && current() && await newsForum(client, courseId).catch(() => undefined);
+        const authoritative = forum && current() && (await announcements(client, forum.id)
           .catch(() => undefined))?.find(item => item.id === id);
-        if (authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
+        if (forum && authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
           if (!current() || storedAt !== ambiguous?.snapshotAt || !rows ||
               rows.find(item => item.id === id)?.unread !== ambiguous?.unread) return;
           const updated = rows.map(item => item.id === id ? { ...item, unread: authoritative.unread } : item);
           summary = announcementSummary(updated);
+          // The list can omit discussions. Only the forum can confirm none remain unread.
+          forumConfirmedAllRead = forum.unread === 0;
           return updated;
         }, storedAt => storedAt);
       }
@@ -1464,7 +1468,8 @@ export function registerDesktopIpc(
         await newsCount.update(session.studentId, key, (overview, overviewAt) => {
           if (!current()) return;
           if (!overviewAt || overviewAt <= snapshotAt) return summary;
-          if (overviewAt < acknowledgedAt && overviewAt === confirmedOverviewAt && summary?.unread === 0 && overview?.unread === 1)
+          if (!overview || overviewAt >= acknowledgedAt || summary?.unread !== 0) return;
+          if (forumConfirmedAllRead || (overviewAt === confirmedOverviewAt && overview.unread === 1))
             return { ...overview, unread: 0 };
         }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
       return;
