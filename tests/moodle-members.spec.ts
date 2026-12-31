@@ -594,6 +594,8 @@ for (const { reply, renewals, shown } of [
       const before = signIns;
       await panel.getByRole("button", { name: /Jo/ }).click();
       await expect(panel).toContainText("Tuesday lab");
+      // Shown once the profile's own read, the picture with it, has ended.
+      await expect(panel).toContainText("Shared course 1");
       if (shown) await expect(panel.getByRole("img", { name: "Jo" })).toBeVisible();
       else await expect(panel.getByRole("img", { name: "Jo" })).toHaveCount(0);
       expect(signIns - before).toBe(renewals);
