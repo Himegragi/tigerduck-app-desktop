@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { readdir, readFile, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { RequestListener } from "node:http";
@@ -10,6 +10,7 @@ import { fakeDeviceBackend } from "./fixtures/devices";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { advanceMainClock, passTimeBeforeTimers } from "./fixtures/main-clock";
 import { expect, test } from "./fixtures/network";
+import { readUnlessDeleted } from "./fixtures/saved-files";
 import { fakePassword, fakeSchoolLogin, fakeStudentId } from "./fixtures/school-login";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool } from "./fixtures/sign-in";
@@ -98,7 +99,8 @@ function statusRow(settings: Page, label: string) {
 async function waitingRemovals(profile: string) {
   const directory = join(profile, "departing-sessions");
   const names = await readdir(directory).catch(() => [] as string[]);
-  return Promise.all(names.map((name) => readFile(join(directory, name), "utf8")));
+  const saved = await Promise.all(names.map((name) => readUnlessDeleted(join(directory, name))));
+  return saved.filter((session) => session !== undefined);
 }
 
 /** The system version in the words the student knows, read without the app's help. */

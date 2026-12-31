@@ -1,6 +1,7 @@
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { fakeMoodleCourse } from "./fixtures/moodle-course";
 import { openSettings, signOutInSettings } from "./fixtures/settings";
+import { readUnlessDeleted } from "./fixtures/saved-files";
 import { fakeStudentId } from "./fixtures/school-login";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { glob, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -326,7 +327,7 @@ for (const cleanup of ["sign-out", "account change", "clear"]) {
       async function hasPicture() {
         const files = await readdir(directory, { recursive: true, withFileTypes: true }).catch(() => []);
         for (const file of files.filter(entry => entry.isFile())) {
-          if ((await readFile(join(file.parentPath, file.name))).includes(picture)) return true;
+          if ((await readUnlessDeleted(join(file.parentPath, file.name)))?.includes(picture)) return true;
         }
         return false;
       }
