@@ -63,7 +63,7 @@ npm ci
 ### Windows
 
 1. 執行 `TigerDuck-Setup-0.9.0-<架構>.exe` 安裝。
-2. 安裝完若自動開啟，立刻關掉。App 一開啟就會檢查更新。如果它已經下載完，關掉時就會更新，第 4 步會直接看到 `1.0.0`。遇到時先解除安裝，刪掉 `%LOCALAPPDATA%\tigerduck-desktopapp-updater`（裡面有已下載的更新，留著就不會重新下載），再從第 1 步重來。
+2. 安裝完若自動開啟，立刻關掉。App 一開啟就會檢查更新。如果它已經下載完，關掉時就會更新，第 4 步會直接看到 `1.0.0`。遇到時先解除安裝，刪掉 `%LOCALAPPDATA%\tigerduck-app-desktop-updater`（裡面有已下載的更新，留著就不會重新下載），再從第 1 步重來。
 3. 開 PowerShell，用下面的指令啟動。更新元件的訊息會寫進兩個紀錄檔。
 
    ```powershell
