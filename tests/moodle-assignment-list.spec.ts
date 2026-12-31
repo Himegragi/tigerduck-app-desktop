@@ -154,7 +154,7 @@ for (const read of ["load", "refresh"]) {
     }, testInfo) => {
       const token = "renewed-course-token";
       const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
-      let moodle = fakeAssignmentSchool({ replacementCourseToken: read === "load" ? token : "" });
+      let moodle = fakeAssignmentSchool(read === "load" ? { replacementCourseToken: token } : { reportTitle: "Saved report" });
       schoolHandler.respond = (request, response) =>
         request.url?.startsWith("/webservice/") || request.url === "/mobile-result"
           ? moodle(request, response) : roster(request, response);
@@ -162,6 +162,11 @@ for (const read of ["load", "refresh"]) {
       await withDesktop(async desktop => {
         const page = await desktop.firstWindow();
         await signInToSchool(page);
+        if (read === "refresh") {
+          await assignmentRow(page, "Graph traversal").waitFor();
+          // The opening reply then differs from the saved report.
+          moodle = fakeAssignmentSchool();
+        }
         await page.getByRole("navigation").getByRole("button", { name: "Class table", exact: true }).click();
         await page.getByRole("button", { name: /^Networks/ }).first().click();
         const course = page.getByRole("dialog", { name: "Networks" });
@@ -169,6 +174,8 @@ for (const read of ["load", "refresh"]) {
         if (read === "refresh") {
           await course.getByRole("button", { name: "Assignments 1" }).click();
           panel = page.getByRole("dialog", { name: "Assignments" });
+          // Ctrl+R joins a read still running, so the opening read must land first.
+          await expect(panel.getByRole("button", { name: /Group network report/ })).toBeVisible();
           moodle = fakeAssignmentSchool({ webserviceToken: token, reportTitle: "Revised report" });
           await page.keyboard.press("Control+r");
         }
