@@ -34,6 +34,10 @@
   background: var(--selected);
 }
 
+.context-menu button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
 .context-menu-separator {
   height: 1px;
   margin: 4px 6px;

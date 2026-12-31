@@ -652,10 +652,16 @@ test("sync apply report: a conflict deferred for the student is reported only af
     await expect(titles).toHaveText(["Graph traversal"]);
     await expect.poll(() => reports.map((report) => report.body)).toEqual([{ result: "applied" }]);
 
-    phoneMarks.set(11, "locally_completed");
+    const settings = await openSettings(desktop, page, "tigersync");
+    const assignments = settings.getByRole("switch", { name: "Assignments", exact: true });
+    await assignments.click();
+    await expect(assignments).not.toBeChecked();
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    phoneMarks.delete(11);
     revision++;
-    await requestTigerSync(page);
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    await assignments.click();
+    await expect(assignments).toBeChecked();
+    const alert = settings.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     await expect(alert).toBeVisible();
     await expect(titles).toHaveText(["Graph traversal"]);
     await page.waitForTimeout(400);
@@ -663,7 +669,7 @@ test("sync apply report: a conflict deferred for the student is reported only af
     expect(sent).toEqual([]);
 
     await advanceMainClock(desktop, 600_000);
-    await alert.getByRole("button", { name: "Use Server", exact: true }).click();
+    await alert.getByRole("button", { name: "Use server", exact: true }).click();
     await expect(alert).toBeHidden();
     await expect.poll(() => reports.map((report) => report.body))
       .toEqual([{ result: "applied" }, { result: "applied" }]);

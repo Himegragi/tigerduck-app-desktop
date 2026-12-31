@@ -34,7 +34,8 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
   const pending = useRef<Promise<void> | undefined>(undefined);
   const last = useRef(0);
   const generation = useRef(0);
-  const update = useCallback((opening: boolean, signal?: AbortSignal) => {
+  const update = useCallback((opening: boolean, trigger?: AbortSignal | "return") => {
+    const signal = trigger === "return" ? undefined : trigger;
     const current = generation.current;
     async function load() {
       let adopted: number | undefined;
@@ -54,7 +55,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
             }
           }
         }
-        const result = await read(!!signal);
+        const result = await read(!!trigger);
         if (current !== generation.current || signal?.aborted) return;
         setSnapshot(previous => ({ source: read, error: result.error, reason: result.reason, failure: result.failure,
           failures: failuresOf(previous, read) + (result.error ? 1 : 0),
@@ -81,7 +82,7 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
     if (!pending.current) setLoading(() => read);
     return pending.current ??= load();
   }, [read, freshFor, everyOpening]);
-  const refresh = useCallback((signal?: AbortSignal) => update(false, signal), [update]);
+  const refresh = useCallback((trigger?: AbortSignal | "return") => update(false, trigger), [update]);
   // Like Mac, nothing held, or a copy older than the page's interval, is read again on opening.
   const stale = useCallback(() => {
     const current = held.current;
@@ -128,6 +129,10 @@ export function useMoodlePage<T>(read: (scheduled: boolean) => Promise<MoodlePag
       ? { ...current, data: change(current.data) } : current);
     return data;
   }
+  // An acknowledgement can correct its own optimistic edit without cancelling a newer read.
+  function reconcileData(edited: T, saved: T) {
+    setSnapshot(current => current?.source === read && current.data === edited ? { ...current, data: saved } : current);
+  }
   return { snapshotAt: result?.snapshotAt, data: result?.data, error: result?.error, reason: result?.reason, failure: result?.failure,
-    awaitingRead: !!result?.awaitingRead, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData };
+    awaitingRead: !!result?.awaitingRead, failures: result?.failures ?? 0, refreshing: loading === read, refresh, stale, updateData, reconcileData };
 }

@@ -1,3 +1,4 @@
+import type { BackendSignInError } from "../shared/desktop-api";
 import { syncServices, type ServiceSyncStatus, type SyncError, type SyncService } from "../shared/sync-status";
 
 /**
@@ -30,6 +31,7 @@ function initialServices() {
  */
 export class SyncStatusSource {
   private services = initialServices();
+  private backendError?: BackendSignInError;
   private retryWaiting = false;
   // Whether the last refresh no server entry covers (the school calendar) found no network.
   private uncoveredOffline = false;
@@ -41,6 +43,7 @@ export class SyncStatusSource {
   current() {
     const running = [...this.running.values()];
     return {
+      backendError: this.backendError,
       syncing: this.running.size > 0,
       retryWaiting: this.retryWaiting,
       offline: this.uncoveredOffline || syncServices.some((service) => this.services[service].error === "offline"),
@@ -87,6 +90,12 @@ export class SyncStatusSource {
     this.setRegistration({ registered: true, foundNoSession: false });
   }
 
+  setBackendError(error: BackendSignInError | undefined) {
+    if (this.backendError === error) return;
+    this.backendError = error;
+    this.notify();
+  }
+
   registrationFailed(error: string | undefined, foundNoSession: boolean) {
     this.setRegistration({ registered: this.registration.registered, error, foundNoSession });
   }
@@ -94,6 +103,7 @@ export class SyncStatusSource {
   /** Forgets every status, as on sign-in and sign-out: the next account starts from unknown. */
   reset() {
     this.services = initialServices();
+    this.backendError = undefined;
     this.uncoveredOffline = false;
     this.running.clear();
     this.registration = { registered: false, foundNoSession: false };

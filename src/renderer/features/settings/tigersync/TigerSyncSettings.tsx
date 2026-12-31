@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { SyncOffSwitch, TigerSyncPreferences, TigerSyncSwitch } from "../../../../shared/tigersync";
+import type { SyncOffSwitch, TigerSyncPreferences } from "../../../../shared/tigersync";
 import { formatMessage, useMessages } from "../../../localization";
 import type { SettingsSectionProps } from "../settings-tabs";
 import { ReenableConflictAlert } from "./ReenableConflictAlert";
@@ -102,33 +102,6 @@ function TigerSyncSwitches() {
     return true;
   }
 
-  const offPatch = (which: SyncOffSwitch): Partial<TigerSyncPreferences> => which === "tigerSync"
-    ? { cloud_sync_enabled: false }
-    : which === "courses"
-      ? { sync_courses: false, sync_course_colors: false }
-      : { sync_courses: false, sync_course_names: false, sync_course_colors: false };
-
-  const offName = (which: SyncOffSwitch) => which === "tigerSync"
-    ? messages.sync_courses_toggle
-    : which === "courses"
-      ? messages.sync_content_class_table_all
-      : messages.sync_content_nav_label;
-
-  function control(key: TigerSyncSwitch, label: string, disabled = false) {
-    return (
-      <label>
-        <input type="checkbox" role="switch" checked={preferences?.[key] ?? false}
-          disabled={saving || disabled}
-          onChange={(event) => void change({ [key]: event.target.checked })} />
-        {label}
-      </label>
-    );
-  }
-
-  const syncedContent = preferences && (
-    preferences.sync_courses || preferences.sync_course_colors || preferences.sync_course_names
-  );
-
   const busy = saving || sendingOff;
 
   return (
@@ -143,57 +116,41 @@ function TigerSyncSwitches() {
               onChange={(event) => {
                 if (event.target.checked) {
                   if (!cancelRead("tigerSync")) void change({ cloud_sync_enabled: true });
-                } else void turnOff("tigerSync", offPatch("tigerSync"));
+                } else void turnOff("tigerSync", { cloud_sync_enabled: false });
               }} />
             {messages.sync_courses_toggle}
           </label>
           <p>{messages.sync_courses_footer}</p>
           {preferences.cloud_sync_enabled && (
-            <>
+            <fieldset disabled={busy}>
+              <legend>{messages.sync_content_nav_label}</legend>
               <label>
                 <input type="checkbox" role="switch"
-                  checked={reading === "syncedContent" ? false : (syncedContent ?? false)}
-                  disabled={busy || (reading !== undefined && reading !== "syncedContent")}
+                  checked={reading === "courses" ? false : preferences.sync_courses}
+                  disabled={reading !== undefined && reading !== "courses"}
                   onChange={(event) => {
-                    const checked = event.target.checked;
-                    if (checked) {
-                      if (!cancelRead("syncedContent")) {
-                        void change({ sync_courses: true, sync_course_names: true, sync_course_colors: true });
-                      }
-                    } else void turnOff("syncedContent", offPatch("syncedContent"));
+                    if (event.target.checked) {
+                      if (!cancelRead("courses")) void change({ sync_courses: true });
+                    } else void turnOff("courses", { sync_courses: false });
                   }} />
-                {messages.sync_content_nav_label}
+                {messages.cloud_sync_class_table}
               </label>
-              {syncedContent && (
-                <fieldset disabled={busy}>
-                  <legend>{messages.cloud_sync_class_table}</legend>
-                  <label>
-                    <input type="checkbox" role="switch"
-                      checked={reading === "courses" ? false : preferences.sync_courses}
-                      disabled={reading !== undefined && reading !== "courses"}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        if (checked) {
-                          if (!cancelRead("courses")) {
-                            void change({ sync_courses: true, sync_course_colors: true });
-                          }
-                        } else void turnOff("courses", offPatch("courses"));
-                      }} />
-                    {messages.sync_content_class_table_all}
-                  </label>
-                  {control("sync_course_colors", messages.cloud_sync_course_colours, !preferences.sync_courses)}
-                  {/* Like Mac, course names sync on their own, so this switch never waits for All courses. */}
-                  {control("sync_course_names", messages.cloud_sync_custom_course_names)}
-                </fieldset>
+              {preferences.sync_courses && (
+                <label>
+                  <input type="checkbox" role="switch" checked={preferences.sync_assignments}
+                    disabled={reading !== undefined}
+                    onChange={(event) => void change({ sync_assignments: event.target.checked })} />
+                  {messages.cloud_sync_assignments}
+                </label>
               )}
-              {control("sync_assignments", messages.cloud_sync_assignments)}
-            </>
+            </fieldset>
           )}
         </>
       )}
       {asked && (
         <SyncOffAlert
-          title={formatMessage(messages.sync_off_pen_pals_title, offName(asked))}
+          title={formatMessage(messages.sync_off_pen_pals_title,
+            asked === "tigerSync" ? messages.sync_courses_toggle : messages.cloud_sync_class_table)}
           message={messages.desktop_sync_off_pen_pals_message}
           onTurnOff={() => { const which = asked; setAsked(undefined); void confirmOff(which); }}
           onCancel={() => setAsked(undefined)} />

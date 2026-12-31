@@ -70,6 +70,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
   const [currentProblem, setProblem] = useState<Exclude<TimetableRefresh["status"], "updated">>();
   const [currentLoading, setCurrentLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyRefresh, setHistoryRefresh] = useState(0);
   // A shown person never falls back to the own table: a missing term is empty (Mac
   // `shownPerson.courses(in:)`), corrected only by unpairing back to the own table.
   const displayed = person ? imported : snapshot?.data;
@@ -173,7 +174,10 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
     setCurrentLoading(true);
     setProblem(undefined);
     setRefresh({ timetable });
-  }, []));
+    // Refresh already wakes a waiting transcript. Keep that load through the course lookups,
+    // even if the transcript itself finishes before the next render.
+    if (isHistorical && !historyLoading) setHistoryRefresh(previous => previous + 1);
+  }, [isHistorical, historyLoading]));
 
   useEffect(() => {
     if (!menu) return;
@@ -199,7 +203,7 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
         }
       });
     return () => { active = false; };
-  }, [picked, isHistorical, refresh, language]);
+  }, [picked, isHistorical, historyRefresh, language]);
 
   const loading = !person && (isHistorical ? !history || historyLoading : currentLoading);
   const problem = isHistorical ? historyProblem : currentProblem;
@@ -310,10 +314,11 @@ function SignedInTimetable({ onLogin, studentId, shareLink, subtitleHost }: Time
             ? current.map(person => person.id === entry.id ? entry : person) : [...current, entry]);
           showPerson(entry);
         }}>
-          {(openPicker, busy) => person && <PersonActions key={person.id} nickname={person.nickname}
-            canDelete={!person.penPal}
+          {(openPicker, busy) => person && <PersonActions key={person.penPal?.pairingId ?? person.id} nickname={person.nickname}
+            pairingId={person.penPal?.pairingId}
             defaultNickname={person.penPal ? penPalDefaultNickname(person) : undefined}
             openPicker={openPicker} busy={busy} onDelete={async () => {
+              if (person.penPal) return window.tigerDuck.endPenPal(person.id);
               await window.tigerDuck.deleteImportedTimetable(person.id);
               setPeople(current => current.filter(entry => entry.id !== person.id));
               setPersonId(current => current === person.id ? "" : current);

@@ -69,7 +69,7 @@ function lockedElectronVersion() {
   return JSON.parse(readFileSync("package-lock.json", "utf8")).packages["node_modules/electron"].version;
 }
 
-function verify() {
+function verify(ciHead) {
   const platform = process.platform;
   if (!platforms.includes(platform)) throw new Error("Use Windows x64 or Linux x64 Node.js.");
   mkdirSync(directory, { recursive: true });
@@ -84,9 +84,10 @@ function verify() {
     if (process.arch !== "x64") throw new Error("Verification requires native x64 Node.js.");
     if (!process.env.npm_execpath) throw new Error("Start verification using npm run verify:local -- <evidence-directory>.");
     record.sha = git("rev-parse", "HEAD");
-    cleanHead();
+    if (ciHead && record.sha !== ciHead) throw new Error("Checkout does not match the requested CI head.");
+    if (cleanHead() !== record.sha) throw new Error("Checkout changed before verification.");
     const report = path.resolve(directory, record.runId + "-suite.json");
-    const env = verificationEnv(process.env, record.runId, report);
+    const env = verificationEnv(process.env, record.runId, report, ciHead);
     if (Number(process.versions.node.split(".")[0]) < 24) throw new Error("Verification requires Node.js 24 or newer.");
     record.stages.install = "running";
     save(record);
@@ -98,6 +99,11 @@ function verify() {
       throw error;
     }
     const electron = createRequire(import.meta.url)("electron");
+    if (ciHead && platform === "linux") {
+      const sandbox = path.join(path.dirname(electron), "chrome-sandbox");
+      run("sudo", ["-n", "chown", "root:root", sandbox], env);
+      run("sudo", ["-n", "chmod", "4755", sandbox], env);
+    }
     const runtime = execFileSync(electron, ["-p", "JSON.stringify([process.platform,process.arch,process.versions.electron])"], {
       encoding: "utf8", env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
     });
@@ -108,7 +114,11 @@ function verify() {
       record.stages[stage] = "running";
       save(record);
       const args = [process.env.npm_execpath, "run", stage];
-      if (stage === "test") args.push("--", "--forbid-only", "--workers=2", "--reporter=list,./scripts/verification-reporter.mjs");
+      if (stage === "test") {
+        // Playwright's list reporter includes raw failure context in the workflow log.
+        const reporters = env.TIGERDUCK_CI_PROGRESS ? "" : "list,";
+        args.push("--", "--forbid-only", "--workers=2", "--reporter=" + reporters + "./scripts/verification-reporter.mjs");
+      }
       try {
         if (stage === "test" && platform === "linux") {
           run("bash", ["scripts/verify-linux.sh", process.execPath, ...args], env);
@@ -155,8 +165,10 @@ const skips = {
   ],
 };
 
-export function verificationEnv(source, runId, report) {
+export function verificationEnv(source, runId, report, ciHead) {
   const env = { ...source, TIGERDUCK_SUITE_REPORT: report, TIGERDUCK_VERIFICATION_RUN: runId };
+  // On pull requests GitHub supplies the synthetic merge SHA, while CI tests the head.
+  if (ciHead) env.GITHUB_SHA = ciHead;
   for (const key of Object.keys(env)) {
     if (["ELECTRON_RUN_AS_NODE", "TIGERDUCK_TEST_KEYSTORE"].includes(key.toUpperCase())) delete env[key];
   }
@@ -223,8 +235,9 @@ function readiness() {
 export function main() {
   try {
     if (directory && !extra.length && mode === "run" && !expectedHead) verify();
+    else if (directory && !extra.length && mode === "ci" && /^[a-f0-9]{40}$/.test(expectedHead ?? "")) verify(expectedHead);
     else if (directory && !extra.length && mode === "ready") readiness();
-    else throw new Error("Use verify:local -- <evidence-dir> or verify:ready -- <evidence-dir> <full-PR-head-SHA>.");
+    else throw new Error("Use verify:local -- <evidence-dir>, or verify:ci/verify:ready -- <evidence-dir> <full-PR-head-SHA>.");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

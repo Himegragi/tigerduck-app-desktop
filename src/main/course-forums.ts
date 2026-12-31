@@ -63,7 +63,7 @@ export async function forumDiscussions(client: AssignmentMoodleClient, forumId: 
     if (typeof row.discussion !== "number") throw new AssignmentRequestError();
     return { id: row.discussion, title: plain(row.name), preview: plain(row.message), author: moodlePersonName(plain(row.userfullname)).name,
       pinned: row.pinned === true, unread: Number(row.numunread) > 0, replies: Number(row.numreplies) || 0,
-      parts: message(row.message), created: time(row.created), attachments: attached(row.attachments) };
+      modified: time(row.timemodified), parts: message(row.message), created: time(row.created), attachments: attached(row.attachments) };
   });
 }
 

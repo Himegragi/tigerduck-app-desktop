@@ -10,7 +10,7 @@ import {
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
 import { pausePageClockAt } from "./fixtures/page-clock";
-import { fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
+import { fakePassword, fakeStudentId, withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { switchAwayAndBack } from "./fixtures/window-return";
 
@@ -53,33 +53,22 @@ function fakeTigerSync(phoneMarks: Map<number, string> = new Map()) {
   return { respond, sent, changeOnPhone };
 }
 
-test("marking a Home assignment complete from its context menu moves it out of Incomplete and syncs it", async ({
-  page, backendHandler, schoolHandler,
+test("Home offers only Ignore for unfinished work and rejects personal edits to submitted work", async ({
+  page, schoolHandler, backendHandler,
 }) => {
   schoolHandler.respond = fakeAssignmentSchool();
   const tigerSync = fakeTigerSync();
   backendHandler.respond = tigerSync.respond;
-  await signInToSchool(page);
+  const login = await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, true),
+    [fakeStudentId, fakePassword] as const);
+  expect(login.ok).toBe(true);
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
-
-  const menu = await openMenu(page, "Graph traversal");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Open in Moodle", "Mark complete", "Ignore"]);
-  await menu.getByRole("menuitem", { name: "Mark complete", exact: true }).click();
-
-  await expect(menu).toBeHidden();
-  await expect(upcomingAssignments(page).getByText("No incomplete assignments", { exact: true })).toBeVisible();
-  await expect.poll(() => tigerSync.sent).toEqual([{ id: 11, mark: "locally_completed" }]);
-  await assignmentFilter(page, "All").click();
-  await expect(assignmentRow(page, "Graph traversal").getByText("Mark as complete", { exact: true })).toBeVisible();
-
-  const undo = await openMenu(page, "Graph traversal");
-  await expect(undo.getByRole("menuitem")).toHaveText(["Open in Moodle", "Undo mark as complete"]);
-  await undo.getByRole("menuitem", { name: "Undo mark as complete", exact: true }).click();
-  await expect.poll(() => tigerSync.sent).toEqual([
-    { id: 11, mark: "locally_completed" }, { id: 11, mark: "none" },
-  ]);
-  await assignmentFilter(page, "Incomplete").click();
-  await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+  await assignmentRow(page, "Graph traversal").dispatchEvent("contextmenu");
+  await expect(page.getByRole("menu", { name: "Graph traversal" }).getByRole("menuitem"))
+    .toHaveText(["Open in Moodle", "Ignore"]);
+  await expect(page.evaluate(() => window.tigerDuck.setAssignmentPersonalMark(31, "archived")))
+    .rejects.toThrow("Assignment already complete");
+  expect(tigerSync.sent).toEqual([]);
 });
 
 test("ignoring a Home assignment from its context menu moves it to Ignored, and Undo ignore brings it back", async ({
@@ -101,7 +90,7 @@ test("ignoring a Home assignment from its context menu moves it to Ignored, and 
   const undo = await openMenu(page, "Graph traversal");
   await expect(undo.getByRole("menuitem")).toHaveText(["Open in Moodle", "Undo ignore"]);
   await undo.getByRole("menuitem", { name: "Undo ignore", exact: true }).click();
-  await expect(upcomingAssignments(page).getByText("No ignored assignments", { exact: true })).toBeVisible();
+  await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => tigerSync.sent).toEqual([{ id: 11, mark: "archived" }, { id: 11, mark: "none" }]);
   await assignmentFilter(page, "Incomplete").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
@@ -129,11 +118,11 @@ test("marks made on another device show in the Home assignment list and its cont
   // Returning to the window checks TigerSync at most once every 10 seconds.
   await page.clock.fastForward(10_000);
   await switchAwayAndBack(page);
-  await expect(upcomingAssignments(page).getByText("No ignored assignments", { exact: true })).toBeVisible();
+  await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
   await assignmentFilter(page, "Incomplete").click();
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
   await expect((await openMenu(page, "Graph traversal")).getByRole("menuitem"))
-    .toHaveText(["Open in Moodle", "Mark complete", "Ignore"]);
+    .toHaveText(["Open in Moodle", "Ignore"]);
   expect(tigerSync.sent).toEqual([]);
 });
 
@@ -185,7 +174,6 @@ test("the keyboard opens the Home assignment menu, moves through it and marks th
   const menu = page.getByRole("menu", { name: "Graph traversal", exact: true });
   await expect(menu.getByRole("menuitem", { name: "Open in Moodle", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "Ignore", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
 
@@ -206,7 +194,7 @@ test("a mark that fails to save says so and leaves the Home assignment where it 
     ipcMain.handle(channel, () => { throw new Error("Disk full"); });
   }, IPC_CHANNELS.setAssignmentPersonalMark);
 
-  await (await openMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Mark complete", exact: true }).click();
+  await (await openMenu(page, "Graph traversal")).getByRole("menuitem", { name: "Ignore", exact: true }).click();
   await expect(upcomingAssignments(page).getByRole("alert")).toHaveText("Save failed");
   await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 });

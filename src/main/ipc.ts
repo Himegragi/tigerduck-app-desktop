@@ -1,4 +1,4 @@
-import { announcementSummary, type AnnouncementSummary } from "../shared/course-announcements";
+import { announcementSummary, summaryAfterView, type AnnouncementSummary } from "../shared/course-announcements";
 import { isMaterials, isMembers, isMemberProfile, isGrades, isForums, isDiscussions, isPosts, isNewsCount, isNews } from "./moodle/page-cache";
 import { isMoodleActivity } from "../shared/moodle-grades";
 import { readMoodleGrades } from "./moodle-grades";
@@ -10,7 +10,7 @@ import type { CourseMember } from "../shared/course-members";
 import type { ForumFileSource } from "../shared/course-forums";
 import { assignmentError, AssignmentMoodleClient, AssignmentRequestError, moodleFailure } from "./assignments/assignment-http";
 import { isAssignmentPersonalMark } from "../shared/assignment-personal-marks";
-import type { AssignmentError, AssignmentRefresh, CourseMoodleAssignment } from "../shared/assignments";
+import { isAssignmentComplete, type AssignmentError, type AssignmentRefresh, type CourseMoodleAssignment } from "../shared/assignments";
 import { isAboutLink } from "../shared/about-links";
 import { bulletinLinkUrl } from "../shared/bulletin-links";
 import type { BulletinDetail, BulletinListResult, BulletinPage } from "../shared/bulletins";
@@ -62,7 +62,7 @@ import { resetCourseColors, colorTimetable, isSavedColors } from "./timetable/co
 import { isCourseOverrideEdit, isOwnedCourseOverrides, LocalCourseOverrides } from "./timetable/course-overrides";
 import { CourseQuery, courseNumberPattern, isRecord, isSemester } from "./timetable/course-selection";
 import { syllabusWebsite } from "../shared/course-syllabus";
-import { ImportedTimetables, PenPalTimetables, isSavedImports } from "./timetable/imported-timetables";
+import { ImportedTimetables, PenPalTimetables, isPendingRemovals, isSavedImports } from "./timetable/imported-timetables";
 import { ManualCourses, isSavedCourses } from "./timetable/manual-courses";
 import { SchoolTimetable } from "./timetable/timetable";
 import { isHistoricalRosters, isOwnedTimetable } from "./timetable/timetable-cache";
@@ -109,11 +109,14 @@ export function registerDesktopIpc(
   const backendHttp = new BackendHttp(() => backendEndpoint.root());
   backendHttp.onUpdateRequired(() => windows.send("main", IPC_CHANNELS.updateRequired));
   const personalCaches = new PersonalCaches(userData);
+  // A partial list can confirm an unchanged overview without replacing its snapshot.
+  const matchingNewsLists = new Map<LocalCache<AnnouncementSummary | null>, { listAt: string; overviewAt: string }>();
   const syncStatus = new SyncStatusSource();
   const transientReads = new TransientReads((waiting) => syncStatus.setRetryWaiting(waiting));
   const cacheDirectory = join(userData, "feature-cache");
   const teachingTerms = new TeachingTerms(cacheDirectory, backendHttp);
   const school = new SchoolLogin(userData, endpoints.school, transientReads);
+  let syllabusQuery = new CourseQuery(endpoints.school);
   const informationSystem = new SchoolInformationSystem(school, personalCaches);
   const scoreHistory = new SchoolScoreHistory(school,
     personalCaches.register("scores/history.json", isSavedScoreHistory), syncStatus);
@@ -132,6 +135,7 @@ export function registerDesktopIpc(
   const syncSettings = new TigerSyncSettings(personalCaches.register("tigersync/preferences.json", isTigerSyncPreferences));
   const imports = new ImportedTimetables(school, endpoints.school,
     personalCaches.register("timetable/imported.json", isSavedImports),
+    personalCaches.register("timetable/pending-removals.json", isPendingRemovals),
     // Pen pals are drawn only while this device's TigerSync and course sync are both on (#216).
     async () => {
       const session = school.getSession();
@@ -218,7 +222,7 @@ export function registerDesktopIpc(
   let bulletinRefresh: { lastUpdatedAt?: string } = {};
   let writingSyncPreferences = false;
   // The synced display document is not a personal cache: like the Mac app's account keys it stays
-  // through a sign-out for the same student's return (unsent changes included) and is forgotten
+  // through a voluntary sign-out for the same student's return (unsent changes included) and is forgotten
   // when another student signs in, inside `ScheduleDisplayStore.adoptOwner` — run at the
   // successful school sign-in and at restore, before the account is published or used, so it
   // never waits for the backend or the device registration.
@@ -285,9 +289,15 @@ export function registerDesktopIpc(
     void Promise.all([teachingTerms.forget(), calendar.forget()]);
   });
 
-  // Every sign-out goes through here. Like the Mac app's SignOutPlan.school, it also turns TigerSync
-  // off for the next sign-in.
-  async function clearAccount() {
+  function signOutOfSchool() {
+    matchingNewsLists.clear();
+    return school.signOut();
+  }
+
+  // Like the Mac app's SignOutPlan.school, clearing the account also turns TigerSync off for the next sign-in.
+  async function clearAccount(revokedStudent?: string) {
+    const student = school.getSession()?.studentId;
+    syllabusQuery = new CourseQuery(endpoints.school);
     bulletinRefresh = {};
     bulletinSources.clear();
     courseChanges.forget();
@@ -298,7 +308,7 @@ export function registerDesktopIpc(
     syncStatus.reset();
     assignments.clear(school.getSession());
     const outcomes = await Promise.allSettled([
-      school.signOut(),
+      signOutOfSchool(),
       personalCaches.clear(),
       // Older builds stored read IDs without an account or backend. Only ever delete that file.
       new BulletinReadState(join(userData, "bulletin-read-ids.json")).clear(),
@@ -314,6 +324,9 @@ export function registerDesktopIpc(
     // so a sync pass from the ended session sees itself as no longer current and cannot
     // write the document back behind the clear.
     outcomes.push(...await Promise.allSettled([penPalPreferences.forgetAccount()]));
+    // A refresh may have confirmed revocation while an ordinary sign-out waited for it.
+    const revoked = revokedStudent ?? (student && backend.isRevoked(student) ? student : undefined);
+    if (revoked) outcomes.push(...await Promise.allSettled([scheduleDisplay.forgetRevoked(revoked)]));
     if (outcomes.some((outcome) => outcome.status === "rejected")) {
       throw new Error("Unable to clear local account data");
     }
@@ -327,6 +340,9 @@ export function registerDesktopIpc(
     const result = await school.signIn({ studentId, password });
     const session = school.getSession();
     if (!result.ok || !session?.connection) return result;
+    // A typed sign-in replaces the session even when the student stays the same.
+    matchingNewsLists.clear();
+    syllabusQuery = new CourseQuery(endpoints.school);
     // Like Mac's `DisplayChoicesOwner.forgetChoices(unlessOwnedBy:)` on a successful school
     // sign-in: before the new student is published or any backend sync uses the account, the
     // previous student's choices are forgotten (this student's own choices are kept).
@@ -334,7 +350,7 @@ export function registerDesktopIpc(
       await scheduleDisplay.adoptOwner(session.studentId, () => school.getSession() === session);
     } catch {
       if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
-      await school.signOut().catch(() => {});
+      await signOutOfSchool().catch(() => {});
       return { ok: false, error: "school-unavailable" } as const;
     }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
@@ -354,7 +370,7 @@ export function registerDesktopIpc(
       }
     };
     const undo = async () => {
-      if (school.getSession() === session) await school.signOut().catch(() => {});
+      if (school.getSession() === session) await signOutOfSchool().catch(() => {});
       return { ok: false, error: "school-unavailable" } as const;
     };
     try {
@@ -375,14 +391,15 @@ export function registerDesktopIpc(
       return undo();
     }
     if (school.getSession() !== session) return { ok: false, error: "busy" } as const;
+    syncStatus.setBackendError(backendError);
     const login = backendError ? { ...result, backendError } : result;
     windows.broadcast(IPC_CHANNELS.schoolAccountChanged, login);
     return login;
   }
 
-  function signOut() {
+  function signOut(revokedStudent?: string) {
     if (signingOut) return signingOut;
-    signingOut = clearAccount().finally(() => {
+    signingOut = clearAccount(revokedStudent).finally(() => {
       signingOut = undefined;
     });
     void signingOut.then(() => windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null), () => {});
@@ -395,7 +412,7 @@ export function registerDesktopIpc(
     await typedSignIn;
     const current = school.getSession()?.studentId;
     if (!backend.isRevoked(studentId) || (current !== undefined && current !== studentId)) return;
-    await signOut().catch((error: unknown) => {
+    await signOut(studentId).catch((error: unknown) => {
       // The next launch tries the clear again; no window stays signed in meanwhile.
       windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
       throw error;
@@ -410,7 +427,7 @@ export function registerDesktopIpc(
       await backend.settlePendingSignOut();
       return false;
     }
-    await clearAccount().catch((error: unknown) => console.error("Unable to end the revoked session", error));
+    await clearAccount(ended).catch((error: unknown) => console.error("Unable to end the revoked session", error));
     return true;
   }
   backend.onSessionRevoked((studentId) => {
@@ -451,6 +468,7 @@ export function registerDesktopIpc(
     if (args.length) throw new Error("Invalid Moodle cache clear request");
     if (!clearingMoodle) {
       ++moodleGeneration;
+      matchingNewsLists.clear();
       assignments.clear(school.getSession());
       clearingMoodle = personalCaches.clearMoodle().finally(() => { clearingMoodle = undefined; });
       // Told once the files are gone, so that what reads again finds nothing saved.
@@ -681,7 +699,7 @@ export function registerDesktopIpc(
       // sign-in screen has already asked when that deletes data not synced with TigerSync.
       const replacing = !!replaced && replaced !== studentId.trim().toUpperCase();
       if (replacing) {
-        const cleared = await clearAccount().then(() => true, () => false);
+        const cleared = await clearAccount(previous ? undefined : replaced).then(() => true, () => false);
         if (!cleared) {
           windows.broadcast(IPC_CHANNELS.schoolAccountChanged, null);
           return { ok: false, error: "school-unavailable" } as const;
@@ -858,7 +876,7 @@ export function registerDesktopIpc(
     const [which] = args;
     const session = school.getSession();
     if (args.length !== 1 || !session || signingOut || writingSyncPreferences ||
-        (which !== "tigerSync" && which !== "syncedContent" && which !== "courses")) {
+        (which !== "tigerSync" && which !== "courses")) {
       throw new Error("Invalid confirmed TigerSync turn-off");
     }
     writingSyncPreferences = true;
@@ -879,7 +897,7 @@ export function registerDesktopIpc(
     const session = school.getSession();
     if (args.length !== 0 || !session) throw new Error("Invalid TigerSync conflict request");
     const courses = courseSync.conflict(session);
-    if (!assignmentMarkSync.reenableConflict(session)) return courses;
+    if (!assignmentMarkSync.conflict(session)) return courses;
     return {
       localOnlyCourses: courses?.localOnlyCourses ?? 0,
       serverOnlyCourses: courses?.serverOnlyCourses ?? 0,
@@ -892,27 +910,7 @@ export function registerDesktopIpc(
       throw new Error("Invalid TigerSync conflict answer");
     }
     courseSync.resolve(session, args[0]);
-    assignmentMarkSync.resolve(session, args[0], true);
-    void tigerSync.request();
-  });
-  windows.handle(IPC_CHANNELS.getAssignmentMarkConflict, async (args) => {
-    const session = school.getSession();
-    if (args.length !== 0 || !session) throw new Error("Invalid assignment mark conflict request");
-    const marks = assignmentMarkSync.differingMarks(session);
-    if (!marks) return undefined;
-    // The Mac app names an assignment it no longer knows by its ID.
-    const items = await Promise.all(marks.map(async (mark) => ({
-      ...mark, title: (await assignments.find(mark.id, session))?.title ?? `ID ${mark.id}`,
-    })));
-    if (school.getSession() !== session) throw new Error("School session changed");
-    return items;
-  });
-  windows.handle(IPC_CHANNELS.resolveAssignmentMarkConflict, (args) => {
-    const session = school.getSession();
-    if (args.length !== 1 || typeof args[0] !== "boolean" || !session || signingOut || writingSyncPreferences) {
-      throw new Error("Invalid assignment mark conflict answer");
-    }
-    assignmentMarkSync.resolve(session, args[0], false);
+    assignmentMarkSync.resolve(session, args[0]);
     void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.requestTigerSync, (args) => {
@@ -1172,9 +1170,12 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getCachedCourseMoodleAssignments, async args => {
     const session = school.getSession();
     const key = moodleCourseKey(args);
-    if (!session) return [];
-    const saved = await courseAssignmentCache(session.studentId, key).read();
-    return school.getSession() === session ? saved?.data ?? [] : [];
+    if (!session || clearingMoodle) return [];
+    const generation = moodleGeneration;
+    const saved = await courseAssignmentCache(session.studentId, key).read().catch(() => undefined);
+    if (school.getSession() !== session || generation !== moodleGeneration) return [];
+    const items = saved?.data ?? await assignments.cachedForCourse(session, key);
+    return school.getSession() === session && generation === moodleGeneration ? items : [];
   });
   // Order observations even when multiple responses arrive in the same millisecond.
   let observationTime = 0;
@@ -1185,9 +1186,11 @@ export function registerDesktopIpc(
   /** The saved copy of each Moodle page, by the page's name. */
   const savedPages = new Map<string, (studentId: string, args: unknown[]) => Promise<CacheSnapshot<unknown> | undefined>>();
   savedPages.set("assignments", (studentId, args) => courseAssignmentCache(studentId, moodleCourseKey(args)).read());
+  type OnListSaved = (studentId: string, key: string, snapshotAt: string, current: () => boolean) => Promise<void>;
   function cachedMoodlePage<T>(name: string, valid: (value: unknown) => value is T,
-    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>) => Promise<T>, scope: "course" | "forum" | "member" = "course",
-    observation?: "list" | "overview",
+    fetch: (client: AssignmentMoodleClient, id: number, memberId: number | undefined, previous: () => Promise<T | undefined>,
+      onListSaved: (callback: OnListSaved) => void) => Promise<T>, scope: "course" | "forum" | "member" = "course",
+    observation?: "list" | ((client: AssignmentMoodleClient, studentId: string, key: string, data: T, snapshotAt: string) => Promise<void>),
     // Brings a saved copy, which an earlier version may have written, to what a read gives now.
     asRead: (saved: T) => T = saved => saved) {
     const caches = new Map<string, LocalCache<T>>();
@@ -1236,8 +1239,12 @@ export function registerDesktopIpc(
         for (let attempt = 0; connection && school.getSession() === session; attempt++) {
           try {
             const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
-            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined,
-              async () => (await cache.read())?.data);
+            let listSaved: OnListSaved | undefined;
+            const data = await fetch(client, id, typeof memberId === "number" ? memberId : undefined, async () => {
+              if (school.getSession() !== session || generation !== moodleGeneration) return;
+              const previous = await cache.read();
+              if (school.getSession() === session && generation === moodleGeneration) return previous?.data;
+            }, callback => { listSaved = callback; });
             if (school.getSession() !== session) break;
             if (generation !== moodleGeneration) return { error: "unavailable" };
             if (revision !== revisions.get(cache)) return { error: "unavailable" };
@@ -1249,6 +1256,11 @@ export function registerDesktopIpc(
                 acceptedRead.set(cache, startedAt);
                 return data;
               }, snapshotAt);
+              const current = () => acceptedRead.get(cache) === startedAt && revision === revisions.get(cache) &&
+                school.getSession() === session && generation === moodleGeneration;
+              if (listSaved && current()) await listSaved(session.studentId, key, snapshotAt, current);
+              if (typeof observation === "function" && current())
+                await observation(client, session.studentId, key, data, snapshotAt);
               if (school.getSession() !== session) return { error: "session-expired" };
               if (acceptedRead.get(cache) !== startedAt || revision !== revisions.get(cache) ||
                   generation !== moodleGeneration) return { error: "unavailable" };
@@ -1266,6 +1278,9 @@ export function registerDesktopIpc(
         }
         throw new AssignmentRequestError("session-expired");
       } catch (error) {
+        // The session or Moodle cache can change during the previous snapshot read.
+        if (school.getSession() !== session) return { error: "session-expired" };
+        if (generation !== moodleGeneration) return { error: "unavailable" };
         const saved = await cache.read();
         if (school.getSession() !== session) return { error: "session-expired" };
         if (revision !== revisions.get(cache) || generation !== moodleGeneration) return { error: "unavailable" };
@@ -1364,6 +1379,14 @@ export function registerDesktopIpc(
   windows.handle(IPC_CHANNELS.getForumDiscussions, discussionsPage.read);
   const postsPage = cachedMoodlePage("posts", isPosts, discussionPosts, "forum", undefined, savedMessages);
   windows.handle(IPC_CHANNELS.getDiscussionPosts, postsPage.read);
+  interface PendingNewsView {
+    key: string;
+    id: number;
+    openedAt: string;
+    current: () => boolean;
+    confirmed?: { listAt: string; overviewAt: string; unread: number; replies: number };
+  }
+  const pendingNewsViews = new Set<PendingNewsView>();
   windows.handle(IPC_CHANNELS.markDiscussionViewed, async args => {
     const [id] = args;
     const session = school.getSession();
@@ -1380,17 +1403,24 @@ export function registerDesktopIpc(
     const generation = moodleGeneration;
     const displayed = key ? await newsPage.cacheFor(session.studentId, key).read().catch(() => undefined) : undefined;
     const opened = displayed?.lastUpdatedAt === snapshotAt ? displayed?.data.find(row => row.id === id) : undefined;
+    const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
     let connection = session.connection ?? await school.renewSession(session);
     for (let attempt = 0; connection && school.getSession() === session; attempt++) {
       const client = new AssignmentMoodleClient(connection.moodleToken.wstoken, endpoints.school);
+      const pending: PendingNewsView | undefined = key && live && typeof snapshotAt === "string" &&
+        opened?.unread === 1 && opened.replies === 0
+        ? { key, id, current, openedAt: snapshotAt }
+        : undefined;
+      if (pending) pendingNewsViews.add(pending);
       try {
-        await markDiscussionViewed(client, id);
+        await markDiscussionViewed(client, id).finally(() => {
+          if (pending) pendingNewsViews.delete(pending);
+        });
       } catch (error) {
         if (attempt || assignmentError(error) !== "session-expired") throw error;
         connection = await school.renewMoodleSession(session, connection);
         continue;
       }
-      const current = () => school.getSession() === session && generation === moodleGeneration && !clearingMoodle;
       // Like Mac's `MoodleDiscussionPages.markRead`, the saved lists are marked without reading them again.
       if (thread && current()) {
         let stillUnread: boolean | undefined;
@@ -1406,11 +1436,27 @@ export function registerDesktopIpc(
         }, storedAt => storedAt);
       }
       if (!key || !displayed || typeof snapshotAt !== "string" || !current()) return;
+      const acknowledgedAt = nextObservation();
       let summary: AnnouncementSummary | undefined;
+      let marked = 0;
+      let markedListAt: string | undefined;
+      let confirmedOverviewAt: string | undefined;
+      let unreadAfterView: number | undefined;
       let ambiguous: { snapshotAt: string; unread: number } | undefined;
       await newsPage.update(session.studentId, key, (rows, storedAt) => {
         const row = rows?.find(item => item.id === id);
         if (!current() || !rows || !row || !storedAt) return;
+        const confirmed = pending?.confirmed;
+        // The check describes only its own list. Reconcile a later list against
+        // Moodle after the acknowledgement, just like any other refreshed list.
+        if (confirmed && confirmed.replies > 0 && storedAt === confirmed.listAt) {
+          if (row.unread !== 1 || row.replies !== 0) return;
+          const updated = rows.map(item => item.id === id
+            ? { ...item, unread: confirmed.unread, replies: confirmed.replies }
+            : item);
+          summary = announcementSummary(updated);
+          return updated;
+        }
         if (storedAt !== snapshotAt) {
           if (!opened || storedAt < snapshotAt) return;
           // With no replies in either list, only the opened root post can be unread.
@@ -1418,41 +1464,127 @@ export function registerDesktopIpc(
             ambiguous = { snapshotAt: storedAt, unread: row.unread };
             return;
           }
+          if (row.unread === 1 && confirmed?.listAt === storedAt)
+            confirmedOverviewAt = confirmed.overviewAt;
         }
         const updated = rows.map(item => item.id === id ? { ...item, unread: 0 } : item);
+        marked = Math.min(opened?.unread ?? 0, row.unread);
+        markedListAt = storedAt;
         summary = announcementSummary(updated);
         return updated;
       }, storedAt => storedAt);
       if (ambiguous && current()) {
         // A reply may have arrived on either side of Moodle processing the view.
         // Offline, retain the observed count until the next successful refresh.
+        const refreshed = ambiguous;
         const courseId = await moodleCourseId(args.slice(1, 3)).catch(() => undefined);
-        const authoritative = courseId && current() && (await fetchCourseAnnouncements(client, courseId)
-          .catch(() => undefined))?.find(item => item.id === id);
-        if (authoritative && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
-          if (!current() || storedAt !== ambiguous?.snapshotAt || !rows ||
-              rows.find(item => item.id === id)?.unread !== ambiguous?.unread) return;
-          const updated = rows.map(item => item.id === id ? { ...item, unread: authoritative.unread } : item);
+        const forum = courseId && current() && await newsForum(client, courseId).catch(() => undefined);
+        const checked = forum && current() && await announcements(client, forum.id).catch(() => undefined);
+        if (forum && checked && current()) await newsPage.update(session.studentId, key, (rows, storedAt) => {
+          if (!current() || storedAt !== refreshed.snapshotAt || !rows ||
+              rows.find(item => item.id === id)?.unread !== refreshed.unread) return;
+          const byId = new Map(checked.map(item => [item.id, item]));
+          const viewed = byId.get(id);
+          if (!viewed) return;
+          marked = Math.min(opened?.unread ?? 0, Math.max(0, refreshed.unread - viewed.unread));
+          // Only the viewed discussion may lose unread posts. A reply to a different
+          // announcement can arrive after Moodle counted the forum but before this list.
+          const updated = rows.map(item => {
+            const fresh = byId.get(item.id);
+            if (!fresh || (item.id !== id && fresh.unread <= item.unread)) return item;
+            return { ...item, unread: fresh.unread, replies: fresh.replies ?? item.replies };
+          });
           summary = announcementSummary(updated);
+          // Neither list necessarily contains every discussion.
+          summary.unread = Math.max(summary.unread, announcementSummary(checked).unread);
+          if (forum.unread !== undefined) unreadAfterView = Math.max(forum.unread, summary.unread);
           return updated;
         }, storedAt => storedAt);
       }
-      if (summary && live && current())
-        await newsCount.update(session.studentId, key, (_, overviewAt) =>
-          !overviewAt || overviewAt <= snapshotAt ? summary : undefined, snapshotAt);
-      return;
+      const loaded = summary;
+      let saved: AnnouncementSummary | undefined;
+      if (loaded && live && current())
+        await newsCount.update(session.studentId, key, (overview, overviewAt) => {
+          if (!current()) return;
+          if (overviewAt && overviewAt >= acknowledgedAt) return;
+          // Only the forum count observed by the marked list includes its
+          // still-unread root. A later independent overview may already exclude it.
+          const match = matchingNewsLists.get(newsCount.cacheFor(session.studentId, key));
+          if (!overviewAt || overviewAt <= snapshotAt || overviewAt === markedListAt ||
+              (match?.overviewAt === overviewAt && match.listAt === markedListAt)) {
+            saved = overview && unreadAfterView !== undefined ? { ...overview, unread: unreadAfterView }
+              : summaryAfterView(overview, loaded, marked);
+            return saved;
+          }
+          // A separate overview can already include this view. Return its actual
+          // count to the panel, correcting it only with newer evidence.
+          if (!overview) return;
+          saved = overview;
+          if (unreadAfterView !== undefined) saved = { ...overview, unread: unreadAfterView };
+          else if (ambiguous && loaded.unread > overview.unread) saved = { ...overview, unread: loaded.unread };
+          else if (overviewAt === confirmedOverviewAt && loaded.unread === 0 && overview.unread === 1)
+            saved = { ...overview, unread: 0 };
+          if (saved !== overview) return saved;
+        }, overviewAt => overviewAt && overviewAt > snapshotAt ? overviewAt : snapshotAt);
+      return current() ? saved : undefined;
     }
     throw new AssignmentRequestError("session-expired");
   });
-  const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id) =>
-    await newsForum(client, id) ?? null, "course", "overview");
-  windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
-  async function fetchCourseAnnouncements(client: AssignmentMoodleClient, id: number) {
-    const news = await newsForum(client, id);
-    return news ? announcements(client, news.id) : [];
+  async function checkPendingNewsView(client: AssignmentMoodleClient, studentId: string, key: string,
+    data: AnnouncementSummary | null, overviewAt: string) {
+    if (!pendingNewsViews.size || !data || data.unread <= 0 || !("id" in data) || typeof data.id !== "number") return;
+    const views = [...pendingNewsViews].filter(view => view.key === key && view.current());
+    if (!views.length) return;
+    // Moodle may already have processed the view and counted an unread post
+    // outside our list instead. Check the root again after this exact overview.
+    const list = await newsPage.cacheFor(studentId, key).read().catch(() => undefined);
+    if (!list) return;
+    // One check covers every pending root still shown as unread in this list.
+    const roots = views.filter(view => view.openedAt < list.lastUpdatedAt &&
+      pendingNewsViews.has(view) && view.current() &&
+      list.data.some(row => row.id === view.id && row.unread === 1 && row.replies === 0));
+    if (!roots.length) return;
+    const checked = await announcements(client, data.id).catch(() => undefined);
+    if (!checked) return;
+    const lastUnread = data.unread === 1 && announcementSummary(checked).unread === 1;
+    for (const view of roots) {
+      if (!pendingNewsViews.has(view) || !view.current() || overviewAt <= (view.confirmed?.overviewAt ?? "")) continue;
+      const post = checked.find(item => item.id === view.id);
+      const replies = post?.replies;
+      // A new reply matters even when the overview also counts other discussions.
+      if (!post || post.unread <= 0 || replies === undefined || (replies === 0 && !lastUnread)) continue;
+      view.confirmed = { listAt: list.lastUpdatedAt, overviewAt, unread: post.unread, replies };
+    }
   }
-  const newsPage = cachedMoodlePage("news", isNews, fetchCourseAnnouncements, "course", "list",
-    savedAnnouncements);
+  const newsCount = cachedMoodlePage("news-count", isNewsCount, async (client, id, _member, previous) => {
+    const forum = await newsForum(client, id);
+    if (!forum) return null;
+    if (forum.unread !== undefined) return { ...forum, unread: forum.unread };
+    // Preserve the last badge, but omit the live forum ID so this fallback
+    // cannot be used as evidence for an acknowledgement in flight.
+    return { count: forum.count, unread: (await previous())?.unread ?? 0 };
+  }, "course", checkPendingNewsView);
+  windows.handle(IPC_CHANNELS.getAnnouncementSummary, newsCount.read);
+  const newsPage = cachedMoodlePage("news", isNews, async (client, id, _member, _previous, onListSaved) => {
+    const news = await newsForum(client, id);
+    if (!news) return [];
+    const rows = await announcements(client, news.id);
+    const { count, unread } = news;
+    // A partial list cannot tell us how many unread posts are outside it. Keep
+    // its forum observation unless an overview or a view has already superseded it.
+    if (rows.length < count && unread !== undefined) onListSaved(async (studentId, key, snapshotAt, current) => {
+      const cache = newsCount.cacheFor(studentId, key);
+      await cache.update((previous, storedAt) => {
+        if (storedAt && storedAt >= snapshotAt) return;
+        if (storedAt && previous?.count === count && previous.unread === unread) {
+          matchingNewsLists.set(cache, { listAt: snapshotAt, overviewAt: storedAt });
+          return;
+        }
+        return { count, unread };
+      }, snapshotAt, current);
+    });
+    return rows;
+  }, "course", "list", savedAnnouncements);
   windows.handle(IPC_CHANNELS.getCourseAnnouncements, newsPage.read);
   moodlePage(IPC_CHANNELS.getCourseMoodleSummary, "summary", (v): v is string => typeof v === "string", courseSummary);
   windows.handle(IPC_CHANNELS.getCourseMoodleAssignments, async args => {
@@ -1508,12 +1640,13 @@ export function registerDesktopIpc(
     url.searchParams.set("id", String(id));
     await shell.openExternal(url.href);
   });
-  const courseQuery = new CourseQuery(endpoints.school);
-  windows.handle(IPC_CHANNELS.getCourseSyllabus, ([semester, number]) => {
+  windows.handle(IPC_CHANNELS.getCourseSyllabus, async ([semester, number]) => {
     if (!isSemester(semester) || typeof number !== "string" || !courseNumberPattern.test(number)) {
       throw new Error("Invalid course syllabus request");
     }
-    return courseQuery.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    const query = syllabusQuery;
+    const result = await query.syllabus(semester, number, courseLanguage(localization.getCurrent().locale));
+    return query === syllabusQuery ? result : undefined;
   });
   windows.handle(IPC_CHANNELS.openCourseWebsite, ([href]) => {
     const url = syllabusWebsite(href);
@@ -1544,6 +1677,22 @@ export function registerDesktopIpc(
     const [id] = args;
     if (args.length !== 1 || typeof id !== "string") throw new Error("Invalid imported classmate");
     return imports.delete(id);
+  });
+  windows.handle(IPC_CHANNELS.endPenPal, async (args) => {
+    const [id] = args;
+    const session = school.getSession();
+    if (args.length !== 1 || typeof id !== "string" || !session || signingOut)
+      throw new Error("Invalid pen pal removal");
+    try {
+      await penPals.end(id, {
+        studentId: session.studentId, signal: AbortSignal.timeout(15_000),
+        isCurrent: () => !signingOut && school.getSession() === session,
+      });
+    } catch (error) {
+      if (isNetworkUnavailable(error) || !net.isOnline()) return "offline" as const;
+      throw error;
+    }
+    void tigerSync.request();
   });
   windows.handle(IPC_CHANNELS.renameImportedTimetable, async (args) => {
     const [id, nickname] = args;
@@ -1699,6 +1848,7 @@ export function registerDesktopIpc(
     }
     const assignment = await assignments.findWithSemester(id, session);
     if (!assignment) throw new Error("Assignment unavailable");
+    if (isAssignmentComplete(assignment.item)) throw new Error("Assignment already complete");
     const semester = assignment.semester ?? await teachingTerms.current();
     if (school.getSession() !== session) throw new Error("School session changed");
     const overrides = await courseOverrides.read();

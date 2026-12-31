@@ -167,3 +167,106 @@ test("a file saved under its former address is still downloaded, opened and canc
   expect((await materials(page, false)).files).toEqual({ "a.pdf": files["a.pdf"][1] });
   expect(await isDownloaded(page, files["a.pdf"][1])).toBe(true);
 });
+
+// Names as a teacher types them, and as they are to be shown and copied.
+const credentialNames = [
+  // Like Mac, full-width punctuation is part of a path, not the end of the address.
+  [`${moodle}/pluginfile.php/1/作業（一）.pdf?token=synthetic-1`, `${moodle}/pluginfile.php/1/作業（一）.pdf`],
+  [`${moodle}/pluginfile.php/1/一，二。三！四？五；六：「七」『八』.pdf?forcedownload=1&amp;Token=synthetic-2#page=2`,
+    `${moodle}/pluginfile.php/1/一，二。三！四？五；六：「七」『八』.pdf?forcedownload=1#page=2`],
+  [`${moodle}/pluginfile.php/1/章ver.final/notes.pdf?token=synthetic-3`, `${moodle}/pluginfile.php/1/章ver.final/notes.pdf`],
+  // An address written without its scheme, or without its host.
+  ["moodle2.ntust.edu.tw/pluginfile.php/1/hw.pdf?token=synthetic-4", "moodle2.ntust.edu.tw/pluginfile.php/1/hw.pdf"],
+  ["講義MOODLE2.ntust.edu.tw./x?WsToken=synthetic-5&amp;lang=en請下載", "講義MOODLE2.ntust.edu.tw./x?lang=en請下載"],
+  ["/webservice/pluginfile.php/1/hw.pdf?%74oken=synthetic-6，請看", "/webservice/pluginfile.php/1/hw.pdf，請看"],
+  ["moodle2.ntust.edu.tw/webservice/pluginfile.php/%77stoken/synthetic-7/1/（二）.pdf",
+    "moodle2.ntust.edu.tw/webservice/pluginfile.php/1/（二）.pdf"],
+  [`${moodle}/tokenpluginfile.php/synthetic-key-8/1/（三）.pdf`, `${moodle}/pluginfile.php/1/（三）.pdf`],
+  ["見 /%74okenPluginFile.php/synthetic-key-9/a.pdf、/WSTOKEN/synthetic-10，完", "見 /pluginfile.php/a.pdf、，完"],
+  ["加上 ?%2574oken=synthetic-11 或 &amp;wstoken=synthetic-12。", "加上  或 。"],
+  // Only the credential goes: what is written against it stays.
+  [`${moodle}/x?token=synthetic-13請下載`, `${moodle}/x請下載`],
+  [`（${moodle}/x?token=synthetic-14），(${moodle}/y?token=synthetic-15).`, `（${moodle}/x），(${moodle}/y).`],
+  // Written against the host, full-width punctuation does not make it another site's.
+  [`${moodle}。說明?token=synthetic-27`, `${moodle}。說明`],
+  [`【${moodle}】/x?token=synthetic-32`, `【${moodle}】/x`],
+  // Browsers read these full-width characters as part of Moodle's host.
+  ["https://moodle２.ntust.edu．tw/x?token=synthetic-34", "https://moodle２.ntust.edu．tw/x"],
+  // An address that cannot be read may be Moodle's.
+  [`${moodle}%/x?token=synthetic-33`, `${moodle}%/x`],
+  // Several addresses, of Moodle and of others, with nothing but punctuation between them.
+  [`${moodle}/a?token=synthetic-16，${moodle}/b?wstoken=synthetic-17。moodle2.ntust.edu.tw/c?x=1&amp;token=synthetic-18`,
+    `${moodle}/a，${moodle}/b。moodle2.ntust.edu.tw/c?x=1`],
+  [`https://forms.example/f?token=public、${moodle}/x?token=synthetic-19`, `https://forms.example/f?token=public、${moodle}/x`],
+  [`https://forms.example/f,${moodle}/x?token=synthetic-20`, `https://forms.example/f,${moodle}/x`],
+  // Like Mac, another site keeps its token only in an address with a scheme, and not against one of Moodle's.
+  [`${moodle}/x?token=synthetic-21，forms.example/y?token=public，https://forms.example/z?wstoken=public`,
+    `${moodle}/x，forms.example/y，https://forms.example/z`],
+  ["forms.example/f?token=public", "forms.example/f"],
+  [`${moodle}/x?u=講義https://forms.example/b&amp;token=synthetic-28`, `${moodle}/x?u=講義https://forms.example/b`],
+  [`${moodle}/x?token=synthetic-29 https://forms.example/z?wstoken=public`, `${moodle}/x https://forms.example/z?wstoken=public`],
+  // A scheme starts another address after anything but a delimiter of the one before it.
+  [`https://forms.example/f，PDF:${moodle}/x?token=synthetic-30`, `https://forms.example/f，PDF:${moodle}/x`],
+  [`https://forms.example/f。1.${moodle}/x?token=synthetic-31`, `https://forms.example/f。1.${moodle}/x`],
+  [`https://forms.example/f?token=public，講義${moodle}/x?token=synthetic-22`,
+    `https://forms.example/f?token=public，講義${moodle}/x`],
+  [`【https://forms.example/f】${moodle}/x?wstoken=synthetic-23`, `【https://forms.example/f】${moodle}/x`],
+  [`https://forms.example/f（見${moodle}/tokenpluginfile.php/synthetic-key-24/1/a.pdf）`,
+    `https://forms.example/f（見${moodle}/pluginfile.php/1/a.pdf）`],
+  // Like Mac, an address keeps no user information, wherever in it one is written.
+  ["https://reader:synthetic@password@files.example.edu/x?token=public", "https://files.example.edu/x?token=public"],
+  [`https://one:synthetic-pw@other.example/r?next=https://two:synthetic-pw@moodle2.ntust.edu.tw/x`,
+    `https://other.example/r?next=https://moodle2.ntust.edu.tw/x`],
+  ["https://佐々木:synthetic～【pw】１@files.example.edu/x", "https://files.example.edu/x"],
+  // Moodle escapes a name as it sends it, so one typed with entities still holds them here.
+  [`${moodle}/x?token=synthetic-25&amp;amp;id=1&amp;amp;wstoken=synthetic-26`, `${moodle}/x?id=1`],
+] as const;
+
+/** Names with nothing of Moodle's to take out, which are to stay as written. */
+const untouchedNames = [
+  "https://notmoodle2.ntust.edu.tw/（一）?token=public",
+  "https://moodle2.ntust.edu.tw.example.edu/wstoken/public/x?token=public",
+  "https://example.edu/go?to=https://moodle2.ntust.edu.tw/x&token=public",
+  ...["/", "?", "&", "#"].map(delimiter => `https://example.edu/go${delimiter}https://moodle2.ntust.edu.tw/x&token=public`),
+  `${moodle}/pluginfile.php/1/作業（一）.pdf?id=1&tokens=3&mytoken=4&b=a%20b#token，完。`,
+  "沒有網址：token=abc、「wstoken」（tokenpluginfile.php）、/wstoken/。",
+  `${moodle}，聯絡a@b.tw`,
+];
+
+test("material names written as text show and copy no Moodle credential and are otherwise unchanged", { tag: "@clipboard" }, async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const written = [...credentialNames.map(([name]) => name), ...untouchedNames.map(name => name.replaceAll("&", "&amp;"))];
+  const shown = [...credentialNames.map(([, name]) => name), ...untouchedNames];
+  const course = fakeMoodleCourse();
+  schoolHandler.respond = (request, response) => {
+    const url = new URL(request.url ?? "/", "http://localhost");
+    if (url.searchParams.get("wsfunction") !== "core_course_get_contents") return course.respond(request, response);
+    response.end(JSON.stringify([{ id: 1, name: "Week", modules: written.map((name, index) => (
+      { id: index + 2, instance: index + 2, name, modname: "url",
+        contents: [{ type: "url", fileurl: "https://example.edu/" }] })) }]));
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await openCourse(page);
+  await page.getByRole("button", { name: /Materials \d/ }).click();
+  const names = page.getByRole("dialog", { name: "Materials" }).locator(".course-material-list button");
+  await expect(names).toHaveCount(written.length);
+  // Exactly, where the screen's own matching would fold spaces.
+  expect(await names.evaluateAll(buttons => buttons.map(button => button.textContent))).toEqual(shown);
+  const previousClipboard = await desktop.evaluate(({ clipboard }) => clipboard.readText());
+  const copied: string[] = [];
+  try {
+    await page.bringToFront();
+    for (const name of await names.all()) {
+      await desktop.evaluate(({ clipboard }) => clipboard.clear());
+      await name.evaluate(element => window.getSelection()!.selectAllChildren(element));
+      await page.keyboard.press("Control+c");
+      await expect.poll(() => desktop.evaluate(({ clipboard }) => clipboard.readText())).not.toBe("");
+      copied.push(await desktop.evaluate(({ clipboard }) => clipboard.readText()));
+    }
+  } finally {
+    await desktop.evaluate(({ clipboard }, text) => clipboard.writeText(text), previousClipboard);
+  }
+  // Chromium collapses a run of spaces in what it copies.
+  expect(copied).toEqual(shown.map(name => name.replace(/ {2,}/g, " ")));
+});

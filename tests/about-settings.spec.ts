@@ -5,13 +5,13 @@ import { expect, test } from "./fixtures/network";
 
 test.use({ systemLanguages: ["zh-TW"] });
 
-async function openAboutTab(desktop: ElectronApplication, page: Page) {
+async function openAboutTab(desktop: ElectronApplication, page: Page, tab = "關於") {
   await skipStartupLogin(page);
   const opened = desktop.waitForEvent("window");
   await page.keyboard.press("Control+Comma");
   const settings = await opened;
   await settings.waitForLoadState();
-  await settings.getByRole("tab", { name: "關於" }).click();
+  await settings.getByRole("tab", { name: tab, exact: true }).click();
   return settings;
 }
 
@@ -25,7 +25,7 @@ async function recordOpenedUrls(desktop: ElectronApplication) {
   return () => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrls") as string[]);
 }
 
-test("關於分頁的 TigerDuck 連結在瀏覽器開啟 Mac 版的同一個網址", async ({ desktop, page }) => {
+test("關於分頁的問題回報開啟桌面版 Issues，其他連結開啟官方網頁", async ({ desktop, page }) => {
   const settings = await openAboutTab(desktop, page);
   const openedUrls = await recordOpenedUrls(desktop);
   const panel = settings.getByRole("tabpanel", { name: "關於" });
@@ -33,7 +33,7 @@ test("關於分頁的 TigerDuck 連結在瀏覽器開啟 Mac 版的同一個網�
   const links = [
     ["檢查各伺服器上線狀況", "https://status.tigerduck.app/"],
     ["官網", "https://tigerduck.app"],
-    ["回饋/問題回報", "https://github.com/tigerduck-app/tigerduck-app/issues"],
+    ["回饋/問題回報", "https://github.com/Himegragi/tigerduck-app-desktop/issues"],
     ["隱私權政策", "https://tigerduck.app/privacy-policy"],
     ["刪除帳號", "https://tigerduck.app/delete-account"],
   ];
@@ -44,7 +44,7 @@ test("關於分頁的 TigerDuck 連結在瀏覽器開啟 Mac 版的同一個網�
   expect(await openedUrls()).toEqual(links.map(([, url]) => url));
 });
 
-test("原始碼清單預設收起，展開後列出與 Mac 版相同的 TigerDuck 公開 repo 並開啟各自的網址", async ({ desktop, page }) => {
+test("原始碼清單預設收起，展開後標出目前的桌面版並開啟各專案的網址", async ({ desktop, page }) => {
   const settings = await openAboutTab(desktop, page);
   const openedUrls = await recordOpenedUrls(desktop);
   const panel = settings.getByRole("tabpanel", { name: "關於" });
@@ -56,9 +56,9 @@ test("原始碼清單預設收起，展開後列出與 Mac 版相同的 TigerDuc
   await sourceCode.click();
   await expect(sourceCode).toHaveAttribute("aria-expanded", "true");
 
-  // SourceRepository.organization, then SourceRepository.all. The desktop repo is not listed.
   const expected = [
     ["tigerduck-app", "組織", "https://github.com/tigerduck-app"],
+    ["tigerduck-app-desktop", "目前 App", "https://github.com/Himegragi/tigerduck-app-desktop"],
     ["tigerduck-app", "Apple", "https://github.com/tigerduck-app/tigerduck-app"],
     ["tigerduck-app-android", "Android", "https://github.com/tigerduck-app/tigerduck-app-android"],
     ["app-translation", "介面翻譯", "https://github.com/tigerduck-app/app-translation"],
@@ -73,8 +73,26 @@ test("原始碼清單預設收起，展開後列出與 Mac 版相同的 TigerDuc
     await expect.poll(openedUrls).toHaveLength(index + 1);
     expect((await openedUrls())[index]).toBe(url);
   }
-  // No listed repo is this app, so none carries Mac's "Current app" badge.
-  await expect(panel.getByText("目前 App")).toHaveCount(0);
+  await expect(panel.getByText("目前 App", { exact: true })).toHaveCount(1);
+});
+
+test.describe("English", () => {
+  test.use({ systemLanguages: ["en-US"] });
+
+  test("About shows the version and opens desktop feedback and source", async ({ desktop, page }) => {
+    const settings = await openAboutTab(desktop, page, "About");
+    const panel = settings.getByRole("tabpanel", { name: "About" });
+    const openedUrls = await recordOpenedUrls(desktop);
+    await expect(panel.getByText(`Version ${version}`, { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Feedback / Report issue", exact: true }).click();
+    await expect.poll(openedUrls).toEqual(["https://github.com/Himegragi/tigerduck-app-desktop/issues"]);
+    await panel.getByRole("button", { name: "View source code", exact: true }).click();
+    await panel.getByRole("button", { name: "tigerduck-app-desktop Current app", exact: true }).click();
+    await expect.poll(openedUrls).toEqual([
+      "https://github.com/Himegragi/tigerduck-app-desktop/issues",
+      "https://github.com/Himegragi/tigerduck-app-desktop",
+    ]);
+  });
 });
 
 test("關於分頁顯示 App 名稱、說明與這個版本的版本號", async ({ desktop, page }) => {

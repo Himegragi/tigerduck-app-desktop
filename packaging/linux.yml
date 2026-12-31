@@ -5,6 +5,9 @@ files:
   - dist/main/**
   - dist/preload/**
   - dist/renderer/**
+extraResources:
+  - LICENSE
+  - NOTICE
 publish:
   provider: generic
   url: https://github.com/Himegragi/tigerduck-app-desktop/releases/latest/download/
@@ -14,6 +17,8 @@ protocols:
   - name: TigerDuck timetable share
     schemes: [tigerduck]
 linux:
+  icon: packaging/icons
+  syncDesktopName: true
   target:
     - target: AppImage
       arch: [x64]

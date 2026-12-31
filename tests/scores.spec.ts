@@ -173,7 +173,7 @@ for (const trigger of ["the toolbar button", "Ctrl+R"]) {
       await expect.poll(() => queries).toBe(2);
       await expect(refresh).toBeDisabled();
       await expect(refresh).toHaveAttribute("aria-busy", "true");
-      await expect(refresh).toHaveAccessibleDescription("從台科大成績入口重新抓取(Ctrl+R)");
+      await expect(refresh).toHaveAccessibleDescription("從台科大成績入口重新抓取 (Ctrl+R)");
       await expect(oldGrade).toBeVisible();
       await page.keyboard.press("Control+R");
     } finally {
@@ -528,7 +528,7 @@ test("omits a term without published semester GPA or eligible grades from both t
 
 for (const { language, more, academic, scores, title } of [
   { language: "zh-TW", more: "更多", academic: "學業", scores: "歷年成績", title: "學業紀錄" },
-  { language: "en-US", more: "More", academic: "Academic", scores: "Scores", title: "Academic Record" },
+  { language: "en-US", more: "More", academic: "Academic", scores: "Scores", title: "Academic record" },
 ]) {
   test.describe(language, () => {
     test.use({ systemLanguages: [language] });
@@ -806,7 +806,7 @@ test("explains an empty academic record without showing score cards or a GPA tre
 
   const main = await openScores(page);
   await expect(main.getByText("尚無成績資料", { exact: true })).toBeVisible();
-  await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
+  await expect(main.getByText("按重新整理 (Ctrl+R) 從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
   await expect(main.getByRole("region", { name: /學年度/ })).toHaveCount(0);
   await expect(main.getByRole("table")).toHaveCount(0);
   await expect(main.getByRole("region", { name: "GPA 趨勢", exact: true })).toHaveCount(0);
@@ -823,7 +823,7 @@ test("shows a loading spinner during a cached empty score refresh and restores t
 
   const main = await openScores(page);
   const empty = main.getByRole("heading", { name: "尚無成績資料", exact: true });
-  const hint = main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true });
+  const hint = main.getByText("按重新整理 (Ctrl+R) 從台科大成績入口抓取成績單。", { exact: true });
   const refresh = main.getByRole("button", { name: "重新整理", exact: true });
   const loading = main.getByRole("progressbar", { name: "學業紀錄", exact: true });
   await expect(empty).toBeVisible();
@@ -1675,7 +1675,7 @@ for (const { description, failure } of [
       const empty = main.getByRole("heading", { name: "尚無成績資料", exact: true });
       await expect(alert).toHaveText("無法解析成績資料。");
       await expect(empty).toBeVisible();
-      await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
+      await expect(main.getByText("按重新整理 (Ctrl+R) 從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
       await expect(main.getByRole("table")).toHaveCount(0);
       const [alertBox, emptyBox] = await Promise.all([alert.boundingBox(), empty.boundingBox()]);
       expect(alertBox!.y + alertBox!.height).toBeLessThanOrEqual(emptyBox!.y);
@@ -1985,7 +1985,7 @@ test("reopening scores retries a failed request after showing the empty state", 
   await expect(alert).toHaveText("無法解析成績資料。");
   await expect(main.getByRole("button", { name: "重新整理", exact: true })).toBeEnabled();
   await expect(main.getByRole("heading", { name: "尚無成績資料", exact: true })).toBeVisible();
-  await expect(main.getByText("按重新整理(Ctrl+R)從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
+  await expect(main.getByText("按重新整理 (Ctrl+R) 從台科大成績入口抓取成績單。", { exact: true })).toBeVisible();
   await delay(500);
   expect(reads).toBe(1);
 

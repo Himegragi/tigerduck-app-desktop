@@ -16,7 +16,8 @@ import { fakeSchoolLogin, fakeStudentId, fakeTigerDuckSession, withFakeTigerDuck
 import { switchAwayAndBack } from "./fixtures/window-return";
 import { openSettings, signInFromSettings } from "./fixtures/settings";
 import { loginScreen, signInToSchool, skipStartupLogin } from "./fixtures/sign-in";
-import { fakeMarkRecordingTigerSync, markComplete, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
+import { fakeEmptyTigerSync } from "./fixtures/tigersync";
+import { fakeMarkRecordingTigerSync, ignoreAssignment, signInWithTigerSyncOff } from "./fixtures/tigersync-marks";
 
 // Like the Mac app (ADR 0022, DebugEndpointViewModel, EndpointChangeSignOut): moving to another
 // backend asks first and signs out before the new address is used, so the login token issued by
@@ -110,7 +111,7 @@ test("改成同一個後端的另一種寫法時直接儲存，不詢問也不�
   const change = await saveEndpoint(settings, `${backendOrigin}/v3/`);
   await expect(change.getByRole("status")).toHaveText("已儲存。");
   await expect(await endpointChangeAlert(settings)).toHaveCount(0);
-  await expect(change.getByRole("button", { name: "重設為預設值", exact: true })).toBeEnabled();
+  await expect(change.getByRole("button", { name: "回復預設值", exact: true })).toBeEnabled();
   await expect(await loginScreen(page)).toHaveCount(0);
 });
 
@@ -146,17 +147,27 @@ test("確認更換後，同步狀態跟登出一樣全部忘記", async ({ deskt
   });
 });
 
-test("重設為預設值前先詢問，確認後登出並回到預設位址", async ({
+test("回復預設值前先詢問，確認後登出並回到預設位址", async ({
   desktop, page, backendHandler, schoolHandler, backendOrigin,
 }) => {
-  const old = recording(tigerDuckMeta);
-  backendHandler.respond = old.listener;
+  const defaultToken = "default-backend-access-token";
+  const sync = fakeEmptyTigerSync({}, tigerDuckMeta);
+  const defaultBackend = recording((request, response) => {
+    if (request.method === "POST" && request.url === "/v4/auth/login") {
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ ...fakeTigerDuckSession, access_token: defaultToken }));
+      return;
+    }
+    sync(request, response);
+  });
+  backendHandler.respond = defaultBackend.listener;
   await using other = await otherBackend(withFakeTigerDuckLogin(tigerDuckMeta));
   schoolHandler.respond = fakeSchoolLogin();
   await skipStartupLogin(page);
   let settings = await otherSettings(desktop, page);
   const change = await endpointChangeSection(settings);
-  const reset = change.getByRole("button", { name: "重設為預設值", exact: true });
+  const reset = change.getByRole("button", { name: "回復預設值", exact: true });
   await expect(reset).toBeDisabled();
 
   // Signed out, the alert still asks, with nothing more to say.
@@ -169,7 +180,7 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
 
   await signInFromSettings(desktop, page);
   settings = await otherSettings(desktop, page);
-  old.requests.length = 0;
+  defaultBackend.requests.length = 0;
   await reset.click();
   await confirmEndpointChange(settings);
 
@@ -179,7 +190,15 @@ test("重設為預設值前先詢問，確認後登出並回到預設位址", as
   await expect(reset).toBeDisabled();
   await expect(await loginScreen(page)).toBeVisible();
   await expect.poll(() => removal(other.requests)?.headers.authorization).toBe(bearer);
-  expect(old.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+  expect(defaultBackend.requests.filter(({ headers }) => headers.authorization)).toEqual([]);
+
+  await signIn(page);
+  // This sign-in leaves TigerSync off, but the new session still registers the device.
+  await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+  await expect.poll(() => defaultBackend.requests.some(({ path, headers }) =>
+    path === "/v4/devices/register" && headers.authorization === `Bearer ${defaultToken}`)).toBe(true);
+  expect(defaultBackend.requests.filter(({ path }) => path === "/v4/auth/login")).toHaveLength(1);
+  expect(defaultBackend.requests.some(({ headers }) => headers.authorization === bearer)).toBe(false);
 });
 
 test.describe("確認視窗列出登出會造成的影響", () => {
@@ -192,7 +211,7 @@ test.describe("確認視窗列出登出會造成的影響", () => {
     schoolHandler.respond = fakeAssignmentSchool();
     backendHandler.respond = fakeMarkRecordingTigerSync().respond;
     await signInWithTigerSyncOff(page);
-    await markComplete(page, "Graph traversal");
+    await ignoreAssignment(page, "Graph traversal");
     const settings = await otherSettings(desktop, page);
 
     await saveEndpoint(settings, `${other.origin}/v4`);
@@ -209,8 +228,8 @@ test.describe("確認視窗列出登出會造成的影響", () => {
     const tigerSync = fakeMarkRecordingTigerSync();
     backendHandler.respond = tigerSync.respond;
     await signIn(page);
-    await markComplete(page, "Graph traversal");
-    await expect.poll(() => tigerSync.sent).toEqual(["locally_completed"]);
+    await ignoreAssignment(page, "Graph traversal");
+    await expect.poll(() => tigerSync.sent).toEqual(["archived"]);
     await expect.poll(() => page.evaluate(() => window.tigerDuck.deletesUnsyncedData())).toBe(false);
     const settings = await otherSettings(desktop, page);
 

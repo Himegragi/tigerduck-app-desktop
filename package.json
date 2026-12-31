@@ -1,8 +1,10 @@
 {
   "name": "tigerduck-desktopapp",
   "productName": "TigerDuck",
+  "desktopName": "tigerduck-desktopapp.desktop",
   "version": "1.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "main": "dist/main/index.cjs",
   "engines": {
     "node": ">=24"
@@ -14,7 +16,9 @@
     "test": "npm run build && npm run build:test && playwright test",
     "test:affected": "node scripts/test-affected.mjs",
     "test:handoff": "node scripts/test-handoff.mjs",
-    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs",
+    "test:verifier": "node --test scripts/verification.test.mjs scripts/test-affected.test.mjs scripts/check-quality.test.mjs scripts/ci-route.test.mjs scripts/resource-updates.test.mjs scripts/check-translations.test.mjs scripts/greptile.test.mjs scripts/verify-release.test.mjs scripts/release-draft.test.mjs",
+    "check:resources": "node scripts/check-resources.mjs",
+    "check:architecture": "eslint --config scripts/eslint/architecture.mjs src",
     "test:contract": "playwright test --config playwright.contract.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && node --test scripts/eslint/*.test.mjs && node scripts/check-utf8.mjs",
@@ -22,7 +26,9 @@
     "package:linux": "npm run build && electron-builder --config packaging/linux.yml --linux --x64 --publish never",
     "package:win": "npm run build && electron-builder --config packaging/windows.yml --publish never --win",
     "verify:local": "node scripts/verify-local.mjs run",
-    "verify:ready": "node scripts/verify-local.mjs ready"
+    "verify:ci": "node scripts/verify-local.mjs ci",
+    "verify:ready": "node scripts/verify-local.mjs ready",
+    "verify:release": "node scripts/verify-release.mjs"
   },
   "dependencies": {
     "electron-updater": "6.8.12",
@@ -48,6 +54,7 @@
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
+    "js-yaml": "4.3.2",
     "pngjs": "7.0.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0"

@@ -24,7 +24,7 @@ const emptyStates = {
 } satisfies Record<AssignmentFilter, { key: TranslationKey; Icon: typeof Inbox }>;
 
 type RowStatus =
-  | "pending" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived" | "locallyCompleted";
+  | "pending" | "submitted" | "submittedLate" | "overdue" | "overdueRejected" | "archived";
 
 // Badge wording and tint follow the Mac app's AssignmentStatus.
 const badges: Record<RowStatus, { key?: TranslationKey; tint: string }> = {
@@ -34,7 +34,6 @@ const badges: Record<RowStatus, { key?: TranslationKey; tint: string }> = {
   overdue: { key: "assignment_status_overdue", tint: "red" },
   overdueRejected: { key: "assignment_status_overdue_rejected", tint: "red" },
   archived: { key: "assignment_filter_ignored", tint: "secondary" },
-  locallyCompleted: { key: "assignment_mark_complete", tint: "green" },
 };
 
 interface Row {
@@ -42,15 +41,11 @@ interface Row {
   mark: AssignmentPersonalMark | undefined;
   ignoredByCourse: boolean;
   archived: boolean;
-  locallyCompleted: boolean;
   complete: boolean;
 }
 
-function rowStatus({ item, archived, locallyCompleted, complete }: Row, now: number): RowStatus | undefined {
-  if (!complete) {
-    if (archived) return "archived";
-    if (locallyCompleted) return "locallyCompleted";
-  }
+function rowStatus({ item, archived, complete }: Row, now: number): RowStatus | undefined {
+  if (archived && !complete) return "archived";
   const { submission, dueAt, cutoffAt } = item;
   // Without a formal Moodle status the row makes no claim about it.
   if (!submission) return undefined;
@@ -99,10 +94,10 @@ function byDueDate(direction: 1 | -1, locale: string) {
 
 function visibleRows(rows: Row[], filter: AssignmentFilter, now: number, locale: string) {
   if (filter === "incomplete") {
-    return rows.filter((row) => !row.complete && !row.archived && !row.locallyCompleted)
+    return rows.filter((row) => !row.complete && !row.archived)
       .sort(byDueDate(1, locale));
   }
-  if (filter === "ignored") return rows.filter((row) => row.archived).sort(byDueDate(-1, locale));
+  if (filter === "ignored") return rows.filter((row) => row.archived).sort(byDueDate(1, locale));
   // All: upcoming work first, soonest first, then past due work, latest first.
   const past = rows.filter(({ item }) => item.dueAt !== null && item.dueAt < now);
   return [
@@ -202,12 +197,19 @@ export function HomeAssignments() {
       mark: marks[item.id],
       ignoredByCourse,
       archived: ignoredByCourse || marks[item.id] === "archived",
-      locallyCompleted: marks[item.id] === "locally_completed",
       complete: isAssignmentComplete(item),
     };
   }) : [];
-  const visible = visibleRows(rows, filter, now, locale);
-  const { key: emptyKey, Icon: EmptyIcon } = emptyStates[filter];
+  const hasIgnored = rows.some((row) => row.archived);
+  const selected = ready && filter === "ignored" && !hasIgnored ? "all" : filter;
+  useEffect(() => {
+    if (filter !== selected) {
+      sessionFilter = selected;
+      setFilter(selected);
+    }
+  }, [filter, selected]);
+  const visible = visibleRows(rows, selected, now, locale);
+  const { key: emptyKey, Icon: EmptyIcon } = emptyStates[selected];
 
   function courseLine({ courseNo, courseName }: Assignment) {
     const override = typeof semester === "string" ? courseOverrides?.[courseOverrideKey(semester, courseNo)] : undefined;
@@ -226,12 +228,7 @@ export function HomeAssignments() {
   function menuEntries({ item, mark, ignoredByCourse, complete }: Row): ContextMenuEntry[] {
     const marking: ContextMenuEntry[] = ignoredByCourse || complete ? [] : mark === "archived"
       ? [{ label: messages.assignment_ignore_undo, onSelect: () => saveMark(item.id, null) }]
-      : mark === "locally_completed"
-        ? [{ label: messages.assignment_mark_complete_undo, onSelect: () => saveMark(item.id, null) }]
-        : [
-          { label: messages.desktop_assignment_mark_complete, onSelect: () => saveMark(item.id, "locally_completed") },
-          { label: messages.assignment_ignore, onSelect: () => saveMark(item.id, "archived") },
-        ];
+      : [{ label: messages.assignment_ignore, onSelect: () => saveMark(item.id, "archived") }];
     return [
       {
         label: messages.desktop_action_open_in_moodle,
@@ -253,8 +250,8 @@ export function HomeAssignments() {
         {messages.desktop_home_section_upcoming_assignments}
       </h2>
       <div className="home-assignment-filters" role="group" aria-label={messages.desktop_assignment_filter_label}>
-        {filters.map((option) => (
-          <button key={option} type="button" aria-pressed={filter === option} onClick={() => {
+        {filters.map((option) => option === "ignored" && !hasIgnored ? null : (
+          <button key={option} type="button" aria-pressed={selected === option} onClick={() => {
             sessionFilter = option;
             setFilter(option);
           }}>
@@ -284,7 +281,7 @@ export function HomeAssignments() {
             const status = rowStatus(row, now);
             const badge = status && badges[status];
             const urgent = status === "overdue" || status === "overdueRejected" ||
-              status === "archived" || status === "locallyCompleted";
+              status === "archived";
             return (
               <li key={item.id}>
                 <button

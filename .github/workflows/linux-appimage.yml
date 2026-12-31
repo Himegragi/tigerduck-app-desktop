@@ -3,18 +3,13 @@ name: Linux AppImage
 on:
   workflow_dispatch:
   workflow_call:
-  pull_request:
-    paths:
-      - .github/workflows/linux-appimage.yml
-      - .gitmodules
-      - app-translation
-      - package*.json
-      - packaging/linux.yml
-      - scripts/**
-      - src/**
-      - tests/linux-appimage.*
-      - tests/packaged-updates.mjs
-      - tests/fixtures/about-version.mts
+    inputs:
+      head:
+        type: string
+        default: ''
+      candidate:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.head || github.sha }}
           persist-credentials: false
           submodules: recursive
       - uses: actions/setup-node@v7
@@ -45,11 +41,14 @@ jobs:
           fi
           xvfb-run -a bash tests/linux-appimage.sh artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
       - run: xvfb-run -a node tests/packaged-updates.mjs
+      - if: inputs.candidate
+        run: node scripts/release-draft.mjs record linux-x64
       - uses: actions/upload-artifact@v7
         with:
-          name: tigerduck-linux-x64
+          name: ${{ inputs.candidate && format('candidate-{0}-linux-x64', github.run_attempt) || 'tigerduck-linux-x64' }}
           path: |
             artifacts/linux/TigerDuck-*-linux-x86_64.AppImage
             artifacts/linux/latest-linux.yml
+            artifacts/linux/provenance.json
           if-no-files-found: error
           compression-level: 0

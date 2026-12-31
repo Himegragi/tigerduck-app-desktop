@@ -11,6 +11,88 @@ import Reporter from "./verification-reporter.mjs";
 import { installDependencies, snapshot, suitePassed, validateEvidence, verificationEnv } from "./verification.mjs";
 
 const sha = "a".repeat(40);
+
+test("CI diagnostics preserve progress before cancellation without copying private failure context", t => {
+  const reportPath = path.join(fixture(t), "progress.jsonl");
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import Reporter from "./scripts/verification-reporter.mjs";
+    const reporter = new Reporter();
+    const title = name => ({
+      titlePath: () => ["desktop", "backend.spec.ts", name],
+      location: { file: "/private-path/backend.spec.ts", line: 10 },
+    });
+    reporter.onBegin({}, { allTests: () => [title("switch backend"), title("recover session")] });
+    reporter.onTestBegin(title("switch backend"), { retry: 0, workerIndex: 1 });
+    reporter.onTestEnd(title("switch backend"), {
+      retry: 0, workerIndex: 1, duration: 275, status: "failed",
+      errors: [{ message: "private-token", location: { file: "/private-path/backend.spec.ts", line: 18 } }],
+      stdout: ["private-student"],
+    });
+    reporter.onTestBegin(title("recover session"), { retry: 0, workerIndex: 1 });
+  `], { encoding: "utf8", env: verificationEnv({
+    ...process.env, TIGERDUCK_CI_PROGRESS: reportPath, GITHUB_SHA: "b".repeat(40),
+    GITHUB_RUN_ID: "42", GITHUB_RUN_ATTEMPT: "2",
+  }, "fixture", path.join(fixture(t), "suite.json"), sha) });
+  assert.equal(run.status, 0, run.stderr);
+  const raw = readFileSync(reportPath, "utf8");
+  assert.doesNotMatch(raw, /private-token|private-student|private-path/);
+  assert.equal(run.stdout, raw);
+  const events = raw.trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(events.map(event => event.event), ["run-start", "test-start", "test-end", "test-start"]);
+  assert.deepEqual(events[0], {
+    event: "run-start", sha, platform: process.platform, runId: "42", attempt: "2",
+    at: events[0].at, total: 2,
+  });
+  assert.ok(Number.isFinite(Date.parse(events[0].at)));
+  assert.equal(events[2].status, "failed");
+  assert.equal(events[2].durationMs, 275);
+  assert.deepEqual(events[2].failureLines, [18]);
+  assert.equal(events[3].title, "desktop > backend.spec.ts > recover session");
+});
+
+test("CI diagnostics locate fixture and runner failures without emitting error contents", t => {
+  const reportPath = path.join(fixture(t), "progress.jsonl");
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import path from "node:path";
+    import Reporter from "./scripts/verification-reporter.mjs";
+    const reporter = new Reporter();
+    reporter.onTestEnd({
+      titlePath: () => ["desktop", "backend.spec.ts", "recover session"],
+      location: { file: path.resolve("tests/backend.spec.ts"), line: 10 },
+    }, {
+      retry: 0, workerIndex: 1, duration: 30000, status: "failed",
+      errors: [{
+        message: "TimeoutError: private-request",
+        location: { file: path.resolve("tests/fixtures/electron.ts"), line: 42, column: 9 },
+        snippet: "private-token",
+      }],
+    });
+    reporter.onError({
+      message: "Error: ENOENT: private-token",
+      stack: "Error: private-token\\n    at setup (" + path.resolve("tests/global-setup.ts") + ":12:5)",
+    });
+    reporter.onError({
+      message: "private-error: private-body",
+      location: { file: path.resolve("../private-student/secret.ts"), line: 1, column: 1 },
+    });
+    reporter.onError({ message: "worker process exited unexpectedly (code=1, signal=null)" });
+  `], { encoding: "utf8", env: { ...process.env, TIGERDUCK_CI_PROGRESS: reportPath } });
+  assert.equal(run.status, 0, run.stderr);
+  const raw = readFileSync(reportPath, "utf8");
+  assert.equal(run.stdout, raw);
+  assert.doesNotMatch(raw, /private-|secret\.ts/);
+  const [testEnd, ...runnerErrors] = raw.trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(testEnd.failureLines, []);
+  assert.deepEqual(testEnd.failures, [
+    { category: "timeout", file: "tests/fixtures/electron.ts", line: 42, column: 9 },
+  ]);
+  assert.deepEqual(runnerErrors.map(({ event, failure }) => [event, failure]), [
+    ["runner-error", { category: "filesystem", file: "tests/global-setup.ts", line: 12, column: 5 }],
+    ["runner-error", { category: "unknown" }],
+    ["runner-error", { category: "worker-exit" }],
+  ]);
+});
+
 const linuxSkips = [
   "desktop > school-password.spec.ts > Windows encrypts the school password, uses it after restart, and deletes it on sign-out",
   "desktop > tigerduck-login.spec.ts > a lost refresh response is retried once and TigerSync recovers through a fresh exchange",
@@ -27,15 +109,15 @@ function fixture(t) {
   return dir;
 }
 
-function publish(dir, platform) {
+function publish(dir, platform, head = sha, changeSuite = report => report) {
   const runId = randomUUID();
   const instant = new Date().toISOString();
   const record = {
     runId, platform, fullCheckout: true, arch: "x64", os: "test", node: "v24.0.0",
     electron: JSON.parse(readFileSync("package-lock.json")).packages["node_modules/electron"].version,
-    started: instant, finished: instant, sha, status: "passed",
+    started: instant, finished: instant, sha: head, status: "passed",
     stages: { install: "passed", typecheck: "passed", lint: "passed", test: "passed" },
-    suite: suite(platform, runId),
+    suite: changeSuite(suite(platform, runId)),
   };
   writeFileSync(path.join(dir, platform + ".json"), JSON.stringify(record));
   writeFileSync(path.join(dir, runId + "-suite.json"), JSON.stringify(record.suite));
@@ -158,6 +240,7 @@ function checkoutFixture(t) {
   }
   const { scripts } = JSON.parse(readFileSync("package.json"));
   writeFileSync(path.join(cwd, "package.json"), JSON.stringify({ scripts }));
+  copyFileSync("package-lock.json", path.join(cwd, "package-lock.json"));
   mkdirSync(path.join(cwd, "tests"));
   const spec = path.join(cwd, "tests", "tracked.spec.ts");
   writeFileSync(spec, "// tracked test fixture");
@@ -186,6 +269,70 @@ test("ready through a directory alias must report missing evidence", t => {
   } finally {
     unlinkSync(alias);
   }
+});
+
+test("the full verification run passes --forbid-only to Playwright", t => {
+  const { root, cwd, env, evidence, git } = checkoutFixture(t);
+  writeFileSync(path.join(cwd, "scripts", "verify-linux.sh"), 'exec "$@"\n');
+  git("add", "scripts/verify-linux.sh");
+  git("-c", "user.name=Verifier", "-c", "user.email=verifier@example.invalid", "-c", "commit.gpgSign=false",
+    "commit", "--quiet", "-m", "add display wrapper");
+  // Stand in for npm and Electron so the run reaches its test stage without installing anything.
+  const log = path.join(root, "npm.log");
+  const npm = path.join(root, "npm-fixture.cjs");
+  writeFileSync(npm, `
+    require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+    if (process.argv[3] === "test") process.exit(1);
+  `);
+  mkdirSync(path.join(root, "node_modules", "electron"), { recursive: true });
+  writeFileSync(path.join(root, "node_modules", "electron", "index.js"), "module.exports = process.execPath;");
+  const version = JSON.parse(readFileSync("package-lock.json")).packages["node_modules/electron"].version;
+  const preload = path.join(root, "electron-version.cjs");
+  writeFileSync(preload, `Object.defineProperty(process.versions, "electron", { value: ${JSON.stringify(version)} });`);
+  const result = spawnSync(process.execPath, [path.join("scripts", "verify-local.mjs"), "run", evidence], {
+    cwd, encoding: "utf8",
+    env: { ...env, npm_execpath: npm, NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"` },
+  });
+  const calls = readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const suiteRun = calls.find(args => args[0] === "run" && args[1] === "test");
+  assert.ok(suiteRun, result.stderr);
+  assert.ok(suiteRun.slice(suiteRun.indexOf("--") + 1).includes("--forbid-only"), suiteRun.join(" "));
+});
+
+test("CI refuses to install or run tests at a different checkout SHA", t => {
+  const { cwd, env, evidence } = checkoutFixture(t);
+  const result = spawnSync(process.execPath, [process.env.npm_execpath, "run", "verify:ci", "--", evidence, sha],
+    { cwd, env, encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Checkout does not match the requested CI head/);
+  const record = JSON.parse(readFileSync(path.join(evidence, process.platform + ".json")));
+  assert.equal(record.status, "failed");
+  assert.deepEqual(record.stages, {});
+});
+
+test("the readiness CLI used locally and in CI requires passing evidence from both platforms", t => {
+  const { cwd, env, evidence, git } = checkoutFixture(t);
+  const head = git("rev-parse", "HEAD");
+  mkdirSync(evidence);
+  publish(evidence, "win32", head);
+  const check = () => spawnSync(process.execPath, [
+    process.env.npm_execpath, "run", "verify:ready", "--", evidence, head,
+  ], { cwd, env, encoding: "utf8" });
+  assert.match(check().stderr, /ENOENT.*linux\.json/);
+  for (const changeSuite of [
+    report => ({ ...report, skipped: [linuxSkips[0], "another skip"] }),
+    report => ({ ...report, status: "failed", failed: ["failed test"] }),
+  ]) {
+    publish(evidence, "linux", head, changeSuite);
+    const result = check();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /linux requires passing full-suite evidence/);
+  }
+  publish(evidence, "linux", head);
+  const result = check();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /"platform": "win32"/);
+  assert.match(result.stdout, /"platform": "linux"/);
 });
 
 for (const hazard of ["sparse checkout", "skip-worktree", "assume-unchanged"]) {
@@ -217,6 +364,7 @@ function handoffFixture(t) {
   copyFileSync(new URL("test-handoff.mjs", import.meta.url), entry);
   writeFileSync(runner, `
     console.log("Test command started.");
+    console.log("Test arguments " + JSON.stringify(process.argv.slice(2)));
     if (process.env.HANDOFF_MUTATION === "dirty") require("node:fs").writeFileSync("dirty.txt", "");
     if (process.env.HANDOFF_MUTATION === "head") {
       require("node:child_process").execFileSync("git", ["update-ref", "HEAD", process.env.OTHER_HEAD]);
@@ -266,6 +414,17 @@ test("handoff evidence fails when the test command dirties the checkout or chang
   assert.equal(changed.status, 1, changed.stderr);
   assert.match(changed.stderr, /Checkout changed during handoff testing.*HEAD no longer matches/);
   assert.doesNotMatch(changed.stdout, /Handoff passed/);
+});
+
+test("handoff and development runs pass --forbid-only to Playwright", t => {
+  const { run } = handoffFixture(t);
+  for (const options of [[], ["--dev"]]) {
+    const result = run(options);
+    assert.equal(result.status, 0, result.stderr);
+    const args = JSON.parse(/^Test arguments (.*)$/m.exec(result.stdout)[1]);
+    assert.deepEqual(args.slice(0, 2), ["test", "--"]);
+    assert.ok(args.includes("--forbid-only"), args.join(" "));
+  }
 });
 
 test("either main-process renderer boundary file adds the boundary suite", t => {

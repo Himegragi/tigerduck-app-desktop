@@ -230,14 +230,14 @@ test("assignments without uploads stay incomplete until Moodle displays a grade"
     await attendance.click();
     await expect.poll(() => desktop.evaluate(({ shell }) => Reflect.get(shell, "testOpenedUrl")))
       .toBe(`${schoolOrigin}/mod/assign/view.php?id=4032`);
-    await chooseAssignmentMenuEntry(page, "Attendance", "Mark complete");
+    await chooseAssignmentMenuEntry(page, "Attendance", "Ignore");
     await expect(attendance).toHaveCount(0);
     await assignmentFilter(page, "All").click();
-    await expect(attendance.getByText("Mark as complete", { exact: true })).toBeVisible();
+    await expect(attendance.getByText("Ignored", { exact: true })).toBeVisible();
     await attendance.focus();
     await page.keyboard.press("Shift+F10");
     const undo = page.getByRole("menu", { name: "Attendance", exact: true });
-    const undoItem = undo.getByRole("menuitem", { name: "Undo mark as complete", exact: true });
+    const undoItem = undo.getByRole("menuitem", { name: "Undo ignore", exact: true });
     await expect(undoItem).toBeVisible();
     await undoItem.press("Enter");
     await assignmentFilter(page, "Incomplete").click();

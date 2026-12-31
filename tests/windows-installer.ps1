@@ -25,7 +25,8 @@ $installedApps = @(
     'HKLM:/Software/WOW6432Node/Microsoft/Windows/CurrentVersion/Uninstall/*'
 )
 if (Get-ItemProperty -Path $installedApps -ErrorAction SilentlyContinue |
-    Where-Object DisplayName -EQ 'TigerDuck') {
+    # The installer registers "TigerDuck <version>". Update test builds are "TigerDuck-Update-Test-*".
+    Where-Object DisplayName -Match '^TigerDuck( \d|$)') {
     throw 'Run this test on a clean Windows installation without TigerDuck installed.'
 }
 
@@ -42,6 +43,17 @@ try {
     $setup = Start-Process -FilePath $installer -ArgumentList "/S /D=$installDir" -PassThru -Wait
     if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $appExe)) {
         throw "Installer did not install TigerDuck (exit $($setup.ExitCode))."
+    }
+
+    foreach ($notice in @('LICENSE', 'NOTICE')) {
+        $expected = (Get-FileHash -LiteralPath (Join-Path $repo $notice)).Hash
+        $installed = (Get-FileHash -LiteralPath (Join-Path $installDir "resources/$notice")).Hash
+        if ($installed -ne $expected) {
+            throw "Installed $notice does not match the desktop source."
+        }
+    }
+    if ((Get-Item -LiteralPath (Join-Path $installDir 'LICENSES.chromium.html')).Length -eq 0) {
+        throw 'Installed Chromium notices are empty.'
     }
 
     $protocol = Get-Item 'HKCU:/Software/Classes/tigerduck'

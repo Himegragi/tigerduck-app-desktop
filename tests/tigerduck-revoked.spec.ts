@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { copyFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { json } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { breakFile, fileFailures } from "./fixtures/broken-files";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
@@ -260,10 +261,30 @@ for (const next of ["another student", "nobody"] as const) {
   });
 }
 
-test("an unreachable backend does not use up the refresh, so a revocation is still heard afterwards", async ({
+for (const [restoredAnswer, title] of [
+  ["healthy", "an unreachable backend resumes syncing when the connection returns"],
+  ["revoked", "an unreachable backend does not use up the refresh, so a revocation is still heard afterwards"],
+] as const) test(title, async ({
   desktopOptions, backendHandler, schoolHandler,
 }, testInfo) => {
   const { backend, options } = setUp({ backendHandler, schoolHandler }, desktopOptions);
+  const writes: { authorization: string | undefined; document: unknown }[] = [];
+  let displayReads = 0;
+  if (restoredAnswer === "healthy") {
+    // Return the acknowledged document on the next pass at the same revision.
+    backendHandler.respond = async (request, response) => {
+      if (request.url === "/v4/settings/schedule_display") {
+        if (request.method === "PUT") {
+          const { document } = await json(request) as { document: unknown };
+          writes.push({ authorization: request.headers.authorization, document });
+          return send(response, 200, { revision: 1 });
+        }
+        displayReads++;
+        if (writes.length) return send(response, 200, { document: writes.at(-1)?.document, revision: 1 });
+      }
+      return backend.respond(request, response);
+    };
+  }
   await withDesktop(async (desktop) => {
     const page = await desktop.firstWindow();
     // An address nothing listens at any more.
@@ -290,17 +311,52 @@ test("an unreachable backend does not use up the refresh, so a revocation is sti
     // The access token runs out, and several retries find nothing listening.
     for (let tries = 0; tries < 4; tries++) {
       await advanceMainClock(desktop, tries ? 60_000 : 2 * hour);
+      if (tries === 0 && restoredAnswer === "healthy") {
+        await page.evaluate(() => window.tigerDuck.setDeviceSetting("alwaysShowAllPeriods", true));
+      }
       // The next retry is set only once this one has failed. A sync pass asks for the session, which
       // waits behind the retry; the first call may only join a pass that asked before it.
       await syncNow(page);
       await syncNow(page);
     }
     expect(await desktop.evaluate(() => Reflect.get(globalThis, "refused"))).toBeGreaterThanOrEqual(3);
-    backend.refresh = revoked;
+    expect(await studentId(page)).toBe(fakeStudentId);
+    expect(backend.refreshes).toEqual([]);
+    expect(backend.logins).toBe(1);
+    expect(writes).toEqual([]);
+
+    if (restoredAnswer === "revoked") backend.refresh = revoked;
     await desktop.evaluate(() => { Reflect.set(globalThis, "backendDown", false); });
     await advanceMainClock(desktop, 60_000);
+    if (restoredAnswer === "healthy") {
+      const syncStatus = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
+      const synced = { state: "ok", syncing: false };
+      await syncNow(page);
+      await expect.poll(() => backend.synced).toContain("renewed-access-1");
+      await expect.poll(syncStatus).toMatchObject(synced);
+      expect(writes).toMatchObject([{
+        authorization: "Bearer renewed-access-1", document: { periods_abc: { value: true } },
+      }]);
+      const before = displayReads;
+      await syncNow(page);
+      expect(displayReads).toBeGreaterThan(before);
+      expect(await syncStatus()).toMatchObject(synced);
+      expect(writes).toHaveLength(1);
+      expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
+      expect(backend.logins).toBe(1);
+      expect(await studentId(page)).toBe(fakeStudentId);
+      return;
+    }
     await expect(await loginScreen(page)).toBeVisible();
+    expect(backend.refreshes).toEqual([fakeTigerDuckSession.refresh_token]);
     expect(backend.logins).toBe(1);
+
+    const syncedBefore = backend.synced.length;
+    backend.refresh = undefined;
+    await signIn(desktop);
+    await expect.poll(() => backend.synced.length).toBeGreaterThan(syncedBefore);
+    expect(backend.logins).toBe(2);
+    expect(await studentId(page)).toBe(fakeStudentId);
   }, testInfo, options);
 });
 

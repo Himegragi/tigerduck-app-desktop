@@ -22,7 +22,7 @@ import type { ScoreHistoryResult, ScoreHistorySnapshot } from "./score-history";
 import type { SyncStatus } from "./sync-status";
 import type { CatalogConflict, CatalogCourse, CachedTimetable, ImportedTimetable, TimetableRefresh } from "./timetable";
 import type { TlsPinPrompt } from "./tls-pins";
-import type { AssignmentMarkConflictItem, SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences } from "./tigersync";
+import type { SyncOffSwitch, TigerSyncConflict, TigerSyncPreferences, TigerSyncSwitch } from "./tigersync";
 
 export const IPC_CHANNELS = {
   getAppVersion: "app:get-version",
@@ -90,8 +90,6 @@ export const IPC_CHANNELS = {
   confirmTigerSyncOff: "tigersync:confirm-off",
   getTigerSyncConflict: "tigersync:get-conflict",
   resolveTigerSyncConflict: "tigersync:resolve-conflict",
-  getAssignmentMarkConflict: "tigersync:get-assignment-mark-conflict",
-  resolveAssignmentMarkConflict: "tigersync:resolve-assignment-mark-conflict",
   requestTigerSync: "tigersync:request",
   getSyncStatus: "sync-status:get",
   syncStatusChanged: "sync-status:changed",
@@ -140,6 +138,7 @@ export const IPC_CHANNELS = {
   importTimetable: "timetable:import",
   renameImportedTimetable: "timetable:rename-imported",
   deleteImportedTimetable: "timetable:delete-imported",
+  endPenPal: "timetable:end-pen-pal",
   getCachedTimetable: "timetable:cached",
   getCachedCourseChanges: "timetable:cached-course-changes",
   refreshCourseChanges: "timetable:refresh-course-changes",
@@ -160,7 +159,7 @@ export type SchoolLoginResult =
 
 export interface DesktopApi {
   getTigerSyncPreferences(): Promise<TigerSyncPreferences>;
-  setTigerSyncPreferences(patch: Partial<TigerSyncPreferences>): Promise<TigerSyncPreferences>;
+  setTigerSyncPreferences(patch: Partial<Pick<TigerSyncPreferences, TigerSyncSwitch>>): Promise<TigerSyncPreferences>;
   /**
    * Whether turning sync off on this device pauses the student's pen pals, from the backend's
    * `last_sharing_device`; `null` when the backend did not say (#218). Asking is then required.
@@ -174,9 +173,6 @@ export interface DesktopApi {
   /** The difference found after a sync category was switched back on (the TigerSync tab asks). */
   getTigerSyncConflict(): Promise<TigerSyncConflict | undefined>;
   resolveTigerSyncConflict(keepLocal: boolean): Promise<void>;
-  /** Assignment marks another device changed over a different mark here (Home asks). */
-  getAssignmentMarkConflict(): Promise<AssignmentMarkConflictItem[] | undefined>;
-  resolveAssignmentMarkConflict(keepLocal: boolean): Promise<void>;
   requestTigerSync(joinRunning?: boolean): Promise<void>;
   /** What the last syncs found and what is syncing now, kept by the main process for this launch. */
   getSyncStatus(): Promise<SyncStatus>;
@@ -266,7 +262,7 @@ export interface DesktopApi {
   getCourseAnnouncements(semester: string, courseNo: string): Promise<MoodlePageResult<CourseAnnouncement[]>>;
   getCourseForums(semester: string, courseNo: string): Promise<MoodlePageResult<import("./course-forums").CourseForum[]>>;
   markDiscussionViewed(discussionId: number, ...course: [] | [semester: string, courseNo: string, forumId: number] |
-    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<void>;
+    [semester: string, courseNo: string, snapshotAt: string, live: boolean]): Promise<AnnouncementSummary | undefined>;
   /** What a Moodle page last saved and when, without reading Moodle. Empty when nothing was saved. */
   getSavedMoodlePage(page: SavedMoodlePage, ...ids: (string | number)[]): Promise<Pick<MoodlePageResult<unknown>, "data" | "snapshotAt">>;
   getDiscussionPosts(discussionId: number): Promise<MoodlePageResult<import("./course-forums").ForumPost[]>>;
@@ -303,6 +299,7 @@ export interface DesktopApi {
   importTimetable(code: string, nickname: string, replaceId?: string): Promise<ImportedTimetable>;
   renameImportedTimetable(id: string, nickname: string): Promise<string>;
   deleteImportedTimetable(id: string): Promise<void>;
+  endPenPal(id: string): Promise<void | "offline">;
   getCachedTimetable(): Promise<CachedTimetable | undefined>;
   getCachedCourseChanges(): Promise<CourseChanges | undefined>;
   refreshCourseChanges(): Promise<CourseChanges | undefined>;

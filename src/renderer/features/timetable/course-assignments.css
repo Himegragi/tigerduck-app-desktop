@@ -38,11 +38,67 @@
 .course-assignments button > svg:first-child { color: var(--accent); }
 .course-assignments button > svg:last-child, .course-assignments small { color: var(--muted); }
 .course-assignments small { display: block; }
-.forum-discussions { list-style: none; padding: 0; }
-.forum-discussions li { padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.forum-discussions small { margin-inline-start: 8px; color: var(--muted); }
-.forum-discussions button { width: 100%; text-align: start; }
-.forum-preview { display: block; margin-block: 6px; }
+.forum-hint { color: var(--muted); font-size: 0.875rem; margin-block: 8px 12px; }
+.forum-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--sidebar);
+  color: var(--muted);
+  border-radius: 8px;
+}
+.forum-search input { flex: 1; min-width: 0; border: 0; color: var(--text); background: transparent; font: inherit; }
+.forum-discussions { list-style: none; padding: 0; margin-block: 12px; }
+.forum-discussions li + li { margin-block-start: 8px; }
+.forum-discussions button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.forum-discussions button:hover { background: var(--hover); }
+.forum-heading, .forum-footer, .forum-replies {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.forum-heading { align-items: baseline; }
+.forum-heading > :not(.forum-title), .forum-avatar, .forum-replies { flex: none; }
+.forum-pin { color: light-dark(#c55b00, #ffac52); }
+.forum-heading time { font-size: 0.8125rem; }
+.forum-title, .forum-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.forum-title { flex: 1; color: var(--text); }
+.forum-heading .course-unread ~ .forum-title { font-weight: 600; }
+.forum-preview { font-size: 0.9375rem; }
+.forum-avatar {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--border);
+  color: var(--text);
+  font: 600 0.625rem system-ui;
+}
+.forum-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forum-replies { margin-inline-start: auto; gap: 4px; }
 .course-assignments button.forum-entry { grid-template-columns: auto 1fr auto auto; }
 .course-assignments small.overdue { color: light-dark(#d70015, #ff6961); }
 

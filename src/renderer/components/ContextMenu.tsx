@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import "./context-menu.css";
 
-type MenuAction = { label: string; onSelect: () => void; checked?: boolean; mark?: ReactNode };
+type MenuAction = { label: string; onSelect: () => void; checked?: boolean; mark?: ReactNode; disabled?: boolean };
 export type ContextMenuEntry = MenuAction | { label: string; children: MenuAction[] } | "separator";
 
 export interface ContextMenuPosition {
@@ -105,8 +105,10 @@ export function ContextMenu({ label, container, position, entries, onClose }: Pr
         : (
           <button key={index} type="button" role={"checked" in entry ? "menuitemradio" : "menuitem"}
             aria-checked={"checked" in entry ? entry.checked : undefined}
+            aria-disabled={"disabled" in entry ? entry.disabled : undefined}
             aria-haspopup={"children" in entry ? "menu" : undefined} tabIndex={-1} onClick={() => {
             if ("children" in entry) { setSubIndex(index); return; }
+            if (entry.disabled) return;
             close.current();
             entry.onSelect();
           }}>

@@ -104,9 +104,6 @@ const api: DesktopApi = {
   confirmTigerSyncOff: (which) => ipcRenderer.invoke(IPC_CHANNELS.confirmTigerSyncOff, which),
   getTigerSyncConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getTigerSyncConflict),
   resolveTigerSyncConflict: (keepLocal) => ipcRenderer.invoke(IPC_CHANNELS.resolveTigerSyncConflict, keepLocal),
-  getAssignmentMarkConflict: () => ipcRenderer.invoke(IPC_CHANNELS.getAssignmentMarkConflict),
-  resolveAssignmentMarkConflict: (keepLocal) =>
-    ipcRenderer.invoke(IPC_CHANNELS.resolveAssignmentMarkConflict, keepLocal),
   requestTigerSync: (joinRunning = false) => ipcRenderer.invoke(IPC_CHANNELS.requestTigerSync, joinRunning),
   getSyncStatus: () => ipcRenderer.invoke(IPC_CHANNELS.getSyncStatus),
   onSyncStatusChanged: (listener) => {
@@ -171,6 +168,7 @@ const api: DesktopApi = {
   importTimetable: (code, nickname, replaceId) => ipcRenderer.invoke(IPC_CHANNELS.importTimetable, code, nickname, replaceId),
   renameImportedTimetable: (id, nickname) => ipcRenderer.invoke(IPC_CHANNELS.renameImportedTimetable, id, nickname),
   deleteImportedTimetable: id => ipcRenderer.invoke(IPC_CHANNELS.deleteImportedTimetable, id),
+  endPenPal: id => ipcRenderer.invoke(IPC_CHANNELS.endPenPal, id),
   getCachedTimetable: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedTimetable),
   getCachedCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.getCachedCourseChanges),
   refreshCourseChanges: () => ipcRenderer.invoke(IPC_CHANNELS.refreshCourseChanges),

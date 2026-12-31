@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MessageSquare, Paperclip, Pin, Search } from "lucide-react";
 import { ContextMenu, contextMenuPosition, type ContextMenuPosition } from "../../components/ContextMenu";
 import type { RefObject } from "react";
 import type { ForumDiscussion, ForumFileSource, ForumPost } from "../../../shared/course-forums";
@@ -7,25 +8,34 @@ import { AttachmentRow } from "./MoodleRow";
 import { LinkedText } from "./LinkedText";
 import { useLocalization } from "../../localization";
 
-export function ForumDiscussions({ rows, failed, retry, open, selected, origin }: {
+function activity(row: ForumDiscussion) {
+  return row.modified ?? row.created ?? 0;
+}
+
+export function ForumDiscussions({ rows, failed, retry, open, selected, origin, query, setQuery }: {
+  query: string; setQuery: (query: string) => void;
   open: (row: ForumDiscussion) => void; selected?: number; origin: RefObject<HTMLButtonElement | null>;
   rows?: ForumDiscussion[]; failed: boolean; retry: () => void;
 }) {
-  const { messages } = useLocalization();
-  const [query, setQuery] = useState("");
-  const keyword = query.trim().toLocaleLowerCase();
-  const matches = rows?.filter(row => row.title.toLocaleLowerCase().includes(keyword) ||
-    row.preview.toLocaleLowerCase().includes(keyword) || row.author?.toLocaleLowerCase().includes(keyword));
+  const { messages, locale } = useLocalization();
+  const fold = (text: string) => text.toLocaleLowerCase(locale).normalize("NFD").replace(/\p{M}/gu, "");
+  const keyword = fold(query.trim());
+  const matches = rows?.filter(row => !keyword || [row.title, row.preview, row.author]
+    .some(value => value && fold(value).includes(keyword)))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || activity(b) - activity(a) || b.id - a.id);
   const [menu, setMenu] = useState<{
     row: ForumDiscussion; position: ContextMenuPosition; container?: HTMLDialogElement;
   }>();
   return <>
-    <p>{messages.desktop_forum_reply_hint.replace("%1$s", messages.desktop_action_open_in_moodle)}</p>
+    <p className="forum-hint">{messages.desktop_forum_reply_hint.replace("%1$s", messages.desktop_action_open_in_moodle)}</p>
     {failed && <div>
       <button type="button" onClick={retry}>{messages.action_retry}</button>
     </div>}
-    {rows && <input type="search" aria-label={messages.action_search} placeholder={messages.action_search}
-      value={query} onChange={event => setQuery(event.target.value)} />}
+    {rows && <label className="forum-search">
+      <Search size={16} aria-hidden="true" />
+      <input type="search" aria-label={messages.action_search} placeholder={messages.action_search}
+        value={query} onChange={event => setQuery(event.target.value)} />
+    </label>}
     {keyword && matches?.length === 0 && <p role="status">{messages.desktop_bulletins_no_matches}</p>}
     <ul className="forum-discussions">{matches?.map(row =>
     <li key={row.id}>
@@ -34,11 +44,7 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
         event.currentTarget.focus();
         setMenu({ row, position: contextMenuPosition(event), container: event.currentTarget.closest("dialog") ?? undefined });
       }}>
-        <strong>{row.title}</strong>
-        {row.unread && <small>{messages.bulletin_unread_dot_label}</small>}
-        {row.pinned && <small>{messages.course_forum_pinned}</small>}
-        {row.preview && <span className="forum-preview">{row.preview}</span>}
-        {row.replies > 0 && <small>{messages.school_mail_reply} {row.replies}</small>}
+        <DiscussionCard row={row} />
       </button>
     </li>)}</ul>
     {menu && <ContextMenu label={menu.row.title} position={menu.position} container={menu.container}
@@ -48,11 +54,47 @@ export function ForumDiscussions({ rows, failed, retry, open, selected, origin }
   </>;
 }
 
+function DiscussionCard({ row }: { row: ForumDiscussion }) {
+  const { messages, locale } = useLocalization();
+  const date = new Date(activity(row));
+  const attached = !!row.attachments?.length;
+  return <>
+    <span className="forum-heading">
+      {row.unread && <span className="course-unread"><span className="visually-hidden">{messages.bulletin_unread_dot_label}</span></span>}
+      {row.pinned && <>
+        <Pin className="forum-pin" size={14} fill="currentColor" aria-hidden="true" />
+        <span className="visually-hidden">{messages.course_forum_pinned}</span>
+      </>}
+      <span className="forum-title">{row.title}</span>
+      {attached && <Paperclip size={14} aria-hidden="true" />}
+      {!!date.getTime() && <time dateTime={date.toISOString()}>{listDate(date.getTime())}</time>}
+    </span>
+    {row.preview && <span className="forum-preview">{row.preview}</span>}
+    {attached && <span className="visually-hidden">{messages.school_mail_attachments}</span>}
+    {(row.author || row.replies > 0) && <small className="forum-footer">
+      {row.author && <>
+        <span className="forum-avatar" aria-hidden="true">{Array.from(row.author)[0]}</span>
+        <span className="forum-author">{row.author}</span>
+      </>}
+      {row.replies > 0 && <span className="forum-replies">
+        <MessageSquare size={14} aria-hidden="true" />
+        <span className="visually-hidden">{messages.school_mail_reply}</span> {row.replies.toLocaleString(locale)}
+      </span>}
+    </small>}
+  </>;
+}
+
 /** As Mac dates a post: in Taipei, with the year only when it is not this one. */
 const taipei = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit",
   day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const parts = (time: number) => Object.fromEntries(taipei.formatToParts(time).map(part => [part.type, part.value]));
+function listDate(modified: number) {
+  const { year, month, day, hour, minute } = parts(modified);
+  const today = parts(Date.now());
+  if (year !== today.year) return `${year}/${month}/${day}`;
+  return month === today.month && day === today.day ? `${hour}:${minute}` : `${Number(month)}/${Number(day)}`;
+}
 function postDate(created: number) {
-  const parts = (time: number) => Object.fromEntries(taipei.formatToParts(time).map(part => [part.type, part.value]));
   const { year, month, day, hour, minute } = parts(created);
   return `${year === parts(Date.now()).year ? "" : year + "/"}${month}/${day} ${hour}:${minute}`;
 }

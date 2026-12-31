@@ -1,8 +1,9 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { glob, mkdir, rename, rmdir } from "node:fs/promises";
 import { desktopProfilePath, withDesktop } from "./fixtures/electron";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
+import { fakePassword, fakeStudentId } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
 import { fakeTimetable } from "./fixtures/timetable";
 
@@ -414,6 +415,21 @@ for (const schedule of staleListSchedules) test("superseded refresh completes " 
   }
 });
 
+async function trackViewCompletion(desktop: ElectronApplication) {
+  await desktop.evaluate(({ ipcMain }) => {
+    const handlers = Reflect.get(ipcMain, "_invokeHandlers");
+    const channel = "timetable:mark-discussion-viewed";
+    const mark = handlers.get(channel);
+    let completed = 0;
+    handlers.set(channel, async (...args: unknown[]) => {
+      const result = await mark(...args);
+      Reflect.set(ipcMain, "viewsCompleted", ++completed);
+      return result;
+    });
+  });
+  return (count = 1) => expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewsCompleted"))).toBe(count);
+}
+
 // Moodle may mark the thread on receipt or just before responding. A reply
 // between those events produces identical list metadata but different unread state.
 const replySchedules = [
@@ -456,15 +472,7 @@ for (const schedule of replySchedules)
     await signInToSchool(page);
     await openNetworks(page);
     await page.getByRole("button", { name: /Announcements.*1/ }).click();
-    await desktop.evaluate(({ ipcMain }) => {
-      const handlers = Reflect.get(ipcMain, "_invokeHandlers");
-      const channel = "timetable:mark-discussion-viewed";
-      const mark = handlers.get(channel);
-      handlers.set(channel, async (...args: unknown[]) => {
-        await mark(...args);
-        Reflect.set(ipcMain, "viewCompleted", true);
-      });
-    });
+    const waitForView = await trackViewCompletion(desktop);
     try {
       await page.getByRole("button", { name: /Lab/ }).click();
       await view.requested;
@@ -479,13 +487,13 @@ for (const schedule of replySchedules)
     } finally {
       view.release();
     }
-    await expect.poll(() => desktop.evaluate(({ ipcMain }) => Reflect.get(ipcMain, "viewCompleted"))).toBe(true);
+    await waitForView();
     schoolHandler.respond = backendHandler.respond = req => req.destroy();
     // Reopening the panel waits for the pending acknowledgement and cache writes.
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.clock.setFixedTime(new Date(Date.now() + 360_000));
-    await page.getByRole("button", { name: /Announcements.*1/ }).click();
+    await page.getByRole("button", { name: /Announcements.*5/ }).click();
     await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
   }, info, options);
   await withDesktop(async desktop => {
@@ -504,6 +512,475 @@ for (const schedule of replySchedules)
     expect((await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"))).data)
       .toMatchObject({ count: 5, unread: 3 });
   }, info, options);
+});
+
+for (const scenario of [
+  { name: "Lab gains an unread while another unread stays unloaded", total: 5, initial: 1, remaining: 1, lateLab: true },
+  { name: "Lab is the only unread of five", total: 5, initial: 1, remaining: 0 },
+  { name: "a partial list preserves the unloaded unread post", total: 5, initial: 2, remaining: 1 },
+  { name: "a complete list clears the last unread post", total: 2, initial: 1, remaining: 0 },
+  { name: "Office hours acknowledged before Lab clears both unread posts", total: 2, initial: 2, remaining: 0, overlap: true },
+  { name: "a partial refresh clears the last unread", total: 6, initial: 1, remaining: 0, refresh: true },
+  { name: "a partial refresh keeps an unloaded unread", total: 6, initial: 2, remaining: 1, refresh: true },
+  { name: "a partial refresh matching the overview clears the last unread", total: 6, initial: 1, remaining: 0, refresh: "overview first" },
+  { name: "a partial refresh matching the overview keeps an unloaded unread", total: 6, initial: 2, remaining: 1, refresh: "overview first" },
+  { name: "a reply check without a count preserves the unloaded post", total: 5, initial: 2, remaining: 1, check: "missing" },
+  { name: "a reply check with an invalid count preserves the unloaded post", total: 5, initial: 2, remaining: 1, check: "invalid" },
+  { name: "a reply check reporting one unread keeps the dot", total: 5, initial: 2, remaining: 1, check: "confirmed" },
+  { name: "a reply check confirming zero clears the dot", total: 5, initial: 2, remaining: 0, check: "confirmed" },
+  { name: "a reply check after another overview keeps one unread", total: 5, initial: 2, remaining: 1, check: "overview first" },
+  { name: "a reply check after another overview clears the last unread", total: 5, initial: 2, remaining: 0, check: "overview first" },
+]) test(scenario.name + " after viewing Lab and restarting offline", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const view = heldResponse();
+  const refreshedList = heldResponse();
+  const expectedViews = scenario.overlap ? 2 : 1;
+  const expectedLists = scenario.check ? 3 : scenario.refresh ? 2 : 1;
+  let views = 0;
+  let lists = 0;
+  let acknowledged = false;
+  let offline = false;
+  let count = scenario.refresh ? 5 : scenario.total;
+  let unread: number | string | undefined = scenario.initial;
+  schoolHandler.respond = async (req, res) => {
+    if (offline && req.url?.includes("mod_forum_")) return req.destroy();
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: unread }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      lists++;
+      if (scenario.refresh && lists === 2) await refreshedList.hold();
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: lists === 1 ? "Lab" : "Updated lab", message: "Room 102",
+          numunread: acknowledged ? 0 : 1, numreplies: scenario.check && lists > 1 ? 1 : 0 },
+        { discussion: 16, name: "Office hours", message: "Friday", numunread: scenario.overlap ? 1 : 0, numreplies: 0 },
+      ] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      views++;
+      if (scenario.check || scenario.refresh || (scenario.overlap && views === 1)) await view.hold();
+      acknowledged = true;
+      unread = scenario.check === "missing" ? undefined : scenario.check === "invalid" ? "unknown" : scenario.remaining;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: new RegExp("Announcements.*" + count) });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    if (scenario.lateLab) unread = 2;
+    await entry.click();
+    const waitForView = await trackViewCompletion(desktop);
+    try {
+      const lab = page.getByRole("button", { name: /Lab/ });
+      if (scenario.refresh) {
+        await expect(lab.getByLabel("Unread")).toBeVisible();
+        count = scenario.total;
+        if (scenario.refresh === "overview first") {
+          const newer = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+          expect(newer.data).toMatchObject({ count: 6, unread: scenario.initial });
+        }
+        await page.keyboard.press("Control+r");
+        await refreshedList.requested;
+      }
+      await lab.click();
+      if (scenario.refresh) {
+        await view.requested;
+        refreshedList.release();
+        // The overview may already match. Wait for the new rows to reach the saved list.
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news", "1142", "CS200001")))
+          .toMatchObject({ data: [{ title: "Updated lab", unread: 1, replies: 0 }, { title: "Office hours", unread: 0 }] });
+        await expect.poll(() => page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+          .toMatchObject({ data: { count: 6, unread: scenario.initial } });
+        offline = true;
+      }
+      if (scenario.overlap) {
+        await view.requested;
+        await page.keyboard.press("Escape");
+        const office = page.getByRole("button", { name: /Office hours/ });
+        await expect(office.getByLabel("Unread")).toBeVisible();
+        await office.click();
+        await waitForView();
+        expect(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+          .toMatchObject({ data: { count: 2, unread: 1 } });
+      }
+      if (scenario.check) {
+        await view.requested;
+        if (scenario.check === "overview first") {
+          const later = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+          expect(later.data).toMatchObject({ count: 5, unread: 2 });
+        }
+        // The list gains a reply before Moodle acknowledges the view.
+        const newer = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+        expect(newer.data?.[0]).toMatchObject({ title: "Updated lab", replies: 1, unread: 1 });
+      }
+    } finally {
+      refreshedList.release();
+      view.release();
+    }
+    await waitForView(expectedViews);
+    expect(views).toBe(expectedViews);
+    expect(lists).toBe(expectedLists);
+    if (scenario.refresh === "overview first")
+      expect.soft(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+        .toMatchObject({ data: { count: 6, unread: scenario.remaining } });
+    offline = true;
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /Office hours/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const returned = page.getByRole("button", { name: /Announcements.*[0-9]/ });
+    await expect(returned).toBeVisible();
+    expect.soft(await returned.innerText()).toContain(String(scenario.total));
+    await expect.soft(returned.getByLabel("Unread")).toHaveCount(scenario.remaining);
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*[0-9]/ });
+    await expect(entry).toBeVisible();
+    const saved = await page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+    expect.soft(saved.data?.count).toBe(scenario.total);
+    expect.soft(saved.data?.unread).toBe(scenario.remaining);
+    expect.soft(await entry.innerText()).toContain(String(scenario.total));
+    expect.soft(await entry.getByLabel("Unread").count()).toBe(scenario.remaining);
+    await entry.click();
+    for (const name of [scenario.check || scenario.refresh ? /Updated lab/ : /Lab/, /Office hours/]) {
+      const row = page.getByRole("button", { name });
+      await expect(row).toBeVisible();
+      await expect(row.getByLabel("Unread")).toHaveCount(0);
+    }
+    await page.keyboard.press("Escape");
+    offline = false;
+    for (const total of [6, 7]) {
+      await page.keyboard.press("Escape");
+      count = total;
+      unread = total === 6 ? 0 : 1;
+      await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const refreshed = page.getByRole("button", { name: new RegExp("Announcements.*" + total) });
+      await expect(refreshed).toBeVisible();
+      await expect(refreshed.getByLabel("Unread")).toHaveCount(unread);
+      expect(views).toBe(expectedViews);
+      expect(lists).toBe(expectedLists);
+    }
+  }, info, options);
+});
+
+for (const scenario of [
+  { name: "an unread reply in Lab first seen by the overview check survives", labUnread: 1, remaining: 1, newLabReply: true },
+  { name: "a Lab reply and an unloaded unread post both survive", labUnread: 1, remaining: 2, newLabReply: true },
+  { name: "a Lab reply and unread Office hours both survive", labUnread: 1, remaining: 2, newLabReply: true, officeUnread: 1 },
+  { name: "a later list reconciles a Lab reply read by the pending view", labUnread: 1, remaining: 1, laterList: true },
+  { name: "a later list and zero unread clear both the Lab row and the course dot", labUnread: 1, remaining: 0, laterList: true },
+  { name: "a missing count leaves an unloaded post unread", labUnread: 1, remaining: 1, laterList: true, countError: "missing" },
+  { name: "an invalid count leaves an unloaded post unread", labUnread: 1, remaining: 1, laterList: true, countError: "invalid" },
+  { name: "a reply on Office hours after a zero count survives", labUnread: 1, remaining: 1, laterList: true, lateReply: true },
+  { name: "reading the last unread announcement clears the dot", labUnread: 1, remaining: 0 },
+  { name: "a view already counted by Moodle preserves the dot for an unloaded announcement", labUnread: 0, remaining: 1 },
+  { name: "a new unread reply outside the refreshed list keeps the dot", labUnread: 1, remaining: 1, markedAfterList: true },
+  { name: "another unread post during the check keeps the dot", labUnread: 1, remaining: 1, otherUnread: true },
+  { name: "two failed checks preserve the latest unread overview", labUnread: 1, remaining: 1, failedChecks: true },
+  { name: "missing and invalid counts during a pending view preserve the dot", labUnread: 1, remaining: 1, unknownCounts: true },
+]) test(scenario.name + " after an offline restart with a newer overview", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, info) => {
+  const moodle = fakeAssignmentSchool();
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const view = heldResponse();
+  let views = 0;
+  let listReads = 0;
+  let failCheck = false;
+  let unknownCount: "missing" | "invalid" | undefined;
+  let seminar = false;
+  let labReplies = 0;
+  let acknowledged = false;
+  let offline = false;
+  let count = 1;
+  let unread = 1;
+  let labUnread = 1;
+  schoolHandler.respond = async (req, res) => {
+    if (offline && req.url?.includes("mod_forum_")) return req.destroy();
+    if (req.url?.includes("mod_forum_get_forums_by_courses")) {
+      const countError = acknowledged ? scenario.countError : unknownCount;
+      const report = countError
+        ? countError === "missing" ? undefined : "unknown"
+        : acknowledged && scenario.lateReply ? 0 : unread;
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: count, unreadpostscount: report }]));
+    }
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      listReads++;
+      if (failCheck) return res.writeHead(503).end();
+      return res.end(JSON.stringify({ discussions: [
+        { discussion: 14, name: count === 1 ? "Lab" : "Updated lab", message: "Room 102", numunread: labUnread, numreplies: labReplies },
+        ...(count > 1 ? [{
+          discussion: 16, name: "Office hours", message: "Friday",
+          numunread: scenario.lateReply && acknowledged ? 1 : scenario.officeUnread ?? 0,
+          numreplies: scenario.lateReply && acknowledged ? 1 : 0,
+        }] : []),
+        ...(seminar ? [{ discussion: 18, name: "Seminar", message: "Monday", numunread: 1 }] : []),
+      ] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      views++;
+      await view.hold();
+      acknowledged = true;
+      if (!scenario.newLabReply) labUnread = 0;
+      unread = scenario.remaining;
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  const options = { ...desktopOptions, testKeystore: "available" as const };
+  const overview = (page: Page) => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  let overviewAt: string | undefined;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await signInToSchool(page);
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*1/ });
+    await expect(entry.getByLabel("Unread")).toBeVisible();
+    await entry.click();
+    const waitForView = await trackViewCompletion(desktop);
+    try {
+      await page.getByRole("button", { name: /Lab/ }).click();
+      await view.requested;
+      count = 5;
+      labUnread = scenario.labUnread;
+      const list = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+      expect(list.data?.map(row => row.unread)).toEqual([scenario.labUnread, scenario.officeUnread ?? 0]);
+      if (scenario.markedAfterList) {
+        // Moodle processed the view, then an unloaded discussion got a reply.
+        labUnread = 0;
+      }
+      if (scenario.newLabReply) {
+        // Moodle has already marked the root, and a reply arrives before the overview.
+        labReplies = 1;
+        labUnread = 1;
+        unread = scenario.remaining;
+      }
+      if (scenario.laterList) labReplies = 1;
+      expect(listReads).toBe(2);
+      if (scenario.otherUnread) seminar = true;
+      const latest = await overview(page);
+      expect(latest.data).toMatchObject({ count: 5, unread });
+      overviewAt = latest.snapshotAt;
+      expect.soft(listReads).toBe(scenario.labUnread === 1 ? 3 : 2);
+      if (scenario.unknownCounts) {
+        // The saved badge is useful for display, but cannot confirm that Lab
+        // is still the only unread discussion while the view is pending.
+        for (unknownCount of ["missing", "invalid"] as const) {
+          const retry = await overview(page);
+          expect(retry.error).toBeUndefined();
+          expect.soft(retry.data?.unread, unknownCount).toBe(1);
+          expect.soft(listReads, unknownCount).toBe(3);
+          expect(retry.snapshotAt).not.toBe(overviewAt);
+          overviewAt = retry.snapshotAt;
+        }
+        unknownCount = undefined;
+      }
+      if (scenario.failedChecks) {
+        // The earlier positive check cannot authorize a later, unverified overview.
+        failCheck = true;
+        for (const expectedReads of [4, 5]) {
+          const retry = await overview(page);
+          expect(retry.error).toBeUndefined();
+          expect(retry.data).toMatchObject({ count: 5, unread: 1 });
+          expect(listReads).toBe(expectedReads);
+          overviewAt = retry.snapshotAt;
+        }
+        failCheck = false;
+      }
+      if (scenario.laterList) {
+        // This list supersedes the one used by the check. After marking Lab
+        // read, Moodle may still count another unread post outside this list.
+        const newer = await page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+        expect(newer.data?.[0]).toMatchObject({ replies: 1, unread: 1 });
+      } else {
+        offline = true;
+      }
+    } finally {
+      view.release();
+    }
+    await waitForView();
+    offline = true;
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+    await page.getByRole("button", { name: /Announcements.*5/ }).click();
+    await expect(page.getByRole("button", { name: /Updated lab/ })).toBeVisible();
+  }, info, options);
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    await openNetworks(page);
+    const entry = page.getByRole("button", { name: /Announcements.*5/ });
+    await entry.click();
+    const expectedRows = [
+      [/Updated lab/, scenario.newLabReply ? 1 : 0],
+      [/Office hours/, scenario.lateReply ? 1 : scenario.officeUnread ?? 0],
+    ] as const;
+    for (const [name, expected] of expectedRows) {
+      const row = page.getByRole("button", { name });
+      await expect(row).toBeVisible();
+      await expect.soft(row.getByLabel("Unread")).toHaveCount(expected);
+    }
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeVisible();
+    await expect(entry.getByLabel("Unread")).toHaveCount(scenario.remaining > 0 ? 1 : 0);
+    expect(await overview(page)).toMatchObject({ snapshotAt: overviewAt, data: { count: 5, unread: scenario.remaining } });
+
+    offline = false;
+    acknowledged = false;
+    for (const total of [6, 7]) {
+      await page.keyboard.press("Escape");
+      count = total;
+      unread = total === 6 ? 0 : 1;
+      await page.clock.setFixedTime(new Date(Date.now() + 360_000));
+      await page.getByRole("button", { name: /^Networks/ }).first().click();
+      const refreshed = page.getByRole("button", { name: new RegExp("Announcements.*" + total) });
+      await expect(refreshed).toBeVisible();
+      await expect(refreshed.getByLabel("Unread")).toHaveCount(unread);
+      expect(views).toBe(1);
+      expect(listReads).toBe(scenario.failedChecks || scenario.laterList ? 5 : scenario.labUnread === 1 ? 3 : 2);
+    }
+  }, info, options);
+});
+
+for (const action of ["sign-out", "clearing Moodle data"]) test(action + " prevents another announcement cache read", async ({
+  desktop, page, schoolHandler, backendHandler,
+}) => {
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001" });
+  const moodle = fakeAssignmentSchool();
+  const refresh = heldResponse();
+  let missing = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses")) {
+      if (missing && action === "clearing Moodle data") {
+        await refresh.hold();
+        return res.writeHead(503).end();
+      }
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: 5,
+        unreadpostscount: missing ? undefined : 1 }]));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.tigerDuck.refreshAssignments())).toHaveProperty("snapshot");
+  const overview = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  expect((await overview()).data).toMatchObject({ count: 5, unread: 1 });
+  const disk = await desktop.evaluateHandle(() => {
+    const fs = process.getBuiltinModule("node:fs/promises") as typeof import("node:fs/promises");
+    const gate = Promise.withResolvers<void>();
+    const original = fs.readFile;
+    const state = { reads: 0, release: gate.resolve, restore: () => { fs.readFile = original; } };
+    fs.readFile = new Proxy(original, {
+      async apply(read, self, args) {
+        if (String(args[0]).replaceAll("\\", "/").includes("/news-count/")) {
+          state.reads++;
+          await gate.promise;
+        }
+        return Reflect.apply(read, self, args);
+      },
+    });
+    return state;
+  });
+  missing = true;
+  const pending = overview();
+  try {
+    if (action === "sign-out") {
+      // Hold the previous count until sign-out has invalidated the session.
+      await expect.poll(() => disk.evaluate(state => state.reads)).toBe(1);
+      const leaving = page.evaluate(() => window.tigerDuck.signOut());
+      await expect.poll(() => page.evaluate(() => window.tigerDuck.getSchoolStudentId())).toBeNull();
+      await disk.evaluate(state => state.release());
+      await leaving;
+      expect(await pending).toEqual({ error: "session-expired" });
+      expect(await disk.evaluate(state => state.reads)).toBe(1);
+    } else {
+      // The same session can still be active when an old request fails.
+      await refresh.requested;
+      await page.evaluate(() => window.tigerDuck.clearMoodleCache());
+      await disk.evaluate(state => state.release());
+      refresh.release();
+      expect(await pending).toEqual({ error: "unavailable" });
+      expect(await disk.evaluate(state => state.reads)).toBe(0);
+    }
+  } finally {
+    refresh.release();
+    await disk.evaluate(state => { state.release(); state.restore(); });
+  }
+});
+
+test("switching accounts discards an in-flight announcement check and acknowledgement", async ({
+  page, schoolHandler, backendHandler,
+}) => {
+  const other = "FIXTURE-OTHER";
+  const roster = fakeTimetable("Networks", { term: "1142", courseNo: "CS200001", studentIds: [fakeStudentId, other] });
+  const moodle = fakeAssignmentSchool();
+  const view = heldResponse();
+  const check = heldResponse();
+  let views = 0;
+  let checking = false;
+  let switched = false;
+  schoolHandler.respond = async (req, res) => {
+    if (req.url?.includes("mod_forum_get_forums_by_courses"))
+      return res.end(JSON.stringify([{ id: 8, course: 3, type: "news", numdiscussions: switched ? 7 : 5, unreadpostscount: 1 }]));
+    if (req.url?.includes("mod_forum_get_forum_discussions")) {
+      const name = switched ? "New student" : "Lab";
+      if (checking) await check.hold();
+      return res.end(JSON.stringify({ discussions: [{ discussion: 14, name, message: "Room 102", numunread: 1, numreplies: 0 }] }));
+    }
+    if (req.url?.includes("mod_forum_view_forum_discussion")) {
+      views++;
+      await view.hold();
+      return res.end(JSON.stringify({ status: true }));
+    }
+    return req.url?.startsWith("/webservice/") ? moodle(req, res) : roster(req, res);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await expect(await signInToSchool(page)).toHaveCount(0);
+  const list = () => page.evaluate(() => window.tigerDuck.getCourseAnnouncements("1142", "CS200001"));
+  const overview = () => page.evaluate(() => window.tigerDuck.getAnnouncementSummary("1142", "CS200001"));
+  // The assignment refresh establishes the Moodle course IDs for each account.
+  const loadCourses = () => page.evaluate(() => window.tigerDuck.refreshAssignments());
+  expect(await loadCourses()).toHaveProperty("snapshot");
+  const opened = await list();
+  expect(opened.data?.[0].title).toBe("Lab");
+  const mark = page.evaluate(at => window.tigerDuck.markDiscussionViewed(14, "1142", "CS200001", at, true), opened.snapshotAt!);
+  try {
+    await view.requested;
+    expect((await list()).data?.[0].unread).toBe(1);
+    checking = true;
+    const previous = overview();
+    expect(await Promise.race([check.requested.then(() => "checking"), previous])).toBe("checking");
+    checking = false;
+    switched = true;
+    expect(await page.evaluate(([id, password]) => window.tigerDuck.signInToSchool(id, password, false),
+      [other, fakePassword])).toMatchObject({ ok: true, studentId: other });
+    expect(await loadCourses()).toHaveProperty("snapshot");
+    expect((await list()).data?.[0].title).toBe("New student");
+    expect((await overview()).data).toMatchObject({ count: 7, unread: 1 });
+    check.release();
+    expect(await previous).toEqual({ error: "session-expired" });
+    view.release();
+    await mark;
+    expect(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news-count", "1142", "CS200001")))
+      .toMatchObject({ data: { count: 7, unread: 1 } });
+    expect(await page.evaluate(() => window.tigerDuck.getSavedMoodlePage("news", "1142", "CS200001")))
+      .toMatchObject({ data: [{ title: "New student", unread: 1 }] });
+    expect(views).toBe(1);
+  } finally {
+    check.release();
+    view.release();
+  }
 });
 
 test("opening an announcement reaches Moodle when the list cache cannot be read", async ({

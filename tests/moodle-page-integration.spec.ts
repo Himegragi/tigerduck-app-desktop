@@ -13,7 +13,8 @@ const entries = [
   { page: "Materials", path: [/Materials 1/], text: "Section" },
   { page: "Grades", path: [/Grades 1/], text: "Quiz" },
   { page: "Members", path: [/Members 1/], text: "Student" },
-  { page: "Member profile", path: [/Members 1/, /Student/], text: "Lab group" },
+  // The profile's own read. The groups also come with the member list, before that read ends.
+  { page: "Member profile", path: [/Members 1/, /Student/], text: "Shared course" },
   { page: "Forums", path: [/Forums 2/], text: "General" },
   { page: "Discussions", path: [/Forums 2/, /Lab forum/], text: "Discussion" },
   { page: "Thread", path: [/Forums 2/, /Lab forum/, /Discussion/], text: "Reply body" },

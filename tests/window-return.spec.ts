@@ -53,7 +53,7 @@ test("returning to the window shows a mark another device just made", async ({
   const requests: { at: number; path: string }[] = [];
   backendHandler.respond = fakeTigerSync(state, requests);
   await signInAndShowAllAssignments(page);
-  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Mark complete", "Ignore"]);
+  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Ignore"]);
   await quiet(requests);
 
   state.revision = 2;
@@ -61,7 +61,7 @@ test("returning to the window shows a mark another device just made", async ({
   await page.clock.fastForward(10_000);
   await switchAwayAndBack(page);
 
-  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Undo mark as complete"]);
+  await expectAssignmentMenu(page, "Graph traversal", ["Open in Moodle", "Undo ignore"]);
   expect(requests.map(({ path }) => path)).toContain("/v4/sync/revision");
 });
 

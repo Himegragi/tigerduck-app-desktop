@@ -324,10 +324,10 @@ test("a member's profile and an announcement say nothing about a failed update, 
   }
   await panel.getByRole("button", { name: /Members 1/ }).click();
   await panel.getByRole("button", { name: /Student 1/ }).click();
-  await expect(panel).toContainText("Lab group 1");
+  await expect(panel).toContainText("Shared course 1");
   lost = true;
   await silent();
-  await expect(panel).toContainText("Lab group 1");
+  await expect(panel).toContainText("Shared course 1");
   lost = false;
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -337,6 +337,36 @@ test("a member's profile and an announcement say nothing about a failed update, 
   lost = true;
   await silent();
   await expect(panel).toContainText("Article 1");
+});
+
+test("a member's profile opened for the first time says nothing of an expired session, and the course does", async ({
+  desktopOptions, schoolHandler, backendHandler,
+}, testInfo) => {
+  const { state, respond } = fakeMoodleCourse();
+  let refused = 0;
+  schoolHandler.respond = (request, response) => {
+    if (state.token !== "fixture-webservice-token" && request.url?.startsWith("/webservice/")) refused++;
+    return respond(request, response);
+  };
+  backendHandler.respond = fakeTeachingTerm;
+  await withDesktop(async desktop => {
+    const page = await desktop.firstWindow();
+    const panel = await openCourse(page);
+    await panel.getByRole("button", { name: /Members 1/ }).click();
+    await expect(panel.getByRole("button", { name: /Student 1/ })).toBeVisible();
+    state.token = "expired-session-replacement";
+    await panel.getByRole("button", { name: /Student 1/ }).click();
+    await expect.poll(() => refused).toBeGreaterThan(0);
+    // Long enough for the refused answer to reach the page.
+    await page.waitForTimeout(1000);
+    await expect(panel).toContainText("Lab group 1");
+    await expect(panel).not.toContainText("Shared course");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(panel.getByRole("alert")).toContainText("Session expired");
+    await expect(panel.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  }, testInfo, { ...desktopOptions, testKeystore: "unavailable" });
 });
 
 // An expired or refused sign-in is no different: Mac reads the out-of-date page on opening it too. The

@@ -36,7 +36,11 @@ export async function newsForum(client: AssignmentMoodleClient, courseId: number
     throw new AssignmentRequestError();
   if (news.numdiscussions === 0) return;
   if (typeof news.id !== "number" || !Number.isSafeInteger(news.id)) throw new AssignmentRequestError();
-  return { id: news.id, count: news.numdiscussions, unread: Number(news.unreadpostscount) || 0 };
+  // An absent count is not confirmation that every discussion has been read.
+  const value = news.unreadpostscount;
+  const count = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  const unread = typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+  return { id: news.id, count: news.numdiscussions, unread };
 }
 
 export async function announcements(client: AssignmentMoodleClient, forumId: number): Promise<CourseAnnouncement[]> {

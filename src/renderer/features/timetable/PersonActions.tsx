@@ -1,16 +1,16 @@
 import { CircleEllipsis } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type ContextMenuPosition } from "../../components/ContextMenu";
 import { formatMessage, useMessages } from "../../localization";
+import { usePenPalRemoval } from "./PenPalRemovals";
 
 interface Props {
   openPicker: () => void;
   busy: boolean;
   nickname: string;
-  onDelete: () => Promise<void>;
+  onDelete: () => Promise<void | "offline">;
   onRename: (draft: string) => Promise<void>;
-  /** A pen pal may be renamed (Mac) but never deleted locally; pairing ends on the backend (#217). */
-  canDelete?: boolean;
+  pairingId?: string;
   /**
    * For a pen pal, the name with no nickname set (Mac `nicknamePlaceholder`): the rename
    * field starts empty at that name, and saving an empty field restores it.
@@ -18,7 +18,7 @@ interface Props {
   defaultNickname?: string;
 }
 
-export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, canDelete = true, defaultNickname }: Props) {
+export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, pairingId, defaultNickname }: Props) {
   const messages = useMessages();
   const [menu, setMenu] = useState<ContextMenuPosition>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -26,7 +26,13 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function submit(action: () => Promise<void>) {
+  const removal = usePenPalRemoval(pairingId);
+  const endFailure = removal?.status === "offline" ? messages.error_network_unavailable
+    : removal?.status === "failed" ? messages.pen_pal_end_failed : undefined;
+  useEffect(() => {
+    if (endFailure) deleteDialog.current?.showModal();
+  }, [endFailure]);
+  async function submit(action: () => Promise<void | "offline">) {
     if (saving) return;
     setSaving(true);
     setFailed(false);
@@ -54,18 +60,38 @@ export function PersonActions({ openPicker, busy, nickname, onRename, onDelete, 
           setFailed(false);
           dialog.current?.showModal();
         } },
-        ...(canDelete ? [{ label: messages.class_table_delete_user, onSelect: () => {
-          setFailed(false);
-          deleteDialog.current?.showModal();
-        } }] : []),
+        {
+          label: removal ? messages.pen_pal_end : messages.class_table_remove,
+          disabled: removal?.pending,
+          onSelect: () => {
+            setFailed(false);
+            deleteDialog.current?.showModal();
+          },
+        },
       ]} onClose={() => setMenu(undefined)} />}
     <dialog ref={deleteDialog} role="alertdialog" className="confirm-alert" aria-labelledby="delete-person-title"
-      onCancel={event => { if (saving) event.preventDefault(); }}>
-      <h2 id="delete-person-title">{formatMessage(messages.class_table_delete_user_confirm, nickname)}</h2>
-      {failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
+      aria-describedby={removal && !endFailure ? "end-pen-pal-message" : undefined}
+      onCancel={event => {
+        if (endFailure) removal?.dismiss();
+        else if (saving) event.preventDefault();
+      }}>
+      <h2 id="delete-person-title">{endFailure ??
+        formatMessage(removal ? messages.pen_pal_end_confirm : messages.class_table_remove_confirm, nickname)}</h2>
+      {removal && !endFailure && <p id="end-pen-pal-message">{messages.pen_pal_end_message}</p>}
+      {!removal && failed && <p role="alert">{messages.bulletin_save_failed_title}</p>}
       <div className="confirm-alert-actions">
-        <button type="button" autoFocus disabled={saving} onClick={() => deleteDialog.current?.close()}>{messages.action_cancel}</button>
-        <button type="button" className="destructive" disabled={saving} onClick={() => void submit(onDelete)}>{messages.class_table_delete}</button>
+        <button type="button" autoFocus disabled={saving && !endFailure} onClick={() => {
+          deleteDialog.current?.close();
+          if (endFailure) removal?.dismiss();
+        }}>
+          {endFailure ? messages.action_got_it : messages.action_cancel}
+        </button>
+        {!endFailure && <button type="button" className="destructive" disabled={saving || removal?.pending}
+          onClick={() => {
+            if (!removal) return void submit(onDelete);
+            deleteDialog.current?.close();
+            void removal.end(onDelete);
+          }}>{messages.action_remove}</button>}
       </div>
     </dialog>
     <dialog ref={dialog} className="timetable-import" aria-labelledby="rename-person-title"

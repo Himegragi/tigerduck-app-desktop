@@ -1,0 +1,28 @@
+name: Release package verification
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      head:
+        type: string
+        required: true
+      candidate:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-installers.yml
+    with:
+      head: ${{ inputs.head || github.sha }}
+      candidate: ${{ inputs.candidate || false }}
+
+  linux:
+    uses: ./.github/workflows/linux-appimage.yml
+    with:
+      head: ${{ inputs.head || github.sha }}
+      candidate: ${{ inputs.candidate || false }}

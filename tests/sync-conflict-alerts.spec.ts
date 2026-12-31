@@ -4,10 +4,8 @@ import { withDesktop } from "./fixtures/electron";
 import { advanceMainClock } from "./fixtures/main-clock";
 import { fakeAssignmentSchool, fakeTeachingTerm } from "./fixtures/moodle-assignments";
 import { expect, test } from "./fixtures/network";
-import { pausePageClockAt } from "./fixtures/page-clock";
 import { withFakeTigerDuckLogin } from "./fixtures/school-login";
 import { signInToSchool } from "./fixtures/sign-in";
-import { switchAwayAndBack } from "./fixtures/window-return";
 
 test.use({ systemLanguages: ["en-US"] });
 
@@ -73,7 +71,7 @@ function fakeTigerSync(phoneMarks: Map<number, string>) {
   return { respond, sent, full, changeOnPhone };
 }
 
-test("a lost full TigerSync response retries the read and manual refresh reaches the other device's conflict", async ({
+test("a lost full TigerSync response retries the read and manual refresh applies the other device's change", async ({
   desktopOptions, schoolHandler, backendHandler,
 }, testInfo) => {
   schoolHandler.respond = fakeAssignmentSchool();
@@ -85,12 +83,12 @@ test("a lost full TigerSync response retries the read and manual refresh reaches
     await assignmentFilter(page, "Ignored").click();
     const refresh = page.getByRole("button", { name: "Refresh", exact: true });
     const progress = page.getByRole("status", { name: "Sync status", exact: true });
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const alert = page.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
     await expect(refresh).toBeEnabled();
 
     const baseline = tigerSync.full.requests;
-    tigerSync.changeOnPhone(11, "locally_completed");
+    tigerSync.changeOnPhone(11, "none");
     tigerSync.full.failures.push("disconnect", 503);
     await refresh.click();
     await expect.poll(() => tigerSync.full.requests).toBeGreaterThan(baseline);
@@ -107,13 +105,9 @@ test("a lost full TigerSync response retries the read and manual refresh reaches
     await expect.poll(() => tigerSync.full.requests).toBe(baseline + 2);
     await expect(refresh).toBeEnabled();
     await refresh.click();
-    await expect(alert).toBeVisible();
-    expect(tigerSync.full.requests).toBe(baseline + 3);
-    expect(tigerSync.sent).toEqual([]);
-
-    await alert.getByRole("button", { name: "Use Server", exact: true }).click();
+    await expect.poll(() => tigerSync.full.requests).toBe(baseline + 3);
     await expect(alert).toBeHidden();
-    await expect(upcomingAssignments(page).getByText("No ignored assignments", { exact: true })).toBeVisible();
+    await expect(assignmentFilter(page, "All")).toHaveAttribute("aria-pressed", "true");
     expect(tigerSync.sent).toEqual([]);
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 2, 2) });
 });
@@ -177,7 +171,7 @@ for (const hold of ["neither", "course", "moodle"] as const) test(`TigerSync rep
     await page.keyboard.press("Escape");
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
 
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
+    const alert = page.getByRole("alertdialog", { name: "Sync conflict", exact: true });
     let focus = 0;
     await page.exposeFunction("observeFocus", () => { focus++; });
     await page.evaluate(() => window.addEventListener("focus", () => Reflect.get(window, "observeFocus")()));
@@ -198,45 +192,35 @@ for (const hold of ["neither", "course", "moodle"] as const) test(`TigerSync rep
   }, testInfo, { ...desktopOptions, mainClockStartsAt: Date.UTC(2026, 2, 2) });
 });
 
-for (const keepLocal of [false, true]) {
-  test(`a mark changed on another device asks on Home, and ${keepLocal ? "Use Local" : "Use Server"} settles it`, async ({
+for (const equivalent of ["locally_completed", "ignored"]) {
+  test(`phone status ${equivalent} agrees with Ignore on Home and when sync resumes`, async ({
     page, backendHandler, schoolHandler,
   }) => {
     schoolHandler.respond = fakeAssignmentSchool();
-    const startTime = new Date("2026-03-02T09:00:00+08:00");
-    await pausePageClockAt(page, startTime.getTime() + 1_000);
     const tigerSync = fakeTigerSync(new Map([[11, "archived"]]));
     backendHandler.respond = tigerSync.respond;
     await signInToSchool(page);
     await assignmentFilter(page, "Ignored").click();
     await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
-
-    tigerSync.changeOnPhone(11, "locally_completed");
-    // Returning to the window checks TigerSync at most once every 10 seconds.
-    await page.clock.fastForward(10_000);
-    await switchAwayAndBack(page);
-
-    const alert = page.getByRole("alertdialog", { name: "Sync Conflict", exact: true });
-    await expect(alert).toHaveAccessibleDescription(
-      "Some items differ between this device and the server: • Assignment: Graph traversal Local: Ignored → Server: Completed",
-    );
-    await expect(alert.getByText("Some items differ between this device and the server:\n" +
-      "• Assignment: Graph traversal\n  Local: Ignored → Server: Completed", { exact: true })).toBeVisible();
-    // The choice is the student's: Escape does not close the alert.
-    await page.keyboard.press("Escape");
-    await expect(alert).toBeVisible();
-    await alert.getByRole("button", { name: keepLocal ? "Use Local" : "Use Server", exact: true }).click();
-    await expect(alert).toBeHidden();
-
-    if (keepLocal) {
-      await expect.poll(() => tigerSync.sent).toEqual([{ id: 11, mark: "archived" }]);
-      await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
-    } else {
-      await expect(upcomingAssignments(page).getByText("No ignored assignments", { exact: true })).toBeVisible();
-      await assignmentFilter(page, "All").click();
-      await expect(upcomingAssignments(page).getByRole("button", { name: /^Graph traversal/ })
-        .getByText("Mark as complete", { exact: true })).toBeVisible();
-      expect(tigerSync.sent).toEqual([]);
-    }
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    const baseline = tigerSync.full.requests;
+    tigerSync.changeOnPhone(11, equivalent);
+    await page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    expect(tigerSync.full.requests).toBeGreaterThan(baseline);
+    await expect(page.getByRole("alertdialog", { name: "Sync conflict" })).toHaveCount(0);
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    const afterPull = tigerSync.full.requests;
+    const conflict = await page.evaluate(async () => {
+      await window.tigerDuck.setTigerSyncPreferences({ sync_assignments: false });
+      await window.tigerDuck.requestTigerSync(true);
+      await window.tigerDuck.setTigerSyncPreferences({ sync_assignments: true });
+      await window.tigerDuck.requestTigerSync(true);
+      await window.tigerDuck.requestTigerSync(true);
+      return window.tigerDuck.getTigerSyncConflict();
+    });
+    expect(tigerSync.full.requests).toBeGreaterThan(afterPull);
+    expect(conflict).toBeUndefined();
+    await expect(assignmentTitles(page)).toHaveText(["Graph traversal"]);
+    expect(tigerSync.sent).toEqual([]);
   });
 }

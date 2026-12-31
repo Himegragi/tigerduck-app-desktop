@@ -1,3 +1,5 @@
+import type { BackendSignInError } from "./desktop-api";
+
 // The one sync status the main process keeps for this launch, like the Mac app's ServerStatusTracker
 // plus the session's loading state and the push registration snapshot. The status dot reads the
 // servers and whether anything is refreshing; the TigerSync tab reads the TigerSync device.
@@ -45,6 +47,8 @@ export interface TigerSyncDeviceStatus {
 }
 
 export interface SyncStatus {
+  /** A TigerDuck outage can outlive the login screen until a background retry succeeds. */
+  backendError?: BackendSignInError;
   /** Some refresh is running, including ones no server entry covers, such as the school calendar. */
   syncing: boolean;
   /** A manual refresh can end a transient read wait. */

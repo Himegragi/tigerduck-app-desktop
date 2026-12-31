@@ -29,9 +29,9 @@ Reviewed commit → Linux AppImage workflow → Launch in both keyring sessions
                   → Verify updating → AppImage and manifest → Same GitHub Release as Windows
 ```
 
-Use the Linux AppImage workflow and the Windows installers workflow on the same reviewed commit. After both pass, attach the `.AppImage` and `latest-linux.yml` from `tigerduck-linux-x64` to the same `v<version>` release as the [Windows assets](windows.md#public-github-releases).
+After transfer, [prepare the draft](verify-release.md#prepare-the-draft-after-transfer) from the reviewed commit. Check the `.AppImage` and `latest-linux.yml` against the draft receipt alongside the [Windows assets](windows.md#public-github-releases). The standalone Linux workflow keeps its `tigerduck-linux-x64` artifact for verification.
 
-To verify updates with two local AppImages, run `npm run build` followed by `xvfb-run -a node tests/packaged-updates.mjs`. The test verifies the newer version launches from the original AppImage path.
+To verify updates with two local AppImages, run `npm run build` followed by `xvfb-run -a node tests/packaged-updates.mjs`. The test first serves a damaged download, which TigerDuck must refuse while staying launchable, then verifies the newer version launches from the original AppImage path.
 
 To package against another HTTPS feed, run `npm run package:linux -- --config.publish.url=https://updates.example.org/desktop/`.
 

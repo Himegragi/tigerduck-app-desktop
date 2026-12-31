@@ -29,7 +29,8 @@ for (const key of ["Shift+F10", "ContextMenu"]) {
       await assignmentFilter(page, "All").click();
       await expect(assignmentRow(page, "Reading 20")).toBeAttached();
       const row = assignmentRow(page, "Graph traversal");
-      await page.keyboard.press("Tab");
+      // With no ignored assignments, All is the last filter before the first row.
+      await expect(assignmentFilter(page, "Ignored")).toHaveCount(0);
       await page.keyboard.press("Tab");
       await expect(row).toBeFocused();
       await row.hover();
