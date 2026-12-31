@@ -12,8 +12,7 @@ const resources = {
 function pin(revision, resource) {
   const entry = execFileSync("git", ["ls-tree", revision, "--", resource], { encoding: "utf8" });
   const match = /^160000 commit ([0-9a-f]{40})\t/.exec(entry);
-  if (!match) throw new Error(`Missing gitlink for ${resource} at ${revision}`);
-  return match[1];
+  return match?.[1];
 }
 
 async function checkAbbreviations(path, validEntry) {
@@ -35,9 +34,10 @@ const changed = [];
 for (const [resource, impact] of Object.entries(resources)) {
   const before = pin(mergeBase, resource);
   const after = pin("HEAD", resource);
+  if (!after) throw new Error(`Missing gitlink for ${resource}`);
   if (before === after) continue;
   changed.push(resource);
-  rows.push(`| ${resource} | \`${before}\` | \`${after}\` | ${impact} |`);
+  rows.push(`| ${resource} | ${before ? `\`${before}\`` : "Not present"} | \`${after}\` | ${impact} |`);
 }
 
 const summary = changed.length

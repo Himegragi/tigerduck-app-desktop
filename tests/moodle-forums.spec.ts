@@ -293,7 +293,8 @@ test("every post shows its date, links and attachments, and they open with the s
   // A link written over http: to Moodle's own host.
   const oldLink = '<a href="http://moodle2.ntust.edu.tw/mod/page/view.php?id=1&token=over-http">an old page</a>';
   // Noon UTC is 20:00 in Taipei.
-  const thisYear = new Date().getUTCFullYear();
+  // The app goes by the year in Taipei, which changes 8 hours before the UTC one.
+  const thisYear = new Date(Date.now() + 8 * 3600_000).getUTCFullYear();
   const opened = Date.UTC(thisYear, 0, 2, 12) / 1000;
   const answered = Date.UTC(2020, 11, 31, 17, 5) / 1000;
   const tokens: string[] = [];

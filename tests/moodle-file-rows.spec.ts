@@ -11,7 +11,8 @@ test.use({ systemLanguages: ["en-US"] });
 // (Features/CourseMoodle/MoodleFileRow.swift:86-161, 286-322).
 
 const march = Date.UTC(2024, 2, 5, 4) / 1000;
-const thisJanuary = Date.UTC(new Date().getUTCFullYear(), 0, 2, 4) / 1000;
+// The app goes by the year in Taipei, which changes 8 hours before the UTC one.
+const thisJanuary = Date.UTC(new Date(Date.now() + 8 * 3600_000).getUTCFullYear(), 0, 2, 4) / 1000;
 const url = (name: string) => "https://moodle2.ntust.edu.tw/webservice/pluginfile.php/3/" + name;
 const file = (filename: string, facts: object = {}) => ({ type: "file", filename, fileurl: url(filename), ...facts });
 const attached = { filesize: 1_536_000, timemodified: march };
