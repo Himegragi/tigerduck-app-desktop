@@ -224,7 +224,7 @@ const savedPages = [
   { path: [/Materials 1/], text: "Section" },
   { path: [/Grades 1/], text: "Quiz" },
   { path: [/Members 1/], text: "Student" },
-  { path: [/Members 1/, /Student/], text: "Lab group" },
+  { path: [/Members 1/, /Student/], text: "Shared course" },
   { path: [/Forums 2/], text: "General" },
   { path: [/Forums 2/, /Lab forum/], text: "Discussion" },
   { path: [/Forums 2/, /Lab forum/, /Discussion/], text: "Reply body" },

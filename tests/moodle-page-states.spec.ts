@@ -324,10 +324,10 @@ test("a member's profile and an announcement say nothing about a failed update, 
   }
   await panel.getByRole("button", { name: /Members 1/ }).click();
   await panel.getByRole("button", { name: /Student 1/ }).click();
-  await expect(panel).toContainText("Lab group 1");
+  await expect(panel).toContainText("Shared course 1");
   lost = true;
   await silent();
-  await expect(panel).toContainText("Lab group 1");
+  await expect(panel).toContainText("Shared course 1");
   lost = false;
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");

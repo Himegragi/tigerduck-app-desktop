@@ -16,7 +16,8 @@ export function fakeMoodleCourse({ language }: { language?: "en" | "zh" } = {}) 
     const url = new URL(req.url ?? "/", "http://localhost");
     const op = url.searchParams.get("wsfunction") ?? "";
     if (!resources.has(op)) {
-      const moodle = fakeAssignmentSchool({ webserviceToken: state.token, memberCourses: new Map([[43, []]]) });
+      const moodle = fakeAssignmentSchool({ webserviceToken: state.token,
+        memberCourses: new Map([[43, [{ id: 1, fullname: `Shared course ${state.revision}` }]]]) });
       return op || url.pathname === "/mobile-result" ? moodle(req, res) : roster(req, res);
     }
     const chunks = [];

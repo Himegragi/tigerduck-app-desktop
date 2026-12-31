@@ -157,7 +157,8 @@ test("confirmed remote revocation removes unsent display choices kept through a 
     const sync = () => page.evaluate(async () => (await window.tigerDuck.getSyncStatus()).services.tigerSync);
     await expect.poll(sync).toMatchObject({ state: "ok", syncing: false });
     holdDisplayRead = true;
-    const inFlight = page.evaluate(() => window.tigerDuck.requestTigerSync(true));
+    // Home can have a pass running that has already read the choices. This asks for one after it.
+    const inFlight = page.evaluate(() => window.tigerDuck.requestTigerSync());
     try {
       await displayRead.promise;
       await advanceMainClock(desktop, 3_600_000);
