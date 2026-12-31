@@ -25,7 +25,7 @@ async function projectShipping(testInfo: TestInfo, leftPad: { installed: boolean
     writeFile(resolve(project, "package-lock.json"), JSON.stringify({
       lockfileVersion: 3,
       packages: {
-        "": { name: "tigerduck-desktopapp" },
+        "": { name: "tigerduck-app-desktop" },
         "node_modules/electron": { version: "45.5.0", dev: true },
         "node_modules/left-pad": { version: "1.3.0", license: "WTFPL" },
       },
