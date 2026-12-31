@@ -407,7 +407,7 @@ export function CourseDetailPanel({ semester, courseNo, showsMoodle, name, color
         <button type="button" ref={back} onClick={returnToDetails}>{messages.action_back}</button>
         <h2 id="course-detail-title">{title}</h2>
         {/* Over saved content Mac only notes the failure. The course itself keeps the way to sign in. */}
-        {refreshError === "session-expired" && page !== "assignments" && current?.data === undefined && expiredNotice}
+        {refreshError === "session-expired" && reportsFailure && current?.data === undefined && expiredNotice}
         {page !== "posts" && firstLoad()}
         {current && reportsFailure && <MoodleRefreshFailureNote key={`note-${page}`} returnFocus={back}
           failures={current.failures} note={current.data !== undefined && refreshError ? updateNote() : undefined} />}
