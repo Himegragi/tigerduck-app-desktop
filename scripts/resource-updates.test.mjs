@@ -54,6 +54,39 @@ test("unchanged pins require no candidate catalogs", (t) => {
   assert.match(result.stdout, /No shared resource pins changed/);
 });
 
+test("a shared resource the base branch does not have yet is reported as new and checked", (t) => {
+  const fixture = candidate(t);
+  fixture.git("checkout", "-q", "--orphan", "without-name-abbr");
+  fixture.git("rm", "-q", "--cached", "name-abbr");
+  fixture.git("commit", "-qm", "Base without the abbreviation tables");
+  const base = fixture.git("rev-parse", "HEAD");
+  fixture.git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},name-abbr`);
+  fixture.git("commit", "-qm", "Add the abbreviation tables");
+  mkdirSync(join(fixture.cwd, "name-abbr"));
+  fixture.copy("name-abbr/class-name-abbr.json");
+  fixture.copy("name-abbr/classroom-name-abbr.json");
+
+  const added = fixture.validate(base);
+  assert.equal(added.status, 0, added.stderr);
+  assert.match(added.stdout, /\| name-abbr \| Not present \| `1{40}` \|/);
+  assert.doesNotMatch(added.stdout, /app-translation/);
+
+  writeFileSync(join(fixture.cwd, "name-abbr/classroom-name-abbr.json"), '{"Studio Z":{"shortened_name":"Studio"}}');
+  const incompatible = fixture.validate(base);
+  assert.equal(incompatible.status, 1);
+  assert.match(incompatible.stderr, /Invalid abbreviation in classroom-name-abbr: Studio Z/);
+});
+
+test("rejects a candidate that drops a shared resource", (t) => {
+  const fixture = candidate(t);
+  const base = fixture.git("rev-parse", "HEAD");
+  fixture.git("rm", "-q", "--cached", "name-abbr");
+  fixture.git("commit", "-qm", "Drop the abbreviation tables");
+  const result = fixture.validate(base);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing gitlink for name-abbr/);
+});
+
 test("a translation pin advanced only on the base branch does not trigger retirement", (t) => {
   const fixture = candidate(t);
   fixture.git("commit", "--allow-empty", "-qm", "Unrelated PR change");
