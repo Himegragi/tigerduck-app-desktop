@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, edited]
+  workflow_dispatch:
+
+concurrency:
+  # Title and body edits must not cancel verification of the same head.
+  group: ci-${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base) && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    if: github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      windows: ${{ steps.route.outputs.windows }}
+      linux: ${{ steps.route.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - id: route
+        run: node scripts/ci-route.mjs "$GITHUB_EVENT_NAME" < "$GITHUB_EVENT_PATH" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  build:
+    name: Build and quality checks
+    needs: route
+    if: needs.route.outputs.mode != 'docs'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check source translations
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-translations.mjs
+      # A failed check must not hide the results of the checks after it.
+      - name: Check pinned resource updates
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/resource-updates.mjs "$BASE_SHA"
+      - if: ${{ !cancelled() && (needs.route.outputs.mode == 'draft' || needs.route.outputs.mode == 'full') }}
+        env:
+          PROFILE: ${{ needs.route.outputs.mode }}
+        run: node scripts/check-quality.mjs "$PROFILE"
+      - if: needs.route.outputs.mode == 'main'
+        run: npm run build
+
+  checks:
+    needs: route
+    if: needs.route.outputs.mode == 'full'
+    uses: ./.github/workflows/full-verification.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  result:
+    # A skipped job still reports a check. Reserve CI result for routed runs.
+    name: >-
+      ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' ||
+          github.event_name == 'push' && 'Main CI result' ||
+          github.event_name == 'workflow_dispatch' && 'Manual CI result' ||
+          github.event.pull_request.draft && 'Draft CI result' || 'CI result' }}
+    needs: [route, build, checks, windows, linux]
+    # GitHub counts a skipped required check as passed, so this job also runs when cancelled.
+    # Its condition otherwise matches the route job, which leaves metadata edits out.
+    if: ${{ always() && (github.event.action != 'edited' || github.event.changes.base) }}
+    runs-on: ubuntu-24.04
+    env:
+      MODE: ${{ needs.route.outputs.mode }}
+      ROUTE_RESULT: ${{ needs.route.result }}
+      BUILD_RESULT: ${{ needs.build.result }}
+      CHECKS_RESULT: ${{ needs.checks.result }}
+      WINDOWS_SELECTED: ${{ needs.route.outputs.windows }}
+      LINUX_SELECTED: ${{ needs.route.outputs.linux }}
+      WINDOWS_RESULT: ${{ needs.windows.result }}
+      LINUX_RESULT: ${{ needs.linux.result }}
+    steps:
+      - name: Verify the selected work succeeded
+        run: |
+          printf 'CI mode: %s; routing: %s; build: %s; full checks: %s\n' \
+            "$MODE" "$ROUTE_RESULT" "$BUILD_RESULT" "$CHECKS_RESULT"
+          test "$ROUTE_RESULT" = success
+          verify_package() {
+            printf '%s package verification: selected=%s, result=%s\n' "$1" "$2" "$3"
+            case "$2" in
+              true) test "$3" = success ;;
+              false) test "$3" = skipped ;;
+              *) return 1 ;;
+            esac
+          }
+          verify_package 'Windows x64 and ARM64' "$WINDOWS_SELECTED" "$WINDOWS_RESULT"
+          verify_package 'Linux x64' "$LINUX_SELECTED" "$LINUX_RESULT"
+          case "$MODE" in
+            docs) echo 'Documentation-only change. Build and test checks are inapplicable.' ;;
+            draft|main) test "$BUILD_RESULT" = success ;;
+            full)
+              test "$BUILD_RESULT" = success
+              test "$CHECKS_RESULT" = success
+              ;;
+            *) exit 1 ;;
+          esac
+      # Every job above can have succeeded before the cancellation arrived.
+      - name: Fail a cancelled run
+        if: cancelled()
+        run: exit 1
+
+  windows:
+    needs: route
+    if: needs.route.outputs.mode == 'full' && needs.route.outputs.windows == 'true'
+    uses: ./.github/workflows/windows-installers.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  linux:
+    needs: route
+    if: needs.route.outputs.mode == 'full' && needs.route.outputs.linux == 'true'
+    uses: ./.github/workflows/linux-appimage.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -1,0 +1,25 @@
+.bulletin-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 16px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+}
+
+.bulletin-search:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.bulletin-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}

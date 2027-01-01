@@ -1,0 +1,151 @@
+:root {
+  font-family: "Segoe UI", system-ui, "Microsoft JhengHei UI", sans-serif;
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #1b2028);
+  --sidebar: light-dark(#f4f5f7, #232a34);
+  --text: light-dark(#1b2536, #edf2f8);
+  --muted: light-dark(#566378, #aebbcf);
+  --border: light-dark(#dde2e9, #384354);
+  /* Mac's default accent, #007AFF, until this computer's accent is read (see accent.ts). */
+  --accent: light-dark(#007aff, #057dff);
+  --accent-fill: var(--accent);
+  --selected: light-dark(#dbecff, #163253);
+  --hover: light-dark(#e9edf3, #2e3846);
+  /* Mac system red. */
+  --system-red: light-dark(#ff383c, #ff4245);
+  /* The orange of the warning sign over a failed load. */
+  --warning-sign: #c55b00;
+  background: var(--surface);
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.app-shell[hidden] {
+  display: none;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px 12px;
+  background: var(--sidebar);
+  border-inline-end: 1px solid var(--border);
+}
+
+.app-name {
+  padding: 8px 12px 22px;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.sidebar nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sidebar button:hover {
+  background: var(--hover);
+}
+
+.sidebar button[aria-current="page"] {
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.sidebar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 28px;
+  border-block-end: 1px solid var(--border);
+}
+
+.page-header-end {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+}
+
+.school-service-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: center;
+  width: calc(100% - 2 * clamp(16px, 3vw, 28px));
+  max-width: 904px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--system-red) 12%, transparent);
+  color: light-dark(#9b261c, #ffb4aa);
+}
+
+.empty-state {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 32px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty-state h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.2rem;
+}
+
+.empty-state p {
+  margin: 0;
+}

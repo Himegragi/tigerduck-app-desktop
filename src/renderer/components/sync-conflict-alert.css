@@ -1,0 +1,36 @@
+.sync-conflict-alert {
+  width: min(28rem, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.sync-conflict-alert::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.sync-conflict-alert h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+/* Also inside sections that reset paragraph margins, such as the TigerSync tab. */
+.sync-conflict-alert p.sync-conflict-message {
+  margin-block: 12px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sync-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 16px;
+}
+
+.sync-conflict-actions button {
+  font: inherit;
+}

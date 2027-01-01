@@ -1,0 +1,76 @@
+name: Windows installers
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      head:
+        type: string
+        required: true
+      candidate:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows ${{ matrix.arch }}
+    # Only the organization release dispatch may use the candidate runner.
+    if: >-
+      inputs.candidate != true || (github.event_name == 'workflow_dispatch' &&
+      github.repository == 'tigerduck-app/tigerduck-app-desktop' &&
+      github.event.inputs.reviewed_sha == github.sha && inputs.head == github.sha)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ${{ !inputs.candidate && 'windows-2025' || vars.WINDOWS_11_X64_RUNNER }}
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - name: Verify native Windows 11 before building the candidate
+        if: inputs.candidate
+        shell: pwsh
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          $required = "Use a native Windows 11 $env:TARGET_ARCH runner. Check the release runner label in docs/releases/windows.md."
+          if ($env:RUNNER_OS -ne 'Windows') { throw $required }
+          $os = Get-CimInstance Win32_OperatingSystem
+          $native = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          $processArch = [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture
+          Write-Host "$($os.Caption) build $($os.BuildNumber), OS $native, process $processArch"
+          if ($os.ProductType -ne 1 -or $os.Caption -notmatch '\bWindows 11\b' -or
+              $native.ToString() -ne $env:TARGET_ARCH -or $processArch -ne $native) {
+            throw $required
+          }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.head || github.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run package:win -- nsis:${{ matrix.arch }}
+      - run: ./tests/windows-installer.ps1 -Architecture ${{ matrix.arch }}
+      - run: node tests/packaged-updates.mjs
+      - if: inputs.candidate
+        run: node scripts/release-draft.mjs record windows-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.candidate && format('candidate-{0}-windows-{1}', github.run_attempt, matrix.arch) || format('tigerduck-windows-{0}', matrix.arch) }}
+          path: |
+            artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe
+            artifacts/windows/TigerDuck-Setup-*-${{ matrix.arch }}.exe.blockmap
+            artifacts/windows/latest-${{ matrix.arch }}.yml
+            artifacts/windows/provenance.json
+          if-no-files-found: error
+          compression-level: 0

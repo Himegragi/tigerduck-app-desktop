@@ -1,0 +1,24 @@
+{
+  "status": [
+    {
+      "accessibility": "- button \"Sync status\"",
+      "description": "OK",
+      "animation": null
+    }
+  ],
+  "focus": "- button \"Refresh\"",
+  "refresh": {
+    "x": 1000,
+    "y": 128,
+    "width": 34,
+    "height": 34
+  },
+  "controls": {
+    "markAll": {
+      "x": 358.734375,
+      "y": 312,
+      "width": 145.125,
+      "height": 40
+    }
+  }
+}

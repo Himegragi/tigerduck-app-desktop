@@ -1,0 +1,29 @@
+appId: com.tigerduck.desktop
+directories:
+  output: artifacts/windows
+files:
+  - dist/main/**
+  - dist/preload/**
+  - dist/renderer/**
+extraResources:
+  - LICENSE
+  - NOTICE
+publish:
+  provider: generic
+  url: https://github.com/Himegragi/tigerduck-app-desktop/releases/latest/download/
+  channel: latest-${arch}
+  useMultipleRangeRequest: false
+win:
+  icon: packaging/icon.ico
+  signExecutable: false
+  verifyUpdateCodeSignature: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+nsis:
+  include: packaging/timetable-protocol.nsh
+  artifactName: ${productName}-Setup-${version}-${arch}.${ext}
+  buildUniversalInstaller: false
+  perMachine: false

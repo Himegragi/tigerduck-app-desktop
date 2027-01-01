@@ -1,0 +1,264 @@
+.home-courses {
+  display: grid;
+  gap: 12px;
+}
+
+.home-section-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.home-course-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.home-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 160px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+
+/* A soft wash of the accent gradient behind the card's content, so the text stays readable. */
+.home-course-cards-gradient .home-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.home-course-cards-gradient .home-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--accent-fill);
+  opacity: 0.16;
+}
+
+.home-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.home-card-title svg,
+.home-card-empty svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-card-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 80px;
+  margin: 0;
+  color: var(--muted);
+}
+
+.today-classes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-class {
+  --course-color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--course-color) 10%, transparent);
+}
+
+.today-class-bar {
+  flex: none;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--course-color);
+}
+
+.today-class time {
+  flex: none;
+  width: 48px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-class-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-class-room {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: var(--course-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.today-class-room svg {
+  width: 12px;
+  height: 12px;
+}
+
+.today-class-live .today-class-room {
+  color: inherit;
+}
+
+.today-class-live {
+  background: var(--course-color);
+  color: var(--surface);
+}
+
+.today-class-live .today-class-bar {
+  background: var(--surface);
+}
+
+.today-class-live time {
+  color: inherit;
+}
+
+.today-class-now {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--course-color);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.today-class-past {
+  opacity: 0.45;
+}
+
+.home-card-more {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 760px) {
+  .home-course-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.next-class {
+  --course-color: var(--accent);
+  display: grid;
+  gap: 6px;
+  padding-block: 4px;
+}
+
+.next-class p {
+  margin: 0;
+}
+
+.next-class-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.next-class-time {
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.next-class-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.next-class-live {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--course-color);
+  color: var(--surface);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.next-class-name,
+.next-class-names {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.next-class-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.next-class-names {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-class-names li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.next-class-room {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.next-class-room svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* The Mac app's change ink. */
+.next-class-room-changed {
+  color: light-dark(#7c2d12, #fdba74);
+  font-weight: 600;
+}
+
+.next-class-countdown {
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+if ! command -v npm >/dev/null 2>&1; then
+  echo "Pre-commit checks skipped: install Node.js with npm and run npm ci in this checkout." >&2
+  exit 0
+fi
+
+if [ ! -f node_modules/typescript/bin/tsc ] || [ ! -f node_modules/eslint/bin/eslint.js ]; then
+  echo "Pre-commit checks skipped: run npm ci in this checkout to install the checks." >&2
+  exit 0
+fi
+
+npm run typecheck && npm run lint

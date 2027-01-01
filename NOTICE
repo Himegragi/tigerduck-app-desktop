@@ -1,0 +1,12 @@
+TigerDuck Desktop
+Copyright (c) 2026 Himegragi and TigerDuck Desktop contributors
+
+The desktop source is licensed under GNU AGPL version 3 only. See LICENSE.
+The authorship record for each release is available in its Git history:
+    git shortlog -sne <release-commit>
+    git log --format=fuller <release-commit>
+
+Bundled components retain their own licenses and copyright notices. The
+Open-source licenses window includes the runtime, npm packages and shared
+resources. The installed app also carries Electron's Chromium and Node.js
+notices in LICENSES.chromium.html beside the executable.
